@@ -276,7 +276,7 @@ jobs:
       - name: Install cargo-audit
         # v2.67.25
         uses: >-
-          taiki-e/install-action@3a3daafd3b7f23b8f65d9f5ba2db203fb59b79e2
+          taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83
         with:
           tool: cargo-audit
 
@@ -313,7 +313,7 @@ jobs:
       - name: Generate CycloneDX SBOM
         # v0.24.0
         uses: >-
-          anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c
+          anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56
         with:
           path: .
           format: cyclonedx-json
