@@ -48,7 +48,8 @@ fancy-regex = "0.20.2"
 # (this workspace forbids unsafe_code workspace-wide). Previously exact-pinned
 # on the belief that sysinfo >=0.38 required a newer Rust than this
 # workspace's MSRV; verified false (mif-rs#56) — no MSRV or transitive
-# constraint requires an exact pin, so this now allows 0.38.x patch updates.
+# constraint requires an exact pin, so this allows 0.40.x patch updates. 0.40
+# made `System::new()` fallible; see `process_is_alive` in mif-rh `lock.rs`.
 sysinfo = { version = "0.40.4", default-features = false, features = ["system"] }
 # Discovery-pattern content matching for mif-rh (the direct equivalent of
 # rht's bash `[[ =~ ]]` regex fallback classifier).
