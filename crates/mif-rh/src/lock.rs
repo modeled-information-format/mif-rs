@@ -98,8 +98,15 @@ fn read_holder_pid(path: &Path) -> Option<u32> {
     contents.trim().parse().ok()
 }
 
+/// Whether `pid` names a running process. If `sysinfo` cannot build its view
+/// of the system, this answers `false` and leaves the decision to
+/// [`File::try_lock`] in [`ReviewLock::acquire`], the actual concurrency
+/// guard: a live holder still keeps the advisory lock and the caller gets
+/// [`MifRhError::LockHeld`].
 fn process_is_alive(pid: u32) -> bool {
-    let mut system = System::new();
+    let Ok(mut system) = System::new() else {
+        return false;
+    };
     system.refresh_processes(ProcessesToUpdate::Some(&[Pid::from_u32(pid)]), true);
     system.process(Pid::from_u32(pid)).is_some()
 }
