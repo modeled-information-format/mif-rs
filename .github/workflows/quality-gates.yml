@@ -74,7 +74,7 @@ jobs:
       actions: read
     # modeled-information-format/.github main @ c72b3fae (2026-11-24)
     uses: >-
-      modeled-information-format/.github/.github/workflows/reusable-scorecard.yml@c72b3fae829318990ba3da9b9d5ea0671ac5151f
+      modeled-information-format/.github/.github/workflows/reusable-scorecard.yml@ce96285029d0da7308e6d3c1e39a6922a99bf374
     with:
       # The OpenSSF publish API rejects a scorecard job that sets env vars,
       # which the reusable workflow does to gate the App-token mint. Same
