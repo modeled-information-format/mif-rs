@@ -27,6 +27,11 @@
 //! and its relationships. [`ResolvedOntology::resolve`] walks one ontology's
 //! `extends` chain and collects the entity types and relationships the chain
 //! defines, a later definition replacing an earlier one of the same name.
+//! That replacement is the only one: a single definition that declares two
+//! entity types of the same name is refused
+//! ([`OntologyError::DuplicateEntityType`]), and so is a directory in which
+//! two files declare the same ontology id
+//! ([`OntologyError::DuplicateOntologyId`]).
 //! [`ResolvedOntology::check_entity`] (or [`EntityType::check_entity`] for a
 //! type already in hand) checks an entity block against its type's schema
 //! and returns every [`EntityViolation`].
@@ -215,6 +220,30 @@ pub enum OntologyError {
         /// The JSON Schema engine's reason.
         detail: String,
     },
+    /// One ontology definition declares two entity types of the same name.
+    /// See [`parse_full_definition`]. A type that replaces one of the same
+    /// name from an ontology earlier in the `extends` chain is not this
+    /// error.
+    #[error("{path}: ontology '{ontology}' declares entity type '{entity_type}' more than once")]
+    DuplicateEntityType {
+        /// The path of the definition (as given to the parser).
+        path: String,
+        /// The id of the ontology the definition declares.
+        ontology: String,
+        /// The entity type name declared more than once.
+        entity_type: String,
+    },
+    /// Two files in one directory declare the same ontology id. See
+    /// [`load_corpus_from_dir`] and [`load_definitions_from_dir`].
+    #[error("ontology id '{id}' is declared by both {first_path} and {second_path}")]
+    DuplicateOntologyId {
+        /// The ontology id both files declare.
+        id: String,
+        /// The path of one of the two files: the one that sorts first.
+        first_path: String,
+        /// The path of the other file: the one that sorts second.
+        second_path: String,
+    },
 }
 
 impl OntologyError {
@@ -280,6 +309,20 @@ impl OntologyError {
                 slug: "entity-type-schema-unusable",
                 version: "v1",
                 title: "Entity type schema is not a usable JSON Schema",
+                status: 422,
+                exit_code: 2,
+            },
+            Self::DuplicateEntityType { .. } => ProblemMeta {
+                slug: "duplicate-entity-type",
+                version: "v1",
+                title: "Ontology definition declares an entity type more than once",
+                status: 422,
+                exit_code: 2,
+            },
+            Self::DuplicateOntologyId { .. } => ProblemMeta {
+                slug: "duplicate-ontology-id",
+                version: "v1",
+                title: "Two files in one directory declare the same ontology id",
                 status: 422,
                 exit_code: 2,
             },
@@ -356,18 +399,11 @@ impl ToProblem for OntologyError {
                     Applicability::MaybeIncorrect,
                 ),
             ),
-            Self::CalibrationInvalid { .. } => (
-                SuggestedFix::new(
-                    "Delete the corrupt calibration artifact and re-run the consumer's \
-                     calibration step (e.g. `mif-rh-cli calibrate`), or restore a valid \
-                     artifact, then retry.",
-                    Applicability::MaybeIncorrect,
-                ),
-                CodeAction::new(
-                    "Regenerate the calibration artifact",
-                    "quickfix",
-                    Applicability::MaybeIncorrect,
-                ),
+            Self::CalibrationInvalid { .. } => maybe_incorrect(
+                "Delete the corrupt calibration artifact and re-run the consumer's \
+                 calibration step (e.g. `mif-rh-cli calibrate`), or restore a valid \
+                 artifact, then retry.",
+                "Regenerate the calibration artifact",
             ),
             Self::UnknownEntityType { .. } => maybe_incorrect(
                 "Correct the entity type name, or declare the entity type in the ontology or \
@@ -378,6 +414,16 @@ impl ToProblem for OntologyError {
                 "Correct the entity type's `schema` in its ontology definition so that its \
                  `required` and `properties` form a valid JSON Schema, then retry.",
                 "Fix the entity type's schema",
+            ),
+            Self::DuplicateEntityType { .. } => maybe_incorrect(
+                "Remove or rename one of the two entity types of that name in the ontology \
+                 definition, then retry.",
+                "Remove the duplicate entity type",
+            ),
+            Self::DuplicateOntologyId { .. } => maybe_incorrect(
+                "Remove one of the two files from the directory, or give one of the two \
+                 ontologies a different id, then retry.",
+                "Remove the duplicate ontology definition",
             ),
         };
         problem.with_suggested_fix(fix).with_code_action(action)
@@ -414,10 +460,16 @@ fn parse_validated<T: DeserializeOwned>(yaml: &str, path: &str) -> Result<T, Ont
 /// Parses and validates one ontology definition document (already-loaded
 /// YAML text) against `ontology.schema.json`, returning its metadata.
 ///
+/// Reads the `ontology` block only. It does not read the definition's entity
+/// types, so it does not report [`OntologyError::DuplicateEntityType`];
+/// [`parse_full_definition`] does.
+///
 /// # Errors
 ///
-/// Returns [`OntologyError::Yaml`] if `yaml` is not valid YAML, or
-/// [`OntologyError::Invalid`] if it does not conform to the ontology schema.
+/// Returns [`OntologyError::Yaml`] if `yaml` is not valid YAML,
+/// [`OntologyError::Invalid`] if it does not conform to the ontology schema,
+/// or [`OntologyError::Deserialize`] if it conforms but has no `ontology`
+/// block.
 pub fn parse_definition(yaml: &str, path: &str) -> Result<OntologyMetadata, OntologyError> {
     let definition: OntologyDefinitionFile = parse_validated(yaml, path)?;
     Ok(definition.ontology)
@@ -427,15 +479,17 @@ pub fn parse_definition(yaml: &str, path: &str) -> Result<OntologyMetadata, Onto
 /// YAML text) against `ontology.schema.json`, returning its metadata, entity
 /// types, and relationships.
 ///
-/// Applies the same validation as [`parse_definition`]. `path` only labels
-/// errors.
+/// Applies the same schema validation as [`parse_definition`], and also
+/// refuses a definition that declares two entity types of the same name
+/// (the schema does not). `path` only labels errors.
 ///
 /// # Errors
 ///
 /// Returns [`OntologyError::Yaml`] if `yaml` is not valid YAML,
 /// [`OntologyError::Invalid`] if it does not conform to the ontology schema,
-/// or [`OntologyError::Deserialize`] if it conforms but has no `ontology`
-/// block.
+/// [`OntologyError::Deserialize`] if it conforms but has no `ontology`
+/// block, or [`OntologyError::DuplicateEntityType`] if two of its entity
+/// types have the same name.
 ///
 /// # Examples
 ///
@@ -461,13 +515,28 @@ pub fn parse_definition(yaml: &str, path: &str) -> Result<OntologyMetadata, Onto
 /// # Ok::<(), mif_ontology::OntologyError>(())
 /// ```
 pub fn parse_full_definition(yaml: &str, path: &str) -> Result<OntologyDefinition, OntologyError> {
-    parse_validated(yaml, path)
+    let definition: OntologyDefinition = parse_validated(yaml, path)?;
+    let mut names = HashSet::new();
+    for entity_type in &definition.entity_types {
+        if !names.insert(entity_type.name.as_str()) {
+            return Err(OntologyError::DuplicateEntityType {
+                path: path.to_string(),
+                ontology: definition.metadata.id.clone(),
+                entity_type: entity_type.name.clone(),
+            });
+        }
+    }
+    Ok(definition)
 }
 
 /// Reads every `*.yaml`/`*.yml` file directly under `dir` (non-recursive),
 /// parses each with `parse`, and keys the results by `id`. The one
 /// implementation behind [`load_corpus_from_dir`] and
 /// [`load_definitions_from_dir`].
+///
+/// Files are read in path order, not directory-listing order, so the error
+/// reported for a directory does not depend on the file system. Two files
+/// that declare the same id are an [`OntologyError::DuplicateOntologyId`].
 fn load_dir<T>(
     dir: &Path,
     parse: fn(&str, &str) -> Result<T, OntologyError>,
@@ -477,7 +546,7 @@ fn load_dir<T>(
         path: dir.display().to_string(),
         source,
     })?;
-    let mut loaded = HashMap::new();
+    let mut paths = Vec::new();
     for entry in entries {
         let entry = entry.map_err(|source| OntologyError::Io {
             path: dir.display().to_string(),
@@ -488,16 +557,31 @@ fn load_dir<T>(
             .extension()
             .and_then(|ext| ext.to_str())
             .is_some_and(|ext| ext == "yaml" || ext == "yml");
-        if !is_yaml {
-            continue;
+        if is_yaml {
+            paths.push(path);
         }
+    }
+    paths.sort();
+
+    let mut loaded = HashMap::new();
+    let mut declared_by: HashMap<String, String> = HashMap::new();
+    for path in paths {
         let path_display = path.display().to_string();
         let contents = fs::read_to_string(&path).map_err(|source| OntologyError::Io {
             path: path_display.clone(),
             source,
         })?;
         let item = parse(&contents, &path_display)?;
-        loaded.insert(id(&item).to_string(), item);
+        let item_id = id(&item).to_string();
+        if let Some(first_path) = declared_by.get(&item_id) {
+            return Err(OntologyError::DuplicateOntologyId {
+                id: item_id,
+                first_path: first_path.clone(),
+                second_path: path_display,
+            });
+        }
+        declared_by.insert(item_id.clone(), path_display);
+        loaded.insert(item_id, item);
     }
     Ok(loaded)
 }
@@ -508,8 +592,13 @@ fn load_dir<T>(
 ///
 /// # Errors
 ///
-/// Returns [`OntologyError::Io`] if `dir` cannot be read, or any error from
-/// [`parse_definition`] for a malformed file within it.
+/// Returns [`OntologyError::Io`] if `dir` cannot be read, any error from
+/// [`parse_definition`] for a malformed file within it, or
+/// [`OntologyError::DuplicateOntologyId`] if two files within it declare the
+/// same ontology id. The error names the id and both files, the path that
+/// sorts first being `first_path`. Files are read in path order, so which
+/// error a directory with several faults reports does not depend on
+/// directory-listing order.
 pub fn load_corpus_from_dir(
     dir: &Path,
 ) -> Result<HashMap<String, OntologyMetadata>, OntologyError> {
@@ -524,8 +613,13 @@ pub fn load_corpus_from_dir(
 ///
 /// # Errors
 ///
-/// Returns [`OntologyError::Io`] if `dir` cannot be read, or any error from
-/// [`parse_full_definition`] for a malformed file within it.
+/// Returns [`OntologyError::Io`] if `dir` cannot be read, any error from
+/// [`parse_full_definition`] for a malformed file within it (which includes
+/// [`OntologyError::DuplicateEntityType`]), or
+/// [`OntologyError::DuplicateOntologyId`] if two files within it declare the
+/// same ontology id. The error names the id and both files, the path that
+/// sorts first being `first_path`. Files are read in path order, as
+/// [`load_corpus_from_dir`] reads them.
 pub fn load_definitions_from_dir(
     dir: &Path,
 ) -> Result<HashMap<String, OntologyDefinition>, OntologyError> {
@@ -593,14 +687,14 @@ fn resolve_into<'a, T, S: BuildHasher>(
 mod tests {
     use std::collections::HashMap;
     use std::fs;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicU64, Ordering};
 
     use mif_problem::ToProblem;
 
     use super::{
-        OntologyError, OntologyMetadata, load_corpus_from_dir, load_definitions_from_dir,
-        parse_definition, parse_full_definition, resolve_chain,
+        OntologyError, OntologyMetadata, ResolvedOntology, load_corpus_from_dir,
+        load_definitions_from_dir, parse_definition, parse_full_definition, resolve_chain,
     };
 
     const GARDEN: &str = "
@@ -735,6 +829,191 @@ relationships:
             load_definitions_from_dir(dir.path()),
             Err(OntologyError::Yaml { .. })
         ));
+    }
+
+    const TWO_PLANTS: &str = "
+ontology:
+  id: garden-base
+  version: 1.0.0
+entity_types:
+  - name: plant
+    base: semantic
+    description: The first plant
+  - name: bed
+    base: semantic
+  - name: plant
+    base: episodic
+    description: The second plant
+";
+
+    #[test]
+    fn full_definition_refuses_two_entity_types_of_the_same_name() {
+        let error = parse_full_definition(TWO_PLANTS, "garden-base.yaml").unwrap_err();
+        assert!(matches!(
+            &error,
+            OntologyError::DuplicateEntityType { path, ontology, entity_type }
+                if path == "garden-base.yaml" && ontology == "garden-base" && entity_type == "plant"
+        ));
+        assert_eq!(
+            error.to_string(),
+            "garden-base.yaml: ontology 'garden-base' declares entity type 'plant' more than once"
+        );
+    }
+
+    #[test]
+    fn parse_definition_reads_metadata_only_and_ignores_duplicate_entity_types() {
+        let metadata = parse_definition(TWO_PLANTS, "garden-base.yaml").unwrap();
+        assert_eq!(metadata.id, "garden-base");
+    }
+
+    #[test]
+    fn load_definitions_from_dir_refuses_a_file_with_a_duplicate_entity_type() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("garden-base.yaml"), TWO_PLANTS).unwrap();
+
+        assert!(matches!(
+            load_definitions_from_dir(dir.path()),
+            Err(OntologyError::DuplicateEntityType { entity_type, .. }) if entity_type == "plant"
+        ));
+        // The metadata-only loader does not read entity types.
+        assert_eq!(load_corpus_from_dir(dir.path()).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn duplicate_entity_type_maps_to_its_own_problem_type() {
+        let problem = parse_full_definition(TWO_PLANTS, "garden-base.yaml")
+            .unwrap_err()
+            .to_problem();
+
+        assert_eq!(
+            problem.problem_type,
+            "https://modeled-information-format.github.io/mif-rs/references/errors/duplicate-entity-type/v1"
+        );
+        assert_eq!(problem.status, 422);
+        assert_eq!(problem.exit_code, Some(2));
+        assert_eq!(
+            problem.suggested_fix.unwrap().applicability,
+            mif_problem::Applicability::MaybeIncorrect
+        );
+    }
+
+    #[test]
+    fn a_type_of_the_same_name_in_two_files_of_one_chain_still_loads_and_overrides() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("garden-base.yaml"), GARDEN).unwrap();
+        fs::write(
+            dir.path().join("orchard.yaml"),
+            "
+ontology:
+  id: orchard
+  version: 2.1.0
+  extends: [garden-base]
+entity_types:
+  - name: plant
+    base: semantic
+    description: A fruit tree
+",
+        )
+        .unwrap();
+
+        let definitions = load_definitions_from_dir(dir.path()).unwrap();
+        assert_eq!(definitions.len(), 2);
+        let orchard = ResolvedOntology::resolve("orchard", &definitions).unwrap();
+        let plant = orchard.entity_type("plant").unwrap();
+        assert_eq!(plant.description.as_deref(), Some("A fruit tree"));
+        let base = ResolvedOntology::resolve("garden-base", &definitions).unwrap();
+        let base_plant = base.entity_type("plant").unwrap();
+        assert_eq!(base_plant.description.as_deref(), Some("Any plant"));
+    }
+
+    /// A directory in which `a-pond.yaml` and `b-pond.yml` both declare the
+    /// ontology id `pond`, beside one file with an id of its own.
+    fn dir_with_two_ponds() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("garden-base.yaml"), GARDEN).unwrap();
+        // The file that sorts second is written first: the error must not
+        // follow the order of creation.
+        fs::write(
+            dir.path().join("b-pond.yml"),
+            b"ontology:\n  id: pond\n  version: 0.4.0\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.path().join("a-pond.yaml"),
+            b"ontology:\n  id: pond\n  version: 0.3.0\n",
+        )
+        .unwrap();
+        dir
+    }
+
+    fn assert_duplicate_pond(error: &OntologyError, dir: &Path) {
+        let first = dir.join("a-pond.yaml").display().to_string();
+        let second = dir.join("b-pond.yml").display().to_string();
+        assert!(
+            matches!(
+                error,
+                OntologyError::DuplicateOntologyId { id, first_path, second_path }
+                    if id == "pond" && *first_path == first && *second_path == second
+            ),
+            "unexpected error: {error:?}"
+        );
+        assert_eq!(
+            error.to_string(),
+            format!("ontology id 'pond' is declared by both {first} and {second}")
+        );
+    }
+
+    #[test]
+    fn load_definitions_from_dir_refuses_two_files_with_the_same_ontology_id() {
+        let dir = dir_with_two_ponds();
+        let error = load_definitions_from_dir(dir.path()).unwrap_err();
+        assert_duplicate_pond(&error, dir.path());
+    }
+
+    #[test]
+    fn load_corpus_from_dir_refuses_two_files_with_the_same_ontology_id() {
+        let dir = dir_with_two_ponds();
+        let error = load_corpus_from_dir(dir.path()).unwrap_err();
+        assert_duplicate_pond(&error, dir.path());
+    }
+
+    #[test]
+    fn a_duplicate_id_in_a_nested_directory_or_a_non_yaml_file_is_not_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let pond = b"ontology:\n  id: pond\n  version: 0.3.0\n";
+        fs::write(dir.path().join("pond.yaml"), pond).unwrap();
+        fs::write(dir.path().join("pond.txt"), pond).unwrap();
+        fs::create_dir(dir.path().join("nested")).unwrap();
+        fs::write(dir.path().join("nested").join("pond.yaml"), pond).unwrap();
+
+        assert_eq!(load_corpus_from_dir(dir.path()).unwrap().len(), 1);
+        assert_eq!(load_definitions_from_dir(dir.path()).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn duplicate_ontology_id_maps_to_its_own_problem_type() {
+        let problem = OntologyError::DuplicateOntologyId {
+            id: "pond".to_string(),
+            first_path: "ontologies/a-pond.yaml".to_string(),
+            second_path: "ontologies/b-pond.yml".to_string(),
+        }
+        .to_problem();
+
+        assert_eq!(
+            problem.problem_type,
+            "https://modeled-information-format.github.io/mif-rs/references/errors/duplicate-ontology-id/v1"
+        );
+        assert_eq!(problem.status, 422);
+        assert_eq!(problem.exit_code, Some(2));
+        assert_eq!(
+            problem.detail,
+            "ontology id 'pond' is declared by both ontologies/a-pond.yaml and \
+             ontologies/b-pond.yml"
+        );
+        assert_eq!(
+            problem.suggested_fix.unwrap().applicability,
+            mif_problem::Applicability::MaybeIncorrect
+        );
     }
 
     /// Builds a fresh, non-colliding scratch directory path under the OS temp

@@ -16,6 +16,15 @@ its entity types, and its relationships. `ResolvedOntology::resolve` walks
 one ontology's `extends` chain over those definitions and collects the
 entity types and relationships the chain defines; where two definitions in
 the chain declare the same name, the later one replaces the earlier one.
+That is the only replacement. One definition that declares two entity types
+of the same name is refused by `parse_full_definition` and
+`load_definitions_from_dir` (`OntologyError::DuplicateEntityType`);
+`parse_definition` and `load_corpus_from_dir` read a definition's metadata
+only and do not make that check. Two files in one directory that declare the
+same ontology id are refused by both `load_corpus_from_dir` and
+`load_definitions_from_dir` (`OntologyError::DuplicateOntologyId`, which
+names the id and both files). Both loaders read a directory's files in path
+order.
 It answers `id()`, `version()`, `chain()` (`(id, version)` pairs, base
 first), `entity_type(name)`, `entity_types()`, `relationship(name)`,
 `relationships()`, and `is_self_or_extended_by(id, &definitions)`.
@@ -53,10 +62,10 @@ top-1/top-2 margin gate on the top tier), the recalibratable
 for expansion candidates. All pure model code — consumers supply the
 embedding inference and persistence.
 
-`OntologyError` implements `mif_problem::ToProblem`, mapping its nine
+`OntologyError` implements `mif_problem::ToProblem`, mapping its eleven
 variants — `Io`, `Yaml`, `Invalid`, `Deserialize`, `NotFound`, `Cycle`,
-`CalibrationInvalid`, `UnknownEntityType`, and `EntityTypeSchemaUnusable`
-— each to its own distinct RFC 9457
+`CalibrationInvalid`, `UnknownEntityType`, `EntityTypeSchemaUnusable`,
+`DuplicateEntityType`, and `DuplicateOntologyId` — each to its own distinct RFC 9457
 `application/problem+json` representation.
 
 ## License
