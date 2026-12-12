@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`mif-ontology`**: what an ontology defines, and a check of an entity block against it. `OntologyDefinition` is one definition in full: its metadata, its `entity_types`, and its `relationships` (by name, each as the document holds it). `parse_full_definition` parses one from YAML text with the validation `parse_definition` applies, and `load_definitions_from_dir` loads a directory of them keyed by ontology id, selecting the same files as `load_corpus_from_dir`. `ResolvedOntology::resolve` walks one ontology's `extends` chain over those definitions and collects the entity types and relationships the chain defines, a definition later in the chain replacing one of the same name earlier in it; it answers `id`, `version`, `chain` (`(id, version)` pairs, base first), `entity_type`, `entity_types`, `relationship`, `relationships`, and `is_self_or_extended_by`. `ResolvedOntology::check_entity` and `EntityType::check_entity` check an entity block against the type's schema and return every `EntityViolation` (the top-level attribute at fault, where there is one, and a message). The schema applied is `EntityType::entity_schema`: an object schema built from the type's `required` and `properties`, with additional properties allowed. `EntityType::properties` returns the attributes a type declares. `parse_full_definition` and `load_definitions_from_dir` refuse a definition that declares two entity types of the same name; only a type from an ontology earlier in the `extends` chain can be replaced. `OntologyMetadata`, `parse_definition`, and `resolve_chain` behave as before; `load_corpus_from_dir` is stricter (see Changed).
+- **`mif-ontology`**: `OntologyError::UnknownEntityType` (problem type `unknown-entity-type/v1`) and `OntologyError::EntityTypeSchemaUnusable` (`entity-type-schema-unusable/v1`). `OntologyError::DuplicateEntityType { path, ontology, entity_type }` (`duplicate-entity-type/v1`): one definition declares two entity types of the same name. `OntologyError::DuplicateOntologyId { id, first_path, second_path }` (`duplicate-ontology-id/v1`): two files in one directory declare the same ontology id. **Breaking** for code that matches `OntologyError` exhaustively: the four new variants need arms.
+
+### Changed
+
+- **`mif-ontology`**: **Breaking** — `load_corpus_from_dir` is stricter than before. A directory in which two files declare the same ontology id now returns `OntologyError::DuplicateOntologyId`, naming the id and both files; before, one of the two silently replaced the other, which one depending on directory-listing order. `load_definitions_from_dir` refuses the same directory. Both loaders now read a directory's files in path order, so which error a directory with several faults reports no longer depends on directory-listing order.
+- **Deps**: `mif-ontology` now depends on the workspace `jsonschema` (already used by `mif-schema` and `mif-rh`); no new third-party crate.
+
 ## [0.13.0] - 2026-11-25
 
 Search is hybrid by default, and a match carries the passage that matched. MIF specification pin unchanged (1.4.2). See [ADR-0022](docs/adr/0022-hybrid-search-and-stored-passage-text.md).
