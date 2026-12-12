@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+MIF specification pin moves to 1.5.0.
+
+### Added
+
+- **`mif-schema`**: vendors the MIF 1.5.0 schemas (`MIF_SPEC_VERSION` is `"1.5.0"`). An ontology reference's `version` may be the literal `latest`: the version of the ontology definition loaded for that `id` (MIF ADR-022, SPECIFICATION.md §4.3). `validate_document` accepts it. An ontology definition's own `version` is unchanged and is still a semantic version; of the four vendored files only `mif.schema.json` differs from 1.4.2.
+- **`mif-core`**: `OntologyReference::LATEST` (`"latest"`), `OntologyReference::follows_latest`, `OntologyReference::resolved_version(loaded_version)` (the exact version a reference stands for: `None` for no version, the loaded version for `latest`, the written version otherwise), and `OntologyReference::agrees_with(loaded_version)` (no version, `latest`, or exactly that version). A consumer reports a version mismatch from `agrees_with`, and records `resolved_version` in anything durable it produces.
+
 ## [0.14.0] - 2026-12-12
 
 `mif-ontology` returns what an ontology defines and checks an entity block against it. MIF specification pin unchanged (1.4.2).
