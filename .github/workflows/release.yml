@@ -276,7 +276,7 @@ jobs:
       - name: Install cargo-audit
         # v2.67.25
         uses: >-
-          taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83
+          taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347
         with:
           tool: cargo-audit
 
@@ -362,7 +362,7 @@ jobs:
       packages: read   # reusable's analyze job declares it (CodeQL pkg resolution)
     # modeled-information-format/.github main @ c72b3fae (2026-11-24)
     uses: >-
-      modeled-information-format/.github/.github/workflows/reusable-sast-codeql.yml@c72b3fae829318990ba3da9b9d5ea0671ac5151f
+      modeled-information-format/.github/.github/workflows/reusable-sast-codeql.yml@ce96285029d0da7308e6d3c1e39a6922a99bf374
     with:
       languages: rust
       build-mode: none
@@ -469,7 +469,7 @@ jobs:
       contents: read
     # modeled-information-format/.github main @ c72b3fae (2026-11-24)
     uses: >-
-      modeled-information-format/.github/.github/workflows/reusable-vex.yml@c72b3fae829318990ba3da9b9d5ea0671ac5151f
+      modeled-information-format/.github/.github/workflows/reusable-vex.yml@0d1d922afecafee20f87cd6784ed708c58c82c29
     with:
       subject-name: ${{ needs.source.outputs.subject-name }}
       subject-digest: ${{ needs.source.outputs.subject-digest }}
@@ -587,7 +587,7 @@ jobs:
       - name: Create GitHub Release
         # v3.0.0
         uses: >-
-          softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3
+          softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60
         with:
           tag_name: ${{ github.ref_name }}
           name: Release ${{ needs.meta.outputs.version }}
