@@ -1,6 +1,6 @@
 [package]
 name = "mif-ontology"
-description = "Ontology resolution for the MIF (Modeled Information Format) ecosystem"
+description = "Ontology resolution, entity types, and entity checks for the MIF (Modeled Information Format) ecosystem"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

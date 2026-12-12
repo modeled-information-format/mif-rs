@@ -153,6 +153,10 @@ impl ResolvedOntology {
     ///
     /// False when `id` is some other ontology whose chain does not resolve
     /// against `definitions` (missing, or cyclic).
+    ///
+    /// Pass the definitions this ontology was resolved from. Another set
+    /// answers for its own `extends` graph, which may disagree with
+    /// [`Self::chain`].
     #[must_use]
     pub fn is_self_or_extended_by<S: BuildHasher>(
         &self,

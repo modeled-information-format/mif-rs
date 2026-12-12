@@ -24,8 +24,8 @@ use crate::OntologyError;
 pub struct EntityViolation {
     /// The top-level attribute of the entity block the violation lies at or
     /// beneath: the first segment of the violation's JSON Pointer into the
-    /// block, as the pointer spells it (a `/` in the attribute name reads
-    /// `~1`, a `~` reads `~0`). `None` when the violation is about the block
+    /// block, with the pointer's escapes undone, so it is the attribute's
+    /// name as the block holds it. `None` when the violation is about the block
     /// as a whole, which includes a missing required attribute and a block
     /// that is not an object: the message names what is wrong.
     pub attribute: Option<String>,
@@ -131,6 +131,10 @@ impl EntityType {
     /// is the full, additive schema those two imply. Attributes the type
     /// does not declare are accepted.
     ///
+    /// Any other keyword a type's `schema` carries is not applied: a `$defs`
+    /// beside `properties` is left out, so a `$ref` into it does not resolve
+    /// and the schema is reported as unusable.
+    ///
     /// # Examples
     ///
     /// ```
@@ -221,7 +225,8 @@ impl EntityType {
                     .split('/')
                     .next()
                     .filter(|segment| !segment.is_empty())
-                    .map(str::to_owned);
+                    // A JSON Pointer writes `/` as `~1` and `~` as `~0`.
+                    .map(|segment| segment.replace("~1", "/").replace("~0", "~"));
                 EntityViolation {
                     attribute,
                     message: error.to_string(),
@@ -319,6 +324,24 @@ schema:
         assert_eq!(violations.len(), 1);
         assert_eq!(violations[0].attribute.as_deref(), Some("height_cm"));
         assert!(violations[0].message.contains("number"));
+    }
+
+    #[test]
+    fn an_attribute_name_with_a_slash_or_tilde_is_returned_unescaped() {
+        let entity_type: EntityType = serde_json::from_value(json!({
+            "name": "plant",
+            "schema": {"properties": {"a/b": {"type": "integer"}, "c~d": {"type": "integer"}}},
+        }))
+        .unwrap();
+        let violations = entity_type
+            .check_entity(&json!({"a/b": "x", "c~d": "y"}))
+            .unwrap();
+        let mut names: Vec<_> = violations
+            .iter()
+            .filter_map(|v| v.attribute.clone())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["a/b", "c~d"]);
     }
 
     #[test]
