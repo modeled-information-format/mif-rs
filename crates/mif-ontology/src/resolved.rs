@@ -111,6 +111,12 @@ impl ResolvedOntology {
     }
 
     /// The resolved ontology's version.
+    ///
+    /// This is the loaded version to pass to
+    /// [`mif_core::OntologyReference::resolved_version`] and
+    /// [`mif_core::OntologyReference::agrees_with`]: a reference whose
+    /// `version` is `latest` stands for exactly this version, and is never a
+    /// mismatch.
     #[must_use]
     pub const fn version(&self) -> &str {
         self.version.as_str()

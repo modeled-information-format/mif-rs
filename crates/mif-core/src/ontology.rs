@@ -74,6 +74,10 @@ impl OntologyReference {
     /// A consumer that produces a durable artifact records this value, never
     /// the word `latest`.
     ///
+    /// The written version is returned as it is, without checking it. It is
+    /// an exact version only when the document is schema-valid, so validate
+    /// the document before recording the result.
+    ///
     /// # Examples
     ///
     /// ```
