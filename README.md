@@ -44,6 +44,7 @@ files against that release's immutable mirror at
 
 | mif-rs | MIF specification | Notes |
 |---|---|---|
+| 0.14.0 | 1.4.2 | No schema change; `mif-ontology` returns the entity types and relationships an `extends` chain defines and checks an entity block against its type, and its loaders refuse a duplicate entity type name and a duplicate ontology id (breaking: four new `OntologyError` variants, and `load_corpus_from_dir` is stricter) |
 | 0.13.0 | 1.4.2 | No schema change; `search` ranks in hybrid mode by default (semantic plus exact terms), a match carries the passage that matched, and `get-passage` fetches one section (re-ingest to get passage text, types, and sections; `--mode semantic` gives the 0.12.0 ranking) |
 | 0.12.0 | 1.4.2 | No schema change; documents are embedded as passages and `search` ranks each document by its best-matching passage (re-ingest to get the new ranking) |
 | 0.11.0 | 1.4.2 | No schema change; `ingest` reports the embedding model, revision, and normalization |
