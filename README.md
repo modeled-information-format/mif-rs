@@ -25,7 +25,7 @@ Rust implementation of the [MIF (Modeled Information Format)](https://mif-spec.d
 |---|---|---|
 | [`mif-core`](crates/mif-core) | library | Shared types: `OntologyReference`, `EntityReference`, `EntityData`, `ConceptType` |
 | [`mif-schema`](crates/mif-schema) | library | JSON Schema validation of MIF documents, citations, and ontology definitions |
-| [`mif-ontology`](crates/mif-ontology) | library | Three-tier ontology `extends` chain resolution |
+| [`mif-ontology`](crates/mif-ontology) | library | Three-tier ontology `extends` chain resolution, the entity types and relationships a chain defines, and a check of an entity block against its type |
 | [`mif-problem`](crates/mif-problem) | library | RFC 9457 Problem Details error envelopes |
 | [`mif-frontmatter`](crates/mif-frontmatter) | library | Markdown frontmatter <-> JSON-LD lossless round-trip |
 | [`mif-embed`](crates/mif-embed) | library | Local sentence-embedding inference |
