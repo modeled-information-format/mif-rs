@@ -1,10 +1,10 @@
 {
-  "mifSpecVersion": "1.4.2",
-  "source": "https://mif-spec.dev/schema/1.4.2/",
+  "mifSpecVersion": "1.5.0",
+  "source": "https://mif-spec.dev/schema/1.5.0/",
   "files": {
     "mif.schema.json": {
       "upstream": "mif.schema.json",
-      "sha256": "71063262aa5fb3b46ff1cb09c5371b87edcfa97c278aa5ff41f862478b130547"
+      "sha256": "095e9ddab88ed538d45b57db50c733cd6aef8648c7e92a56fe3ba4627e7b23fc"
     },
     "citation.schema.json": {
       "upstream": "citation.schema.json",

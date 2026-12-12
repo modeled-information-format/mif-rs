@@ -22,7 +22,7 @@ use serde_json::Value;
 /// The MIF specification release the vendored schemas are taken from.
 ///
 /// Matches `mifSpecVersion` in `src/schemas/VENDOR.json`.
-pub const MIF_SPEC_VERSION: &str = "1.4.2";
+pub const MIF_SPEC_VERSION: &str = "1.5.0";
 
 const MIF_SCHEMA: &str = include_str!("schemas/mif.schema.json");
 const CITATION_SCHEMA: &str = include_str!("schemas/citation.schema.json");
@@ -537,6 +537,39 @@ mod tests {
             "entity": { "@id": "not-a-urn" },
         }]);
         assert!(validate_document(&instance).is_err());
+    }
+
+    #[test]
+    fn ontology_reference_version_accepts_latest_and_semantic_versions() {
+        for version in ["latest", "1.0.0", "0.3.0-rc.1"] {
+            let mut document = minimal_valid_document();
+            document["ontology"] = json!({ "id": "orchard", "version": version });
+            assert!(
+                validate_document(&document).is_ok(),
+                "{version} should validate"
+            );
+        }
+        let mut document = minimal_valid_document();
+        document["ontology"] = json!({ "id": "orchard" });
+        assert!(validate_document(&document).is_ok());
+    }
+
+    #[test]
+    fn ontology_reference_version_rejects_other_words() {
+        for version in ["Latest", "newest", "latest-1", "1.0", "v1.0.0", ""] {
+            let mut document = minimal_valid_document();
+            document["ontology"] = json!({ "id": "orchard", "version": version });
+            assert!(
+                validate_document(&document).is_err(),
+                "{version:?} should not validate"
+            );
+        }
+    }
+
+    #[test]
+    fn ontology_definition_version_latest_is_rejected() {
+        let ontology = json!({ "ontology": { "id": "orchard", "version": "latest" } });
+        assert!(validate_ontology_definition(&ontology).is_err());
     }
 
     #[test]
