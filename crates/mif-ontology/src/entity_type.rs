@@ -12,7 +12,26 @@
 //! the vendored schema before extracting metadata.
 
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Map, Value, json};
+
+use crate::OntologyError;
+
+/// One way an entity block fails the schema of its entity type.
+///
+/// Returned by [`EntityType::check_entity`] and
+/// [`crate::ResolvedOntology::check_entity`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EntityViolation {
+    /// The top-level attribute of the entity block the violation lies at or
+    /// beneath: the first segment of the violation's JSON Pointer into the
+    /// block, as the pointer spells it (a `/` in the attribute name reads
+    /// `~1`, a `~` reads `~0`). `None` when the violation is about the block
+    /// as a whole, which includes a missing required attribute and a block
+    /// that is not an object: the message names what is wrong.
+    pub attribute: Option<String>,
+    /// The JSON Schema engine's description of the violation.
+    pub message: String,
+}
 
 /// One entity type an ontology declares (`$defs/entityType` in
 /// `ontology.schema.json`).
@@ -94,11 +113,264 @@ impl EntityType {
         }
         Some(lines.join("\n"))
     }
+
+    /// The attributes this entity type declares: the `properties` object of
+    /// its `schema`, each attribute name mapped to its own schema. `None`
+    /// when the type declares none (or `properties` is not an object).
+    #[must_use]
+    pub fn properties(&self) -> Option<&Map<String, Value>> {
+        self.schema.get("properties").and_then(Value::as_object)
+    }
+
+    /// Builds the JSON Schema an entity block of this type is checked
+    /// against: an object schema carrying this type's `required` list
+    /// (default `[]`) and `properties` (default `{}`), with additional
+    /// properties allowed.
+    ///
+    /// An entity type's `schema` holds only `{required, properties}`; this
+    /// is the full, additive schema those two imply. Attributes the type
+    /// does not declare are accepted.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mif_ontology::EntityType;
+    /// use serde_json::json;
+    ///
+    /// let plant: EntityType = serde_json::from_value(json!({
+    ///     "name": "plant",
+    ///     "schema": {"required": ["name"]},
+    /// }))?;
+    /// assert_eq!(
+    ///     plant.entity_schema(),
+    ///     json!({
+    ///         "type": "object",
+    ///         "additionalProperties": true,
+    ///         "required": ["name"],
+    ///         "properties": {},
+    ///     })
+    /// );
+    /// # Ok::<(), serde_json::Error>(())
+    /// ```
+    #[must_use]
+    pub fn entity_schema(&self) -> Value {
+        let required = self
+            .schema
+            .get("required")
+            .cloned()
+            .unwrap_or_else(|| json!([]));
+        let properties = self
+            .schema
+            .get("properties")
+            .cloned()
+            .unwrap_or_else(|| json!({}));
+        json!({
+            "type": "object",
+            "additionalProperties": true,
+            "required": required,
+            "properties": properties,
+        })
+    }
+
+    /// Checks an entity block against this type's schema
+    /// ([`EntityType::entity_schema`]) and returns every violation, in the
+    /// order the JSON Schema engine reports them. An empty list means the
+    /// block conforms.
+    ///
+    /// The schema is compiled on each call.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OntologyError::EntityTypeSchemaUnusable`] if this type's
+    /// `required` and `properties` do not form a valid JSON Schema.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mif_ontology::EntityType;
+    /// use serde_json::json;
+    ///
+    /// let plant: EntityType = serde_json::from_value(json!({
+    ///     "name": "plant",
+    ///     "schema": {
+    ///         "required": ["name"],
+    ///         "properties": {"height_cm": {"type": "number"}},
+    ///     },
+    /// }))?;
+    ///
+    /// assert!(plant.check_entity(&json!({"name": "fern"}))?.is_empty());
+    ///
+    /// let violations = plant.check_entity(&json!({"name": "fern", "height_cm": "tall"}))?;
+    /// assert_eq!(violations[0].attribute.as_deref(), Some("height_cm"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn check_entity(&self, entity: &Value) -> Result<Vec<EntityViolation>, OntologyError> {
+        let schema = self.entity_schema();
+        let validator = jsonschema::options().build(&schema).map_err(|source| {
+            OntologyError::EntityTypeSchemaUnusable {
+                entity_type: self.name.clone(),
+                detail: source.to_string(),
+            }
+        })?;
+        Ok(validator
+            .iter_errors(entity)
+            .map(|error| {
+                let pointer = error.instance_path().to_string();
+                let attribute = pointer
+                    .trim_start_matches('/')
+                    .split('/')
+                    .next()
+                    .filter(|segment| !segment.is_empty())
+                    .map(str::to_owned);
+                EntityViolation {
+                    attribute,
+                    message: error.to_string(),
+                }
+            })
+            .collect())
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use mif_problem::ToProblem;
+    use serde_json::json;
+
     use super::EntityType;
+    use crate::OntologyError;
+
+    fn plant() -> EntityType {
+        parse(
+            "
+name: plant
+base: semantic
+schema:
+  required: [name]
+  properties:
+    name: {type: string}
+    height_cm: {type: number}
+    soil:
+      type: object
+      properties:
+        ph: {type: number}
+",
+        )
+    }
+
+    #[test]
+    fn entity_schema_is_additive_object_schema_with_defaults() {
+        assert_eq!(
+            parse("name: plant").entity_schema(),
+            json!({
+                "type": "object",
+                "additionalProperties": true,
+                "required": [],
+                "properties": {},
+            })
+        );
+        let schema = plant().entity_schema();
+        assert_eq!(schema["required"], json!(["name"]));
+        assert_eq!(schema["properties"]["height_cm"], json!({"type": "number"}));
+        assert_eq!(schema["additionalProperties"], json!(true));
+    }
+
+    #[test]
+    fn properties_returns_the_declared_attributes_or_none() {
+        let plant = plant();
+        let names: Vec<&str> = plant
+            .properties()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(names, ["name", "height_cm", "soil"]);
+        assert!(parse("name: plant").properties().is_none());
+    }
+
+    #[test]
+    fn a_conforming_entity_has_no_violations() {
+        let violations = plant()
+            .check_entity(&json!({"name": "fern", "height_cm": 40}))
+            .unwrap();
+        assert!(violations.is_empty());
+    }
+
+    #[test]
+    fn undeclared_attributes_are_allowed() {
+        let violations = plant()
+            .check_entity(&json!({"name": "fern", "colour": "green", "tags": [1, 2]}))
+            .unwrap();
+        assert!(violations.is_empty());
+    }
+
+    #[test]
+    fn a_missing_required_attribute_is_a_block_level_violation_naming_it() {
+        let violations = plant().check_entity(&json!({"height_cm": 40})).unwrap();
+        assert_eq!(violations.len(), 1);
+        assert_eq!(violations[0].attribute, None);
+        assert!(violations[0].message.contains("name"));
+    }
+
+    #[test]
+    fn a_wrong_typed_attribute_is_named_by_its_violation() {
+        let violations = plant()
+            .check_entity(&json!({"name": "fern", "height_cm": "tall"}))
+            .unwrap();
+        assert_eq!(violations.len(), 1);
+        assert_eq!(violations[0].attribute.as_deref(), Some("height_cm"));
+        assert!(violations[0].message.contains("number"));
+    }
+
+    #[test]
+    fn a_nested_violation_names_the_top_level_attribute() {
+        let violations = plant()
+            .check_entity(&json!({"name": "fern", "soil": {"ph": "acid"}}))
+            .unwrap();
+        assert_eq!(violations.len(), 1);
+        assert_eq!(violations[0].attribute.as_deref(), Some("soil"));
+    }
+
+    #[test]
+    fn every_violation_is_returned() {
+        let violations = plant()
+            .check_entity(&json!({"name": 7, "height_cm": "tall"}))
+            .unwrap();
+        let mut attributes: Vec<Option<&str>> =
+            violations.iter().map(|v| v.attribute.as_deref()).collect();
+        attributes.sort_unstable();
+        assert_eq!(attributes, [Some("height_cm"), Some("name")]);
+    }
+
+    #[test]
+    fn a_block_that_is_not_an_object_is_a_block_level_violation() {
+        let violations = plant().check_entity(&json!("fern")).unwrap();
+        assert_eq!(violations.len(), 1);
+        assert_eq!(violations[0].attribute, None);
+    }
+
+    #[test]
+    fn an_unusable_schema_is_its_own_error_and_problem_type() {
+        let broken: EntityType = serde_json::from_value(json!({
+            "name": "plant",
+            "schema": {"properties": {"height_cm": {"type": "no-such-type"}}},
+        }))
+        .unwrap();
+        let error = broken.check_entity(&json!({"name": "fern"})).unwrap_err();
+        assert!(matches!(
+            &error,
+            OntologyError::EntityTypeSchemaUnusable { entity_type, detail }
+                if entity_type == "plant" && !detail.is_empty()
+        ));
+
+        let problem = error.to_problem();
+        assert_eq!(
+            problem.problem_type,
+            "https://modeled-information-format.github.io/mif-rs/references/errors/entity-type-schema-unusable/v1"
+        );
+        assert_eq!(problem.status, 422);
+        assert_eq!(problem.exit_code, Some(2));
+        assert!(problem.suggested_fix.is_some());
+    }
 
     fn parse(yaml: &str) -> EntityType {
         serde_norway::from_str(yaml).unwrap()

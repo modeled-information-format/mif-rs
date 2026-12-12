@@ -32,6 +32,8 @@ that exact problem type, one page per `{slug}/{version}` pair below.
 - [ontology-not-found/v1](/mif-rs/references/errors/ontology-not-found/v1/)
 - [ontology-extends-cycle/v1](/mif-rs/references/errors/ontology-extends-cycle/v1/)
 - [calibration-invalid/v1](/mif-rs/references/errors/calibration-invalid/v1/)
+- [unknown-entity-type/v1](/mif-rs/references/errors/unknown-entity-type/v1/)
+- [entity-type-schema-unusable/v1](/mif-rs/references/errors/entity-type-schema-unusable/v1/)
 
 ## Frontmatter projection (`mif-frontmatter`)
 

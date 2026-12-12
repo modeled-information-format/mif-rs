@@ -1707,6 +1707,7 @@ dependencies = [
 name = "mif-ontology"
 version = "0.13.0"
 dependencies = [
+ "jsonschema",
  "mif-core",
  "mif-problem",
  "mif-schema",
