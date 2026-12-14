@@ -32,7 +32,7 @@ jobs:
       - name: Install cargo-llvm-cov
         # v2.67.25
         uses: >-
-          taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347
+          taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457
         with:
           # 0.8.6+ is required from Rust 1.100: cargo's new build-dir layout
           # hides most test binaries from older releases, which then report
