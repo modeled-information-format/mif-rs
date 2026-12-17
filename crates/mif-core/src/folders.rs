@@ -52,6 +52,14 @@ pub enum FoldersError {
         /// The store used now.
         store: String,
     },
+    /// Nothing is stored for the project in the current directory yet.
+    #[error("nothing is stored for the project '{project}' yet: there is no '{store}'")]
+    NothingStored {
+        /// The current directory.
+        project: String,
+        /// Its store.
+        store: String,
+    },
 }
 
 impl ToProblem for FoldersError {
@@ -77,6 +85,12 @@ impl ToProblem for FoldersError {
                 400,
                 2,
             ),
+            Self::NothingStored { .. } => (
+                "nothing-stored",
+                "Nothing is stored for this project yet",
+                400,
+                2,
+            ),
         };
         let problem = ProblemMeta {
             slug,
@@ -86,16 +100,18 @@ impl ToProblem for FoldersError {
             exit_code,
         }
         .into_details(env!("CARGO_PKG_NAME"), self.to_string());
-        let Self::EarlierStore { earlier, .. } = self else {
-            return problem;
-        };
-        problem.with_suggested_fix(SuggestedFix::new(
-            format!(
+        let fix = match self {
+            Self::EarlierStore { earlier, .. } => format!(
                 "Ingest the documents again, or name the earlier store: `--db-path {earlier}` for \
                  mif-cli, `db_path` for mif-mcp."
             ),
-            Applicability::MaybeIncorrect,
-        ))
+            Self::NothingStored { .. } => "Ingest the documents, or work from the folder they \
+                 were ingested from: each has its own store. `--db-path` for mif-cli, or `db_path` \
+                 for mif-mcp, names another."
+                .to_owned(),
+            _ => return problem,
+        };
+        problem.with_suggested_fix(SuggestedFix::new(fix, Applicability::MaybeIncorrect))
     }
 }
 
@@ -249,17 +265,28 @@ impl Folders {
     /// # Errors
     ///
     /// Returns [`FoldersError::EarlierStore`] if only an earlier release
-    /// stored anything (see [`unused_earlier_store`]), and the errors of
+    /// stored anything (see [`unused_earlier_store`]),
+    /// [`FoldersError::NothingStored`] if nothing did, and the errors of
     /// [`Self::store_here`].
     pub fn filled_store_here(&self) -> Result<PathBuf, FoldersError> {
         let store = self.store_here()?;
-        match unused_earlier_store(&[]) {
-            Some(earlier) if !store.exists() => Err(FoldersError::EarlierStore {
-                earlier: earlier.display().to_string(),
-                store: store.display().to_string(),
-            }),
-            _ => Ok(store),
+        if store.exists() {
+            return Ok(store);
         }
+        let store = store.display().to_string();
+        Err(match unused_earlier_store(&[]) {
+            Some(earlier) => FoldersError::EarlierStore {
+                earlier: earlier.display().to_string(),
+                store,
+            },
+            None => FoldersError::NothingStored {
+                project: std::env::current_dir()
+                    .map_err(FoldersError::CurrentDir)?
+                    .display()
+                    .to_string(),
+                store,
+            },
+        })
     }
 
     /// [`Self::filled_store_here`], followed by the stores `extra` names.
