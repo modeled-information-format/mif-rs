@@ -44,6 +44,7 @@ files against that release's immutable mirror at
 
 | mif-rs | MIF specification | Notes |
 |---|---|---|
+| 0.16.0 | 1.5.0 | Vector stores and models are kept in the XDG folders; without `--db-path` the store is no longer `.mif/vectors.db` |
 | 0.15.0 | 1.5.0 | An ontology reference's `version` may be the literal `latest`, the version of the definition loaded for that id; `mif-core` adds `OntologyReference::resolved_version` and `agrees_with` |
 | 0.14.0 | 1.4.2 | No schema change; `mif-ontology` returns the entity types and relationships an `extends` chain defines and checks an entity block against its type, and its loaders refuse a duplicate entity type name and a duplicate ontology id (breaking: four new `OntologyError` variants, and `load_corpus_from_dir` is stricter) |
 | 0.13.0 | 1.4.2 | No schema change; `search` ranks in hybrid mode by default (semantic plus exact terms), a match carries the passage that matched, and `get-passage` fetches one section (re-ingest to get passage text, types, and sections; `--mode semantic` gives the 0.12.0 ranking) |

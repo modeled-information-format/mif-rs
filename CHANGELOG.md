@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-16
+
 What the tools keep for a user is now in the XDG folders, on every platform. See "Folders" in the README.
 
 ### Added
