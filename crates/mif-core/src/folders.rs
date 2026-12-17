@@ -298,7 +298,10 @@ fn read(folder: &Path, home: Option<&Path>) -> Result<FolderSettings, FoldersErr
     let settings: FolderSettings = toml::from_str(&text).map_err(|e| refuse(e.to_string()))?;
     let absolute = |path: PathBuf| match (path.strip_prefix("~"), home) {
         (Ok(rest), Some(home)) => Ok(home.join(rest)),
-        (Ok(_), None) => Err(FoldersError::NoHome { variable: "HOME" }),
+        (Ok(_), None) => Err(refuse(format!(
+            "'{}' needs a home folder, and none is known",
+            path.display()
+        ))),
         (Err(_), _) => Ok(folder.join(path)),
     };
     Ok(FolderSettings {
@@ -352,7 +355,7 @@ mod tests {
         let folders = Folders::of(&none, Some(home.path()), arguments.clone()).unwrap();
         assert_eq!(folders.data, home.path().join("mine"));
         let error = read(&folder, None).unwrap_err();
-        assert!(matches!(error, FoldersError::NoHome { .. }));
+        assert!(matches!(error, FoldersError::Config { .. }));
 
         write("datadir = 'mistyped'");
         let error = Folders::of(&none, Some(home.path()), arguments).unwrap_err();

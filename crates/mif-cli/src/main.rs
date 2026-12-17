@@ -702,7 +702,9 @@ fn resolve_ingest_path(db_path: Option<&Path>) -> Result<(PathBuf, Option<String
 }
 
 /// The vector stores to query: the one [`resolve_db_path`] gives, followed by
-/// every `--extra-db-path` in the order given.
+/// every `--extra-db-path` in the order given. The default one is left
+/// out when the store of an earlier release is named instead of it (see
+/// [`mif_core::Folders::filled_stores_here`]).
 fn resolve_db_paths(db_path: Option<&Path>, extra: &[PathBuf]) -> Result<Vec<PathBuf>, CliError> {
     let Some(path) = db_path else {
         return Ok(mif_core::Folders::load()?.filled_stores_here(extra)?);

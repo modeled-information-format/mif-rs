@@ -850,7 +850,9 @@ fn resolve_ingest_path(db_path: Option<&Path>) -> Result<(PathBuf, Option<String
 }
 
 /// The vector stores to query: the one [`resolve_db_path`] gives, followed by
-/// every `extra_db_paths` in the order given.
+/// every `extra_db_paths` in the order given. The default one is left
+/// out when the store of an earlier release is named instead of it (see
+/// [`mif_core::Folders::filled_stores_here`]).
 fn resolve_db_paths(db_path: Option<&Path>, extra: &[PathBuf]) -> Result<Vec<PathBuf>, McpError> {
     let Some(path) = db_path else {
         return Ok(mif_core::Folders::load()?.filled_stores_here(extra)?);
@@ -1095,7 +1097,8 @@ fn corpus_stats_inner(
 
     let roots = resolve_db_paths(db_path, extra_db_paths)?;
     let multi = mif_store::multi_root_stats(&roots)?;
-    // `roots` is `[primary, ...extra_db_paths]` by construction, so
+    // `roots` is `[primary, ...extra_db_paths]`, or `extra_db_paths` alone
+    // when the store of an earlier release is among them, so
     // `multi.per_root`'s first entry is always the primary root's own
     // stats — reuse it directly instead of re-querying the database a
     // second time, which would both waste a query and open a race where
