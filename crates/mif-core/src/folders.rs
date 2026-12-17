@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use mif_problem::{ProblemDetails, ProblemMeta, ToProblem};
+use mif_problem::{Applicability, ProblemDetails, ProblemMeta, SuggestedFix, ToProblem};
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -34,6 +34,17 @@ pub enum FoldersError {
     /// The current directory, whose store was asked for, is not available.
     #[error("the current directory is not available: {0}")]
     CurrentDir(#[source] std::io::Error),
+    /// Nothing is stored for the project yet, except by an earlier release.
+    #[error(
+        "nothing is stored in '{store}' yet, and '{earlier}', where releases before 0.16.0 stored \
+         the documents, is used only when it is named"
+    )]
+    EarlierStore {
+        /// The store of the earlier release.
+        earlier: String,
+        /// The store used now.
+        store: String,
+    },
 }
 
 impl ToProblem for FoldersError {
@@ -47,15 +58,31 @@ impl ToProblem for FoldersError {
                 500,
                 1,
             ),
+            Self::EarlierStore { .. } => (
+                "earlier-store-unused",
+                "The documents are in the store of an earlier release",
+                400,
+                2,
+            ),
         };
-        ProblemMeta {
+        let problem = ProblemMeta {
             slug,
             version: "v1",
             title,
             status,
             exit_code,
         }
-        .into_details(env!("CARGO_PKG_NAME"), self.to_string())
+        .into_details(env!("CARGO_PKG_NAME"), self.to_string());
+        let Self::EarlierStore { earlier, .. } = self else {
+            return problem;
+        };
+        problem.with_suggested_fix(SuggestedFix::new(
+            format!(
+                "Ingest the documents again, or name the earlier store: `--db-path {earlier}` for \
+                 mif-cli, `db_path` for mif-mcp."
+            ),
+            Applicability::MaybeIncorrect,
+        ))
     }
 }
 
@@ -135,8 +162,10 @@ impl Folders {
                 .ok_or(FoldersError::NoHome { variable: name })
         };
         // With no home folder there is no file, and the arguments may do.
-        let config = base("XDG_CONFIG_HOME", ".config")
-            .map_or_else(|_| Ok(FolderSettings::default()), |folder| read(&folder))?;
+        let config = base("XDG_CONFIG_HOME", ".config").map_or_else(
+            |_| Ok(FolderSettings::default()),
+            |folder| read(&folder, home),
+        )?;
         let data = arguments.data_dir.or(config.data_dir);
         let cache = arguments.cache_dir.or(config.cache_dir);
         Ok(Self {
@@ -161,6 +190,8 @@ impl Folders {
             .canonicalize()
             .unwrap_or_else(|_| project.to_path_buf());
         let name = project.file_name().unwrap_or_default().to_string_lossy();
+        // Short enough for a file system that allows 255 bytes.
+        let name: String = name.chars().take(50).collect();
         let path = project.as_os_str().as_encoded_bytes();
         let digest = Uuid::new_v5(&Uuid::NAMESPACE_URL, path)
             .simple()
@@ -177,6 +208,24 @@ impl Folders {
     pub fn store_here(&self) -> Result<PathBuf, FoldersError> {
         let here = std::env::current_dir().map_err(FoldersError::CurrentDir)?;
         Ok(self.store(&here))
+    }
+
+    /// [`Self::store_here`] for a command that needs what is stored already.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FoldersError::EarlierStore`] if only an earlier release
+    /// stored anything (see [`earlier_store`]), and the errors of
+    /// [`Self::store_here`].
+    pub fn filled_store_here(&self) -> Result<PathBuf, FoldersError> {
+        let store = self.store_here()?;
+        match earlier_store(&store) {
+            Some(earlier) => Err(FoldersError::EarlierStore {
+                earlier: earlier.display().to_string(),
+                store: store.display().to_string(),
+            }),
+            None => Ok(store),
+        }
     }
 }
 
@@ -209,8 +258,9 @@ pub fn create_folder(folder: &Path, private: bool) -> std::io::Result<()> {
 }
 
 /// The settings in the configuration file in `folder`, if there is one. A
-/// relative path in it is relative to `folder`.
-fn read(folder: &Path) -> Result<FolderSettings, FoldersError> {
+/// relative path in it is relative to `folder`, and one that starts with `~`
+/// to `home`.
+fn read(folder: &Path, home: Option<&Path>) -> Result<FolderSettings, FoldersError> {
     let file = folder.join("config.toml");
     let refuse = |reason: String| FoldersError::Config {
         path: file.display().to_string(),
@@ -222,9 +272,13 @@ fn read(folder: &Path) -> Result<FolderSettings, FoldersError> {
         Err(e) => return Err(refuse(e.to_string())),
     };
     let settings: FolderSettings = toml::from_str(&text).map_err(|e| refuse(e.to_string()))?;
+    let absolute = |path: PathBuf| match (path.strip_prefix("~"), home) {
+        (Ok(rest), Some(home)) => home.join(rest),
+        _ => folder.join(path),
+    };
     Ok(FolderSettings {
-        data_dir: settings.data_dir.map(|path| folder.join(path)),
-        cache_dir: settings.cache_dir.map(|path| folder.join(path)),
+        data_dir: settings.data_dir.map(absolute),
+        cache_dir: settings.cache_dir.map(absolute),
     })
 }
 
@@ -269,6 +323,10 @@ mod tests {
         assert_eq!(folders.data, folder.join("mine"));
         assert_eq!(folders.cache, Path::new("given"));
 
+        write("data_dir = '~/mine'");
+        let folders = Folders::of(&none, Some(home.path()), arguments.clone()).unwrap();
+        assert_eq!(folders.data, home.path().join("mine"));
+
         write("datadir = 'mistyped'");
         let error = Folders::of(&none, Some(home.path()), arguments).unwrap_err();
         assert!(matches!(error, FoldersError::Config { .. }));
@@ -299,5 +357,9 @@ mod tests {
         assert_ne!(one, other);
         assert_eq!(one, folders.store(Path::new("/a/notes")));
         assert!(one.to_string_lossy().contains("notes-"));
+
+        let long = folders.store(&Path::new("/a").join("\u{1f4d3}".repeat(60)));
+        let folder = long.parent().unwrap().file_name().unwrap();
+        assert!(folder.len() <= 255, "{}", folder.len());
     }
 }

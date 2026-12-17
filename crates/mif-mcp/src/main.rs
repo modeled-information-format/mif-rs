@@ -14,7 +14,6 @@
 //! `application/problem+json` envelope via [`mif_problem`] rather than plain
 //! text — see [`McpError::to_problem`].
 
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use mif_problem::{ProblemMeta, ToProblem};
@@ -85,6 +84,10 @@ struct IngestReport {
     id: String,
     /// The vector store database path used.
     db: String,
+    /// Says that an earlier release stored the project's documents in another
+    /// store, until the one used now is there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    note: Option<String>,
 }
 
 /// Parameters for the `search_documents` tool.
@@ -747,7 +750,7 @@ fn ingest_mif_document_inner(
         .collect();
 
     let private = db_path.is_none();
-    let db_path = resolve_db_path(db_path)?;
+    let (db_path, note) = resolve_ingest_path(db_path)?;
     if let Some(parent) = db_path.parent()
         && !parent.as_os_str().is_empty()
     {
@@ -789,6 +792,7 @@ fn ingest_mif_document_inner(
         stored: true,
         id,
         db: db_path.display().to_string(),
+        note,
     })
 }
 
@@ -818,24 +822,31 @@ fn remove_document_inner(id: &str, db_path: Option<&Path>) -> Result<RemoveRepor
     })
 }
 
-/// The vector store to use: `db_path`, or else the one kept for the project in
-/// the current directory ([`mif_core::Folders::store`]).
+/// The vector store to read or remove from: `db_path`, or else the one kept
+/// for the project in the current directory ([`mif_core::Folders::store`]).
 fn resolve_db_path(db_path: Option<&Path>) -> Result<PathBuf, McpError> {
+    match db_path {
+        Some(path) => Ok(path.to_path_buf()),
+        None => Ok(mif_core::Folders::load()?.filled_store_here()?),
+    }
+}
+
+/// The vector store to ingest into, which is created if it is not there, and
+/// what to tell the client if an earlier release stored documents elsewhere.
+fn resolve_ingest_path(db_path: Option<&Path>) -> Result<(PathBuf, Option<String>), McpError> {
     if let Some(path) = db_path {
-        return Ok(path.to_path_buf());
+        return Ok((path.to_path_buf(), None));
     }
     let store = mif_core::Folders::load()?.store_here()?;
-    if let Some(earlier) = mif_core::earlier_store(&store) {
-        // Standard output carries the protocol, and nobody may read this.
-        let _ = writeln!(
-            std::io::stderr(),
-            "note: {} is no longer used unless it is named with db_path; documents are now \
-             stored in {}, so ingest them again",
+    let note = mif_core::earlier_store(&store).map(|earlier| {
+        format!(
+            "{} is no longer used unless it is named with db_path; documents are now stored in \
+             {}, so ingest all of them again",
             earlier.display(),
             store.display()
-        );
-    }
-    Ok(store)
+        )
+    });
+    Ok((store, note))
 }
 
 /// The vector stores to query: the one [`resolve_db_path`] gives, followed by

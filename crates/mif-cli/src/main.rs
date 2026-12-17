@@ -674,9 +674,17 @@ fn run(command: &Command, json: bool) -> Result<String, CliError> {
     }
 }
 
-/// The vector store to use: `--db-path`, or else the one kept for the project in
-/// the current directory ([`mif_core::Folders::store`]).
+/// The vector store to read or remove from: `--db-path`, or else the one kept
+/// for the project in the current directory ([`mif_core::Folders::store`]).
 fn resolve_db_path(db_path: Option<&Path>) -> Result<PathBuf, CliError> {
+    match db_path {
+        Some(path) => Ok(path.to_path_buf()),
+        None => Ok(mif_core::Folders::load()?.filled_store_here()?),
+    }
+}
+
+/// The vector store to ingest into, which is created if it is not there.
+fn resolve_ingest_path(db_path: Option<&Path>) -> Result<PathBuf, CliError> {
     if let Some(path) = db_path {
         return Ok(path.to_path_buf());
     }
@@ -684,7 +692,7 @@ fn resolve_db_path(db_path: Option<&Path>) -> Result<PathBuf, CliError> {
     if let Some(earlier) = mif_core::earlier_store(&store) {
         eprintln!(
             "note: {} is no longer used unless it is named with --db-path; documents are now \
-             stored in {}, so ingest them again",
+             stored in {}, so ingest all of them again",
             earlier.display(),
             store.display()
         );
@@ -946,7 +954,7 @@ struct IngestContext {
 impl IngestContext {
     fn new(db_path: Option<&Path>) -> Result<Self, CliError> {
         Ok(Self {
-            db_path: resolve_db_path(db_path)?,
+            db_path: resolve_ingest_path(db_path)?,
             private: db_path.is_none(),
             embedder: None,
             store: None,

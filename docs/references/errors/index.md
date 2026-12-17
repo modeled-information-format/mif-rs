@@ -56,6 +56,7 @@ that exact problem type, one page per `{slug}/{version}` pair below.
 - [no-home-folder/v1](/mif-rs/references/errors/no-home-folder/v1/)
 - [user-config-invalid/v1](/mif-rs/references/errors/user-config-invalid/v1/)
 - [current-dir-unavailable/v1](/mif-rs/references/errors/current-dir-unavailable/v1/)
+- [earlier-store-unused/v1](/mif-rs/references/errors/earlier-store-unused/v1/)
 
 ## Embedding (`mif-embed`)
 

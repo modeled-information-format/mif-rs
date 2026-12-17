@@ -22,7 +22,7 @@ fn model_unavailable(output: &Output) -> bool {
     !output.status.success()
         && [
             "failed to fetch",
-            "no user cache directory",
+            "no home folder is known",
             "Hugging Face Hub client",
         ]
         .iter()

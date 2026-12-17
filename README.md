@@ -81,7 +81,8 @@ the command line overrides both.
 
 Unless set, `$XDG_CONFIG_HOME` is `~/.config`, `$XDG_DATA_HOME` is
 `~/.local/share`, and `$XDG_CACHE_HOME` is `~/.cache`. A relative path in
-`config.toml` is relative to its folder. The project is the current directory.
+`config.toml` is relative to its folder, and `~` is the home folder. Any other
+setting in the file is an error, so a misspelled one is not missed. The project is the current directory.
 Files that belong to a project, such as a research harness's `reports/`, are
 not affected.
 

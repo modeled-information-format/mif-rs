@@ -3,7 +3,7 @@
 //!
 //! [`Embedder`] loads `sentence-transformers/all-MiniLM-L6-v2` (384-dimensional,
 //! mean-pooled, L2-normalized sentence embeddings) from the Hugging Face Hub on
-//! first use, caching the model files under the platform cache directory so
+//! first use, caching the model files in [`mif_core::Folders::models`] so
 //! later runs are offline. Inference runs on CPU only.
 //!
 //! [`passages`] splits a MIF document into the passages worth embedding, and
@@ -257,8 +257,8 @@ impl ToProblem for EmbedError {
 /// normalized sentence embeddings from it.
 ///
 /// Construction fetches the model's `config.json`, `tokenizer.json`, and
-/// `model.safetensors` from the Hugging Face Hub on first use (cached under
-/// the platform cache directory afterward), and loads them into a CPU-only
+/// `model.safetensors` from the Hugging Face Hub on first use (cached in
+/// [`mif_core::Folders::models`] afterward), and loads them into a CPU-only
 /// `candle` BERT model. Reuse one `Embedder` across calls to [`Self::embed`]
 /// rather than reloading the model per call.
 pub struct Embedder {

@@ -267,7 +267,11 @@ fn the_default_store_is_in_the_data_folder() {
     let stderr = run(&["corpus-stats"]);
     let stores = dir.path().join("data").join("mif").join("stores");
     assert!(stderr.contains(stores.to_str().unwrap()), "{stderr}");
-    assert!(stderr.contains("is no longer used"), "{stderr}");
+    // One document, as it was before there was anything to point out.
+    let problem: serde_json::Value = serde_json::from_str(&stderr).unwrap();
+    let uri = problem["type"].as_str().unwrap();
+    assert!(uri.ends_with("/earlier-store-unused/v1"), "{stderr}");
+    assert!(!stores.exists());
 
     let given = dir.path().join("given");
     let stderr = run(&["corpus-stats", "--data-dir", given.to_str().unwrap()]);

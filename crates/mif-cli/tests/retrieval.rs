@@ -76,7 +76,7 @@ fn a_document_is_found_by_text_past_the_model_window() {
     // fetched or cached on this machine.
     let model_unavailable = [
         "failed to fetch",
-        "no user cache directory",
+        "no home folder is known",
         "Hugging Face Hub client",
     ]
     .iter()

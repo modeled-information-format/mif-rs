@@ -74,12 +74,14 @@ harness's `reports/`, stay in the project.
 ### Positive
 
 - Every tool follows one rule, and nothing is written into a project.
-- A new default store is in a folder that only its user can read.
+- A new default store is in a folder that only its user can read. On Windows
+  that rests on the permissions of the folder it is created in.
 
 ### Negative
 
 - Documents have to be ingested again, or the old store named. Until the new
-  store exists, a note on standard error names both.
+  store exists, ingesting says so, and a command that reads the store stops
+  with a problem that names both.
 - On macOS and Windows the model is downloaded once more.
 - Moving a project's folder gives it a new, empty store.
 
