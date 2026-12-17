@@ -32,6 +32,10 @@ struct Cli {
     /// otherwise.
     #[arg(long, global = true, value_parser = ["pretty", "json"])]
     format: Option<String>,
+    /// The folder for downloaded models. Defaults to the `cache_dir` in
+    /// `$XDG_CONFIG_HOME/mif/config.toml`, or else `$XDG_CACHE_HOME/mif`.
+    #[arg(long, global = true, value_name = "DIR")]
+    cache_dir: Option<PathBuf>,
     #[command(subcommand)]
     command: Command,
 }
@@ -812,6 +816,10 @@ fn main() -> ExitCode {
 
 fn run_main() -> ExitCode {
     let cli = Cli::parse();
+    mif_core::set_folder_arguments(mif_core::FolderSettings {
+        data_dir: None,
+        cache_dir: cli.cache_dir.clone(),
+    });
     let format = OutputFormat::select(cli.format.as_deref(), std::io::stderr().is_terminal());
     match run(&cli.command) {
         Ok(outcome) => {

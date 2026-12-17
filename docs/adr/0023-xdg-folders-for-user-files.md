@@ -1,0 +1,118 @@
+---
+# Diátaxis: Explanation
+title: "XDG Folders for a User's Files"
+description: "Keep a user's vector stores and downloaded models in the XDG base folders on every platform, overridden by a configuration file and then by the command line, in place of a store inside each project and the platform's cache folder."
+type: adr
+conceptType: semantic
+x-ontology:
+  id: mif-docs
+  version: "1.0.0"
+  entity_type: decision-record
+category: architecture
+tags:
+  - adr
+  - configuration
+  - vector-store
+  - architecture
+status: accepted
+created: 2026-12-16
+updated: 2026-12-16
+author: zircote
+project: mif-rs
+audience:
+  - developers
+  - architects
+related:
+  - 0015-local-embeddings-sqlite-vector-store.md
+  - 0004-libraries-never-depend-on-binaries.md
+---
+
+# ADR-0023: XDG Folders for a User's Files
+
+## Status
+
+Accepted. Amends [ADR-0015](https://modeled-information-format.github.io/mif-rs/adr/0015-local-embeddings-sqlite-vector-store/) on
+where the store and the model are kept.
+
+## Context
+
+### Background and Problem Statement
+
+The tools chose folders in two ways. `mif-cli` and `mif-mcp` kept a store in
+the project, at `.mif/vectors.db`, where it had to be left out of version
+control. `mif-embed` kept the model in the platform's cache folder, which is a
+different place on each platform and could not be set on macOS.
+
+## Decision Drivers
+
+- One rule for every MIF tool, which a user can learn once and change.
+- A derived file does not belong among a project's sources.
+
+## Considered Options
+
+### Option 1: Always the XDG folders (chosen)
+
+One place, whatever a project holds. A store of an earlier release is no
+longer found without `--db-path`.
+
+### Option 2: Keep an existing `.mif/vectors.db`, and use XDG otherwise
+
+Nothing to ingest again, but two places stay in use, and which one applies
+depends on what is in the folder.
+
+## Decision
+
+`mif_core::Folders` is the only place that chooses a folder. Defaults follow
+the XDG Base Directory Specification on every platform, macOS and Windows
+included. `$XDG_CONFIG_HOME/mif/config.toml` overrides them, and the command
+line overrides both. A project's default store is named after its folder and a
+digest of its path. Files that belong to a project, such as a research
+harness's `reports/`, stay in the project.
+
+## Consequences
+
+### Positive
+
+- Every tool follows one rule, and nothing is written into a project.
+- A new default store is in a folder that only its user can read.
+
+### Negative
+
+- Documents have to be ingested again, or the old store named. Until the new
+  store exists, a note on standard error names both.
+- On macOS and Windows the model is downloaded once more.
+- Moving a project's folder gives it a new, empty store.
+
+### Neutral
+
+- Nothing changes for a call that passes `--db-path`.
+
+## Decision Outcome
+
+Met when the tests in `crates/mif-core/src/folders.rs` hold the order of
+precedence, and `the_default_store_is_in_the_data_folder` in
+`crates/mif-cli/tests/exit_codes.rs` holds it for the program.
+
+## Related Decisions
+
+- [ADR-0015: Local Embeddings and a SQLite Brute-Force Vector Store](https://modeled-information-format.github.io/mif-rs/adr/0015-local-embeddings-sqlite-vector-store/) — amended by this ADR.
+- [ADR-0004: Libraries Never Depend on Binaries](https://modeled-information-format.github.io/mif-rs/adr/0004-libraries-never-depend-on-binaries/) — why the rule is in `mif-core`.
+
+## Links
+
+- [XDG Base Directory Specification](https://specifications.freedesktop.org/basedir-spec/latest/)
+
+## Audit
+
+### 2026-12-16
+
+**Status:** Compliant
+
+**Findings:**
+
+| Finding | Files | Lines | Assessment |
+| --- | --- | --- | --- |
+| One module chooses the folders | crates/mif-core/src/folders.rs | `Folders` | compliant |
+| The programs set it from their arguments | crates/mif-cli/src/main.rs, crates/mif-mcp/src/main.rs, crates/mif-rh-cli/src/main.rs, crates/mif-rh-mcp/src/main.rs | `set_folder_arguments` | compliant |
+
+**Action Required:** None.

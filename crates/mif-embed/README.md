@@ -5,7 +5,7 @@ Local sentence-embedding inference for the [MIF (Modeled Information Format)](ht
 `Embedder` loads `sentence-transformers/all-MiniLM-L6-v2` (384-dimensional,
 mean-pooled, L2-normalized sentence embeddings, exposed as `EMBEDDING_DIM`)
 from the Hugging Face Hub on first use, caching the model files under the
-platform cache directory (`dirs::cache_dir()/mif/models`) so later runs are
+cache folder (`mif_core::Folders`: `$XDG_CACHE_HOME/mif/models`) so later runs are
 offline. Inference runs on CPU only.
 
 `Embedder::load()` fetches (or loads from cache) `config.json`,

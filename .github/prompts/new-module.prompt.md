@@ -15,7 +15,7 @@ Create a new Rust module for this project.
 ## Steps
 
 1. Pick the crate the module belongs to, respecting the workspace's dependency
-   chain: `mif-core` has no internal deps; `mif-schema` depends only on
+   chain: `mif-core` depends only on `mif-problem`; `mif-schema` depends only on
    `mif-core`; `mif-ontology` depends on both; `mif-cli`/`mif-mcp` depend on
    whichever libraries they call, directly.
 2. Create `crates/{crate_name}/src/{module_name}.rs` with:

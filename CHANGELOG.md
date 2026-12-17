@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+What the tools keep for a user is now in the XDG folders, on every platform. See "Folders" in the README.
+
+### Added
+
+- **`mif-core`**: `Folders` (`load`, `models`, `store`, `store_here`), `FolderSettings`, `set_folder_arguments`, `earlier_store`, `create_folder`, and `FoldersError` (problem types `no-home-folder/v1`, `user-config-invalid/v1`, `current-dir-unavailable/v1`). The defaults follow the XDG Base Directory Specification; `$XDG_CONFIG_HOME/mif/config.toml` (`data_dir`, `cache_dir`) overrides them, and the command line overrides both.
+- **`mif-cli`**, **`mif-mcp`**: `--data-dir` and `--cache-dir`. **`mif-rh-cli`**, **`mif-rh-mcp`**: `--cache-dir`. The two MCP servers also take `--help` and `--version`, and now refuse arguments they do not know.
+
+### Changed
+
+- **`mif-cli`**, **`mif-mcp`**: **Breaking** — without `--db-path` (`db_path`), the vector store is `$XDG_DATA_HOME/mif/stores/<folder>-<digest>/vectors.db`, one per current directory, and no longer `.mif/vectors.db`. Ingest the documents again, or name the old store with `--db-path .mif/vectors.db`. Until then a note on standard error names both.
+- **`mif-embed`**: the model is cached in `$XDG_CACHE_HOME/mif/models` on macOS and Windows too, where it was in the platform's cache folder, so it is downloaded once more there. Nothing changes on Linux.
+- **`mif-embed`**: **Breaking** — `EmbedError::Folders` replaces `EmbedError::NoCacheDir`.
+- **Deps**: `mif-core` depends on `mif-problem`, `thiserror`, and `toml`; `mif-embed` no longer depends on `dirs`.
+
 ## [0.15.0] - 2026-12-12
 
 MIF specification pin moves to 1.5.0.

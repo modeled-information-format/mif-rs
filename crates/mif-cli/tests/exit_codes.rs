@@ -221,7 +221,7 @@ fn an_out_of_range_level_exits_with_the_mapped_error_code() {
 /// A full success run needs a downloaded embedding model, so this proves
 /// the narrower thing that matters: clap accepts the value and the run
 /// reaches vector-store resolution (an unrelated, expected failure in an
-/// empty temp dir with no `.mif/` directory yet) instead of failing at
+/// empty data folder) instead of failing at
 /// argument parsing.
 #[test]
 fn search_accepts_a_query_starting_with_a_hyphen() {
@@ -229,6 +229,7 @@ fn search_accepts_a_query_starting_with_a_hyphen() {
 
     let output = Command::new(env!("CARGO_BIN_EXE_mif-cli"))
         .current_dir(dir.path())
+        .env("XDG_DATA_HOME", dir.path())
         .args(["search", "-foo bar"])
         .output()
         .unwrap();
@@ -242,4 +243,40 @@ fn search_accepts_a_query_starting_with_a_hyphen() {
         stderr.contains("missing-parent-dir"),
         "expected the query to reach vector-store resolution, got: {stderr}"
     );
+}
+
+/// The default store is in the XDG data folder, the command line comes before
+/// it, and a store of an earlier release is pointed out but not used.
+#[test]
+fn the_default_store_is_in_the_data_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("project");
+    std::fs::create_dir_all(project.join(".mif")).unwrap();
+    std::fs::write(project.join(".mif").join("vectors.db"), "").unwrap();
+    let run = |arguments: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_mif-cli"))
+            .current_dir(&project)
+            .env("XDG_DATA_HOME", dir.path().join("data"))
+            .env("XDG_CONFIG_HOME", dir.path().join("config"))
+            .args(arguments)
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&output.stderr).into_owned()
+    };
+
+    let stderr = run(&["corpus-stats"]);
+    let stores = dir.path().join("data").join("mif").join("stores");
+    assert!(stderr.contains(stores.to_str().unwrap()), "{stderr}");
+    assert!(stderr.contains("is no longer used"), "{stderr}");
+
+    let given = dir.path().join("given");
+    let stderr = run(&["corpus-stats", "--data-dir", given.to_str().unwrap()]);
+    assert!(stderr.contains(given.to_str().unwrap()), "{stderr}");
+    assert!(!stderr.contains(stores.to_str().unwrap()), "{stderr}");
+
+    std::fs::create_dir_all(dir.path().join("config").join("mif")).unwrap();
+    let file = dir.path().join("config").join("mif").join("config.toml");
+    std::fs::write(&file, "mistyped = 1").unwrap();
+    let stderr = run(&["corpus-stats"]);
+    assert!(stderr.contains("user-config-invalid"), "{stderr}");
 }

@@ -85,8 +85,8 @@ pub enum Command {
         /// JSON-LD projection) to ingest.
         file: PathBuf,
         /// Path to the SQLite vector store database. Defaults to
-        /// `.mif/vectors.db`, created (along with its parent directory) if
-        /// absent.
+        /// the store kept for the project in the current directory, under
+        /// `$XDG_DATA_HOME/mif/stores`, created if absent.
         #[arg(long)]
         db_path: Option<PathBuf>,
     },
@@ -95,7 +95,8 @@ pub enum Command {
         /// The query text to embed and rank stored documents against.
         query: String,
         /// Path to the SQLite vector store database. Defaults to
-        /// `.mif/vectors.db`.
+        /// the store kept for the project in the current directory, under
+        /// `$XDG_DATA_HOME/mif/stores`.
         #[arg(long)]
         db_path: Option<PathBuf>,
         /// Maximum number of ranked results to return.
@@ -107,7 +108,8 @@ pub enum Command {
         /// The id of an already-ingested document (as reported by `ingest`).
         id: String,
         /// Path to the SQLite vector store database. Defaults to
-        /// `.mif/vectors.db`.
+        /// the store kept for the project in the current directory, under
+        /// `$XDG_DATA_HOME/mif/stores`.
         #[arg(long)]
         db_path: Option<PathBuf>,
         /// Maximum number of ranked results to return (excluding `id`
@@ -118,7 +120,8 @@ pub enum Command {
     /// Summary statistics over the vector store.
     CorpusStats {
         /// Path to the SQLite vector store database. Defaults to
-        /// `.mif/vectors.db`.
+        /// the store kept for the project in the current directory, under
+        /// `$XDG_DATA_HOME/mif/stores`.
         #[arg(long)]
         db_path: Option<PathBuf>,
     },

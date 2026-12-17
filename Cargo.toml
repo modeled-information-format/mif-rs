@@ -37,7 +37,6 @@ candle-nn = "0.11.0"
 candle-transformers = "0.11.0"
 tokenizers = { version = "0.23.1", default-features = false, features = ["progressbar", "fancy-regex"] }
 hf-hub = { version = "0.5.0", default-features = false, features = ["ureq"] }
-dirs = "7.0.0"
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 # Already present transitively (tokenizers' "fancy-regex" feature); used
@@ -67,6 +66,9 @@ ureq = "3.3.0"
 # MIF repo's `scripts/migrate_0_1_to_1_0.py` namespace. `v5` only (pulls
 # `sha1_smol`, BSD-3-Clause); no `std`-only RNG features.
 uuid = { version = "1.27.0", default-features = false, features = ["v5"] }
+
+# The user configuration file (`mif_core::Folders`). MIT OR Apache-2.0.
+toml = { version = "1.0", default-features = false, features = ["parse", "serde", "std"] }
 
 # Glob matching for `mif-cli ingest --ignore` / `prune --ignore`. No default
 # features (the `log` feature only adds debug logging). Unlicense OR MIT.

@@ -68,14 +68,9 @@ pub struct EmbeddedPassage {
 /// Errors from loading the embedding model or running inference.
 #[derive(Debug, thiserror::Error)]
 pub enum EmbedError {
-    /// The platform has no resolvable user cache directory
-    /// (`dirs::cache_dir()` returned `None`), so the model has nowhere to be
-    /// cached.
-    #[error("no user cache directory available to cache '{model}'")]
-    NoCacheDir {
-        /// The Hugging Face Hub repository that could not be cached.
-        model: &'static str,
-    },
+    /// The folder for downloaded models could not be found.
+    #[error(transparent)]
+    Folders(#[from] mif_core::FoldersError),
     /// Failed to initialize the Hugging Face Hub API client.
     #[error("failed to initialize the Hugging Face Hub client: {0}")]
     HubClient(#[source] hf_hub::api::sync::ApiError),
@@ -120,10 +115,11 @@ pub enum EmbedError {
 impl EmbedError {
     const fn meta(&self) -> ProblemMeta {
         match self {
-            Self::NoCacheDir { .. } => ProblemMeta {
-                slug: "no-cache-dir",
+            // Carries its own `ProblemMeta`; `to_problem` delegates to it.
+            Self::Folders(_) => ProblemMeta {
+                slug: "delegated",
                 version: "v1",
-                title: "No user cache directory available",
+                title: "Delegated error",
                 status: 500,
                 exit_code: 1,
             },
@@ -189,6 +185,9 @@ impl EmbedError {
 
 impl ToProblem for EmbedError {
     fn to_problem(&self) -> ProblemDetails {
+        if let Self::Folders(inner) = self {
+            return inner.to_problem();
+        }
         let internal = || {
             (
                 SuggestedFix::new(
@@ -287,15 +286,12 @@ impl Embedder {
     ///
     /// # Errors
     ///
-    /// Returns [`EmbedError`] if the platform cache directory cannot be
-    /// resolved, the model files cannot be fetched from the Hugging Face Hub,
+    /// Returns [`EmbedError`] if the folder for models
+    /// ([`mif_core::Folders`]) cannot be found, the model files cannot be fetched from the Hugging Face Hub,
     /// or the fetched files cannot be parsed/loaded as a BERT model.
     pub fn load() -> Result<Self, EmbedError> {
-        let cache_dir = dirs::cache_dir()
-            .map(|dir| dir.join("mif").join("models"))
-            .ok_or(EmbedError::NoCacheDir { model: MODEL_REPO })?;
         let api = ApiBuilder::new()
-            .with_cache_dir(cache_dir)
+            .with_cache_dir(mif_core::Folders::load()?.models())
             .build()
             .map_err(EmbedError::HubClient)?;
         let repo = Api::model(&api, MODEL_REPO.to_string());
@@ -678,13 +674,13 @@ mod tests {
         assert_eq!(fetch.status, 503);
         assert_eq!(fetch.retry_after, Some(30));
 
-        let no_cache = EmbedError::NoCacheDir {
-            model: "sentence-transformers/all-MiniLM-L6-v2",
-        }
+        let no_cache = EmbedError::from(mif_core::FoldersError::NoHome {
+            variable: "XDG_CACHE_HOME",
+        })
         .to_problem();
         assert_eq!(
             no_cache.problem_type,
-            "https://modeled-information-format.github.io/mif-rs/references/errors/no-cache-dir/v1"
+            "https://modeled-information-format.github.io/mif-rs/references/errors/no-home-folder/v1"
         );
         assert_eq!(no_cache.retry_after, None);
         assert_ne!(fetch.problem_type, no_cache.problem_type);

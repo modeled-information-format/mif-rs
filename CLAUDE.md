@@ -95,7 +95,7 @@ cargo fmt --all -- --check && cargo clippy --workspace --all-targets --all-featu
 ### Add a New Public Type or Function
 
 1. Add it in the appropriate crate under `crates/<name>/src/`. Respect the
-   dependency chain — `mif-core` has no internal deps; `mif-schema` depends
+   dependency chain — `mif-core` depends only on `mif-problem`; `mif-schema` depends
    only on `mif-core`; `mif-ontology` depends on both; `mif-cli`/`mif-mcp`
    depend on whichever libraries they call, directly.
 2. Annotate with `#[must_use]` if it returns a value without side effects.
@@ -135,6 +135,7 @@ cargo fmt --all -- --check && cargo clippy --workspace --all-targets --all-featu
 | Path | Purpose |
 |---|---|
 | `crates/mif-core/src/{concept,entity,ontology}.rs` | `ConceptType`; `EntityReference`/`EntityId`/`EntityType`/`KnownEntityType`; `OntologyReference` |
+| `crates/mif-core/src/folders.rs` | `Folders`: where the tools keep a user's vector stores and models (XDG defaults, then `config.toml`, then the command line) |
 | `crates/mif-schema/src/lib.rs` | Vendored-schema validators (`validate_document`, `validate_citation`, `validate_ontology_definition`) |
 | `crates/mif-schema/src/schemas/` | Vendored copies of `mif.schema.json`, `citation.schema.json`, `ontology.schema.json`, `definitions/entity-reference.schema.json`, taken from one MIF release's `https://mif-spec.dev/schema/<version>/` mirror; `VENDOR.json` pins the version (`mif_schema::MIF_SPEC_VERSION`) and each file's sha256 |
 | `crates/mif-core/src/urn.rs` | Concept URNs: `concept_urn`/`concept_uuid` (deterministic UUIDv5 in the MIF namespace, matching the MIF repo's `scripts/migrate_0_1_to_1_0.py`) and `is_concept_urn` |

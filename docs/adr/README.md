@@ -97,3 +97,4 @@ a new, superseding ADR instead.
 - [ADR-0020](https://modeled-information-format.github.io/mif-rs/adr/0020-mif-rh-mcp-stdio-only-transport/) — mif-rh-mcp Speaks stdio-Only MCP Transport
 - [ADR-0021](https://modeled-information-format.github.io/mif-rs/adr/0021-passage-level-embedding-and-search/) — Passage-Level Embedding and Best-Passage Search
 - [ADR-0022](https://modeled-information-format.github.io/mif-rs/adr/0022-hybrid-search-and-stored-passage-text/) — Hybrid Search and Stored Passage Text
+- [ADR-0023](https://modeled-information-format.github.io/mif-rs/adr/0023-xdg-folders-for-user-files/) — XDG Folders for a User's Files
