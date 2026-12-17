@@ -225,7 +225,7 @@ jobs:
       # its not-yet-attempted dependency sits later in the list; retrying
       # the remaining set each pass makes forward progress regardless of
       # initial ordering — the longest chain is mif-problem -> mif-core
-      # -> mif-embed -> mif-rh -> mif-rh-cli/mif-rh-mcp, so 6
+      # -> mif-schema -> mif-ontology -> mif-rh -> mif-rh-cli/mif-rh-mcp, so 6
       # passes comfortably covers any ordering plus index-propagation lag.
       - name: Package published crates for byte comparison
         if: startsWith(github.ref, 'refs/tags/v')

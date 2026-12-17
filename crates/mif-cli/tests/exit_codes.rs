@@ -273,6 +273,15 @@ fn the_default_store_is_in_the_data_folder() {
     assert!(uri.ends_with("/earlier-store-unused/v1"), "{stderr}");
     assert!(!stores.exists());
 
+    // Named as an extra store, it is used.
+    let stderr = run(&["corpus-stats", "--extra-db-path", ".mif/vectors.db"]);
+    assert_eq!(stderr, "");
+
+    // A document that is not stored leaves one problem, and no note.
+    std::fs::write(project.join("bad.md"), "---\nid: x\n---\n").unwrap();
+    let stderr = run(&["--format", "json", "ingest", "bad.md"]);
+    serde_json::from_str::<serde_json::Value>(&stderr).unwrap();
+
     let given = dir.path().join("given");
     let stderr = run(&["corpus-stats", "--data-dir", given.to_str().unwrap()]);
     assert!(stderr.contains(given.to_str().unwrap()), "{stderr}");

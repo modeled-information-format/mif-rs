@@ -227,6 +227,30 @@ impl Folders {
             None => Ok(store),
         }
     }
+
+    /// [`Self::filled_store_here`], followed by the stores `extra` names.
+    ///
+    /// The store of an earlier release may be one of them. It then stands in
+    /// for the one used now, which is left out because it is not there.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::filled_store_here`].
+    pub fn filled_stores_here(&self, extra: &[PathBuf]) -> Result<Vec<PathBuf>, FoldersError> {
+        let mut stores = match self.filled_store_here() {
+            Ok(store) => vec![store],
+            Err(FoldersError::EarlierStore { earlier, .. }) if names(extra, &earlier) => Vec::new(),
+            Err(error) => return Err(error),
+        };
+        stores.extend_from_slice(extra);
+        Ok(stores)
+    }
+}
+
+/// Whether one of `paths` is the file `file`.
+fn names(paths: &[PathBuf], file: &str) -> bool {
+    let file = Path::new(file).canonicalize().ok();
+    file.is_some() && paths.iter().any(|path| path.canonicalize().ok() == file)
 }
 
 /// The store that releases before 0.16.0 used for the project in the current
@@ -273,12 +297,13 @@ fn read(folder: &Path, home: Option<&Path>) -> Result<FolderSettings, FoldersErr
     };
     let settings: FolderSettings = toml::from_str(&text).map_err(|e| refuse(e.to_string()))?;
     let absolute = |path: PathBuf| match (path.strip_prefix("~"), home) {
-        (Ok(rest), Some(home)) => home.join(rest),
-        _ => folder.join(path),
+        (Ok(rest), Some(home)) => Ok(home.join(rest)),
+        (Ok(_), None) => Err(FoldersError::NoHome { variable: "HOME" }),
+        (Err(_), _) => Ok(folder.join(path)),
     };
     Ok(FolderSettings {
-        data_dir: settings.data_dir.map(absolute),
-        cache_dir: settings.cache_dir.map(absolute),
+        data_dir: settings.data_dir.map(absolute).transpose()?,
+        cache_dir: settings.cache_dir.map(absolute).transpose()?,
     })
 }
 
@@ -326,6 +351,8 @@ mod tests {
         write("data_dir = '~/mine'");
         let folders = Folders::of(&none, Some(home.path()), arguments.clone()).unwrap();
         assert_eq!(folders.data, home.path().join("mine"));
+        let error = read(&folder, None).unwrap_err();
+        assert!(matches!(error, FoldersError::NoHome { .. }));
 
         write("datadir = 'mistyped'");
         let error = Folders::of(&none, Some(home.path()), arguments).unwrap_err();

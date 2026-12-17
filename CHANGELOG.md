@@ -11,7 +11,7 @@ What the tools keep for a user is now in the XDG folders, on every platform. See
 
 ### Added
 
-- **`mif-core`**: `Folders` (`load`, `models`, `store`, `store_here`, `filled_store_here`), `FolderSettings`, `set_folder_arguments`, `earlier_store`, `create_folder`, and `FoldersError` (problem types `no-home-folder/v1`, `user-config-invalid/v1`, `current-dir-unavailable/v1`, `earlier-store-unused/v1`). The defaults follow the XDG Base Directory Specification; `$XDG_CONFIG_HOME/mif/config.toml` (`data_dir`, `cache_dir`) overrides them, and the command line overrides both.
+- **`mif-core`**: `Folders` (`load`, `models`, `store`, `store_here`, `filled_store_here`, `filled_stores_here`), `FolderSettings`, `set_folder_arguments`, `earlier_store`, `create_folder`, and `FoldersError` (problem types `no-home-folder/v1`, `user-config-invalid/v1`, `current-dir-unavailable/v1`, `earlier-store-unused/v1`). The defaults follow the XDG Base Directory Specification; `$XDG_CONFIG_HOME/mif/config.toml` (`data_dir`, `cache_dir`) overrides them, and the command line overrides both.
 - **`mif-cli`**, **`mif-mcp`**: `--data-dir` and `--cache-dir`. **`mif-rh-cli`**, **`mif-rh-mcp`**: `--cache-dir`. The two MCP servers also take `--help` and `--version`, and now refuse arguments they do not know.
 
 ### Changed

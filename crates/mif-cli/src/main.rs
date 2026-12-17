@@ -683,28 +683,32 @@ fn resolve_db_path(db_path: Option<&Path>) -> Result<PathBuf, CliError> {
     }
 }
 
-/// The vector store to ingest into, which is created if it is not there.
-fn resolve_ingest_path(db_path: Option<&Path>) -> Result<PathBuf, CliError> {
+/// The vector store to ingest into, which is created if it is not there, and
+/// what to say if an earlier release stored documents elsewhere.
+fn resolve_ingest_path(db_path: Option<&Path>) -> Result<(PathBuf, Option<String>), CliError> {
     if let Some(path) = db_path {
-        return Ok(path.to_path_buf());
+        return Ok((path.to_path_buf(), None));
     }
     let store = mif_core::Folders::load()?.store_here()?;
-    if let Some(earlier) = mif_core::earlier_store(&store) {
-        eprintln!(
+    let note = mif_core::earlier_store(&store).map(|earlier| {
+        format!(
             "note: {} is no longer used unless it is named with --db-path; documents are now \
              stored in {}, so ingest all of them again",
             earlier.display(),
             store.display()
-        );
-    }
-    Ok(store)
+        )
+    });
+    Ok((store, note))
 }
 
 /// The vector stores to query: the one [`resolve_db_path`] gives, followed by
 /// every `--extra-db-path` in the order given.
 fn resolve_db_paths(db_path: Option<&Path>, extra: &[PathBuf]) -> Result<Vec<PathBuf>, CliError> {
-    let mut roots = vec![resolve_db_path(db_path)?];
-    roots.extend(extra.iter().cloned());
+    let Some(path) = db_path else {
+        return Ok(mif_core::Folders::load()?.filled_stores_here(extra)?);
+    };
+    let mut roots = vec![path.to_path_buf()];
+    roots.extend_from_slice(extra);
     Ok(roots)
 }
 
@@ -947,15 +951,20 @@ struct IngestContext {
     db_path: PathBuf,
     /// Whether the store is the default one, which is for the user alone.
     private: bool,
+    /// Printed once the store is open, so not for a run that stores nothing.
+    note: Option<String>,
     embedder: Option<mif_embed::Embedder>,
     store: Option<mif_store::VectorStore>,
 }
 
 impl IngestContext {
     fn new(db_path: Option<&Path>) -> Result<Self, CliError> {
+        let private = db_path.is_none();
+        let (db_path, note) = resolve_ingest_path(db_path)?;
         Ok(Self {
-            db_path: resolve_ingest_path(db_path)?,
-            private: db_path.is_none(),
+            db_path,
+            private,
+            note,
             embedder: None,
             store: None,
         })
@@ -981,7 +990,11 @@ impl IngestContext {
                     source,
                 })?;
             }
-            mif_store::VectorStore::open(&self.db_path)?
+            let store = mif_store::VectorStore::open(&self.db_path)?;
+            if let Some(note) = self.note.take() {
+                eprintln!("{note}");
+            }
+            store
         };
         Ok(self.store.insert(store))
     }

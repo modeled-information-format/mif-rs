@@ -852,8 +852,11 @@ fn resolve_ingest_path(db_path: Option<&Path>) -> Result<(PathBuf, Option<String
 /// The vector stores to query: the one [`resolve_db_path`] gives, followed by
 /// every `extra_db_paths` in the order given.
 fn resolve_db_paths(db_path: Option<&Path>, extra: &[PathBuf]) -> Result<Vec<PathBuf>, McpError> {
-    let mut roots = vec![resolve_db_path(db_path)?];
-    roots.extend(extra.iter().cloned());
+    let Some(path) = db_path else {
+        return Ok(mif_core::Folders::load()?.filled_stores_here(extra)?);
+    };
+    let mut roots = vec![path.to_path_buf()];
+    roots.extend_from_slice(extra);
     Ok(roots)
 }
 
