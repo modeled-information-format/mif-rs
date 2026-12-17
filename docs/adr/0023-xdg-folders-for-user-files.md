@@ -80,8 +80,10 @@ harness's `reports/`, stay in the project.
 ### Negative
 
 - Documents have to be ingested again, or the old store named. Until the new
-  store exists, ingesting says so, and a command that reads the store stops
-  with a problem that names both.
+  store exists, a command that reads the store stops with a problem that names
+  both. While the old one is there, ingesting and `corpus-stats` say that it is
+  not used.
+- A program started in the root of a file system has no default store.
 - On macOS and Windows the model is downloaded once more.
 - Moving a project's folder gives it a new, empty store.
 

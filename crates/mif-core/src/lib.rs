@@ -21,7 +21,8 @@ mod urn;
 pub use concept::ConceptType;
 pub use entity::{EntityData, EntityId, EntityReference, EntityType, KnownEntityType};
 pub use folders::{
-    FolderSettings, Folders, FoldersError, create_folder, earlier_store, set_folder_arguments,
+    FolderSettings, Folders, FoldersError, create_folder, set_folder_arguments,
+    unused_earlier_store,
 };
 pub use ontology::OntologyReference;
 pub use urn::{CONCEPT_URN_PREFIX, concept_urn, concept_uuid, is_concept_urn, mif_namespace};

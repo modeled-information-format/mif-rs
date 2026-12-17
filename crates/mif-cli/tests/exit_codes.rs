@@ -264,9 +264,17 @@ fn the_default_store_is_in_the_data_folder() {
         String::from_utf8_lossy(&output.stderr).into_owned()
     };
 
+    // What the problem says: its JSON escapes the backslashes of a path.
+    let detail = |stderr: &str| -> String {
+        let problem: serde_json::Value = serde_json::from_str(stderr).unwrap();
+        problem["detail"].as_str().unwrap().to_owned()
+    };
     let stderr = run(&["corpus-stats"]);
     let stores = dir.path().join("data").join("mif").join("stores");
-    assert!(stderr.contains(stores.to_str().unwrap()), "{stderr}");
+    assert!(
+        detail(&stderr).contains(stores.to_str().unwrap()),
+        "{stderr}"
+    );
     // One document, as it was before there was anything to point out.
     let problem: serde_json::Value = serde_json::from_str(&stderr).unwrap();
     let uri = problem["type"].as_str().unwrap();
@@ -284,8 +292,14 @@ fn the_default_store_is_in_the_data_folder() {
 
     let given = dir.path().join("given");
     let stderr = run(&["corpus-stats", "--data-dir", given.to_str().unwrap()]);
-    assert!(stderr.contains(given.to_str().unwrap()), "{stderr}");
-    assert!(!stderr.contains(stores.to_str().unwrap()), "{stderr}");
+    assert!(
+        detail(&stderr).contains(given.to_str().unwrap()),
+        "{stderr}"
+    );
+    assert!(
+        !detail(&stderr).contains(stores.to_str().unwrap()),
+        "{stderr}"
+    );
 
     std::fs::create_dir_all(dir.path().join("config").join("mif")).unwrap();
     let file = dir.path().join("config").join("mif").join("config.toml");

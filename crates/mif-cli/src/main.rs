@@ -656,7 +656,13 @@ fn run(command: &Command, json: bool) -> Result<String, CliError> {
         Command::CorpusStats {
             db_path,
             extra_db_path,
-        } => corpus_stats(db_path.as_deref(), extra_db_path),
+        } => {
+            let stats = corpus_stats(db_path.as_deref(), extra_db_path)?;
+            if let Some(note) = earlier_store_note(extra_db_path).filter(|_| db_path.is_none()) {
+                eprintln!("{note}");
+            }
+            Ok(stats)
+        },
         Command::Roundtrip { file, shape } => roundtrip(
             file,
             mif_frontmatter::FrontmatterShape::try_from(shape.as_str())?,
@@ -690,15 +696,18 @@ fn resolve_ingest_path(db_path: Option<&Path>) -> Result<(PathBuf, Option<String
         return Ok((path.to_path_buf(), None));
     }
     let store = mif_core::Folders::load()?.store_here()?;
-    let note = mif_core::earlier_store(&store).map(|earlier| {
-        format!(
-            "note: {} is no longer used unless it is named with --db-path; documents are now \
-             stored in {}, so ingest all of them again",
-            earlier.display(),
-            store.display()
-        )
-    });
+    let note = earlier_store_note(&[]);
     Ok((store, note))
+}
+
+/// What to say while the store of an earlier release is there and not `named`.
+fn earlier_store_note(named: &[PathBuf]) -> Option<String> {
+    let earlier = mif_core::unused_earlier_store(named)?;
+    Some(format!(
+        "note: the documents in {} are not used unless it is named with --db-path; ingest all of \
+         them again, then delete it",
+        earlier.display()
+    ))
 }
 
 /// The vector stores to query: the one [`resolve_db_path`] gives, followed by

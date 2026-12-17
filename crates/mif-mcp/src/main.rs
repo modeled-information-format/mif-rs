@@ -84,8 +84,7 @@ struct IngestReport {
     id: String,
     /// The vector store database path used.
     db: String,
-    /// Says that an earlier release stored the project's documents in another
-    /// store, until the one used now is there.
+    /// Says that the store of an earlier release is there and not used.
     #[serde(skip_serializing_if = "Option::is_none")]
     note: Option<String>,
 }
@@ -448,6 +447,9 @@ struct CorpusStatsResult {
     /// Empty (and omitted from the JSON output) for a single-root query.
     #[serde(skip_serializing_if = "Vec::is_empty", default)]
     extra_roots: Vec<RootStats>,
+    /// Says that the store of an earlier release is there and not used.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    note: Option<String>,
 }
 
 /// Errors reported by the `mif-mcp` binary itself.
@@ -838,15 +840,17 @@ fn resolve_ingest_path(db_path: Option<&Path>) -> Result<(PathBuf, Option<String
         return Ok((path.to_path_buf(), None));
     }
     let store = mif_core::Folders::load()?.store_here()?;
-    let note = mif_core::earlier_store(&store).map(|earlier| {
-        format!(
-            "{} is no longer used unless it is named with db_path; documents are now stored in \
-             {}, so ingest all of them again",
-            earlier.display(),
-            store.display()
-        )
-    });
-    Ok((store, note))
+    Ok((store, earlier_store_note(&[])))
+}
+
+/// What to say while the store of an earlier release is there and not `named`.
+fn earlier_store_note(named: &[PathBuf]) -> Option<String> {
+    let earlier = mif_core::unused_earlier_store(named)?;
+    Some(format!(
+        "the documents in {} are not used unless it is named with db_path; ingest all of them \
+         again, then delete it",
+        earlier.display()
+    ))
 }
 
 /// The vector stores to query: the one [`resolve_db_path`] gives, followed by
@@ -1092,6 +1096,7 @@ fn corpus_stats_inner(
             documents_without_text: Some(passages.documents_without_text),
             total_count: None,
             extra_roots: Vec::new(),
+            note: None,
         });
     }
 
@@ -1135,6 +1140,7 @@ fn corpus_stats_inner(
         documents_without_text: None,
         total_count: Some(multi.total_count),
         extra_roots,
+        note: None,
     })
 }
 
@@ -1408,7 +1414,10 @@ impl Mif {
         }): Parameters<CorpusStatsParams>,
     ) -> String {
         match corpus_stats_inner(db_path.as_deref(), &extra_db_paths) {
-            Ok(result) => serde_json::to_string(&result).unwrap_or_else(|_| "{}".to_string()),
+            Ok(mut result) => {
+                result.note = earlier_store_note(&extra_db_paths).filter(|_| db_path.is_none());
+                serde_json::to_string(&result).unwrap_or_else(|_| "{}".to_string())
+            },
             Err(error) => error.to_problem().to_json(),
         }
     }

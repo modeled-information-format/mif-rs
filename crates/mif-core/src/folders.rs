@@ -34,6 +34,13 @@ pub enum FoldersError {
     /// The current directory, whose store was asked for, is not available.
     #[error("the current directory is not available: {0}")]
     CurrentDir(#[source] std::io::Error),
+    /// The current directory is the root of a file system. Programs started by
+    /// a desktop are often started there, so its store would mix projects.
+    #[error("the current directory, '{path}', is no project; name the store")]
+    NoProject {
+        /// The directory.
+        path: String,
+    },
     /// Nothing is stored for the project yet, except by an earlier release.
     #[error(
         "nothing is stored in '{store}' yet, and '{earlier}', where releases before 0.16.0 stored \
@@ -57,6 +64,12 @@ impl ToProblem for FoldersError {
                 "The current directory is not available",
                 500,
                 1,
+            ),
+            Self::NoProject { .. } => (
+                "no-project-folder",
+                "The current directory is no project",
+                400,
+                2,
             ),
             Self::EarlierStore { .. } => (
                 "earlier-store-unused",
@@ -112,18 +125,21 @@ pub struct FolderSettings {
 /// use mif_core::Folders;
 ///
 /// let folders = Folders {
-///     data: "/data/mif".into(),
-///     cache: "/cache/mif".into(),
+///     data: Some("/data/mif".into()),
+///     cache: Some("/cache/mif".into()),
 /// };
-/// assert_eq!(folders.models(), Path::new("/cache/mif/models"));
-/// assert!(folders.store(Path::new("/work/notes")).starts_with("/data/mif/stores"));
+/// assert_eq!(folders.models()?, Path::new("/cache/mif/models"));
+/// assert!(folders.store(Path::new("/work/notes"))?.starts_with("/data/mif/stores"));
+/// # Ok::<(), mif_core::FoldersError>(())
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Folders {
-    /// For what cannot be downloaded again: `$XDG_DATA_HOME/mif`.
-    pub data: PathBuf,
+    /// For what cannot be downloaded again: `$XDG_DATA_HOME/mif`. `None` when
+    /// it is not set and there is no home folder, which matters only to what
+    /// needs it.
+    pub data: Option<PathBuf>,
     /// For what can: `$XDG_CACHE_HOME/mif`.
-    pub cache: PathBuf,
+    pub cache: Option<PathBuf>,
 }
 
 /// Has every later [`Folders::load`] of this process prefer `arguments`.
@@ -140,8 +156,8 @@ impl Folders {
     ///
     /// # Errors
     ///
-    /// Returns [`FoldersError`] if a folder is not set and there is no home
-    /// folder, or if the configuration file is there but cannot be used.
+    /// Returns [`FoldersError::Config`] if the configuration file is there but
+    /// cannot be used.
     pub fn load() -> Result<Self, FoldersError> {
         let arguments = ARGUMENTS.get().cloned().unwrap_or_default();
         let variable = |name: &str| std::env::var_os(name).map(PathBuf::from);
@@ -153,39 +169,51 @@ impl Folders {
         home: Option<&Path>,
         arguments: FolderSettings,
     ) -> Result<Self, FoldersError> {
-        let base = |name: &'static str, default: &str| {
+        let base = |name: &str, default: &str| {
             variable(name)
                 // The specification has a relative path ignored.
                 .filter(|path| path.is_absolute())
                 .or_else(|| Some(home?.join(default)))
                 .map(|base| base.join(FOLDER))
-                .ok_or(FoldersError::NoHome { variable: name })
         };
         // With no home folder there is no file, and the arguments may do.
         let config = base("XDG_CONFIG_HOME", ".config").map_or_else(
-            |_| Ok(FolderSettings::default()),
+            || Ok(FolderSettings::default()),
             |folder| read(&folder, home),
         )?;
         let data = arguments.data_dir.or(config.data_dir);
         let cache = arguments.cache_dir.or(config.cache_dir);
         Ok(Self {
-            data: data.map_or_else(|| base("XDG_DATA_HOME", ".local/share"), Ok)?,
-            cache: cache.map_or_else(|| base("XDG_CACHE_HOME", ".cache"), Ok)?,
+            data: data.or_else(|| base("XDG_DATA_HOME", ".local/share")),
+            cache: cache.or_else(|| base("XDG_CACHE_HOME", ".cache")),
         })
     }
 
     /// The folder for downloaded models.
-    #[must_use]
-    pub fn models(&self) -> PathBuf {
-        self.cache.join("models")
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FoldersError::NoHome`] if the folder for it is not known.
+    pub fn models(&self) -> Result<PathBuf, FoldersError> {
+        let variable = "XDG_CACHE_HOME";
+        let cache = self.cache.as_ref();
+        Ok(cache
+            .ok_or(FoldersError::NoHome { variable })?
+            .join("models"))
     }
 
     /// The vector store of the project in the folder `project`.
     ///
     /// Its folder is named after the project's, with a part that tells it
     /// from another project of that name.
-    #[must_use]
-    pub fn store(&self, project: &Path) -> PathBuf {
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FoldersError::NoHome`] if the folder for it is not known.
+    pub fn store(&self, project: &Path) -> Result<PathBuf, FoldersError> {
+        let variable = "XDG_DATA_HOME";
+        let data = self.data.as_ref();
+        let data = data.ok_or(FoldersError::NoHome { variable })?;
         let project = project
             .canonicalize()
             .unwrap_or_else(|_| project.to_path_buf());
@@ -197,17 +225,23 @@ impl Folders {
             .simple()
             .to_string();
         let folder = format!("{name}-{}", &digest[..12]);
-        self.data.join("stores").join(folder).join("vectors.db")
+        Ok(data.join("stores").join(folder).join("vectors.db"))
     }
 
     /// The vector store of the project in the current directory.
     ///
     /// # Errors
     ///
-    /// Returns [`FoldersError::CurrentDir`] if there is no such directory.
+    /// Returns [`FoldersError::CurrentDir`] if there is no such directory,
+    /// [`FoldersError::NoProject`] if it is the root of a file system, and
+    /// the errors of [`Self::store`].
     pub fn store_here(&self) -> Result<PathBuf, FoldersError> {
         let here = std::env::current_dir().map_err(FoldersError::CurrentDir)?;
-        Ok(self.store(&here))
+        if here.file_name().is_none() {
+            let path = here.display().to_string();
+            return Err(FoldersError::NoProject { path });
+        }
+        self.store(&here)
     }
 
     /// [`Self::store_here`] for a command that needs what is stored already.
@@ -215,16 +249,16 @@ impl Folders {
     /// # Errors
     ///
     /// Returns [`FoldersError::EarlierStore`] if only an earlier release
-    /// stored anything (see [`earlier_store`]), and the errors of
+    /// stored anything (see [`unused_earlier_store`]), and the errors of
     /// [`Self::store_here`].
     pub fn filled_store_here(&self) -> Result<PathBuf, FoldersError> {
         let store = self.store_here()?;
-        match earlier_store(&store) {
-            Some(earlier) => Err(FoldersError::EarlierStore {
+        match unused_earlier_store(&[]) {
+            Some(earlier) if !store.exists() => Err(FoldersError::EarlierStore {
                 earlier: earlier.display().to_string(),
                 store: store.display().to_string(),
             }),
-            None => Ok(store),
+            _ => Ok(store),
         }
     }
 
@@ -239,7 +273,11 @@ impl Folders {
     pub fn filled_stores_here(&self, extra: &[PathBuf]) -> Result<Vec<PathBuf>, FoldersError> {
         let mut stores = match self.filled_store_here() {
             Ok(store) => vec![store],
-            Err(FoldersError::EarlierStore { earlier, .. }) if names(extra, &earlier) => Vec::new(),
+            Err(FoldersError::EarlierStore { earlier, .. })
+                if names(extra, Path::new(&earlier)) =>
+            {
+                Vec::new()
+            },
             Err(error) => return Err(error),
         };
         stores.extend_from_slice(extra);
@@ -248,17 +286,17 @@ impl Folders {
 }
 
 /// Whether one of `paths` is the file `file`.
-fn names(paths: &[PathBuf], file: &str) -> bool {
-    let file = Path::new(file).canonicalize().ok();
+fn names(paths: &[PathBuf], file: &Path) -> bool {
+    let file = file.canonicalize().ok();
     file.is_some() && paths.iter().any(|path| path.canonicalize().ok() == file)
 }
 
 /// The store that releases before 0.16.0 used for the project in the current
-/// directory, if `store`, which is used now, is not there yet and that one is.
+/// directory, if it is there and none of `named` is it.
 #[must_use]
-pub fn earlier_store(store: &Path) -> Option<PathBuf> {
+pub fn unused_earlier_store(named: &[PathBuf]) -> Option<PathBuf> {
     let earlier = Path::new(".mif").join("vectors.db");
-    (!store.exists() && earlier.is_file()).then_some(earlier)
+    (earlier.is_file() && !names(named, &earlier)).then_some(earlier)
 }
 
 /// Creates `folder`, and what it is in, unless it is there.
@@ -322,8 +360,8 @@ mod tests {
     fn defaults_follow_the_specification() {
         let home = tempfile::tempdir().unwrap();
         let folders = Folders::of(&none, Some(home.path()), FolderSettings::default()).unwrap();
-        assert_eq!(folders.data, home.path().join(".local/share/mif"));
-        assert_eq!(folders.cache, home.path().join(".cache/mif"));
+        assert_eq!(folders.data, Some(home.path().join(".local/share/mif")));
+        assert_eq!(folders.cache, Some(home.path().join(".cache/mif")));
 
         let relative = |_: &str| Some(PathBuf::from("relative"));
         let same = Folders::of(&relative, Some(home.path()), FolderSettings::default()).unwrap();
@@ -332,8 +370,8 @@ mod tests {
         let base = home.path().join("x");
         let set = |name: &str| Some(base.join(name));
         let folders = Folders::of(&set, None, FolderSettings::default()).unwrap();
-        assert_eq!(folders.data, base.join("XDG_DATA_HOME/mif"));
-        assert_eq!(folders.cache, base.join("XDG_CACHE_HOME/mif"));
+        assert_eq!(folders.data, Some(base.join("XDG_DATA_HOME/mif")));
+        assert_eq!(folders.cache, Some(base.join("XDG_CACHE_HOME/mif")));
     }
 
     #[test]
@@ -348,12 +386,12 @@ mod tests {
             cache_dir: Some("given".into()),
         };
         let folders = Folders::of(&none, Some(home.path()), arguments.clone()).unwrap();
-        assert_eq!(folders.data, folder.join("mine"));
-        assert_eq!(folders.cache, Path::new("given"));
+        assert_eq!(folders.data, Some(folder.join("mine")));
+        assert_eq!(folders.cache, Some("given".into()));
 
         write("data_dir = '~/mine'");
         let folders = Folders::of(&none, Some(home.path()), arguments.clone()).unwrap();
-        assert_eq!(folders.data, home.path().join("mine"));
+        assert_eq!(folders.data, Some(home.path().join("mine")));
         let error = read(&folder, None).unwrap_err();
         assert!(matches!(error, FoldersError::Config { .. }));
 
@@ -364,31 +402,33 @@ mod tests {
     }
 
     #[test]
-    fn without_a_home_folder_the_arguments_are_enough() {
-        let error = Folders::of(&none, None, FolderSettings::default()).unwrap_err();
-        assert!(matches!(error, FoldersError::NoHome { .. }));
+    fn without_a_home_folder_only_the_folder_that_is_needed_must_be_given() {
         let arguments = FolderSettings {
-            data_dir: Some("d".into()),
+            data_dir: None,
             cache_dir: Some("c".into()),
         };
-        Folders::of(&none, None, arguments).unwrap();
+        let folders = Folders::of(&none, None, arguments).unwrap();
+        assert_eq!(folders.models().unwrap(), Path::new("c").join("models"));
+        let error = folders.store(Path::new("/a/notes")).unwrap_err();
+        assert!(matches!(error, FoldersError::NoHome { .. }));
     }
 
     #[test]
     fn projects_of_one_name_have_their_own_store() {
         let folders = Folders {
-            data: "/d".into(),
-            cache: "/c".into(),
+            data: Some("/d".into()),
+            cache: None,
         };
         let (one, other) = (
-            folders.store(Path::new("/a/notes")),
-            folders.store(Path::new("/b/notes")),
+            folders.store(Path::new("/a/notes")).unwrap(),
+            folders.store(Path::new("/b/notes")).unwrap(),
         );
         assert_ne!(one, other);
-        assert_eq!(one, folders.store(Path::new("/a/notes")));
+        assert_eq!(one, folders.store(Path::new("/a/notes")).unwrap());
         assert!(one.to_string_lossy().contains("notes-"));
 
-        let long = folders.store(&Path::new("/a").join("\u{1f4d3}".repeat(60)));
+        let long = Path::new("/a").join("\u{1f4d3}".repeat(60));
+        let long = folders.store(&long).unwrap();
         let folder = long.parent().unwrap().file_name().unwrap();
         assert!(folder.len() <= 255, "{}", folder.len());
     }

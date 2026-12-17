@@ -52,11 +52,30 @@ fn a_store_of_an_earlier_release_is_pointed_out_and_used_only_when_named() {
     let uri = problem["type"].as_str().unwrap();
     assert!(uri.ends_with("/earlier-store-unused/v1"), "{problem}");
 
+    // Nor is it passed over in silence once something is stored.
+    let stores = dir.path().join("data").join("mif").join("stores");
+    let detail = problem["detail"].as_str().unwrap();
+    let store = detail.split('\'').nth(1).unwrap();
+    assert!(Path::new(store).starts_with(&stores), "{problem}");
+    std::fs::create_dir_all(Path::new(store).parent().unwrap()).unwrap();
+    std::fs::write(store, "").unwrap();
+    let stats = corpus_stats(&project, dir.path(), &json!({}));
+    assert!(stats["note"].is_string(), "{stats}");
+
     for arguments in [
         json!({"db_path": ".mif/vectors.db"}),
         json!({"extra_db_paths": [".mif/vectors.db"]}),
     ] {
         let stats = corpus_stats(&project, dir.path(), &arguments);
-        assert_eq!(stats["db"], ".mif/vectors.db", "{stats}");
+        assert!(stats["note"].is_null(), "{stats}");
     }
+}
+
+#[test]
+fn the_root_of_the_file_system_is_no_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().ancestors().last().unwrap();
+    let problem = corpus_stats(root, dir.path(), &json!({}));
+    let uri = problem["type"].as_str().unwrap();
+    assert!(uri.ends_with("/no-project-folder/v1"), "{problem}");
 }

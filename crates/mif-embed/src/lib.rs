@@ -291,7 +291,7 @@ impl Embedder {
     /// or the fetched files cannot be parsed/loaded as a BERT model.
     pub fn load() -> Result<Self, EmbedError> {
         let api = ApiBuilder::new()
-            .with_cache_dir(mif_core::Folders::load()?.models())
+            .with_cache_dir(mif_core::Folders::load()?.models()?)
             .build()
             .map_err(EmbedError::HubClient)?;
         let repo = Api::model(&api, MODEL_REPO.to_string());
