@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`mif-cli`**, **`mif-mcp`**: reading the default store of a project that nothing was ingested for stops with the new problem `nothing-stored/v1` (`FoldersError::NothingStored` in **`mif-core`**), which says to ingest the documents or to work from the folder they were ingested from. It was `missing-parent-dir/v1`, which said to create a folder inside the data folder.
+
 ## [0.16.0] - 2026-12-16
 
 What the tools keep for a user is now in the XDG folders, on every platform. See "Folders" in the README.

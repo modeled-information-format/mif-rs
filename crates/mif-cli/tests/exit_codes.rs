@@ -240,9 +240,38 @@ fn search_accepts_a_query_starting_with_a_hyphen() {
         "clap must not misparse the leading-hyphen query as a flag: {stderr}"
     );
     assert!(
-        stderr.contains("missing-parent-dir"),
+        stderr.contains("nothing-stored"),
         "expected the query to reach vector-store resolution, got: {stderr}"
     );
+}
+
+/// Every command that needs what is stored says that nothing is, and leaves
+/// no store behind.
+#[test]
+fn a_project_with_nothing_stored_is_told_so() {
+    let dir = tempfile::tempdir().unwrap();
+    for arguments in [
+        &["corpus-stats"][..],
+        &["search", "widgets"],
+        &["find-similar", "urn:mif:x"],
+        &["remove", "urn:mif:x"],
+        &["corpus-stats", "--extra-db-path", "other.db"],
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_mif-cli"))
+            .current_dir(dir.path())
+            .env("XDG_DATA_HOME", dir.path().join("data"))
+            .env("XDG_CONFIG_HOME", dir.path().join("config"))
+            .args(arguments)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{arguments:?}");
+        let problem: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+        let uri = problem["type"].as_str().unwrap();
+        assert!(uri.ends_with("/nothing-stored/v1"), "{problem}");
+        let fix = problem["suggested_fix"]["description"].as_str().unwrap();
+        assert!(fix.contains("Ingest the documents"), "{problem}");
+    }
+    assert!(!dir.path().join("data").exists());
 }
 
 /// The default store is in the XDG data folder, the command line comes before

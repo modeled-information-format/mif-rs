@@ -79,3 +79,12 @@ fn the_root_of_the_file_system_is_no_project() {
     let uri = problem["type"].as_str().unwrap();
     assert!(uri.ends_with("/no-project-folder/v1"), "{problem}");
 }
+
+#[test]
+fn a_project_with_nothing_stored_is_told_so() {
+    let dir = tempfile::tempdir().unwrap();
+    let problem = corpus_stats(dir.path(), dir.path(), &json!({}));
+    let uri = problem["type"].as_str().unwrap();
+    assert!(uri.ends_with("/nothing-stored/v1"), "{problem}");
+    assert!(!dir.path().join("data").exists());
+}
