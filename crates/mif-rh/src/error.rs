@@ -1639,9 +1639,11 @@ mod tests {
                 expected: "edu".to_string(),
                 found: "sec".to_string(),
             },
-            MifRhError::Embed(mif_embed::EmbedError::NoCacheDir {
-                model: "test-model",
-            }),
+            MifRhError::Embed(mif_embed::EmbedError::Folders(
+                mif_core::FoldersError::NoHome {
+                    variable: "XDG_CACHE_HOME",
+                },
+            )),
             MifRhError::RegistryFetch {
                 registry_source: "https://example.test/ontologies".to_string(),
                 detail: "connection refused".to_string(),
@@ -1841,13 +1843,15 @@ mod tests {
         .to_problem();
         assert_eq!(ontology_problem.problem_type, inner_problem.problem_type);
 
-        let embed_problem = MifRhError::Embed(mif_embed::EmbedError::NoCacheDir {
-            model: "test-model",
-        })
+        let embed_problem = MifRhError::Embed(mif_embed::EmbedError::Folders(
+            mif_core::FoldersError::NoHome {
+                variable: "XDG_CACHE_HOME",
+            },
+        ))
         .to_problem();
-        let inner_embed_problem = mif_embed::EmbedError::NoCacheDir {
-            model: "test-model",
-        }
+        let inner_embed_problem = mif_embed::EmbedError::Folders(mif_core::FoldersError::NoHome {
+            variable: "XDG_CACHE_HOME",
+        })
         .to_problem();
         assert_eq!(embed_problem.problem_type, inner_embed_problem.problem_type);
     }

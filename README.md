@@ -64,8 +64,27 @@ cargo install mif-cli mif-mcp                 # binaries
 ```bash
 mif-cli validate document.json
 mif-cli ontology resolve grazing-plan --ontologies-dir ./ontologies
-mif-cli ingest document.md --db-path .mif/vectors.db
+mif-cli ingest document.md
 ```
+
+### Folders
+
+What the tools keep for a user is in the folders of the [XDG Base Directory
+Specification](https://specifications.freedesktop.org/basedir-spec/latest/), on
+every platform. `$XDG_CONFIG_HOME/mif/config.toml` overrides the defaults, and
+the command line overrides both.
+
+| Holds | Default | In `config.toml` | Argument |
+| --- | --- | --- | --- |
+| Vector stores, one per project folder | `$XDG_DATA_HOME/mif/stores/<folder>-<digest>/vectors.db` | `data_dir` | `--data-dir`, or `--db-path` for one store |
+| Downloaded models | `$XDG_CACHE_HOME/mif/models` | `cache_dir` | `--cache-dir` |
+
+Unless set, `$XDG_CONFIG_HOME` is `~/.config`, `$XDG_DATA_HOME` is
+`~/.local/share`, and `$XDG_CACHE_HOME` is `~/.cache`. A relative path in
+`config.toml` is relative to its folder, and `~` is the home folder. Any other
+setting in the file is an error, so a misspelled one is not missed. The project is the current directory.
+Files that belong to a project, such as a research harness's `reports/`, are
+not affected.
 
 ```rust
 let document: serde_json::Value = serde_json::from_str(&contents)?;

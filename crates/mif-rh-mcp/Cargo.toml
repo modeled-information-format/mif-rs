@@ -19,10 +19,12 @@ path = "src/main.rs"
 workspace = true
 
 [dependencies]
+mif-core.workspace = true
 mif-rh.workspace = true
 mif-embed.workspace = true
 mif-ontology.workspace = true
 mif-problem.workspace = true
+clap.workspace = true
 thiserror.workspace = true
 rmcp = { workspace = true, features = ["server", "transport-io"] }
 serde.workspace = true

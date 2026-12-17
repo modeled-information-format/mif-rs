@@ -493,8 +493,23 @@ impl MifRh {
 )]
 impl ServerHandler for MifRh {}
 
+/// Serves over standard input and output.
+#[derive(Debug, clap::Parser)]
+#[command(name = "mif-rh-mcp", version, about)]
+struct Arguments {
+    /// The folder for downloaded models. Defaults to the `cache_dir` in
+    /// `$XDG_CONFIG_HOME/mif/config.toml`, or else `$XDG_CACHE_HOME/mif`.
+    #[arg(long, value_name = "DIR")]
+    cache_dir: Option<PathBuf>,
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    let arguments = <Arguments as clap::Parser>::parse();
+    mif_core::set_folder_arguments(mif_core::FolderSettings {
+        data_dir: None,
+        cache_dir: arguments.cache_dir,
+    });
     let service = MifRh.serve(stdio()).await?;
     service.waiting().await?;
     Ok(())

@@ -51,6 +51,14 @@ that exact problem type, one page per `{slug}/{version}` pair below.
 - [roundtrip-drift/v1](/mif-rs/references/errors/roundtrip-drift/v1/)
 - [unknown-frontmatter-shape/v1](/mif-rs/references/errors/unknown-frontmatter-shape/v1/)
 
+## Folders (`mif-core`)
+
+- [no-home-folder/v1](/mif-rs/references/errors/no-home-folder/v1/)
+- [user-config-invalid/v1](/mif-rs/references/errors/user-config-invalid/v1/)
+- [current-dir-unavailable/v1](/mif-rs/references/errors/current-dir-unavailable/v1/)
+- [earlier-store-unused/v1](/mif-rs/references/errors/earlier-store-unused/v1/)
+- [no-project-folder/v1](/mif-rs/references/errors/no-project-folder/v1/)
+
 ## Embedding (`mif-embed`)
 
 - [no-cache-dir/v1](/mif-rs/references/errors/no-cache-dir/v1/)

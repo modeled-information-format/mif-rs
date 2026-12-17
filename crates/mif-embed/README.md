@@ -5,7 +5,7 @@ Local sentence-embedding inference for the [MIF (Modeled Information Format)](ht
 `Embedder` loads `sentence-transformers/all-MiniLM-L6-v2` (384-dimensional,
 mean-pooled, L2-normalized sentence embeddings, exposed as `EMBEDDING_DIM`)
 from the Hugging Face Hub on first use, caching the model files under the
-platform cache directory (`dirs::cache_dir()/mif/models`) so later runs are
+cache folder (`mif_core::Folders`: `$XDG_CACHE_HOME/mif/models`) so later runs are
 offline. Inference runs on CPU only.
 
 `Embedder::load()` fetches (or loads from cache) `config.json`,
@@ -39,8 +39,9 @@ character offsets (from 0, end exclusive, in Unicode scalar values) and lines
 returns the body sections as they are written, heading line included, in the
 order `Passage::section` indexes.
 
-If the platform has no resolvable user cache directory,
-`Embedder::load()` fails with `EmbedError::NoCacheDir` rather than falling
+The model is cached in `mif_core::Folders::models()`, by default
+`$XDG_CACHE_HOME/mif/models`. If no home folder is known and none is set,
+`Embedder::load()` fails with `EmbedError::Folders` rather than falling
 back to an ephemeral location, since a model re-fetched on every run would
 defeat the point of caching. `EmbedError` covers the rest of the failure
 surface — Hub client initialization, model file fetch, config/tokenizer/

@@ -18,10 +18,6 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand};
 use mif_problem::{OutputFormat, ProblemMeta, ToProblem};
 
-/// Default path for the vector store database, relative to the current
-/// working directory, when `--db-path` is not given.
-const DEFAULT_DB_PATH: &str = ".mif/vectors.db";
-
 #[derive(Parser)]
 #[command(
     name = "mif-cli",
@@ -34,6 +30,15 @@ struct Cli {
     /// print their results as JSON; without the flag they print text.
     #[arg(long, global = true, value_parser = ["pretty", "json"])]
     format: Option<String>,
+    /// The folder for vector stores that are not named by a path. Defaults to
+    /// the `data_dir` in `$XDG_CONFIG_HOME/mif/config.toml`, or else
+    /// `$XDG_DATA_HOME/mif`.
+    #[arg(long, global = true, value_name = "DIR")]
+    data_dir: Option<PathBuf>,
+    /// The folder for downloaded models. Defaults to the `cache_dir` in
+    /// `$XDG_CONFIG_HOME/mif/config.toml`, or else `$XDG_CACHE_HOME/mif`.
+    #[arg(long, global = true, value_name = "DIR")]
+    cache_dir: Option<PathBuf>,
     #[command(subcommand)]
     command: Command,
 }
@@ -73,8 +78,8 @@ enum Command {
         #[arg(required = true, num_args = 1.., value_name = "FILE")]
         files: Vec<PathBuf>,
         /// Path to the `SQLite` vector store database. Defaults to
-        /// `.mif/vectors.db`, created (along with its parent directory) if
-        /// absent.
+        /// the store kept for the project in the current directory, under
+        /// `$XDG_DATA_HOME/mif/stores`, created if absent.
         #[arg(long)]
         db_path: Option<PathBuf>,
         /// Skip a document the store already holds with the same content
@@ -105,7 +110,8 @@ enum Command {
         #[arg(allow_hyphen_values = true)]
         query: String,
         /// Path to the `SQLite` vector store database. Defaults to
-        /// `.mif/vectors.db`.
+        /// the store kept for the project in the current directory, under
+        /// `$XDG_DATA_HOME/mif/stores`.
         #[arg(long)]
         db_path: Option<PathBuf>,
         /// Additional `SQLite` vector store database(s) to search alongside
@@ -127,7 +133,7 @@ enum Command {
         id_prefix: Option<String>,
         /// Only documents whose source path, as recorded at ingest, starts
         /// with this. The path is relative to the directory that holds the
-        /// store's own directory (for `vault/.mif/vectors.db`, `vault`).
+        /// store's own directory (for `vault/.mif/vectors.db`, `vault`); for the default store, to the current directory at ingest.
         /// Documents ingested before sources were recorded never match.
         #[arg(long)]
         source_prefix: Option<String>,
@@ -175,7 +181,8 @@ enum Command {
         #[arg(long)]
         heading: Option<String>,
         /// Path to the `SQLite` vector store database. Defaults to
-        /// `.mif/vectors.db`.
+        /// the store kept for the project in the current directory, under
+        /// `$XDG_DATA_HOME/mif/stores`.
         #[arg(long)]
         db_path: Option<PathBuf>,
         /// Additional `SQLite` vector store database(s) to look in after
@@ -189,7 +196,8 @@ enum Command {
         /// The id of the document to remove (as reported by `ingest`).
         id: String,
         /// Path to the `SQLite` vector store database. Defaults to
-        /// `.mif/vectors.db`.
+        /// the store kept for the project in the current directory, under
+        /// `$XDG_DATA_HOME/mif/stores`.
         #[arg(long)]
         db_path: Option<PathBuf>,
     },
@@ -205,7 +213,8 @@ enum Command {
         #[arg(long)]
         root: PathBuf,
         /// Path to the `SQLite` vector store database. Defaults to
-        /// `.mif/vectors.db`.
+        /// the store kept for the project in the current directory, under
+        /// `$XDG_DATA_HOME/mif/stores`.
         #[arg(long)]
         db_path: Option<PathBuf>,
         /// List what would be removed without removing it.
@@ -221,7 +230,8 @@ enum Command {
         /// The id of an already-ingested document (as reported by `ingest`).
         id: String,
         /// Path to the `SQLite` vector store database. Defaults to
-        /// `.mif/vectors.db`.
+        /// the store kept for the project in the current directory, under
+        /// `$XDG_DATA_HOME/mif/stores`.
         #[arg(long)]
         db_path: Option<PathBuf>,
         /// Additional `SQLite` vector store database(s) to search alongside
@@ -239,7 +249,8 @@ enum Command {
     /// Summary statistics over the vector store.
     CorpusStats {
         /// Path to the `SQLite` vector store database. Defaults to
-        /// `.mif/vectors.db`.
+        /// the store kept for the project in the current directory, under
+        /// `$XDG_DATA_HOME/mif/stores`.
         #[arg(long)]
         db_path: Option<PathBuf>,
         /// Additional `SQLite` vector store database(s) to summarize
@@ -343,6 +354,9 @@ enum CliError {
     /// Computing the document's embedding failed.
     #[error(transparent)]
     Embed(#[from] mif_embed::EmbedError),
+    /// The folder for vector stores could not be found.
+    #[error(transparent)]
+    Folders(#[from] mif_core::FoldersError),
     /// Storing the embedding vector failed.
     #[error(transparent)]
     Store(#[from] mif_store::StoreError),
@@ -461,6 +475,7 @@ impl CliError {
             | Self::Ontology(_)
             | Self::Frontmatter(_)
             | Self::Embed(_)
+            | Self::Folders(_)
             | Self::Store(_) => ProblemMeta {
                 slug: "delegated",
                 version: "v1",
@@ -479,6 +494,7 @@ impl ToProblem for CliError {
             Self::Ontology(inner) => inner.to_problem(),
             Self::Frontmatter(inner) => inner.to_problem(),
             Self::Embed(inner) => inner.to_problem(),
+            Self::Folders(inner) => inner.to_problem(),
             Self::Store(inner) => inner.to_problem(),
             Self::Io { source, .. } => {
                 let (status, fix, action) = mif_problem::classify_io_error(source);
@@ -542,6 +558,10 @@ impl ToProblem for CliError {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
+    mif_core::set_folder_arguments(mif_core::FolderSettings {
+        data_dir: cli.data_dir.clone(),
+        cache_dir: cli.cache_dir.clone(),
+    });
     let format = OutputFormat::select(cli.format.as_deref(), std::io::stderr().is_terminal());
     let json = cli.format.as_deref() == Some("json");
     match run(&cli.command, json) {
@@ -636,7 +656,13 @@ fn run(command: &Command, json: bool) -> Result<String, CliError> {
         Command::CorpusStats {
             db_path,
             extra_db_path,
-        } => corpus_stats(db_path.as_deref(), extra_db_path),
+        } => {
+            let stats = corpus_stats(db_path.as_deref(), extra_db_path)?;
+            if let Some(note) = earlier_store_note(extra_db_path).filter(|_| db_path.is_none()) {
+                eprintln!("{note}");
+            }
+            Ok(stats)
+        },
         Command::Roundtrip { file, shape } => roundtrip(
             file,
             mif_frontmatter::FrontmatterShape::try_from(shape.as_str())?,
@@ -654,20 +680,47 @@ fn run(command: &Command, json: bool) -> Result<String, CliError> {
     }
 }
 
-/// Resolves an optional `--db-path` to the effective vector store path.
-fn resolve_db_path(db_path: Option<&Path>) -> PathBuf {
-    db_path.map_or_else(|| PathBuf::from(DEFAULT_DB_PATH), Path::to_path_buf)
+/// The vector store to read or remove from: `--db-path`, or else the one kept
+/// for the project in the current directory ([`mif_core::Folders::store`]).
+fn resolve_db_path(db_path: Option<&Path>) -> Result<PathBuf, CliError> {
+    match db_path {
+        Some(path) => Ok(path.to_path_buf()),
+        None => Ok(mif_core::Folders::load()?.filled_store_here()?),
+    }
 }
 
-/// Resolves an optional primary `--db-path` plus zero or more
-/// `--extra-db-path` values to the full ordered list of vector store roots
-/// to query: `--db-path` (defaulting to `.mif/vectors.db` exactly as
-/// [`resolve_db_path`] does), followed by every `--extra-db-path` in the
-/// order given.
-fn resolve_db_paths(db_path: Option<&Path>, extra: &[PathBuf]) -> Vec<PathBuf> {
-    let mut roots = vec![resolve_db_path(db_path)];
-    roots.extend(extra.iter().cloned());
-    roots
+/// The vector store to ingest into, which is created if it is not there, and
+/// what to say if an earlier release stored documents elsewhere.
+fn resolve_ingest_path(db_path: Option<&Path>) -> Result<(PathBuf, Option<String>), CliError> {
+    if let Some(path) = db_path {
+        return Ok((path.to_path_buf(), None));
+    }
+    let store = mif_core::Folders::load()?.store_here()?;
+    let note = earlier_store_note(&[]);
+    Ok((store, note))
+}
+
+/// What to say while the store of an earlier release is there and not `named`.
+fn earlier_store_note(named: &[PathBuf]) -> Option<String> {
+    let earlier = mif_core::unused_earlier_store(named)?;
+    Some(format!(
+        "note: the documents in {} are not used unless it is named with --db-path; ingest all of \
+         them again, then delete it",
+        earlier.display()
+    ))
+}
+
+/// The vector stores to query: the one [`resolve_db_path`] gives, followed by
+/// every `--extra-db-path` in the order given. The default one is left
+/// out when the store of an earlier release is named instead of it (see
+/// [`mif_core::Folders::filled_stores_here`]).
+fn resolve_db_paths(db_path: Option<&Path>, extra: &[PathBuf]) -> Result<Vec<PathBuf>, CliError> {
+    let Some(path) = db_path else {
+        return Ok(mif_core::Folders::load()?.filled_stores_here(extra)?);
+    };
+    let mut roots = vec![path.to_path_buf()];
+    roots.extend_from_slice(extra);
+    Ok(roots)
 }
 
 /// Formats a ranked similarity result list for display, one line per match.
@@ -907,17 +960,25 @@ fn content_hash(contents: &str) -> String {
 /// the model once.
 struct IngestContext {
     db_path: PathBuf,
+    /// Whether the store is the default one, which is for the user alone.
+    private: bool,
+    /// Printed once the store is open, so not for a run that stores nothing.
+    note: Option<String>,
     embedder: Option<mif_embed::Embedder>,
     store: Option<mif_store::VectorStore>,
 }
 
 impl IngestContext {
-    fn new(db_path: Option<&Path>) -> Self {
-        Self {
-            db_path: resolve_db_path(db_path),
+    fn new(db_path: Option<&Path>) -> Result<Self, CliError> {
+        let private = db_path.is_none();
+        let (db_path, note) = resolve_ingest_path(db_path)?;
+        Ok(Self {
+            db_path,
+            private,
+            note,
             embedder: None,
             store: None,
-        }
+        })
     }
 
     fn embedder(&mut self) -> Result<&mif_embed::Embedder, CliError> {
@@ -935,12 +996,16 @@ impl IngestContext {
             if let Some(parent) = self.db_path.parent()
                 && !parent.as_os_str().is_empty()
             {
-                std::fs::create_dir_all(parent).map_err(|source| CliError::Io {
+                mif_core::create_folder(parent, self.private).map_err(|source| CliError::Io {
                     path: parent.display().to_string(),
                     source,
                 })?;
             }
-            mif_store::VectorStore::open(&self.db_path)?
+            let store = mif_store::VectorStore::open(&self.db_path)?;
+            if let Some(note) = self.note.take() {
+                eprintln!("{note}");
+            }
+            store
         };
         Ok(self.store.insert(store))
     }
@@ -965,7 +1030,7 @@ fn ingest_paths(
     ignore: &[String],
 ) -> Result<String, CliError> {
     let ignore = Ignore::new(ignore)?;
-    let mut context = IngestContext::new(db_path);
+    let mut context = IngestContext::new(db_path)?;
     if let [file] = paths
         && !file.is_dir()
     {
@@ -1273,7 +1338,7 @@ fn document_id(file: &Path) -> Result<Option<String>, CliError> {
 ///
 /// Returns [`CliError`] if the vector store cannot be opened or written.
 fn remove(id: &str, db_path: Option<&Path>) -> Result<String, CliError> {
-    let db_path = resolve_db_path(db_path);
+    let db_path = resolve_db_path(db_path)?;
     let store = mif_store::VectorStore::open(&db_path)?;
     let outcome = if store.remove(id)? {
         "removed"
@@ -1309,7 +1374,7 @@ fn prune(
         });
     }
 
-    let db_path = resolve_db_path(db_path);
+    let db_path = resolve_db_path(db_path)?;
     let store = mif_store::VectorStore::open(&db_path)?;
     let (removed, verb) = if dry_run {
         let stale = store.ids()?;
@@ -1362,7 +1427,7 @@ fn search(
     };
 
     if extra_db_path.is_empty() {
-        let db_path = resolve_db_path(db_path);
+        let db_path = resolve_db_path(db_path)?;
         let store = mif_store::VectorStore::open(&db_path)?;
         let matches = store.query(&search)?;
         if options.json {
@@ -1376,7 +1441,7 @@ fn search(
         ));
     }
 
-    let roots = resolve_db_paths(db_path, extra_db_path);
+    let roots = resolve_db_paths(db_path, extra_db_path)?;
     let matches = mif_store::multi_root_query(&roots, &search)?;
     if options.json {
         let matches: Vec<_> = matches
@@ -1415,12 +1480,12 @@ fn get_passage(
     // One root is asked directly, so its failures are its own and not a
     // multi-root one.
     let found = if extra_db_path.is_empty() {
-        let root = resolve_db_path(db_path);
+        let root = resolve_db_path(db_path)?;
         mif_store::VectorStore::open(&root)?
             .sections(id, heading)?
             .map(|sections| (root, sections))
     } else {
-        let roots = resolve_db_paths(db_path, extra_db_path);
+        let roots = resolve_db_paths(db_path, extra_db_path)?;
         mif_store::multi_root_sections(&roots, id, heading)?
     };
     let (root, sections) = found.ok_or_else(|| CliError::DocumentNotFound(id.to_string()))?;
@@ -1485,7 +1550,7 @@ fn find_similar(
     // always enough.
     if extra_db_path.is_empty() {
         let over_fetch = limit.saturating_add(1);
-        let db_path = resolve_db_path(db_path);
+        let db_path = resolve_db_path(db_path)?;
         let store = mif_store::VectorStore::open(&db_path)?;
         let anchor = store
             .get(id)?
@@ -1506,7 +1571,7 @@ fn find_similar(
     // crowd out genuinely-better matches before the exclusion filter below
     // ever runs, silently returning fewer than `limit` results even when
     // enough real matches exist.
-    let roots = resolve_db_paths(db_path, extra_db_path);
+    let roots = resolve_db_paths(db_path, extra_db_path)?;
     let over_fetch = limit.saturating_add(roots.len());
     let (_root, anchor) = mif_store::multi_root_get(&roots, id)?
         .ok_or_else(|| CliError::DocumentNotFound(id.to_string()))?;
@@ -1534,7 +1599,7 @@ fn find_similar(
 /// queried.
 fn corpus_stats(db_path: Option<&Path>, extra_db_path: &[PathBuf]) -> Result<String, CliError> {
     if extra_db_path.is_empty() {
-        let db_path = resolve_db_path(db_path);
+        let db_path = resolve_db_path(db_path)?;
         let store = mif_store::VectorStore::open(&db_path)?;
         let stats = store.stats()?;
         let passages = store.passage_stats()?;
@@ -1554,7 +1619,7 @@ fn corpus_stats(db_path: Option<&Path>, extra_db_path: &[PathBuf]) -> Result<Str
         ));
     }
 
-    let roots = resolve_db_paths(db_path, extra_db_path);
+    let roots = resolve_db_paths(db_path, extra_db_path)?;
     let multi = mif_store::multi_root_stats(&roots)?;
     let mut lines = vec![format!("total_count={}", multi.total_count)];
     lines.extend(multi.per_root.iter().map(|(root, stats)| {
@@ -1690,7 +1755,7 @@ mod tests {
 
     /// Ingests one document, as `mif-cli ingest FILE` does.
     fn ingest(file: &Path, db_path: Option<&Path>) -> Result<String, CliError> {
-        ingest_one(file, &mut IngestContext::new(db_path), false)
+        ingest_one(file, &mut IngestContext::new(db_path)?, false)
     }
 
     /// Default search options with a result limit.
@@ -2420,7 +2485,11 @@ No type field.
         // provably sane (500, non-panicking) rather than untested.
         for error in [
             CliError::Frontmatter(mif_frontmatter::FrontmatterError::MissingFrontmatter),
-            CliError::Embed(mif_embed::EmbedError::NoCacheDir { model: "test" }),
+            CliError::Embed(mif_embed::EmbedError::Folders(
+                mif_core::FoldersError::NoHome {
+                    variable: "XDG_CACHE_HOME",
+                },
+            )),
             CliError::Store(mif_store::StoreError::MissingParentDir {
                 path: "test".to_string(),
             }),
