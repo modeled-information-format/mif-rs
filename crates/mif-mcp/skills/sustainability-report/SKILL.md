@@ -89,7 +89,7 @@ are numbered, captioned, and referenced in the text.
 Color in every diagram this skill writes carries information (`--semantic-color`, on by default;
 `--no-semantic-color` turns it off for one run). Follow the shared rules, role palette, legend,
 and dashed-versus-solid convention in [the diagram color
-reference](../../docs/reference/diagram-color.md).
+reference](references/diagram-color.md). Read it before you write the first diagram.
 
 ## MIF frontmatter
 

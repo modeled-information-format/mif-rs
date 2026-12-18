@@ -82,6 +82,38 @@ the tooling is not installed rather than substituting string search.
 
 ## Link-completeness check
 
+### Which check you have
+
+Which check you can run depends on how this skill reached you. They are two
+checks, not one: the first works on a recipe before any document exists, the
+second on the member documents once they are written.
+
+| This skill came from | Run | It works on |
+| --- | --- | --- |
+| The mif-docs plugin (a `scripts/` folder is beside `skills/`) | `node scripts/planner-check.mjs <recipe>` | A recipe: its declared members and cross-links |
+| The `mif-mcp` server (a `skill://` resource, no `scripts/` folder) | The `check_document_set` tool with `files` or `dir` | The written member documents |
+
+From `mif-mcp` there is no script. After the reconcile step, call
+`check_document_set` with `files` (an array of the member documents' paths),
+`dir` (every MIF markdown document beneath it is a member), or both.
+`complete` is true only when every member was read, no `relationships[]`
+target is left without a member, and no two members share an id. Otherwise the
+answer says why; a list with nothing in it is left out.
+
+| Field | What it lists |
+| --- | --- |
+| `unresolved` | Each target that is no member: the declaring `file`, the relationship `type`, the `target` |
+| `unreadable` | Each file that could not be read as a MIF document: `file`, `problem`, `detail` |
+| `duplicate_ids` | Each id that more than one member has, with the files that have it |
+| `omitted` | How many entries were cut: `unresolved` and `unreadable` list at most 50 each |
+
+The tool knows nothing of the recipe, so it cannot tell you that a contracted
+cross-link was never written; compare the members with the recipe's cross-link
+contract yourself. With the plugin and a `mif-mcp` server both at hand, run
+`planner-check` on the recipe and `check_document_set` on the written set.
+
+### planner-check
+
 ```bash
 node scripts/planner-check.mjs <recipe>   # asserts every recipe member exists
                                            # and the cross-link graph closes
