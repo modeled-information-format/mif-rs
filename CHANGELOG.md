@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.1] - 2026-12-18
+
 ### Added
 
 - **`mif-mcp`**: an evaluation in `crates/mif-mcp/evals/`: ten question and answer pairs in the mcp-builder format, over a small invented corpus kept beside them. A new test, `evaluation`, works every answer out again from the tools, so an answer cannot go stale unnoticed. The tools that need the embedding model are not covered.

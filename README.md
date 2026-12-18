@@ -44,6 +44,7 @@ files against that release's immutable mirror at
 
 | mif-rs | MIF specification | Notes |
 |---|---|---|
+| 0.18.1 | 1.5.0 | A markdown document saved with Windows (`\r\n`) line endings or a byte order mark is read as the same document saved with `\n`; `mif-frontmatter` adds `normalize_text` |
 | 0.18.0 | 1.5.0 | `mif-mcp` adds a document-set graph view and a search explorer view, marks problems as errors, refuses unknown arguments, names similar documents, and serves the mif-docs-plugin v0.12.0 skills |
 | 0.17.0 | 1.5.0 | `mif-mcp` serves the mif-docs skills, runs whole-directory jobs as tasks, serves a corpus report view, and works on a project folder named with `--project` or `MIF_PROJECT_DIR`; a tool that writes refuses a path outside it |
 | 0.16.0 | 1.5.0 | Vector stores and models are kept in the XDG folders; without `--db-path` the store is no longer `.mif/vectors.db` |
