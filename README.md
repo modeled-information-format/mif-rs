@@ -31,7 +31,7 @@ Rust implementation of the [MIF (Modeled Information Format)](https://mif-spec.d
 | [`mif-embed`](crates/mif-embed) | library | Local sentence-embedding inference |
 | [`mif-store`](crates/mif-store) | library | `SQLite` vector store for document embeddings |
 | [`mif-cli`](crates/mif-cli) | binary | Command-line interface (`validate`, `ontology resolve`, `ingest`, `search`, `get-passage`, `find-similar`, `corpus-stats`, `remove`, `prune`) |
-| [`mif-mcp`](crates/mif-mcp) | binary | MCP server exposing the same six operations as tools |
+| [`mif-mcp`](crates/mif-mcp) | binary | MCP server exposing the same operations as tools, whole-directory validation and ingestion as tasks, and the mif-docs skills |
 
 ## MIF specification compatibility
 

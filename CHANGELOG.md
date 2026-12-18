@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`mif-mcp`**: serves the [mif-docs](https://github.com/modeled-information-format/mif-docs-plugin) skills over the MCP skills extension (`io.modelcontextprotocol/skills`): 43 skills from `mif-docs-plugin` 0.11.1, embedded in the binary and pinned by `crates/mif-mcp/skills/VENDOR.json`. `--skills-dir DIR` serves a folder in their place; `--no-skills` serves none. See ADR-0024.
+- **`mif-mcp`**: `validate_mif_corpus` and `ingest_mif_corpus` work through every MIF markdown document beneath a directory and answer with one report of at most 25,000 characters. A client that declares the MCP tasks extension (`io.modelcontextprotocol/tasks`) gets a task it polls and may cancel; any other client gets the report from the call. `ingest_mif_corpus` loads the embedding model once, and appends one line per document to `audit.log` in the data folder.
+- **`mif-mcp`**: `check_document_set` says whether every `relationships[]` target of a set of documents is a member of the set.
+- **`just`**: `vendor-skills <tag> [src]` and `skills-drift`.
+- **`mif-mcp`**: a project folder, named with `--project` or `MIF_PROJECT_DIR` and otherwise the folder the server was started in. Relative paths resolve against it and its store is the default. A tool that writes a file or ingests refuses a path outside it with the new problem `mif-mcp-outside-project/v1`; an ingest that names its store with `db_path` takes documents from anywhere, and tools that only read take any path. The server's instructions name the folder, and `corpus_stats` reports it as `project` and `project_from`.
+
+### Changed
+
+- **`mif-mcp`**: the eleven existing tools have new descriptions, each saying when to use the tool, what it answers with, and which tool comes next, and each now carries the four annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`). `remove_document` and the two `emit_*` tools, which replace the file at `out`, are marked destructive. No tool's arguments or results change.
+- **Deps**: `rmcp` 3.13.0 is the minimum, and `mif-mcp` enables its `skills-fs` feature (`cap-std`, `cap-fs-ext`, `yaml_serde`).
+- **`mif-mcp`**: a file that is neither markdown opening with frontmatter nor JSON is still reported as `mif-mcp-invalid-json`, and the detail now says that the frontmatter block is what is missing and what it must hold.
+
 ### Fixed
 
 - **`mif-cli`**, **`mif-mcp`**: reading the default store of a project that nothing was ingested for stops with the new problem `nothing-stored/v1` (`FoldersError::NothingStored` in **`mif-core`**), which says to ingest the documents or to work from the folder they were ingested from. It was `missing-parent-dir/v1`, which said to create a folder inside the data folder.

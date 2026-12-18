@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 fn corpus_stats(project: &Path, base: &Path, arguments: &Value) -> Value {
     let mut server = Command::new(env!("CARGO_BIN_EXE_mif-mcp"))
         .current_dir(project)
+        .env_remove("MIF_PROJECT_DIR")
         .env("XDG_DATA_HOME", base.join("data"))
         .env("XDG_CONFIG_HOME", base.join("config"))
         .stdin(Stdio::piped())

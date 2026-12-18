@@ -1,0 +1,68 @@
+//! The audit log of writes a batch job makes to a vector store.
+//!
+//! One JSON line per write, appended to `audit.log` in the data folder
+//! (`$XDG_DATA_HOME/mif` by default): the time, the client that asked, the
+//! action, its target, and the outcome.
+
+use std::io::Write as _;
+use std::path::PathBuf;
+
+/// The file the audit log is kept in: `None` when the data folder is not
+/// known.
+pub(crate) fn path() -> Option<PathBuf> {
+    let folders = mif_core::Folders::load().ok()?;
+    Some(folders.data?.join("audit.log"))
+}
+
+/// An open audit log; a batch opens it once and appends each write to it.
+#[derive(Debug)]
+pub(crate) struct AuditLog {
+    file: std::fs::File,
+    client: String,
+}
+
+impl AuditLog {
+    /// Opens the log for appending, creating it and its folder if absent.
+    ///
+    /// # Errors
+    ///
+    /// Returns the I/O error if the data folder is not known, or the folder
+    /// or the file cannot be created or opened.
+    pub(crate) fn open(client: &str) -> std::io::Result<Self> {
+        let path = path().ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::NotFound, "the data folder is not known")
+        })?;
+        if let Some(parent) = path.parent() {
+            mif_core::create_folder(parent, true)?;
+        }
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)?;
+        Ok(Self {
+            file,
+            client: client.to_owned(),
+        })
+    }
+
+    /// Appends one write.
+    ///
+    /// # Errors
+    ///
+    /// Returns the I/O error if the line cannot be written.
+    pub(crate) fn record(
+        &mut self,
+        action: &str,
+        target: &str,
+        outcome: &str,
+    ) -> std::io::Result<()> {
+        let line = serde_json::json!({
+            "time": chrono::Utc::now().to_rfc3339(),
+            "client": self.client,
+            "action": action,
+            "target": target,
+            "outcome": outcome,
+        });
+        writeln!(self.file, "{line}")
+    }
+}

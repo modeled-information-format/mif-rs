@@ -1,6 +1,7 @@
 //! MCP server for the MIF (Modeled Information Format) ecosystem.
 //!
-//! Exposes nine operations as MCP tools: `validate_mif_document`,
+//! Exposes fourteen operations as MCP tools, the mif-docs skills, and batch
+//! jobs as tasks (see [`server`]). Among the tools: `validate_mif_document`,
 //! `resolve_ontology_reference`, `ingest_mif_document`,
 //! `search_documents`, `find_similar_documents`, `corpus_stats`,
 //! `roundtrip_mif_document`, `emit_jsonld_document`, and
@@ -19,7 +20,14 @@ use std::path::{Path, PathBuf};
 use mif_problem::{ProblemMeta, ToProblem};
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::transport::stdio;
-use rmcp::{ServerHandler, ServiceExt, schemars, tool, tool_handler, tool_router};
+use rmcp::{ServiceExt, schemars, tool, tool_router};
+
+mod audit;
+mod batch;
+mod docset;
+mod project;
+mod server;
+mod skills;
 
 /// Parameters for the `validate_mif_document` tool.
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
@@ -425,6 +433,13 @@ struct CorpusStatsResult {
     dim: Option<usize>,
     /// The primary vector store database path used.
     db: String,
+    /// The project folder the server works on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    project: Option<String>,
+    /// Where the project folder was learned from: `--project`,
+    /// `MIF_PROJECT_DIR`, or the folder the server was started in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    project_from: Option<&'static str>,
     /// How many passage vectors the primary root holds. Only present for a
     /// single-root query.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -465,10 +480,13 @@ enum McpError {
         source: std::io::Error,
     },
     /// The input file was not valid JSON.
-    #[error("failed to parse {path} as JSON: {source}")]
+    #[error("failed to parse {path} as JSON: {source}{hint}")]
     Json {
         /// The path that failed to parse.
         path: String,
+        /// What to do about it, when the file was read as JSON only because
+        /// it did not open with frontmatter; empty otherwise.
+        hint: &'static str,
         /// The underlying parse error.
         #[source]
         source: serde_json::Error,
@@ -491,6 +509,14 @@ enum McpError {
     /// Storing the embedding vector failed.
     #[error(transparent)]
     Store(#[from] mif_store::StoreError),
+    /// A tool that writes was given a path outside the project folder.
+    #[error("{path} is outside the project folder {project}")]
+    OutsideProject {
+        /// The path that was refused.
+        path: String,
+        /// The project folder.
+        project: String,
+    },
     /// A `find_similar_documents` query named an id that has never been
     /// ingested.
     #[error("no document with id '{0}' has been ingested into this vector store")]
@@ -531,6 +557,13 @@ impl McpError {
                 version: "v1",
                 title: "Input file is not valid JSON",
                 status: 400,
+                exit_code: 2,
+            },
+            Self::OutsideProject { .. } => ProblemMeta {
+                slug: "mif-mcp-outside-project",
+                version: "v1",
+                title: "The path is outside the project folder",
+                status: 403,
                 exit_code: 2,
             },
             Self::DocumentNotFound(_) => ProblemMeta {
@@ -603,6 +636,16 @@ impl ToProblem for McpError {
                     "quickfix",
                     mif_problem::Applicability::MaybeIncorrect,
                 )),
+            Self::OutsideProject { .. } => self
+                .meta()
+                .into_details(env!("CARGO_PKG_NAME"), self.to_string())
+                .with_suggested_fix(mif_problem::SuggestedFix::new(
+                    "Use a path inside the project folder. To ingest documents from elsewhere, \
+                     name the store to put them in with `db_path`. To work on another folder, \
+                     start the server with `--project <folder>` or `MIF_PROJECT_DIR` naming \
+                     it. Tools that only read, such as `validate_mif_document`, take any path.",
+                    mif_problem::Applicability::MaybeIncorrect,
+                )),
             Self::SectionNotFound { .. } => self
                 .meta()
                 .into_details(env!("CARGO_PKG_NAME"), self.to_string())
@@ -658,6 +701,13 @@ fn resolve_ontology_reference_inner(id: &str, ontologies_dir: &Path) -> Result<S
         .join(" -> "))
 }
 
+/// Said when a file is neither markdown that opens with frontmatter nor
+/// JSON: the usual cause is a markdown file with no frontmatter block.
+const NO_FRONTMATTER_HINT: &str = ". The file does not open with a `---` frontmatter block, so it \
+                                   was read as JSON-LD. A markdown MIF document must open with \
+                                   frontmatter holding at least `id`, `type` and `created`: add \
+                                   that block and validate again";
+
 /// Projects `contents` to a JSON-LD document and proves the markdown <->
 /// JSON-LD round trip is lossless, dispatching on whether `contents` is
 /// markdown-with-frontmatter (starts with `---`) or already JSON-LD. A
@@ -677,6 +727,7 @@ fn project_to_jsonld(
         let jsonld: serde_json::Value =
             serde_json::from_str(contents).map_err(|source| McpError::Json {
                 path: path.display().to_string(),
+                hint: NO_FRONTMATTER_HINT,
                 source,
             })?;
         // mif_frontmatter::jsonld_roundtrip_lossless proves the JSON-LD ->
@@ -712,6 +763,22 @@ fn ingest_mif_document_inner(
     file: &Path,
     db_path: Option<&Path>,
 ) -> Result<IngestReport, McpError> {
+    ingest_with(file, db_path, &mut None)
+}
+
+/// [`ingest_mif_document_inner`] with the embedding model kept in
+/// `embedder` between calls, so a batch loads it once. It is loaded only
+/// when the first document that validates needs it.
+fn ingest_with(
+    file: &Path,
+    db_path: Option<&Path>,
+    embedder: &mut Option<mif_embed::Embedder>,
+) -> Result<IngestReport, McpError> {
+    // A store the caller named is their say on where the documents go, so
+    // only the project's own store is kept to the project's documents.
+    if db_path.is_none() {
+        in_project(file)?;
+    }
     let contents = std::fs::read_to_string(file).map_err(|source| McpError::Io {
         path: file.display().to_string(),
         source,
@@ -728,7 +795,10 @@ fn ingest_mif_document_inner(
         .get("@id")
         .and_then(serde_json::Value::as_str)
         .map_or_else(|| file.display().to_string(), ToString::to_string);
-    let embedder = mif_embed::Embedder::load()?;
+    let embedder = match embedder {
+        Some(loaded) => loaded,
+        None => embedder.insert(mif_embed::Embedder::load()?),
+    };
     let stored = embedder.embed_document(&jsonld)?;
     let summary = stored.first().map_or(&[][..], |p| p.vector.as_slice());
     let passages: Vec<mif_store::PassageVector<'_>> = stored
@@ -826,6 +896,15 @@ fn remove_document_inner(id: &str, db_path: Option<&Path>) -> Result<RemoveRepor
 
 /// The vector store to read or remove from: `db_path`, or else the one kept
 /// for the project in the current directory ([`mif_core::Folders::store`]).
+/// Refuses a path a tool would write to, or ingest, that is outside the
+/// project folder.
+fn in_project(path: &Path) -> Result<(), McpError> {
+    project::allows(path).map_err(|project| McpError::OutsideProject {
+        path: path.display().to_string(),
+        project: project.display().to_string(),
+    })
+}
+
 fn resolve_db_path(db_path: Option<&Path>) -> Result<PathBuf, McpError> {
     match db_path {
         Some(path) => Ok(path.to_path_buf()),
@@ -1091,6 +1170,8 @@ fn corpus_stats_inner(
             count: stats.count,
             dim: stats.dim,
             db: db_path.display().to_string(),
+            project: project::current().map(|p| p.folder.display().to_string()),
+            project_from: project::current().map(|p| p.source.describe()),
             passages: Some(passages.passage_count),
             documents_without_passages: Some(passages.documents_without_passages),
             documents_without_text: Some(passages.documents_without_text),
@@ -1135,6 +1216,8 @@ fn corpus_stats_inner(
         count: primary_stats.count,
         dim: primary_stats.dim,
         db: primary_db_path.display().to_string(),
+        project: project::current().map(|p| p.folder.display().to_string()),
+        project_from: project::current().map(|p| p.source.describe()),
         passages: None,
         documents_without_passages: None,
         documents_without_text: None,
@@ -1212,6 +1295,7 @@ fn emit_jsonld_document_inner(
     let pretty = serde_json::to_string_pretty(&jsonld)
         .map_err(|source| McpError::JsonSerialize { source })?;
     if let Some(out) = out {
+        in_project(out)?;
         std::fs::write(out, format!("{pretty}\n")).map_err(|source| McpError::Io {
             path: out.display().to_string(),
             source,
@@ -1250,11 +1334,13 @@ fn emit_markdown_document_inner(
     let jsonld: serde_json::Value =
         serde_json::from_str(contents).map_err(|source| McpError::Json {
             path: file.display().to_string(),
+            hint: "",
             source,
         })?;
     let (frontmatter, body) = mif_frontmatter::jsonld_roundtrip_lossless(&jsonld, shape)?;
     let markdown = mif_frontmatter::serialize_markdown(&frontmatter, &body)?;
     if let Some(out) = out {
+        in_project(out)?;
         std::fs::write(out, &markdown).map_err(|source| McpError::Io {
             path: out.display().to_string(),
             source,
@@ -1278,9 +1364,18 @@ struct Mif;
 #[tool_router]
 impl Mif {
     #[tool(
-        description = "Validate a MIF document (markdown with frontmatter, or a JSON-LD \
-                        projection) against the canonical MIF JSON Schema and an optional \
-                        L1/L2/L3 level floor (defaults to 1). No side effects."
+        description = "Check one MIF document (markdown with frontmatter, or JSON-LD) against the \
+                        canonical MIF schema, an optional level floor (1, 2 or 3; default 1), and \
+                        a lossless round trip. Use it after writing or editing a document, and \
+                        before ingesting one. Answers with a one-line verdict, or a problem saying \
+                        what failed and how to fix it. Reads only. For a whole directory use \
+                        `validate_mif_corpus`.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
     )]
     fn validate_mif_document(
         &self,
@@ -1290,7 +1385,19 @@ impl Mif {
             .unwrap_or_else(|error| error.to_problem().to_json())
     }
 
-    #[tool(description = "Resolve an ontology's three-tier extends chain")]
+    #[tool(
+        description = "Resolve an ontology's `extends` chain from a directory of ontology \
+                        definition files. Use it to see which ontologies a document's ontology \
+                        inherits from, or to check that an ontology id exists. Answers with the \
+                        chain as `id (version) -> id (version)`, the base first and the ontology asked for last, or a problem \
+                        naming the id that is not there. Reads only.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
     fn resolve_ontology_reference(
         &self,
         Parameters(ResolveParams { id, ontologies_dir }): Parameters<ResolveParams>,
@@ -1300,9 +1407,19 @@ impl Mif {
     }
 
     #[tool(
-        description = "Lint, validate, prove a lossless round trip, embed, and store one MIF \
-                        document. The document is embedded as a summary passage plus one or \
-                        more passages per body section"
+        description = "Add one MIF document to the vector store so it can be searched: validate \
+                        it, prove a lossless round trip, embed it as a summary passage plus \
+                        passages per body section, and store them. Use it after a document passes \
+                        `validate_mif_document`; ingesting the same file again replaces what was \
+                        stored. Answers with the stored id, the passage count and the store's \
+                        path. The first call downloads the embedding model once. For a whole \
+                        directory use `ingest_mif_corpus`; follow with `search_documents`.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
     )]
     fn ingest_mif_document(
         &self,
@@ -1315,15 +1432,21 @@ impl Mif {
     }
 
     #[tool(
-        description = "Free-text search over previously ingested documents. By default \
-                        (mode `hybrid`) each document is ranked by reciprocal rank fusion of \
-                        its best-matching passage by meaning and its best by exact terms, so \
-                        an identifier such as `P23` is found by the text that holds it; \
-                        `score` is then a fusion value and `cosine` the similarity. Mode \
-                        `semantic` ranks by cosine similarity alone. Each match carries the \
-                        document's path, title and types and the matching passage's heading, \
-                        text and span. Optional id, source path and namespace prefixes, and \
-                        entity and concept type lists, limit which documents are ranked"
+        description = "Find ingested documents by free text. Use it to answer which document \
+                        covers a topic, or to find an identifier such as `P23` by the text that \
+                        holds it. By default (`mode: hybrid`) documents are ranked by meaning and \
+                        exact terms together, `score` is a fusion value and `cosine` is the \
+                        similarity to compare against a threshold; `mode: semantic` ranks by \
+                        cosine alone. Each match has the document's id, path, title and types, and \
+                        the matching passage's heading and text. Prefixes and type lists narrow \
+                        what is ranked; `limit` defaults to 10. Reads only. Read a matched section \
+                        with `get_passage`; if nothing is stored, ingest first.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
     )]
     fn search_documents(&self, Parameters(params): Parameters<SearchParams>) -> String {
         let mode = match params.mode {
@@ -1352,11 +1475,18 @@ impl Mif {
     }
 
     #[tool(
-        description = "Fetch one section of an ingested document as it was written, by the \
-                        heading `search_documents` reports, instead of reading the whole \
-                        document. A heading that occurs more than once returns each \
-                        occurrence. With no heading, returns the document's summary, then \
-                        any text before its first heading"
+        description = "Read one section of an ingested document as it was written. Use it to \
+                        quote or check what a `search_documents` match says, by the `id` and \
+                        `heading` the match reports, without opening the whole file. A heading \
+                        that occurs more than once returns each occurrence. With no heading, \
+                        returns the document's summary and any text before its first heading. \
+                        Reads only.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
     )]
     fn get_passage(
         &self,
@@ -1373,7 +1503,19 @@ impl Mif {
         }
     }
 
-    #[tool(description = "Remove one document's vectors from the vector store, by id")]
+    #[tool(
+        description = "Delete one document's vectors, passages and text from the vector store, by \
+                        its id. Use it when a document was deleted or renamed, so search stops \
+                        returning it. The file itself is not touched. Answers with `removed`, \
+                        which says whether anything was stored for the id. Ingest the document \
+                        again to undo it.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
     fn remove_document(
         &self,
         Parameters(RemoveParams { id, db_path }): Parameters<RemoveParams>,
@@ -1384,7 +1526,19 @@ impl Mif {
         }
     }
 
-    #[tool(description = "Find previously ingested documents similar to an already-ingested one")]
+    #[tool(
+        description = "Find ingested documents most similar to one that is already ingested, by \
+                        its id. Use it to suggest what a document should link to, or to spot \
+                        near-duplicates; the document itself is left out. Answers with ranked \
+                        matches and their similarity. `limit` defaults to 10. Reads only. Get an \
+                        id from `search_documents`; treat a match as a suggestion, not a verdict.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
     fn find_similar_documents(
         &self,
         Parameters(FindSimilarParams {
@@ -1405,7 +1559,19 @@ impl Mif {
         }
     }
 
-    #[tool(description = "Summary statistics over the vector store")]
+    #[tool(
+        description = "Report what the vector store holds: the document count, the embedding \
+                        size, and for a single store the passage counts and how many documents \
+                        need ingesting again. Use it to check that an ingest worked, or whether \
+                        anything is stored before searching. With `extra_db_paths`, also a total \
+                        and a count per store. Reads only.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
     fn corpus_stats(
         &self,
         Parameters(CorpusStatsParams {
@@ -1423,8 +1589,17 @@ impl Mif {
     }
 
     #[tool(
-        description = "Prove a MIF document's markdown <-> JSON-LD round trip is lossless. Pure: \
-                        no db, no embedder."
+        description = "Prove that one MIF document converts markdown to JSON-LD and back with \
+                        nothing lost. Use it when only the round trip is in question; \
+                        `validate_mif_document` runs this check too, with the schema. Answers with \
+                        a one-line verdict, or a problem naming what drifted. Reads only: no \
+                        store, no embedding model.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
     )]
     fn roundtrip_mif_document(
         &self,
@@ -1436,8 +1611,17 @@ impl Mif {
     }
 
     #[tool(
-        description = "Project a MIF document to its canonical JSON-LD form, proving the round \
-                        trip is lossless in the process. Pure: no db, no embedder."
+        description = "Convert one MIF document to its canonical JSON-LD form, proving the round \
+                        trip is lossless on the way. Use it when another program needs the \
+                        JSON-LD. Answers with the JSON-LD, or, when `out` is given, writes it to \
+                        that path, replacing any file there. No store, no embedding model. The \
+                        reverse is `emit_markdown_document`.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
     )]
     fn emit_jsonld_document(
         &self,
@@ -1448,9 +1632,20 @@ impl Mif {
             .unwrap_or_else(|error| error.to_problem().to_json())
     }
 
-    #[tool(description = "Project a JSON-LD MIF document to its canonical \
-                        markdown-with-frontmatter form, proving the round trip is lossless in \
-                        the process. Pure: no db, no embedder.")]
+    #[tool(
+        description = "Convert one JSON-LD MIF document to its canonical \
+                        markdown-with-frontmatter form, proving the round trip is lossless on the \
+                        way. Use it to turn JSON-LD back into a document a person edits. Answers \
+                        with the markdown, or, when `out` is given, writes it to that path, \
+                        replacing any file there. No store, no embedding model. The reverse is \
+                        `emit_jsonld_document`.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
     fn emit_markdown_document(
         &self,
         Parameters(EmitMarkdownParams { file, out, shape }): Parameters<EmitMarkdownParams>,
@@ -1459,17 +1654,82 @@ impl Mif {
             .and_then(|shape| emit_markdown_document_inner(&file, out.as_deref(), shape))
             .unwrap_or_else(|error| error.to_problem().to_json())
     }
+
+    #[tool(
+        description = "Validate every MIF markdown document beneath a directory, as \
+                        `validate_mif_document` does for one, and answer with counts and the \
+                        failures. Use it in place of one call per file. A client that \
+                        supports MCP tasks gets a task to poll and may cancel it. Reads only. \
+                        Fix a listed file, then check it with `validate_mif_document`.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    fn validate_mif_corpus(
+        &self,
+        Parameters(params): Parameters<batch::ValidateCorpusParams>,
+    ) -> String {
+        run_batch(&batch::Job::Validate(params))
+    }
+
+    #[tool(
+        description = "Ingest every MIF markdown document beneath a directory into the vector \
+                        store, as `ingest_mif_document` does for one, loading the embedding \
+                        model once. Use it to index or refresh a whole corpus in place of one \
+                        call per file. Answers with counts and the failures. A client that \
+                        supports MCP tasks gets a task to poll and may cancel it. Writes the \
+                        store, and one line per document to the audit log. Follow with \
+                        `search_documents` or `corpus_stats`.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    fn ingest_mif_corpus(
+        &self,
+        Parameters(params): Parameters<batch::IngestCorpusParams>,
+    ) -> String {
+        run_batch(&batch::Job::Ingest(params))
+    }
+
+    #[tool(
+        description = "Check that a set of MIF documents is link-complete: every \
+                        `relationships[]` target of a member is another member, by its \
+                        `urn:mif:` id or by a path its file ends with, and no two members \
+                        share an id. Use it after writing a document set, such as one the \
+                        doc-set-planner skill plans. Reads only. Answers `complete` and what \
+                        is unresolved.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    fn check_document_set(
+        &self,
+        Parameters(params): Parameters<docset::CheckDocumentSetParams>,
+    ) -> String {
+        match docset::check(&params) {
+            Ok(report) => serde_json::to_string(&report).unwrap_or_else(|_| "{}".to_string()),
+            Err(error) => error.to_problem().to_json(),
+        }
+    }
 }
 
-// `rmcp`'s `#[tool_handler]` expands to `async` trait methods with no
-// `.await`; the generated code isn't ours to change.
-#[allow(clippy::unused_async_trait_impl)]
-#[tool_handler(
-    name = "mif-mcp",
-    instructions = "Validate, ingest, and semantically search MIF documents, and resolve MIF \
-                    ontology references"
-)]
-impl ServerHandler for Mif {}
+/// Runs a batch job to its report, for a caller that cannot name its
+/// client: the server itself goes through [`server`].
+fn run_batch(job: &batch::Job) -> String {
+    match job.run("unknown", &batch::Unwatched) {
+        Ok(report) => report.render(),
+        Err(error) => error.to_problem().to_json(),
+    }
+}
 
 /// Serves over standard input and output.
 #[derive(Debug, clap::Parser)]
@@ -1484,17 +1744,64 @@ struct Arguments {
     /// `$XDG_CONFIG_HOME/mif/config.toml`, or else `$XDG_CACHE_HOME/mif`.
     #[arg(long, value_name = "DIR")]
     cache_dir: Option<PathBuf>,
+    /// Serve the skills beneath this folder, each a folder with a
+    /// `SKILL.md`, in place of the mif-docs skills built in.
+    #[arg(long, value_name = "DIR", conflicts_with = "no_skills")]
+    skills_dir: Option<PathBuf>,
+    /// Serve no skills.
+    #[arg(long)]
+    no_skills: bool,
+    /// The project folder: relative paths resolve against it, its store is
+    /// the default, and tools that write refuse paths outside it. Defaults
+    /// to `MIF_PROJECT_DIR`, or else the folder the server was started in.
+    #[arg(long, value_name = "DIR")]
+    project: Option<PathBuf>,
 }
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    let arguments = <Arguments as clap::Parser>::parse();
+    let mut arguments = <Arguments as clap::Parser>::parse();
+    // Settling the project folder changes the working directory, so a
+    // relative folder argument is fixed to where the server was started
+    // first: that is where the caller wrote it.
+    for path in [
+        &mut arguments.data_dir,
+        &mut arguments.cache_dir,
+        &mut arguments.skills_dir,
+    ]
+    .into_iter()
+    .flatten()
+    {
+        *path = std::path::absolute(&*path)?;
+    }
+    project::settle(arguments.project)?;
     mif_core::set_folder_arguments(mif_core::FolderSettings {
         data_dir: arguments.data_dir,
         cache_dir: arguments.cache_dir,
     });
-    let service = Mif.serve(stdio()).await?;
-    service.waiting().await?;
+    let source = match (arguments.skills_dir, arguments.no_skills) {
+        (_, true) => skills::SkillSource::Off,
+        (Some(dir), false) => skills::SkillSource::Dir(dir),
+        (None, false) => skills::SkillSource::Embedded,
+    };
+    // Loading reads every skill file with blocking I/O.
+    let built_in = matches!(source, skills::SkillSource::Embedded);
+    let loaded = tokio::task::spawn_blocking(move || skills::load(&source)).await?;
+    let (catalog, problem) = match loaded {
+        Ok(catalog) => (catalog, None),
+        // No tool needs the skills, so a temporary folder that cannot be
+        // written is not a reason to serve nothing. A folder the caller
+        // named is: they asked for those skills.
+        Err(error) if built_in => (None, Some(error.to_string())),
+        Err(error) => return Err(error.into()),
+    };
+    let server = server::Server::new(catalog, problem);
+    let stopping = server.stopping();
+    let service = server.serve(stdio()).await?;
+    let ended = service.waiting().await;
+    // A job on a blocking thread outlives the session unless it is told.
+    stopping.store(true, std::sync::atomic::Ordering::Relaxed);
+    ended?;
     Ok(())
 }
 

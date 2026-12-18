@@ -1,0 +1,527 @@
+//! Batch jobs over a directory of MIF documents: validate every document,
+//! or ingest every document.
+//!
+//! A job runs to completion and answers with one bounded report. A client
+//! that declares the MCP tasks extension gets the job as a task it polls
+//! and can cancel (see [`crate::server`]); every other client gets the same
+//! report from an ordinary tool call.
+
+use std::path::{Path, PathBuf};
+
+use mif_problem::ToProblem;
+use rmcp::schemars;
+
+use crate::McpError;
+use crate::audit::AuditLog;
+
+/// The most characters a report may hold.
+pub(crate) const REPORT_LIMIT: usize = 25_000;
+
+/// How many failures a report lists when the call does not say.
+const DEFAULT_MAX_FAILURES: usize = 25;
+
+/// The most failures a report lists, whatever the call asks for: about what
+/// fits in [`REPORT_LIMIT`] characters.
+const MAX_FAILURES: usize = 100;
+
+/// The most characters of one failure's detail a report keeps.
+const DETAIL_LIMIT: usize = 300;
+
+/// Parameters for the `validate_mif_corpus` tool.
+#[derive(Debug, Clone, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ValidateCorpusParams {
+    /// The directory to walk. Every `.md` file beneath it that opens with
+    /// frontmatter is a document; hidden directories and `node_modules` are
+    /// not entered.
+    pub(crate) dir: PathBuf,
+    /// MIF level floor to require of every document (1, 2, or 3). Defaults
+    /// to 1.
+    pub(crate) level: Option<u8>,
+    /// The most failures to list (default 25, at most 100). The counts
+    /// always cover every document.
+    pub(crate) max_failures: Option<usize>,
+}
+
+/// Parameters for the `ingest_mif_corpus` tool.
+#[derive(Debug, Clone, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct IngestCorpusParams {
+    /// The directory to walk. Every `.md` file beneath it that opens with
+    /// frontmatter is a document; hidden directories and `node_modules` are
+    /// not entered.
+    pub(crate) dir: PathBuf,
+    /// Path to the `SQLite` vector store database. Defaults to the store
+    /// kept for the project in the current directory, as
+    /// `ingest_mif_document` does.
+    pub(crate) db_path: Option<PathBuf>,
+    /// The most failures to list (default 25, at most 100). The counts
+    /// always cover every document.
+    pub(crate) max_failures: Option<usize>,
+}
+
+/// What a running job tells whoever started it, and asks of them.
+pub(crate) trait Progress {
+    /// `done` of `total` documents are finished; `next` is being worked on.
+    fn step(&self, done: usize, total: usize, next: &Path);
+    /// Every one of `total` documents was reached.
+    fn finished(&self, total: usize);
+    /// Whether the job was asked to stop.
+    fn cancelled(&self) -> bool;
+}
+
+/// For a job nobody is watching: an ordinary tool call.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Unwatched;
+
+impl Progress for Unwatched {
+    fn step(&self, _done: usize, _total: usize, _next: &Path) {}
+
+    fn finished(&self, _total: usize) {}
+
+    fn cancelled(&self) -> bool {
+        false
+    }
+}
+
+/// One document a job could not finish.
+#[derive(Debug, serde::Serialize)]
+pub(crate) struct Failure {
+    /// The document's path.
+    file: String,
+    /// The problem type URI, as the single-document tool reports it.
+    problem: String,
+    /// What went wrong, cut to a bounded length.
+    detail: String,
+}
+
+/// The answer of a batch job.
+#[derive(Debug, serde::Serialize)]
+pub(crate) struct BatchReport {
+    /// `validate` or `ingest`.
+    action: &'static str,
+    /// The directory walked.
+    dir: String,
+    /// The vector store written to; ingest only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    db: Option<String>,
+    /// Documents found.
+    total: usize,
+    /// Documents that passed.
+    succeeded: usize,
+    /// Documents that did not.
+    failed: usize,
+    /// Documents not reached because the job was cancelled.
+    #[serde(skip_serializing_if = "is_zero")]
+    not_reached: usize,
+    /// Up to `max_failures` of the failures, in path order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    failures: Vec<Failure>,
+    /// Failures counted in `failed` and not listed in `failures`.
+    #[serde(skip_serializing_if = "is_zero")]
+    failures_omitted: usize,
+    /// What to do about what was left out, or about the audit log.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    note: Option<String>,
+    #[serde(skip)]
+    cancelled: bool,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde's `skip_serializing_if` passes a reference
+const fn is_zero(count: &usize) -> bool {
+    *count == 0
+}
+
+impl BatchReport {
+    /// Whether the job stopped because it was asked to.
+    pub(crate) const fn cancelled(&self) -> bool {
+        self.cancelled
+    }
+
+    /// The counts in one line, for a job that was stopped: a cancelled task
+    /// has no result to carry the report.
+    pub(crate) fn summary(&self) -> String {
+        format!(
+            "cancelled: {} of {} reached ({} succeeded, {} failed), {} not reached",
+            self.succeeded + self.failed,
+            self.total,
+            self.succeeded,
+            self.failed,
+            self.not_reached
+        )
+    }
+
+    /// The report as JSON text of at most [`REPORT_LIMIT`] characters:
+    /// failures are dropped from the end of the list, and counted in
+    /// `failures_omitted`, until it fits.
+    pub(crate) fn render(mut self) -> String {
+        loop {
+            if self.failures_omitted > 0 && self.note.is_none() {
+                self.note = Some(
+                    "Some failures are not listed. Run the single-document tool on a file, \
+                     or call again with a narrower `dir`, to see the rest."
+                        .to_owned(),
+                );
+            }
+            let text = serde_json::to_string(&self).unwrap_or_else(|_| "{}".to_owned());
+            if text.chars().count() <= REPORT_LIMIT || self.failures.pop().is_none() {
+                return text;
+            }
+            self.failures_omitted += 1;
+        }
+    }
+}
+
+/// A batch job, parsed from a tool call.
+#[derive(Debug, Clone)]
+pub(crate) enum Job {
+    /// `validate_mif_corpus`.
+    Validate(ValidateCorpusParams),
+    /// `ingest_mif_corpus`.
+    Ingest(IngestCorpusParams),
+}
+
+impl Job {
+    /// The job a call to the tool `name` asks for: `None` when `name` is
+    /// not a batch tool.
+    ///
+    /// # Errors
+    ///
+    /// Returns the deserialization error if the arguments are not the
+    /// tool's, an argument the tool does not have included.
+    pub(crate) fn parse(
+        name: &str,
+        arguments: Option<&serde_json::Map<String, serde_json::Value>>,
+    ) -> Option<Result<Self, serde_json::Error>> {
+        let arguments = serde_json::Value::Object(arguments.cloned().unwrap_or_default());
+        match name {
+            "validate_mif_corpus" => Some(serde_json::from_value(arguments).map(Self::Validate)),
+            "ingest_mif_corpus" => Some(serde_json::from_value(arguments).map(Self::Ingest)),
+            _ => None,
+        }
+    }
+
+    /// Runs the job for `client`, reporting to `progress`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`McpError`] if the directory cannot be walked, or the vector
+    /// store's path cannot be worked out. One document failing is not an
+    /// error: it is counted and listed in the report.
+    pub(crate) fn run(
+        &self,
+        client: &str,
+        progress: &dyn Progress,
+    ) -> Result<BatchReport, McpError> {
+        match self {
+            Self::Validate(params) => validate(params, progress),
+            Self::Ingest(params) => ingest(params, client, progress),
+        }
+    }
+}
+
+fn validate(
+    params: &ValidateCorpusParams,
+    progress: &dyn Progress,
+) -> Result<BatchReport, McpError> {
+    let files = documents(&params.dir)?;
+    let mut report = start("validate", &params.dir, files.len());
+    let limit = failure_limit(params.max_failures);
+    for (done, file) in files.iter().enumerate() {
+        if stop(&mut report, progress, done, file) {
+            break;
+        }
+        let outcome = crate::validate_mif_document_inner(file, params.level);
+        tally(&mut report, file, outcome.map(drop), limit);
+    }
+    finish(&report, progress);
+    Ok(report)
+}
+
+fn ingest(
+    params: &IngestCorpusParams,
+    client: &str,
+    progress: &dyn Progress,
+) -> Result<BatchReport, McpError> {
+    if params.db_path.is_none() {
+        crate::in_project(&params.dir)?;
+    }
+    let files = documents(&params.dir)?;
+    let mut report = start("ingest", &params.dir, files.len());
+    let (db, _) = crate::resolve_ingest_path(params.db_path.as_deref())?;
+    report.db = Some(db.display().to_string());
+    let limit = failure_limit(params.max_failures);
+    // Loaded once, before the first document: a model that cannot be loaded
+    // stops the job with that one problem, where loading per document would
+    // try, and wait, once for every file.
+    let mut embedder = if files.is_empty() {
+        None
+    } else {
+        Some(mif_embed::Embedder::load()?)
+    };
+
+    let mut audit = match AuditLog::open(client) {
+        Ok(log) => Some(log),
+        Err(error) => {
+            report.note = Some(format!("The audit log could not be opened: {error}"));
+            None
+        },
+    };
+    for (done, file) in files.iter().enumerate() {
+        if stop(&mut report, progress, done, file) {
+            break;
+        }
+        let outcome = crate::ingest_with(file, params.db_path.as_deref(), &mut embedder).map(drop);
+        let logged = audit.as_mut().map(|log| {
+            let result = if outcome.is_ok() { "stored" } else { "failed" };
+            log.record("ingest", &file.display().to_string(), result)
+        });
+        if let Some(Err(error)) = logged {
+            report.note = Some(format!("The audit log could not be written: {error}"));
+            audit = None;
+        }
+        tally(&mut report, file, outcome, limit);
+    }
+    finish(&report, progress);
+    Ok(report)
+}
+
+fn failure_limit(asked: Option<usize>) -> usize {
+    asked.unwrap_or(DEFAULT_MAX_FAILURES).min(MAX_FAILURES)
+}
+
+fn start(action: &'static str, dir: &Path, total: usize) -> BatchReport {
+    BatchReport {
+        action,
+        dir: dir.display().to_string(),
+        db: None,
+        total,
+        succeeded: 0,
+        failed: 0,
+        not_reached: 0,
+        failures: Vec::new(),
+        failures_omitted: 0,
+        note: None,
+        cancelled: false,
+    }
+}
+
+/// Reports the step, and says whether the job is to stop before `file`.
+fn stop(report: &mut BatchReport, progress: &dyn Progress, done: usize, file: &Path) -> bool {
+    if progress.cancelled() {
+        report.cancelled = true;
+        report.not_reached = report.total - done;
+        return true;
+    }
+    progress.step(done, report.total, file);
+    false
+}
+
+fn finish(report: &BatchReport, progress: &dyn Progress) {
+    if !report.cancelled {
+        progress.finished(report.total);
+    }
+}
+
+fn tally(report: &mut BatchReport, file: &Path, outcome: Result<(), McpError>, limit: usize) {
+    let Err(error) = outcome else {
+        report.succeeded += 1;
+        return;
+    };
+    report.failed += 1;
+    if report.failures.len() >= limit {
+        report.failures_omitted += 1;
+        return;
+    }
+    let problem = error.to_problem();
+    report.failures.push(Failure {
+        file: file.display().to_string(),
+        problem: problem.problem_type,
+        detail: problem.detail.chars().take(DETAIL_LIMIT).collect(),
+    });
+}
+
+/// Every MIF markdown document beneath `dir`, in path order.
+fn documents(dir: &Path) -> Result<Vec<PathBuf>, McpError> {
+    let mut found = Vec::new();
+    walk_documents(dir, &mut found)?;
+    Ok(found)
+}
+
+/// Collects every `.md` file beneath `dir` that opens with frontmatter, in
+/// path order. `node_modules` and any directory whose name starts with a
+/// dot are not entered, and symbolic links to directories are not followed,
+/// as `mif-cli ingest` does.
+pub(crate) fn walk_documents(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), McpError> {
+    let io_error = |source| McpError::Io {
+        path: dir.display().to_string(),
+        source,
+    };
+    let mut entries = std::fs::read_dir(dir)
+        .map_err(io_error)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(io_error)?;
+    entries.sort_by_key(std::fs::DirEntry::file_name);
+    for entry in entries {
+        let path = entry.path();
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        let file_type = entry.file_type().map_err(io_error)?;
+        if file_type.is_file() || (file_type.is_symlink() && path.is_file()) {
+            if is_markdown_document(&path) {
+                out.push(path);
+            }
+        } else if file_type.is_dir() && name != "node_modules" && !name.starts_with('.') {
+            walk_documents(&path, out)?;
+        }
+    }
+    Ok(())
+}
+
+/// Whether `file` is a `.md` file that opens with frontmatter. A file that
+/// cannot be read is not one.
+fn is_markdown_document(file: &Path) -> bool {
+    file.extension().is_some_and(|ext| ext == "md")
+        && std::fs::read_to_string(file).is_ok_and(|contents| {
+            contents
+                .strip_prefix('\u{feff}')
+                .unwrap_or(&contents)
+                .starts_with("---")
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::path::Path;
+
+    use super::{Job, Progress, REPORT_LIMIT, Unwatched, ValidateCorpusParams};
+
+    pub(crate) const VALID: &str = "---\nid: 4b6f1c9e-2d3a-4e5f-8a7b-9c0d1e2f3a4b\ntype: semantic\n\
+         created: 2026-01-01T00:00:00Z\n---\n\n# A Title\n\nBody text.\n";
+
+    fn corpus(valid: usize, invalid: usize) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        for n in 0..valid {
+            std::fs::write(dir.path().join(format!("ok-{n:03}.md")), VALID).unwrap();
+        }
+        for n in 0..invalid {
+            let text = "---\ntitle: no id here\n---\n\n# Broken\n";
+            std::fs::write(dir.path().join(format!("bad-{n:03}.md")), text).unwrap();
+        }
+        dir
+    }
+
+    fn validate(dir: &Path, max_failures: Option<usize>) -> serde_json::Value {
+        let job = Job::Validate(ValidateCorpusParams {
+            dir: dir.to_path_buf(),
+            level: None,
+            max_failures,
+        });
+        serde_json::from_str(&job.run("test", &Unwatched).unwrap().render()).unwrap()
+    }
+
+    #[test]
+    fn validating_a_corpus_counts_every_document_and_lists_the_failures() {
+        let dir = corpus(2, 1);
+        std::fs::write(dir.path().join("README.md"), "# Not a MIF document\n").unwrap();
+        std::fs::create_dir(dir.path().join(".hidden")).unwrap();
+        std::fs::write(dir.path().join(".hidden").join("skipped.md"), VALID).unwrap();
+
+        let report = validate(dir.path(), None);
+        assert_eq!(report["total"], 3, "{report}");
+        assert_eq!(report["succeeded"], 2, "{report}");
+        assert_eq!(report["failed"], 1, "{report}");
+        let failure = &report["failures"][0];
+        assert!(failure["file"].as_str().unwrap().ends_with("bad-000.md"));
+        assert!(failure["problem"].as_str().unwrap().starts_with("https://"));
+    }
+
+    #[test]
+    fn an_empty_corpus_is_an_answer_and_not_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let report = validate(dir.path(), None);
+        assert_eq!(report["total"], 0);
+        assert!(report.get("failures").is_none());
+    }
+
+    #[test]
+    fn failures_past_the_limit_are_counted_and_said_to_be_left_out() {
+        let dir = corpus(0, 4);
+        let report = validate(dir.path(), Some(1));
+        assert_eq!(report["failed"], 4);
+        assert_eq!(report["failures"].as_array().unwrap().len(), 1);
+        assert_eq!(report["failures_omitted"], 3);
+        assert!(report["note"].as_str().unwrap().contains("not listed"));
+    }
+
+    #[test]
+    fn a_report_never_exceeds_its_character_limit() {
+        let dir = corpus(0, 200);
+        let job = Job::Validate(ValidateCorpusParams {
+            dir: dir.path().to_path_buf(),
+            level: None,
+            max_failures: Some(usize::MAX),
+        });
+        let text = job.run("test", &Unwatched).unwrap().render();
+        assert!(text.chars().count() <= REPORT_LIMIT);
+        let report: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(report["failed"], 200);
+        let listed = report["failures"].as_array().unwrap().len();
+        assert!(listed <= super::MAX_FAILURES, "{listed} listed");
+        assert_eq!(report["failures_omitted"], 200 - listed);
+    }
+
+    #[test]
+    fn a_missing_directory_is_reported_as_a_problem() {
+        let job = Job::Validate(ValidateCorpusParams {
+            dir: "/nonexistent/mif-corpus".into(),
+            level: None,
+            max_failures: None,
+        });
+        assert!(job.run("test", &Unwatched).is_err());
+    }
+
+    struct CancelAfter(usize, Cell<usize>);
+
+    impl Progress for CancelAfter {
+        fn step(&self, _done: usize, _total: usize, _next: &Path) {
+            self.1.set(self.1.get() + 1);
+        }
+
+        fn finished(&self, _total: usize) {}
+
+        fn cancelled(&self) -> bool {
+            self.1.get() >= self.0
+        }
+    }
+
+    #[test]
+    fn a_cancelled_job_stops_and_says_how_many_documents_it_did_not_reach() {
+        let dir = corpus(5, 0);
+        let job = Job::Validate(ValidateCorpusParams {
+            dir: dir.path().to_path_buf(),
+            level: None,
+            max_failures: None,
+        });
+        let report = job.run("test", &CancelAfter(2, Cell::new(0))).unwrap();
+        assert!(report.cancelled());
+        assert_eq!(
+            report.summary(),
+            "cancelled: 2 of 5 reached (2 succeeded, 0 failed), 3 not reached"
+        );
+        let report: serde_json::Value = serde_json::from_str(&report.render()).unwrap();
+        assert_eq!(report["succeeded"], 2);
+        assert_eq!(report["not_reached"], 3);
+    }
+
+    #[test]
+    fn an_argument_a_batch_tool_does_not_have_is_refused_by_name() {
+        let arguments = serde_json::json!({"dir": "/x", "recursive": true});
+        let error = Job::parse("validate_mif_corpus", arguments.as_object())
+            .unwrap()
+            .unwrap_err();
+        assert!(error.to_string().contains("recursive"), "{error}");
+        assert!(Job::parse("corpus_stats", None).is_none());
+    }
+}
