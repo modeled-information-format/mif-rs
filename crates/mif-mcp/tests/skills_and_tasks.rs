@@ -154,6 +154,49 @@ fn the_tools_are_listed_once_each_in_a_fixed_order() {
 }
 
 #[test]
+fn every_tool_says_when_to_use_it_and_carries_all_four_annotations() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut session = Session::start(dir.path(), &["--no-skills"], &json!({}));
+    let listed = session.call("tools/list", &json!({}));
+    for tool in listed["result"]["tools"].as_array().unwrap() {
+        let name = tool["name"].as_str().unwrap();
+        for hint in [
+            "readOnlyHint",
+            "destructiveHint",
+            "idempotentHint",
+            "openWorldHint",
+        ] {
+            assert!(
+                tool["annotations"][hint].is_boolean(),
+                "{name} lacks {hint}"
+            );
+        }
+        let description = tool["description"].as_str().unwrap();
+        assert!(
+            description.contains("Use it"),
+            "{name} does not say when to use it"
+        );
+        assert!(
+            description.chars().count() <= 800,
+            "{name}: description too long"
+        );
+    }
+    let hint = |name: &str, hint: &str| {
+        listed["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["name"] == name)
+            .unwrap()["annotations"][hint]
+            .clone()
+    };
+    assert_eq!(hint("search_documents", "readOnlyHint"), true);
+    assert_eq!(hint("ingest_mif_document", "readOnlyHint"), false);
+    assert_eq!(hint("ingest_mif_document", "destructiveHint"), false);
+    assert_eq!(hint("remove_document", "destructiveHint"), true);
+}
+
+#[test]
 fn the_built_in_skills_are_listed_and_their_files_are_read() {
     let dir = tempfile::tempdir().unwrap();
     let mut session = Session::start(dir.path(), &[], &json!({}));

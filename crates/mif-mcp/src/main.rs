@@ -1299,9 +1299,18 @@ struct Mif;
 #[tool_router]
 impl Mif {
     #[tool(
-        description = "Validate a MIF document (markdown with frontmatter, or a JSON-LD \
-                        projection) against the canonical MIF JSON Schema and an optional \
-                        L1/L2/L3 level floor (defaults to 1). No side effects."
+        description = "Check one MIF document (markdown with frontmatter, or JSON-LD) against the \
+                        canonical MIF schema, an optional level floor (1, 2 or 3; default 1), and \
+                        a lossless round trip. Use it after writing or editing a document, and \
+                        before ingesting one. Answers with a one-line verdict, or a problem saying \
+                        what failed and how to fix it. Reads only. For a whole directory use \
+                        `validate_mif_corpus`.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
     )]
     fn validate_mif_document(
         &self,
@@ -1311,7 +1320,19 @@ impl Mif {
             .unwrap_or_else(|error| error.to_problem().to_json())
     }
 
-    #[tool(description = "Resolve an ontology's three-tier extends chain")]
+    #[tool(
+        description = "Resolve an ontology's `extends` chain from a directory of ontology \
+                        definition files. Use it to see which ontologies a document's ontology \
+                        inherits from, or to check that an ontology id exists. Answers with the \
+                        chain as `id (version) -> id (version)`, the base first and the ontology asked for last, or a problem \
+                        naming the id that is not there. Reads only.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
     fn resolve_ontology_reference(
         &self,
         Parameters(ResolveParams { id, ontologies_dir }): Parameters<ResolveParams>,
@@ -1321,9 +1342,19 @@ impl Mif {
     }
 
     #[tool(
-        description = "Lint, validate, prove a lossless round trip, embed, and store one MIF \
-                        document. The document is embedded as a summary passage plus one or \
-                        more passages per body section"
+        description = "Add one MIF document to the vector store so it can be searched: validate \
+                        it, prove a lossless round trip, embed it as a summary passage plus \
+                        passages per body section, and store them. Use it after a document passes \
+                        `validate_mif_document`; ingesting the same file again replaces what was \
+                        stored. Answers with the stored id, the passage count and the store's \
+                        path. The first call downloads the embedding model once. For a whole \
+                        directory use `ingest_mif_corpus`; follow with `search_documents`.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
     )]
     fn ingest_mif_document(
         &self,
@@ -1336,15 +1367,21 @@ impl Mif {
     }
 
     #[tool(
-        description = "Free-text search over previously ingested documents. By default \
-                        (mode `hybrid`) each document is ranked by reciprocal rank fusion of \
-                        its best-matching passage by meaning and its best by exact terms, so \
-                        an identifier such as `P23` is found by the text that holds it; \
-                        `score` is then a fusion value and `cosine` the similarity. Mode \
-                        `semantic` ranks by cosine similarity alone. Each match carries the \
-                        document's path, title and types and the matching passage's heading, \
-                        text and span. Optional id, source path and namespace prefixes, and \
-                        entity and concept type lists, limit which documents are ranked"
+        description = "Find ingested documents by free text. Use it to answer which document \
+                        covers a topic, or to find an identifier such as `P23` by the text that \
+                        holds it. By default (`mode: hybrid`) documents are ranked by meaning and \
+                        exact terms together, `score` is a fusion value and `cosine` is the \
+                        similarity to compare against a threshold; `mode: semantic` ranks by \
+                        cosine alone. Each match has the document's id, path, title and types, and \
+                        the matching passage's heading and text. Prefixes and type lists narrow \
+                        what is ranked; `limit` defaults to 10. Reads only. Read a matched section \
+                        with `get_passage`; if nothing is stored, ingest first.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
     )]
     fn search_documents(&self, Parameters(params): Parameters<SearchParams>) -> String {
         let mode = match params.mode {
@@ -1373,11 +1410,18 @@ impl Mif {
     }
 
     #[tool(
-        description = "Fetch one section of an ingested document as it was written, by the \
-                        heading `search_documents` reports, instead of reading the whole \
-                        document. A heading that occurs more than once returns each \
-                        occurrence. With no heading, returns the document's summary, then \
-                        any text before its first heading"
+        description = "Read one section of an ingested document as it was written. Use it to \
+                        quote or check what a `search_documents` match says, by the `id` and \
+                        `heading` the match reports, without opening the whole file. A heading \
+                        that occurs more than once returns each occurrence. With no heading, \
+                        returns the document's summary and any text before its first heading. \
+                        Reads only.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
     )]
     fn get_passage(
         &self,
@@ -1394,7 +1438,19 @@ impl Mif {
         }
     }
 
-    #[tool(description = "Remove one document's vectors from the vector store, by id")]
+    #[tool(
+        description = "Delete one document's vectors, passages and text from the vector store, by \
+                        its id. Use it when a document was deleted or renamed, so search stops \
+                        returning it. The file itself is not touched. Answers with `removed`, \
+                        which says whether anything was stored for the id. Ingest the document \
+                        again to undo it.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
     fn remove_document(
         &self,
         Parameters(RemoveParams { id, db_path }): Parameters<RemoveParams>,
@@ -1405,7 +1461,19 @@ impl Mif {
         }
     }
 
-    #[tool(description = "Find previously ingested documents similar to an already-ingested one")]
+    #[tool(
+        description = "Find ingested documents most similar to one that is already ingested, by \
+                        its id. Use it to suggest what a document should link to, or to spot \
+                        near-duplicates; the document itself is left out. Answers with ranked \
+                        matches and their similarity. `limit` defaults to 10. Reads only. Get an \
+                        id from `search_documents`; treat a match as a suggestion, not a verdict.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
     fn find_similar_documents(
         &self,
         Parameters(FindSimilarParams {
@@ -1426,7 +1494,19 @@ impl Mif {
         }
     }
 
-    #[tool(description = "Summary statistics over the vector store")]
+    #[tool(
+        description = "Report what the vector store holds: the document count, the embedding \
+                        size, and for a single store the passage counts and how many documents \
+                        need ingesting again. Use it to check that an ingest worked, or whether \
+                        anything is stored before searching. With `extra_db_paths`, also a total \
+                        and a count per store. Reads only.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
     fn corpus_stats(
         &self,
         Parameters(CorpusStatsParams {
@@ -1444,8 +1524,17 @@ impl Mif {
     }
 
     #[tool(
-        description = "Prove a MIF document's markdown <-> JSON-LD round trip is lossless. Pure: \
-                        no db, no embedder."
+        description = "Prove that one MIF document converts markdown to JSON-LD and back with \
+                        nothing lost. Use it when only the round trip is in question; \
+                        `validate_mif_document` runs this check too, with the schema. Answers with \
+                        a one-line verdict, or a problem naming what drifted. Reads only: no \
+                        store, no embedding model.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
     )]
     fn roundtrip_mif_document(
         &self,
@@ -1457,8 +1546,17 @@ impl Mif {
     }
 
     #[tool(
-        description = "Project a MIF document to its canonical JSON-LD form, proving the round \
-                        trip is lossless in the process. Pure: no db, no embedder."
+        description = "Convert one MIF document to its canonical JSON-LD form, proving the round \
+                        trip is lossless on the way. Use it when another program needs the \
+                        JSON-LD. Answers with the JSON-LD, or, when `out` is given, writes it to \
+                        that path, replacing any file there. No store, no embedding model. The \
+                        reverse is `emit_markdown_document`.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
     )]
     fn emit_jsonld_document(
         &self,
@@ -1469,9 +1567,20 @@ impl Mif {
             .unwrap_or_else(|error| error.to_problem().to_json())
     }
 
-    #[tool(description = "Project a JSON-LD MIF document to its canonical \
-                        markdown-with-frontmatter form, proving the round trip is lossless in \
-                        the process. Pure: no db, no embedder.")]
+    #[tool(
+        description = "Convert one JSON-LD MIF document to its canonical \
+                        markdown-with-frontmatter form, proving the round trip is lossless on the \
+                        way. Use it to turn JSON-LD back into a document a person edits. Answers \
+                        with the markdown, or, when `out` is given, writes it to that path, \
+                        replacing any file there. No store, no embedding model. The reverse is \
+                        `emit_jsonld_document`.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
     fn emit_markdown_document(
         &self,
         Parameters(EmitMarkdownParams { file, out, shape }): Parameters<EmitMarkdownParams>,
@@ -1504,7 +1613,8 @@ impl Mif {
     #[tool(
         description = "Ingest every MIF markdown document beneath a directory into the vector \
                         store, as `ingest_mif_document` does for one, loading the embedding \
-                        model once, and answer with counts and the failures. A client that \
+                        model once. Use it to index or refresh a whole corpus in place of one \
+                        call per file. Answers with counts and the failures. A client that \
                         supports MCP tasks gets a task to poll and may cancel it. Writes the \
                         store, and one line per document to the audit log. Follow with \
                         `search_documents` or `corpus_stats`.",
