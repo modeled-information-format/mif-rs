@@ -41,6 +41,7 @@ impl Session {
         environment: &[(&str, &str)],
     ) -> Self {
         let mut server = Command::new(env!("CARGO_BIN_EXE_mif-mcp"))
+            .env_remove("MIF_PROJECT_DIR")
             .args(arguments)
             .current_dir(base)
             .env("XDG_DATA_HOME", base.join("data"))
@@ -422,6 +423,7 @@ fn modern_meta(capabilities: &Value) -> Value {
 /// with no `initialize`, and returns each answer in request order.
 fn modern(base: &Path, requests: &[(&str, Value)]) -> Vec<Value> {
     let mut server = Command::new(env!("CARGO_BIN_EXE_mif-mcp"))
+        .env_remove("MIF_PROJECT_DIR")
         .current_dir(base)
         .env("XDG_DATA_HOME", base.join("data"))
         .env("XDG_CONFIG_HOME", base.join("config"))
@@ -531,6 +533,7 @@ fn a_client_of_revision_2026_07_28_is_served_the_skills_without_a_handshake() {
 fn a_revision_the_server_does_not_know_is_refused_with_those_it_does() {
     let dir = tempfile::tempdir().unwrap();
     let mut server = Command::new(env!("CARGO_BIN_EXE_mif-mcp"))
+        .env_remove("MIF_PROJECT_DIR")
         .current_dir(dir.path())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -618,7 +621,7 @@ fn the_project_folder_is_the_one_named_and_not_where_the_server_started() {
             "tools/call",
             &json!({"name": "validate_mif_document", "arguments": {"file": "doc.md"}}),
         );
-        assert!(said(&answer).contains("valid"), "{answer}");
+        assert!(said(&answer).ends_with("valid"), "{answer}");
     }
 }
 
@@ -657,14 +660,26 @@ fn a_write_outside_the_project_folder_is_refused_and_a_read_is_not() {
         "{ingest}"
     );
 
-    // Unless the store to put it in is named: that is the caller's say.
-    let store = outside.path().join("named.db");
+    // Unless the store to put it in is named: that is the caller's say. A
+    // folder with no documents keeps the embedding model out of the test.
+    let corpus = tempfile::tempdir().unwrap();
+    let store = corpus.path().join("named.db");
+    let unnamed = session.call(
+        "tools/call",
+        &json!({"name": "ingest_mif_corpus", "arguments": {"dir": corpus.path()}}),
+    );
+    assert!(
+        said(&unnamed).contains("mif-mcp-outside-project"),
+        "{unnamed}"
+    );
     let named = session.call(
         "tools/call",
         &json!({"name": "ingest_mif_corpus",
-            "arguments": {"dir": outside.path(), "db_path": store}}),
+            "arguments": {"dir": corpus.path(), "db_path": store}}),
     );
-    assert!(!said(&named).contains("outside-project"), "{named}");
+    let report: Value = serde_json::from_str(&said(&named)).unwrap();
+    assert_eq!(report["action"], "ingest", "{named}");
+    assert_eq!(report["total"], 0, "{named}");
 
     // Inside the project the same write goes through.
     let inside = session.call(
@@ -679,6 +694,7 @@ fn a_write_outside_the_project_folder_is_refused_and_a_read_is_not() {
 fn a_project_folder_that_does_not_exist_stops_the_server_with_the_reason() {
     let dir = tempfile::tempdir().unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_mif-mcp"))
+        .env_remove("MIF_PROJECT_DIR")
         .current_dir(dir.path())
         .args(["--project", "no-such-folder"])
         .stdin(Stdio::null())
@@ -689,5 +705,33 @@ fn a_project_folder_that_does_not_exist_stops_the_server_with_the_reason() {
     assert!(
         said.contains("no-such-folder") && said.contains("--project"),
         "{said}"
+    );
+}
+
+#[test]
+fn a_relative_folder_argument_is_read_from_where_the_server_started() {
+    let started = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let skill = started.path().join("sk").join("one");
+    std::fs::create_dir_all(&skill).unwrap();
+    std::fs::write(
+        skill.join("SKILL.md"),
+        "---\nname: one\ndescription: The one skill.\n---\n\n# One\n",
+    )
+    .unwrap();
+    let mut session = Session::start(
+        started.path(),
+        &[
+            "--skills-dir",
+            "sk",
+            "--project",
+            project.path().to_str().unwrap(),
+        ],
+        &json!({"extensions": {SKILLS: {}}}),
+    );
+    let listed = session.call("skills/list", &json!({}));
+    assert_eq!(
+        listed["result"]["skills"][0]["frontmatter"]["name"], "one",
+        "{listed}"
     );
 }

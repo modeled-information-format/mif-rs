@@ -102,8 +102,9 @@ pub fn current() -> Option<&'static Project> {
 }
 
 /// `path` with its links resolved as far as it exists, so a file that is
-/// about to be written can still be placed. `None` if what does not exist
-/// yet climbs with `..`, which cannot be placed without it existing.
+/// about to be written can still be placed. `None` if it cannot be placed:
+/// what does not exist yet climbs with `..`, or is a link whose target is
+/// not there, which a write would follow to wherever it points.
 fn resolved(path: &Path, base: &Path) -> Option<PathBuf> {
     let absolute = if path.is_absolute() {
         path.to_path_buf()
@@ -119,6 +120,10 @@ fn resolved(path: &Path, base: &Path) -> Option<PathBuf> {
                 placed.push(part);
             }
             return Some(placed);
+        }
+        if existing.symlink_metadata().is_ok() {
+            // It is there, yet has no real path: a link to nothing.
+            return None;
         }
         match existing.components().next_back()? {
             Component::Normal(name) => rest.push(name.to_os_string()),
@@ -192,6 +197,18 @@ mod tests {
             std::path::Path::new("missing/../../new.json"),
             &project
         ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_a_file_that_is_not_there_yet_is_outside_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().canonicalize().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink(other.path().join("absent.json"), project.join("link.json"))
+            .unwrap();
+        assert!(!inside(&project.join("link.json"), &project));
+        assert!(!inside(std::path::Path::new("link.json"), &project));
     }
 
     #[cfg(unix)]

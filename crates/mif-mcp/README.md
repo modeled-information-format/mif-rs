@@ -49,7 +49,7 @@ A client decides where it starts a server. Claude Code starts it in the session'
 
 An empty `MIF_PROJECT_DIR` counts as unset, so a configuration may fill it from a variable the client does not always have.
 
-A named folder that does not exist stops the server with the reason. The server's instructions name the folder in use, and `corpus_stats` reports it as `project`, with `project_from` saying which of the three it came from.
+A relative `--data-dir`, `--cache-dir` or `--skills-dir` is read from the folder the server was started in, whatever the project folder is. A named folder that does not exist stops the server with the reason. The server's instructions name the folder in use, and `corpus_stats` reports it as `project`, with `project_from` saying which of the three it came from.
 
 Asking the client for its roots is not used: protocol revision 2026-07-28 forbids requests from a server to a client.
 
@@ -75,6 +75,7 @@ A client of protocol revision 2026-07-28, which has no `initialize` handshake, i
 | `--cache-dir DIR` | The folder for the downloaded embedding model. |
 | `--skills-dir DIR` | Serve the skills beneath `DIR`, each a folder with a `SKILL.md`, in place of those built in. |
 | `--no-skills` | Serve no skills. |
+| `--project DIR` | The [project folder](#the-project-folder). Defaults to `MIF_PROJECT_DIR`, or else the folder the server was started in. |
 | `--help`, `--version` | Print and exit. |
 
 The [defaults and the configuration file](https://github.com/modeled-information-format/mif-rs#folders)

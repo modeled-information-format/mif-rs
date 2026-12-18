@@ -1760,7 +1760,20 @@ struct Arguments {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    let arguments = <Arguments as clap::Parser>::parse();
+    let mut arguments = <Arguments as clap::Parser>::parse();
+    // Settling the project folder changes the working directory, so a
+    // relative folder argument is fixed to where the server was started
+    // first: that is where the caller wrote it.
+    for path in [
+        &mut arguments.data_dir,
+        &mut arguments.cache_dir,
+        &mut arguments.skills_dir,
+    ]
+    .into_iter()
+    .flatten()
+    {
+        *path = std::path::absolute(&*path)?;
+    }
     project::settle(arguments.project)?;
     mif_core::set_folder_arguments(mif_core::FolderSettings {
         data_dir: arguments.data_dir,
