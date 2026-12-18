@@ -17,7 +17,7 @@ tags:
   - architecture
 status: accepted
 created: 2026-12-17
-updated: 2026-12-17
+updated: 2026-12-18
 author: zircote
 project: mif-rs
 audience:
@@ -195,3 +195,18 @@ in `crates/mif-mcp/src/skills.rs` hold the lock file's digests.
 | Batch writes are logged | crates/mif-mcp/src/audit.rs, crates/mif-mcp/src/batch.rs | `AuditLog`, `ingest` | compliant |
 
 **Action Required:** None.
+
+### 2026-12-18
+
+**Status:** Compliant
+
+**Findings:**
+
+| Finding | Files | Lines | Assessment |
+| --- | --- | --- | --- |
+| `audit-docs`, `mif-provenance` and `mif-to-pdf` are named as excluded and are not served | crates/mif-mcp/skills/VENDOR.json, crates/mif-mcp/vendor-skills.sh | `excluded` | accepted |
+
+**Summary:** The owner decided on 2026-12-18 that these three skills stay
+plugin-only, because they depend on the mif-docs plugin's Node scripts. Their
+absence from `mif-mcp` is the decision, not work left to do. `svg-charts`
+remains excluded for the reason this record gives.

@@ -17,7 +17,7 @@ Serves over stdio: fourteen tools, most mirroring `mif-cli`; the [mif-docs skill
 - `emit_markdown_document` — project a JSON-LD MIF document to its canonical markdown-with-frontmatter form, proving the round trip is lossless in the process. Pure: no db, no embedder.
 - `validate_mif_corpus` — validate every MIF markdown document beneath `dir`, as `validate_mif_document` does for one. See [Batch jobs and tasks](#batch-jobs-and-tasks).
 - `ingest_mif_corpus` — ingest every MIF markdown document beneath `dir`, as `ingest_mif_document` does for one, loading the embedding model once, before the first document. If the model cannot be loaded, the job stops with that one problem.
-- `check_document_set` — say whether a set of documents (`files`, and every document beneath `dir`) is link-complete: every `relationships[]` target of a member is another member, by its `urn:mif:` id or by path, and no two members share an id. A path target is taken relative to the declaring document's folder; one written without `..`, such as the root-relative `/spec/b.md`, also matches another member whose path ends with it. A file named twice under different spellings is one member. The answer has `complete`, the counts, and what is `unresolved`, duplicated, or `unreadable`. It reads only, and does not validate the members. `links: true` also lists the `members` and the `links` between them, as many as fit in the 25,000 characters an answer may have; `graph_omitted` counts the rest.
+- `check_document_set` — say whether a set of documents (`files`, and every document beneath `dir`) is link-complete: every `relationships[]` target of a member is another member, by its `urn:mif:` id or by path, and no two members share an id. A path target is taken relative to the declaring document's folder; one written without `..`, such as the root-relative `/spec/b.md`, also matches another member whose path ends with it. A file named twice under different spellings is one member. The answer has `complete`, the counts, and what is `unresolved`, duplicated, or `unreadable`. It reads only, and does not validate the members. `links: true` also lists the `members` and the `links` between them, as many as fit in the 25,000 characters an answer may have; `graph_omitted` counts the rest. `unresolved` and `unreadable` each list at most 50 entries, and `duplicate_ids` at most 50 ids with 10 files each; the three are then shortened further, the longest first, until the answer fits those 25,000 characters. `omitted` counts the unresolved targets and unreadable files left out, and `duplicates_omitted` the duplicated ids left out plus the files left out of an id that is listed.
 
 A call that fails answers with a problem in text and `isError: true`. Every tool refuses an argument it does not have and names it.
 
@@ -59,7 +59,9 @@ Asking the client for its roots is not used: protocol revision 2026-07-28 forbid
 
 The server delivers the [mif-docs](https://github.com/modeled-information-format/mif-docs-plugin) skills, one per document genre, over the MCP skills extension (`io.modelcontextprotocol/skills`): `skills/list`, `skills/get`, and each file through `resources/read` at `skill://<name>/...`, with its sha256 digest. They are embedded from one `mif-docs-plugin` release, which the server names in its `serverInfo.description`; [`skills/VENDOR.json`](skills/VENDOR.json) pins it.
 
-Four of the plugin's skills are not served, because they run the plugin's node scripts: `audit-docs`, `mif-provenance`, `mif-to-pdf`, and `svg-charts`.
+Four of the plugin's skills are not served, because they run the plugin's node scripts: `audit-docs`, `mif-provenance`, `mif-to-pdf`, and `svg-charts`. [`skills/VENDOR.json`](skills/VENDOR.json) names them under `excluded`, and `vendor-skills.sh` skips whatever is named there.
+
+`audit-docs`, `mif-provenance`, and `mif-to-pdf` stay plugin-only by decision (owner, 2026-12-18). This is not a gap waiting to be filled: each depends on the mif-docs plugin's Node scripts (the audit scripts, the provenance ledger and its hooks, and the browser PDF renderer), which this server does not carry. Install the plugin to use them.
 
 Nothing checks a document written from a served skill: the plugin's guard is a Claude Code hook. Call `validate_mif_document` on it.
 
@@ -99,6 +101,10 @@ The page is built from `ui/` (`just build-views`) and committed as `ui/dist/app.
 
 The [defaults and the configuration file](https://github.com/modeled-information-format/mif-rs#folders)
 are those of every MIF tool.
+
+## Evaluation
+
+[`evals/`](evals/README.md) holds ten question and answer pairs over a fixed corpus, in the mcp-builder evaluation format, for testing how well a model answers with these tools alone. `cargo test -p mif-mcp --test evaluation` checks that every answer still holds. The tools that need the embedding model are not covered; the folder's README says why.
 
 ## Error output format
 

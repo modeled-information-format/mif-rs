@@ -1,0 +1,42 @@
+<evaluation>
+   <qa_pair>
+      <question>The project folder holds a station logbook under `logbook/`. Some of its entries satisfy the MIF level 2 floor but not level 3. Among those, one lacks only a single nested temporal field. What is that entry's title?</question>
+      <answer>Lens Cleaned</answer>
+   </qa_pair>
+   <qa_pair>
+      <question>Two JSON-LD documents sit at `jsonld/night-watch.json` and `jsonld/tide-gauge.json`. What is the highest MIF level floor (1, 2 or 3) each one satisfies? Answer with two digits and nothing else, the digit for night-watch first and the digit for tide-gauge second.</question>
+      <answer>31</answer>
+   </qa_pair>
+   <qa_pair>
+      <question>The documents under `stations/` are meant to be a self-contained set, but one of them points at a document by its id that is not in the set. That document is kept under `archive/`. What is its title?</question>
+      <answer>Winter Relief Rota 2018</answer>
+   </qa_pair>
+   <qa_pair>
+      <question>Treat the documents under `stations/` as one document set. Which member is the target of relationships from the largest number of other members? Give its title.</question>
+      <answer>Lamp Room Equipment Register</answer>
+   </qa_pair>
+   <qa_pair>
+      <question>Taken alone, the document set under `stations/` has targets that are not members. Adding every document under `archive/` to the set resolves one of them but introduces a different defect. Which archive file causes that defect? Answer with the file name only, without its folder.</question>
+      <answer>overview-draft.md</answer>
+   </qa_pair>
+   <qa_pair>
+      <question>One document under `stations/` records a single night of heavy weather. According to its temporal metadata, how many hours passed between the start and the end of the period it is valid for? Answer with a whole number.</question>
+      <answer>12</answer>
+   </qa_pair>
+   <qa_pair>
+      <question>Convert `jsonld/tide-gauge.json` to markdown twice: once in the default authoring shape and once in the pre-projected shape. How many more top-level frontmatter keys does the pre-projected result have than the default one? Answer with a number.</question>
+      <answer>2</answer>
+   </qa_pair>
+   <qa_pair>
+      <question>Of the three JSON-LD documents `jsonld/christmas-watch.json`, `jsonld/night-watch.json` and `jsonld/tide-gauge.json`, one does not survive the markdown round trip in the default shape. Which field does the server report as missing or changed? Answer with the field name only.</question>
+      <answer>timestamp</answer>
+   </qa_pair>
+   <qa_pair>
+      <question>The document `stations/lamp-room.md` declares the ontology it conforms to. Using the ontology definitions under `ontologies/`, find the ontology at the base of that ontology's chain of inheritance. What is the base ontology's version?</question>
+      <answer>2.3.1</answer>
+   </qa_pair>
+   <qa_pair>
+      <question>Each of the six documents under `stations/` declares an ontology. Exactly one of those declared ontologies cannot be resolved from the definitions under `ontologies/`. Which ontology id does the server report as not found?</question>
+      <answer>crew-base</answer>
+   </qa_pair>
+</evaluation>

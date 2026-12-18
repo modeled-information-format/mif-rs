@@ -1,0 +1,9 @@
+{
+  "@context": "https://mif-spec.dev/schema/context.jsonld",
+  "@type": "Concept",
+  "@id": "urn:mif:f9205b41-2a0d-46e8-8f73-471960a63851",
+  "conceptType": "semantic",
+  "created": "2019-07-07T07:07:00Z",
+  "title": "Tide Gauge Datum",
+  "content": "# Tide Gauge Datum\n\nThe invented gauge at the east steps reads zero at 2.4 metres below the landing."
+}

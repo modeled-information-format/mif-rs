@@ -1,0 +1,11 @@
+ontology:
+  id: maritime-base
+  version: 2.3.1
+  description: Invented base vocabulary for things at sea
+entity_types:
+  - name: vessel
+    base: semantic
+    description: Any craft
+  - name: hazard
+    base: semantic
+    description: A danger to navigation

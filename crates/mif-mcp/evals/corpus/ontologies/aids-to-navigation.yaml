@@ -1,0 +1,13 @@
+ontology:
+  id: aids-to-navigation
+  version: 1.4.0
+  description: Invented vocabulary for lights, marks and signals
+  extends:
+    - maritime-base
+entity_types:
+  - name: light
+    base: semantic
+    description: A lit aid
+  - name: sound-signal
+    base: semantic
+    description: A signal heard in fog
