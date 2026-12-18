@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`mif-mcp`**: the eleven existing tools have new descriptions, each saying when to use the tool, what it answers with, and which tool comes next, and each now carries the four annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`). `remove_document` and the two `emit_*` tools, which replace the file at `out`, are marked destructive. No tool's arguments or results change.
 - **Deps**: `rmcp` 3.13.0 is the minimum, and `mif-mcp` enables its `skills-fs` feature (`cap-std`, `cap-fs-ext`, `yaml_serde`).
+- **`mif-mcp`**: a file that is neither markdown opening with frontmatter nor JSON is still reported as `mif-mcp-invalid-json`, and the detail now says that the frontmatter block is what is missing and what it must hold.
 
 ### Fixed
 

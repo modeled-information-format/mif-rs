@@ -407,3 +407,165 @@ fn a_cancelled_task_keeps_its_counts_as_its_status_message() {
         assert_eq!(settled["status"], "completed", "{settled}");
     }
 }
+
+/// The request metadata of protocol revision 2026-07-28, which has no
+/// `initialize` handshake: every request names the revision and the client.
+fn modern_meta(capabilities: &Value) -> Value {
+    json!({
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientInfo": {"name": "test-client", "version": "0"},
+        "io.modelcontextprotocol/clientCapabilities": capabilities,
+    })
+}
+
+/// Sends `requests` to a fresh server as a client of revision 2026-07-28,
+/// with no `initialize`, and returns each answer in request order.
+fn modern(base: &Path, requests: &[(&str, Value)]) -> Vec<Value> {
+    let mut server = Command::new(env!("CARGO_BIN_EXE_mif-mcp"))
+        .current_dir(base)
+        .env("XDG_DATA_HOME", base.join("data"))
+        .env("XDG_CONFIG_HOME", base.join("config"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = server.stdin.take().unwrap();
+    let mut answers = BufReader::new(server.stdout.take().unwrap());
+    let mut out = Vec::new();
+    for (id, (method, params)) in requests.iter().enumerate() {
+        let mut params = params.clone();
+        params["_meta"] = modern_meta(&json!({"extensions": {SKILLS: {}}}));
+        let request = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+        writeln!(input, "{request}").unwrap();
+        loop {
+            let mut line = String::new();
+            assert_ne!(answers.read_line(&mut line).unwrap(), 0, "server exited");
+            let answer: Value = serde_json::from_str(&line).unwrap();
+            if answer["id"] == id {
+                out.push(answer);
+                break;
+            }
+        }
+    }
+    drop(input);
+    let _ = server.wait();
+    out
+}
+
+#[test]
+fn a_client_of_revision_2026_07_28_is_served_the_skills_without_a_handshake() {
+    let dir = tempfile::tempdir().unwrap();
+    let answers = modern(
+        dir.path(),
+        &[
+            ("server/discover", json!({})),
+            ("skills/list", json!({})),
+            ("skills/get", json!({"uri": "skill://adr/SKILL.md"})),
+            (
+                "resources/read",
+                json!({"uri": "skill://adr/templates/good.md"}),
+            ),
+            (
+                "skills/get",
+                json!({"uri": "skill://no-such-skill/SKILL.md"}),
+            ),
+        ],
+    );
+
+    // The revision is offered, with the extension and the resources it needs.
+    let discovered = &answers[0]["result"];
+    let versions = discovered["supportedVersions"].as_array().unwrap();
+    assert!(versions.contains(&json!("2026-07-28")), "{discovered}");
+    assert_eq!(
+        discovered["capabilities"]["extensions"][SKILLS]["directoryRead"],
+        true
+    );
+    assert!(discovered["capabilities"]["resources"].is_object());
+
+    // A list carries the revision's caching fields, and a complete manifest
+    // for each skill: every file once, with its digest and size.
+    let listed = &answers[1]["result"];
+    assert_eq!(listed["resultType"], "complete", "{}", answers[1]);
+    assert!(listed["ttlMs"].is_number());
+    assert!(listed["cacheScope"].is_string());
+    let skills = listed["skills"].as_array().unwrap();
+    assert_eq!(skills.len(), 43);
+    let adr = skills
+        .iter()
+        .find(|skill| skill["frontmatter"]["name"] == "adr")
+        .unwrap();
+    assert_eq!(adr["uri"], "skill://adr/SKILL.md");
+    let files = adr["resources"].as_array().unwrap();
+    assert!(files.iter().any(|file| file["uri"] == adr["uri"]));
+    for file in files {
+        let digest = file["digest"].as_str().unwrap();
+        assert!(
+            digest.starts_with("sha256:") && digest.len() == 71,
+            "{file}"
+        );
+        assert!(file["size"].as_u64().unwrap() > 0, "{file}");
+    }
+
+    // A skill is fetched by the URI of its SKILL.md, as the extension says.
+    let got = &answers[2]["result"];
+    assert_eq!(got["resultType"], "complete");
+    assert_eq!(got["skill"]["frontmatter"]["name"], "adr");
+    assert_eq!(got["skill"]["resources"], adr["resources"]);
+
+    // A supporting file is read as a resource, and is the bytes the
+    // manifest counted.
+    let read = &answers[3]["result"]["contents"][0];
+    let good = files
+        .iter()
+        .find(|file| file["uri"] == "skill://adr/templates/good.md")
+        .unwrap();
+    assert_eq!(
+        read["text"].as_str().unwrap().len() as u64,
+        good["size"].as_u64().unwrap()
+    );
+
+    assert_eq!(answers[4]["error"]["code"], -32602, "{}", answers[4]);
+}
+
+#[test]
+fn a_revision_the_server_does_not_know_is_refused_with_those_it_does() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut server = Command::new(env!("CARGO_BIN_EXE_mif-mcp"))
+        .current_dir(dir.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut meta = modern_meta(&json!({}));
+    meta["io.modelcontextprotocol/protocolVersion"] = json!("2030-01-01");
+    let request = json!({"jsonrpc": "2.0", "id": 1, "method": "skills/list",
+        "params": {"_meta": meta}});
+    writeln!(server.stdin.as_mut().unwrap(), "{request}").unwrap();
+    let mut line = String::new();
+    BufReader::new(server.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    drop(server.stdin.take());
+    let _ = server.wait();
+    let answer: Value = serde_json::from_str(&line).unwrap();
+    let supported = answer["error"]["data"]["supported"].as_array().unwrap();
+    assert!(supported.contains(&json!("2026-07-28")), "{answer}");
+}
+
+#[test]
+fn a_markdown_file_with_no_frontmatter_is_told_what_it_lacks() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("plain.md"),
+        "# Just a heading\n\nNo frontmatter.\n",
+    )
+    .unwrap();
+    let mut session = Session::start(dir.path(), &["--no-skills"], &json!({}));
+    let answer = session.call(
+        "tools/call",
+        &json!({"name": "validate_mif_document", "arguments": {"file": "plain.md"}}),
+    );
+    let text = answer["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("frontmatter"), "{text}");
+    assert!(text.contains("`id`, `type` and `created`"), "{text}");
+}

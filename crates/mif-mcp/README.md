@@ -43,6 +43,8 @@ A client that does not support the extension sees no difference.
 
 If the built-in skills cannot be unpacked, because the temporary folder cannot be written, the server starts without them and says so in its instructions. A `--skills-dir` folder that cannot be read still stops it.
 
+A client of protocol revision 2026-07-28, which has no `initialize` handshake, is served the skills from its first request: `server/discover` offers the revision and the extension, and `skills/list` and `skills/get` carry that revision's caching fields. `skills/get` takes the `uri` of a skill's `SKILL.md`, as the extension says, not its name. An `initialize` request can only settle on 2025-11-25 or earlier, because the later revision has none.
+
 ## Arguments
 
 | Argument | Meaning |

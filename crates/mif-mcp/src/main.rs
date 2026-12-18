@@ -472,10 +472,13 @@ enum McpError {
         source: std::io::Error,
     },
     /// The input file was not valid JSON.
-    #[error("failed to parse {path} as JSON: {source}")]
+    #[error("failed to parse {path} as JSON: {source}{hint}")]
     Json {
         /// The path that failed to parse.
         path: String,
+        /// What to do about it, when the file was read as JSON only because
+        /// it did not open with frontmatter; empty otherwise.
+        hint: &'static str,
         /// The underlying parse error.
         #[source]
         source: serde_json::Error,
@@ -665,6 +668,13 @@ fn resolve_ontology_reference_inner(id: &str, ontologies_dir: &Path) -> Result<S
         .join(" -> "))
 }
 
+/// Said when a file is neither markdown that opens with frontmatter nor
+/// JSON: the usual cause is a markdown file with no frontmatter block.
+const NO_FRONTMATTER_HINT: &str = ". The file does not open with a `---` frontmatter block, so it \
+                                   was read as JSON-LD. A markdown MIF document must open with \
+                                   frontmatter holding at least `id`, `type` and `created`: add \
+                                   that block and validate again";
+
 /// Projects `contents` to a JSON-LD document and proves the markdown <->
 /// JSON-LD round trip is lossless, dispatching on whether `contents` is
 /// markdown-with-frontmatter (starts with `---`) or already JSON-LD. A
@@ -684,6 +694,7 @@ fn project_to_jsonld(
         let jsonld: serde_json::Value =
             serde_json::from_str(contents).map_err(|source| McpError::Json {
                 path: path.display().to_string(),
+                hint: NO_FRONTMATTER_HINT,
                 source,
             })?;
         // mif_frontmatter::jsonld_roundtrip_lossless proves the JSON-LD ->
@@ -1271,6 +1282,7 @@ fn emit_markdown_document_inner(
     let jsonld: serde_json::Value =
         serde_json::from_str(contents).map_err(|source| McpError::Json {
             path: file.display().to_string(),
+            hint: "",
             source,
         })?;
     let (frontmatter, body) = mif_frontmatter::jsonld_roundtrip_lossless(&jsonld, shape)?;
