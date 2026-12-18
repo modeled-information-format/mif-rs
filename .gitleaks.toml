@@ -19,4 +19,7 @@ regexes = [
     '''EXAMPLE_SECRET''',
     # Ignore git commit SHAs (40 hex chars)
     '''[0-9a-f]{40}''',
+    # A public page id in a citation URL of a vendored mif-docs skill
+    # template (uniformlaws.org), not a credential
+    '''CommunityKey=[0-9a-f-]{36}''',
 ]
