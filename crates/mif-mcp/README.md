@@ -31,6 +31,26 @@ The report has `total`, `succeeded`, `failed`, and up to `max_failures` (default
 
 `ingest_mif_corpus` writes the vector store, and appends one JSON line per document to `audit.log` in the data folder (`$XDG_DATA_HOME/mif` by default): the `time`, the `client`, the `action`, the `target`, and the `outcome`. If the log cannot be written, the job goes on and the report's `note` says so.
 
+## The project folder
+
+The server works on one project folder. A relative path given to a tool resolves against it, the store used when no `db_path` is given is that project's, and a tool that writes a file or ingests refuses a path outside it with the problem `mif-mcp-outside-project`. Tools that only read take any path.
+
+The folder is, in this order:
+
+1. the one named with `--project <DIR>`;
+2. the one named by the `MIF_PROJECT_DIR` variable, when it is not empty;
+3. the folder the server was started in.
+
+A client decides where it starts a server, and does not always start it in the project, so name the folder when the client can. In a `.mcp.json`:
+
+```json
+{"mcpServers": {"mif-mcp": {"command": "mif-mcp", "env": {"MIF_PROJECT_DIR": "${CLAUDE_PROJECT_DIR:-}"}}}}
+```
+
+A named folder that does not exist stops the server with the reason. The server's instructions name the folder in use, and `corpus_stats` reports it as `project`, with `project_from` saying which of the three it came from.
+
+Asking the client for its roots is not used: protocol revision 2026-07-28 forbids requests from a server to a client.
+
 ## Skills
 
 The server delivers the [mif-docs](https://github.com/modeled-information-format/mif-docs-plugin) skills, one per document genre, over the MCP skills extension (`io.modelcontextprotocol/skills`): `skills/list`, `skills/get`, and each file through `resources/read` at `skill://<name>/...`, with its sha256 digest. They are embedded from one `mif-docs-plugin` release, which the server names in its `serverInfo.description`; [`skills/VENDOR.json`](skills/VENDOR.json) pins it.

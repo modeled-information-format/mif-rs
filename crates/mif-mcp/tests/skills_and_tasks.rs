@@ -569,3 +569,116 @@ fn a_markdown_file_with_no_frontmatter_is_told_what_it_lacks() {
     assert!(text.contains("frontmatter"), "{text}");
     assert!(text.contains("`id`, `type` and `created`"), "{text}");
 }
+
+/// A valid Level 1 document, for a tool that needs one to get as far as
+/// writing.
+const DOCUMENT: &str = "---\nid: 6f1d2c3a-4b5e-4f70-8a91-b2c3d4e5f607\ntype: semantic\n\
+                        created: '2026-01-01T00:00:00Z'\n---\n\n# A title\n\nSome text.\n";
+
+/// The text of a tool call's first content block.
+fn said(answer: &Value) -> String {
+    answer["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+#[test]
+fn the_project_folder_is_the_one_named_and_not_where_the_server_started() {
+    let started = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    std::fs::write(project.path().join("doc.md"), DOCUMENT).unwrap();
+    let named = project.path().to_str().unwrap();
+
+    for environment in [true, false] {
+        let arguments: Vec<&str> = if environment {
+            vec!["--no-skills"]
+        } else {
+            vec!["--no-skills", "--project", named]
+        };
+        let variables: Vec<(&str, &str)> = if environment {
+            vec![("MIF_PROJECT_DIR", named)]
+        } else {
+            vec![]
+        };
+        let mut session = Session::start_with(started.path(), &arguments, &json!({}), &variables);
+        let real = project.path().canonicalize().unwrap();
+        let instructions = session.hello["result"]["instructions"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(
+            instructions.contains(real.to_str().unwrap()),
+            "{instructions}"
+        );
+
+        // A relative path is read from the project, not from where the
+        // server was started, which holds no such file.
+        let answer = session.call(
+            "tools/call",
+            &json!({"name": "validate_mif_document", "arguments": {"file": "doc.md"}}),
+        );
+        assert!(said(&answer).contains("valid"), "{answer}");
+    }
+}
+
+#[test]
+fn a_write_outside_the_project_folder_is_refused_and_a_read_is_not() {
+    let project = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(project.path().join("doc.md"), DOCUMENT).unwrap();
+    std::fs::write(outside.path().join("doc.md"), DOCUMENT).unwrap();
+    let elsewhere = outside.path().join("doc.md");
+    let target = outside.path().join("out.json");
+    let mut session = Session::start(project.path(), &["--no-skills"], &json!({}));
+
+    // Reading a document that is elsewhere is allowed.
+    let read = session.call(
+        "tools/call",
+        &json!({"name": "validate_mif_document", "arguments": {"file": elsewhere}}),
+    );
+    assert!(said(&read).ends_with("valid"), "{read}");
+
+    // Writing a file elsewhere is not, and nothing is written.
+    let write = session.call(
+        "tools/call",
+        &json!({"name": "emit_jsonld_document", "arguments": {"file": "doc.md", "out": target}}),
+    );
+    assert!(said(&write).contains("mif-mcp-outside-project"), "{write}");
+    assert!(!target.exists());
+
+    // Neither is ingesting a document from elsewhere.
+    let ingest = session.call(
+        "tools/call",
+        &json!({"name": "ingest_mif_document", "arguments": {"file": elsewhere}}),
+    );
+    assert!(
+        said(&ingest).contains("mif-mcp-outside-project"),
+        "{ingest}"
+    );
+
+    // Inside the project the same write goes through.
+    let inside = session.call(
+        "tools/call",
+        &json!({"name": "emit_jsonld_document", "arguments": {"file": "doc.md", "out": "out.json"}}),
+    );
+    assert!(!said(&inside).contains("outside-project"), "{inside}");
+    assert!(project.path().join("out.json").exists());
+}
+
+#[test]
+fn a_project_folder_that_does_not_exist_stops_the_server_with_the_reason() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_mif-mcp"))
+        .current_dir(dir.path())
+        .args(["--project", "no-such-folder"])
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        said.contains("no-such-folder") && said.contains("--project"),
+        "{said}"
+    );
+}

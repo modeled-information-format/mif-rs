@@ -6,6 +6,7 @@
 //! other client gets the same report from an ordinary, blocking tool call.
 //! Tasks are held in memory: they do not outlive the server.
 
+use std::fmt::Write as _;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -80,6 +81,16 @@ impl Server {
                 " Serves the mif-docs document-genre skills over the MCP skills extension; \
                  after writing a document with one, call `validate_mif_document` on it, since \
                  nothing else here checks it.",
+            );
+        }
+        if let Some(project) = crate::project::current() {
+            let _ = write!(
+                text,
+                " The project folder is {}, from {}: a relative path resolves against it, \
+                 its store is the default, and a tool that writes or ingests refuses a path \
+                 outside it. `corpus_stats` reports it.",
+                project.folder.display(),
+                project.source.describe()
             );
         }
         if let Some(problem) = &self.skills_problem {

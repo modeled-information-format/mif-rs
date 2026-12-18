@@ -243,6 +243,7 @@ fn ingest(
     client: &str,
     progress: &dyn Progress,
 ) -> Result<BatchReport, McpError> {
+    crate::in_project(&params.dir)?;
     let files = documents(&params.dir)?;
     let mut report = start("ingest", &params.dir, files.len());
     let (db, _) = crate::resolve_ingest_path(params.db_path.as_deref())?;

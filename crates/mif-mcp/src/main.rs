@@ -25,6 +25,7 @@ use rmcp::{ServiceExt, schemars, tool, tool_router};
 mod audit;
 mod batch;
 mod docset;
+mod project;
 mod server;
 mod skills;
 
@@ -432,6 +433,13 @@ struct CorpusStatsResult {
     dim: Option<usize>,
     /// The primary vector store database path used.
     db: String,
+    /// The project folder the server works on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    project: Option<String>,
+    /// Where the project folder was learned from: `--project`,
+    /// `MIF_PROJECT_DIR`, or the folder the server was started in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    project_from: Option<&'static str>,
     /// How many passage vectors the primary root holds. Only present for a
     /// single-root query.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -501,6 +509,14 @@ enum McpError {
     /// Storing the embedding vector failed.
     #[error(transparent)]
     Store(#[from] mif_store::StoreError),
+    /// A tool that writes was given a path outside the project folder.
+    #[error("{path} is outside the project folder {project}")]
+    OutsideProject {
+        /// The path that was refused.
+        path: String,
+        /// The project folder.
+        project: String,
+    },
     /// A `find_similar_documents` query named an id that has never been
     /// ingested.
     #[error("no document with id '{0}' has been ingested into this vector store")]
@@ -541,6 +557,13 @@ impl McpError {
                 version: "v1",
                 title: "Input file is not valid JSON",
                 status: 400,
+                exit_code: 2,
+            },
+            Self::OutsideProject { .. } => ProblemMeta {
+                slug: "mif-mcp-outside-project",
+                version: "v1",
+                title: "The path is outside the project folder",
+                status: 403,
                 exit_code: 2,
             },
             Self::DocumentNotFound(_) => ProblemMeta {
@@ -611,6 +634,15 @@ impl ToProblem for McpError {
                 .with_code_action(mif_problem::CodeAction::new(
                     "Ingest the document before searching for similar ones",
                     "quickfix",
+                    mif_problem::Applicability::MaybeIncorrect,
+                )),
+            Self::OutsideProject { .. } => self
+                .meta()
+                .into_details(env!("CARGO_PKG_NAME"), self.to_string())
+                .with_suggested_fix(mif_problem::SuggestedFix::new(
+                    "Use a path inside the project folder. To work on another folder, start \
+                     the server with `--project <folder>` or `MIF_PROJECT_DIR` naming it. \
+                     Tools that only read, such as `validate_mif_document`, take any path.",
                     mif_problem::Applicability::MaybeIncorrect,
                 )),
             Self::SectionNotFound { .. } => self
@@ -741,6 +773,7 @@ fn ingest_with(
     db_path: Option<&Path>,
     embedder: &mut Option<mif_embed::Embedder>,
 ) -> Result<IngestReport, McpError> {
+    in_project(file)?;
     let contents = std::fs::read_to_string(file).map_err(|source| McpError::Io {
         path: file.display().to_string(),
         source,
@@ -858,6 +891,15 @@ fn remove_document_inner(id: &str, db_path: Option<&Path>) -> Result<RemoveRepor
 
 /// The vector store to read or remove from: `db_path`, or else the one kept
 /// for the project in the current directory ([`mif_core::Folders::store`]).
+/// Refuses a path a tool would write to, or ingest, that is outside the
+/// project folder.
+fn in_project(path: &Path) -> Result<(), McpError> {
+    project::allows(path).map_err(|project| McpError::OutsideProject {
+        path: path.display().to_string(),
+        project: project.display().to_string(),
+    })
+}
+
 fn resolve_db_path(db_path: Option<&Path>) -> Result<PathBuf, McpError> {
     match db_path {
         Some(path) => Ok(path.to_path_buf()),
@@ -1123,6 +1165,8 @@ fn corpus_stats_inner(
             count: stats.count,
             dim: stats.dim,
             db: db_path.display().to_string(),
+            project: project::current().map(|p| p.folder.display().to_string()),
+            project_from: project::current().map(|p| p.source.describe()),
             passages: Some(passages.passage_count),
             documents_without_passages: Some(passages.documents_without_passages),
             documents_without_text: Some(passages.documents_without_text),
@@ -1167,6 +1211,8 @@ fn corpus_stats_inner(
         count: primary_stats.count,
         dim: primary_stats.dim,
         db: primary_db_path.display().to_string(),
+        project: project::current().map(|p| p.folder.display().to_string()),
+        project_from: project::current().map(|p| p.source.describe()),
         passages: None,
         documents_without_passages: None,
         documents_without_text: None,
@@ -1244,6 +1290,7 @@ fn emit_jsonld_document_inner(
     let pretty = serde_json::to_string_pretty(&jsonld)
         .map_err(|source| McpError::JsonSerialize { source })?;
     if let Some(out) = out {
+        in_project(out)?;
         std::fs::write(out, format!("{pretty}\n")).map_err(|source| McpError::Io {
             path: out.display().to_string(),
             source,
@@ -1288,6 +1335,7 @@ fn emit_markdown_document_inner(
     let (frontmatter, body) = mif_frontmatter::jsonld_roundtrip_lossless(&jsonld, shape)?;
     let markdown = mif_frontmatter::serialize_markdown(&frontmatter, &body)?;
     if let Some(out) = out {
+        in_project(out)?;
         std::fs::write(out, &markdown).map_err(|source| McpError::Io {
             path: out.display().to_string(),
             source,
@@ -1698,11 +1746,17 @@ struct Arguments {
     /// Serve no skills.
     #[arg(long)]
     no_skills: bool,
+    /// The project folder: relative paths resolve against it, its store is
+    /// the default, and tools that write refuse paths outside it. Defaults
+    /// to `MIF_PROJECT_DIR`, or else the folder the server was started in.
+    #[arg(long, value_name = "DIR")]
+    project: Option<PathBuf>,
 }
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let arguments = <Arguments as clap::Parser>::parse();
+    project::settle(arguments.project)?;
     mif_core::set_folder_arguments(mif_core::FolderSettings {
         data_dir: arguments.data_dir,
         cache_dir: arguments.cache_dir,
