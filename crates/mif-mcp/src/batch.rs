@@ -201,6 +201,22 @@ impl Job {
         }
     }
 
+    /// The name of the tool that asks for this job.
+    pub(crate) const fn tool(&self) -> &'static str {
+        match self {
+            Self::Validate(_) => "validate_mif_corpus",
+            Self::Ingest(_) => "ingest_mif_corpus",
+        }
+    }
+
+    /// The directory the job walks, as the call gave it.
+    pub(crate) fn dir(&self) -> &Path {
+        match self {
+            Self::Validate(params) => &params.dir,
+            Self::Ingest(params) => &params.dir,
+        }
+    }
+
     /// Runs the job for `client`, reporting to `progress`.
     ///
     /// # Errors

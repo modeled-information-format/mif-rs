@@ -244,6 +244,18 @@ vendor-skills tag src="":
 skills-drift:
     cargo test -p mif-mcp vendored_skills
 
+# Build the page mif-mcp serves as an MCP App into crates/mif-mcp/ui/dist
+build-views:
+    cd crates/mif-mcp/ui && npm ci && npm run build
+
+# Check the committed page is what its source builds to
+views-drift: build-views
+    git diff --exit-code -- crates/mif-mcp/ui/dist/app.html
+
+# Test the built page in a browser against a stand-in host
+test-views:
+    cd crates/mif-mcp/ui && npx playwright install chromium-headless-shell && npm test
+
 # === Release ===
 
 # Dry-run a crates.io publish

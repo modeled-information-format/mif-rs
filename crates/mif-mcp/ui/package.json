@@ -1,0 +1,23 @@
+{
+  "name": "mif-mcp-ui",
+  "private": true,
+  "version": "0.0.0",
+  "description": "The interactive views mif-mcp serves as MCP Apps, built to one HTML file that is committed and embedded in the binary.",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "tsc --noEmit && vite build && node scripts/place.mjs",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/ext-apps": "2.2.0"
+  },
+  "devDependencies": {
+    "playwright": "1.66.1",
+    "typescript": "7.1.2",
+    "vite": "8.4.4",
+    "vite-plugin-singlefile": "2.3.4"
+  }
+}

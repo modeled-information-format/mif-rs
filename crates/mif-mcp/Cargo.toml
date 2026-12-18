@@ -12,6 +12,8 @@ keywords = ["mif", "mcp"]
 categories = ["command-line-utilities"]
 
 build = "build.rs"
+# Of ui/, the crate needs only the built page it embeds.
+exclude = ["ui/src", "ui/tests", "ui/scripts", "ui/index.html", "ui/*.json", "ui/*.ts", "ui/.gitignore"]
 
 [[bin]]
 name = "mif-mcp"
