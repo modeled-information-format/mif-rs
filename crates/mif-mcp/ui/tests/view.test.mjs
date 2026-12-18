@@ -86,7 +86,7 @@ test("checking a file again calls the read-only tool with the level, and shows t
     input: { dir: "docs", level: 2 },
     result: ${JSON.stringify(text(REPORT))},
     answer: (params) => params.arguments.file === "docs/a.md"
-      ? (${JSON.stringify(text({ valid: true }))})
+      ? ({ content: [{ type: "text", text: "docs/a.md: valid" }] })
       : (${JSON.stringify(text({ type: "https://mif-spec.dev/problems/schema-invalid", title: "Invalid", detail: "still missing" }))}),
   }`);
   await view.getByRole("button", { name: "Check again" }).first().click();
@@ -162,4 +162,62 @@ test("the view calls no tool but the one that reads progress, on its own", async
   names.delete("get_job_progress");
   assert.deepEqual([...names], []);
   await page.close();
+});
+
+test("a check that the host refuses or cannot be read is never shown as a pass", async () => {
+  const { page, view } = await open(`{
+    input: { dir: "docs" },
+    result: ${JSON.stringify(text(REPORT))},
+    answer: (params) => params.arguments.file === "docs/a.md"
+      ? ({ isError: true, content: [{ type: "text", text: "tool not permitted for apps" }] })
+      : ({ content: [] }),
+  }`);
+  await view.getByRole("button", { name: "Check again" }).first().click();
+  await view.getByText("Could not check: tool not permitted for apps").waitFor();
+  await view.getByRole("button", { name: "Check again" }).nth(1).click();
+  await view.getByText("Could not check: the tool gave no answer").waitFor();
+  assert.equal(await view.getByText("Passes now.").count(), 0);
+  await page.close();
+});
+
+test("a failed ingest cannot be checked again by validating", async () => {
+  const ingest = { ...REPORT, action: "ingest", db: "/data/vectors.db" };
+  const { page, view } = await open(`{
+    tool: "ingest_mif_corpus",
+    input: { dir: "docs" },
+    result: ${JSON.stringify(text(ingest))},
+    answer: () => ({ content: [] }),
+  }`);
+  await view.getByRole("heading", { name: "Ingest report" }).waitFor();
+  assert.equal(await view.locator("tbody tr").count(), 2);
+  assert.equal(await view.getByRole("button", { name: "Check again" }).count(), 0);
+  await page.close();
+});
+
+test("polling stops once the job has ended, and a second call is followed alone", async () => {
+  const ended = await open(`{
+    hold: true,
+    input: { dir: "docs" },
+    result: ${JSON.stringify(text(REPORT))},
+    answer: () => (${JSON.stringify(text({ state: "failed", done: 1, total: 5 }))}),
+  }`);
+  await ended.view.getByRole("heading", { name: "Working" }).waitFor();
+  await ended.page.waitForTimeout(2500);
+  assert.equal((await ended.page.evaluate(() => window.calls)).length, 1, "an ended job is asked after once");
+  await ended.page.close();
+
+  const twice = await open(`{
+    hold: true,
+    input: { dir: "docs" },
+    result: ${JSON.stringify(text(REPORT))},
+    answer: () => (${JSON.stringify(text({ state: "working", done: 1, total: 5 }))}),
+  }`);
+  await twice.view.getByText("1 of 5 done").waitFor();
+  await twice.page.evaluate(() => window.again());
+  await twice.page.waitForTimeout(500);
+  const before = (await twice.page.evaluate(() => window.calls)).length;
+  await twice.page.waitForTimeout(3000);
+  const made = (await twice.page.evaluate(() => window.calls)).length - before;
+  assert.ok(made >= 2 && made <= 4, `one loop polls about once a second, made ${made} in 3s`);
+  await twice.page.close();
 });

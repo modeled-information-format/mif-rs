@@ -29,6 +29,8 @@
       });
     } else if (message.method === "ui/notifications/initialized") {
       send({ method: "ui/notifications/tool-input", params: { arguments: window.script.input } });
+      // Sends the tool's input a second time, as a host reusing a view would.
+      window.again = () => send({ method: "ui/notifications/tool-input", params: { arguments: window.script.input } });
       // A script that holds the result lets a test watch the job run.
       window.finish = () => send({ method: "ui/notifications/tool-result", params: window.script.result });
       if (!window.script.hold) window.finish();

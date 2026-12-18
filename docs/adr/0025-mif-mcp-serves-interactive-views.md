@@ -121,6 +121,13 @@ depend on the machine that built it.
 - **The host's look.** The page takes the host's theme, style variables and
   fonts. MIF cyan and amber mark status and nothing else.
 - **`--no-apps`** serves no view and leaves every tool's metadata as it was.
+- **`resources` under `--no-skills`.** ADR-0024 says `--no-skills` declares
+  neither the skills extension nor `resources`. The view is a resource, so
+  with views on `resources` is declared whether or not skills are served;
+  `--no-skills --no-apps` declares neither, as before.
+- **One job for a tool and directory.** Progress is kept by tool and
+  directory. Two jobs running at once on the same directory with the same
+  tool share one entry, and each view then shows the later of the two.
 
 ## Consequences
 

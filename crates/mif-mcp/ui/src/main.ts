@@ -32,23 +32,34 @@ function follow(context: McpUiHostContext | undefined): void {
   if (context?.styles?.css?.fonts) applyHostFonts(context.styles.css.fonts);
 }
 
+/**
+ * Validates one file again. It passes only on the tool's own verdict,
+ * "<file>: valid": a refusal, an error, or an answer that cannot be read is
+ * reported as not checked, never as a pass.
+ */
 const recheck: Recheck = async (file) => {
   const level = typeof input["level"] === "number" ? { level: input["level"] } : {};
   const result = await app.callServerTool({ name: "validate_mif_document", arguments: { file, ...level } });
-  const answer = parse(textOf(result));
+  const said = textOf(result);
+  const answer = parse(said);
   if (isProblem(answer)) return answer.detail ?? answer.title ?? answer.type;
-  return null;
+  if (!result.isError && said !== null && said.trimEnd().endsWith(": valid")) return null;
+  return `Could not check: ${said ?? "the tool gave no answer"}`;
 };
 
 /** How often a running job is asked how far it has come. */
 const POLL_MS = 1000;
 
-/** The timer that polls a running job; `undefined` once its answer is in. */
+/** How many times a job the server does not know yet is asked after. */
+const UNKNOWN_TRIES = 5;
+
+/** The timer that polls a running job; `undefined` when none is waiting. */
 let polling: ReturnType<typeof setTimeout> | undefined;
-let answered = false;
+/** Which call is being followed; a poll of an earlier one stops itself. */
+let following = 0;
 
 function stopPolling(): void {
-  answered = true;
+  following += 1;
   clearTimeout(polling);
   polling = undefined;
 }
@@ -58,31 +69,46 @@ function stopPolling(): void {
  * the tool's own answer arrives. A host that will not make the call, or a
  * server without the tool, ends it quietly: the report still comes.
  */
-async function poll(tool: string, dir: string): Promise<void> {
+async function poll(tool: string, dir: string, call: number, unknown = 0): Promise<void> {
   try {
     const result = await app.callServerTool({ name: "get_job_progress", arguments: { tool, dir } });
     const progress = parse(textOf(result));
-    if (answered || result.isError || !isJobProgress(progress)) return;
-    if (progress.state === "working") renderProgress(root, dir, progress);
-    polling = setTimeout(() => void poll(tool, dir), POLL_MS);
+    if (call !== following || result.isError || !isJobProgress(progress)) return;
+    // A job that has ended has nothing more to say: its report, or the
+    // host's word that it was cancelled, is what comes next. One the server
+    // does not know may not have started, so it is asked after a few times.
+    let tries = unknown;
+    if (progress.state === "working") {
+      renderProgress(root, dir, progress);
+      tries = 0;
+    } else if (progress.state === "unknown" && unknown < UNKNOWN_TRIES) {
+      tries = unknown + 1;
+    } else {
+      return;
+    }
+    polling = setTimeout(() => void poll(tool, dir, call, tries), POLL_MS);
   } catch {
     // No progress to show.
   }
 }
 
 app.ontoolinput = (params) => {
+  // A second call to the same view is followed in place of the first.
+  stopPolling();
   input = params.arguments ?? {};
   const dir = typeof input["dir"] === "string" ? input["dir"] : "";
   renderMessage(root, "Working", dir ? `Going through ${dir}.` : undefined);
   const tool = app.getHostContext()?.toolInfo?.tool.name;
-  if (tool && dir && !answered) void poll(tool, dir);
+  if (tool && dir) void poll(tool, dir, following);
 };
 
 app.ontoolresult = (result) => {
   stopPolling();
   const answer = parse(textOf(result));
   if (isBatchReport(answer)) {
-    renderReport(root, answer, recheck);
+    // Only a validation can be checked again by validating: a document
+    // that failed to ingest may have failed for another reason.
+    renderReport(root, answer, answer.action === "validate" ? recheck : null);
   } else if (isProblem(answer)) {
     renderMessage(root, answer.title ?? "The job could not run", answer.detail);
   } else {

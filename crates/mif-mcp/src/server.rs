@@ -190,6 +190,9 @@ impl Progress for Watch {
 /// cancelled task keeps the counts as its status message, since it has no
 /// result to carry the report.
 async fn run_job(job: Job, client: String, watch: Watch) -> Result<(String, bool), ErrorData> {
+    // Kept for the job that ends without answering, so that it is not left
+    // as working for a view to ask after for ever.
+    let (jobs, key) = (watch.jobs.clone(), watch.key.clone());
     tokio::task::spawn_blocking(move || match job.run(&client, &watch) {
         Ok(report) => {
             let cancelled = report.cancelled();
@@ -207,7 +210,10 @@ async fn run_job(job: Job, client: String, watch: Watch) -> Result<(String, bool
         },
     })
     .await
-    .map_err(|error| ErrorData::internal_error(format!("the job did not finish: {error}"), None))
+    .map_err(|error| {
+        jobs.settle(&key, "failed");
+        ErrorData::internal_error(format!("the job did not finish: {error}"), None)
+    })
 }
 
 /// Runs `job` as a task: its report on completion, or
