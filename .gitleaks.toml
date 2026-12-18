@@ -19,7 +19,9 @@ regexes = [
     '''EXAMPLE_SECRET''',
     # Ignore git commit SHAs (40 hex chars)
     '''[0-9a-f]{40}''',
-    # A public page id in a citation URL of a vendored mif-docs skill
-    # template (uniformlaws.org), not a credential
-    '''CommunityKey=[0-9a-f-]{36}''',
+    # The public page id in one citation URL of a vendored mif-docs skill
+    # template (uniformlaws.org ...?CommunityKey=<id>), not a credential.
+    # These patterns are compared with the detected value, so this is the
+    # id itself.
+    '''3a2538fb-e030-4e2d-9a05-4af90b2a943d''',
 ]
