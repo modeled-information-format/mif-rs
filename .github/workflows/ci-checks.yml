@@ -323,7 +323,7 @@ jobs:
       - name: Install cargo-deny
         # v2.67.25
         uses: >-
-          taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347
+          taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02
         with:
           tool: cargo-deny
 
