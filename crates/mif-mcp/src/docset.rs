@@ -10,8 +10,12 @@ use std::path::{Component, Path, PathBuf};
 use mif_problem::ToProblem;
 use rmcp::schemars;
 
-/// The most unresolved targets or unreadable files a report lists.
+/// The most unresolved targets, unreadable files or duplicated ids a report
+/// lists.
 const LIST_LIMIT: usize = 50;
+
+/// The most files a report lists for one duplicated id.
+const DUPLICATE_FILES_LIMIT: usize = 10;
 
 /// The most members or links a report lists when asked for them.
 const GRAPH_LIMIT: usize = 400;
@@ -86,18 +90,24 @@ pub(crate) struct DocumentSetReport {
     documents: usize,
     /// Relationships declared across the members.
     relationships: usize,
-    /// Targets that are no member, up to a bounded number.
+    /// Targets that are no member, as many as fit in a bounded answer.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     unresolved: Vec<Unresolved>,
-    /// Ids more than one member has, each with the files that have it.
+    /// Ids more than one member has, each with the files that have it, as
+    /// many of both as fit in a bounded answer.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     duplicate_ids: BTreeMap<String, Vec<String>>,
-    /// Files that are not readable MIF documents.
+    /// Files that are not readable MIF documents, as many as fit in a
+    /// bounded answer.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     unreadable: Vec<Unreadable>,
-    /// Entries left out of the lists above.
+    /// Unresolved targets and unreadable files left out of their lists.
     #[serde(skip_serializing_if = "Option::is_none")]
     omitted: Option<usize>,
+    /// Duplicated ids left out of `duplicate_ids`, and files left out of
+    /// the list of an id that is there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    duplicates_omitted: Option<usize>,
     /// Every member, up to a bounded number, when `links` was asked for.
     #[serde(skip_serializing_if = "Option::is_none")]
     members: Option<Vec<MemberEntry>>,
@@ -194,6 +204,7 @@ pub(crate) fn check(params: &CheckDocumentSetParams) -> Result<DocumentSetReport
         unresolved.len().saturating_sub(LIST_LIMIT) + unreadable.len().saturating_sub(LIST_LIMIT);
     unresolved.truncate(LIST_LIMIT);
     unreadable.truncate(LIST_LIMIT);
+    let duplicates_omitted = bound_duplicates(&mut ids);
     let in_graph = members.len() + links.len();
     links.truncate(GRAPH_LIMIT);
     let listed: Vec<MemberEntry> = members
@@ -213,27 +224,85 @@ pub(crate) fn check(params: &CheckDocumentSetParams) -> Result<DocumentSetReport
         duplicate_ids: ids,
         unreadable,
         omitted: (omitted > 0).then_some(omitted),
-        members: params.links.then_some(listed),
-        links: params.links.then_some(links),
+        duplicates_omitted: (duplicates_omitted > 0).then_some(duplicates_omitted),
+        members: None,
+        links: None,
         graph_omitted: None,
     };
+    // The check's own lists come first: the members and links, which only
+    // draw the picture, get what room is left.
+    fit_lists(&mut report);
     if params.links {
+        report.members = Some(listed);
+        report.links = Some(links);
         fit(&mut report, in_graph);
     }
     Ok(report)
 }
 
+/// Keeps at most [`LIST_LIMIT`] of the duplicated `ids` and at most
+/// [`DUPLICATE_FILES_LIMIT`] files of each, and returns how many ids and
+/// files were left out.
+fn bound_duplicates(ids: &mut BTreeMap<String, Vec<String>>) -> usize {
+    let mut left_out = 0;
+    while ids.len() > LIST_LIMIT && ids.pop_last().is_some() {
+        left_out += 1;
+    }
+    for files in ids.values_mut() {
+        left_out += files.len().saturating_sub(DUPLICATE_FILES_LIMIT);
+        files.truncate(DUPLICATE_FILES_LIMIT);
+    }
+    left_out
+}
+
+/// How long `report` is as the tool answers it.
+fn length(report: &DocumentSetReport) -> usize {
+    serde_json::to_string(report).map_or(0, |text| text.len())
+}
+
+/// Shortens the check's own lists (`unresolved`, `unreadable` and
+/// `duplicate_ids`) until `report` is no longer than the longest answer a
+/// tool gives, and counts each entry left out in `omitted` or, for a
+/// duplicated id, `duplicates_omitted`. The count of entries bounds them
+/// already; this bounds their length, since a path, a target or an id may
+/// be as long as its author made it.
+fn fit_lists(report: &mut DocumentSetReport) {
+    while length(report) > crate::batch::REPORT_LIMIT {
+        // The longest list gives up an entry, so no list is emptied while
+        // another is still full.
+        let sizes = [
+            report.unresolved.len(),
+            report.unreadable.len(),
+            report.duplicate_ids.len(),
+        ];
+        let (dropped, count) = if sizes[0] >= sizes[1] && sizes[0] >= sizes[2] {
+            (report.unresolved.pop().is_some(), &mut report.omitted)
+        } else if sizes[1] >= sizes[2] {
+            (report.unreadable.pop().is_some(), &mut report.omitted)
+        } else {
+            (
+                report.duplicate_ids.pop_last().is_some(),
+                &mut report.duplicates_omitted,
+            )
+        };
+        if !dropped {
+            return;
+        }
+        *count = Some(count.unwrap_or(0) + 1);
+    }
+}
+
 /// Shortens the members and links of `report` until it is no longer than
 /// the longest answer a tool gives, and records how many of the `in_graph`
-/// members and links were left out. The check's own lists are kept whole.
+/// members and links were left out. The check's own lists were shortened
+/// by [`fit_lists`] before the members and links were added.
 fn fit(report: &mut DocumentSetReport, in_graph: usize) {
     loop {
         let listed =
             report.members.as_ref().map_or(0, Vec::len) + report.links.as_ref().map_or(0, Vec::len);
         let left_out = in_graph.saturating_sub(listed);
         report.graph_omitted = (left_out > 0).then_some(left_out);
-        let length = serde_json::to_string(report).map_or(0, |text| text.len());
-        if length <= crate::batch::REPORT_LIMIT || listed == 0 {
+        if length(report) <= crate::batch::REPORT_LIMIT || listed == 0 {
             return;
         }
         if let Some(links) = report.links.as_mut() {
@@ -445,6 +514,102 @@ mod tests {
         assert_eq!(members[0]["title"], "Member 0");
         let listed = u64::try_from(members.len() + links.len()).unwrap();
         assert_eq!(full["graph_omitted"].as_u64().unwrap(), 600 - listed);
+    }
+
+    /// A set made to be as long as it can: every member shares one of a
+    /// few very long ids, declares targets that are no member under very
+    /// long names, and sits beside files that cannot be read.
+    fn pathological(dir: &std::path::Path) {
+        let long = "x".repeat(180);
+        for n in 0..120 {
+            let lost = format!(
+                "relationships:\n  - type: derived-from\n    target: /missing/{long}-{n}.md\n  \
+                 - type: relates-to\n    target: /missing/{long}-{n}-again.md\n"
+            );
+            // Sixty ids, each on two members.
+            let id = format!("00000000-0000-4000-8000-{:012}", n % 60);
+            std::fs::write(
+                dir.join(format!("member-{long}-{n:03}.md")),
+                document(&id, &lost),
+            )
+            .unwrap();
+            std::fs::write(
+                dir.join(format!("unreadable-{long}-{n:03}.md")),
+                "---\nid: [\n---\n",
+            )
+            .unwrap();
+        }
+    }
+
+    #[test]
+    fn a_pathological_set_stays_within_the_answer_bound_and_says_what_was_left_out() {
+        let dir = tempfile::tempdir().unwrap();
+        pathological(dir.path());
+        for links in [false, true] {
+            let asked = check(&CheckDocumentSetParams {
+                files: Vec::new(),
+                dir: Some(dir.path().to_path_buf()),
+                links,
+            })
+            .unwrap();
+            let text = serde_json::to_string(&asked).unwrap();
+            assert!(
+                text.len() <= crate::batch::REPORT_LIMIT,
+                "links {links}: {} characters",
+                text.len()
+            );
+            let report: serde_json::Value = serde_json::from_str(&text).unwrap();
+            assert_eq!(report["complete"], false);
+            assert_eq!(report["documents"], 120);
+            assert_eq!(report["relationships"], 240);
+            let count = |key: &str| report[key].as_array().map_or(0, Vec::len);
+            let ids = report["duplicate_ids"].as_object().unwrap();
+            // Every entry is either listed or counted: 240 lost targets,
+            // 120 unreadable files, 60 duplicated ids.
+            let listed = count("unresolved") + count("unreadable") + ids.len();
+            assert!(listed > 0, "{text}");
+            let left_out = |key: &str| usize::try_from(report[key].as_u64().unwrap_or(0)).unwrap();
+            let omitted = left_out("omitted") + left_out("duplicates_omitted");
+            assert!(omitted > 0, "{text}");
+            assert_eq!(listed + omitted, 240 + 120 + 60, "links {links}");
+        }
+    }
+
+    #[test]
+    fn an_id_on_many_members_lists_a_bounded_number_of_them() {
+        let dir = tempfile::tempdir().unwrap();
+        for n in 0..25 {
+            std::fs::write(dir.path().join(format!("{n:02}.md")), document(A, "")).unwrap();
+        }
+        let report = report(dir.path());
+        assert_eq!(report["complete"], false, "{report}");
+        let files = report["duplicate_ids"][format!("urn:mif:{A}")]
+            .as_array()
+            .unwrap();
+        assert_eq!(files.len(), super::DUPLICATE_FILES_LIMIT);
+        assert_eq!(report["duplicates_omitted"], 15);
+        assert!(report.get("omitted").is_none(), "{report}");
+    }
+
+    #[test]
+    fn one_entry_longer_than_an_answer_is_left_out_and_counted() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = "y".repeat(crate::batch::REPORT_LIMIT + 1);
+        let lost = format!("relationships:\n  - type: derived-from\n    target: /{target}.md\n");
+        std::fs::write(dir.path().join("a.md"), document(A, &lost)).unwrap();
+
+        let asked = check(&CheckDocumentSetParams {
+            files: Vec::new(),
+            dir: Some(dir.path().to_path_buf()),
+            links: false,
+        })
+        .unwrap();
+        let text = serde_json::to_string(&asked).unwrap();
+        assert!(text.len() <= crate::batch::REPORT_LIMIT);
+        let report: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(report["complete"], false, "{text}");
+        assert!(report.get("unresolved").is_none(), "{text}");
+        assert_eq!(report["omitted"], 1);
     }
 
     #[test]

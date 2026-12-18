@@ -8,7 +8,12 @@ name: Vendor mif-docs skills
 # like any other, and a person adds its changelog entry.
 #
 # A pull request opened with GITHUB_TOKEN would start no workflow, so CI
-# would never run on it; that is why an App opens it.
+# would never run on it; that is why an App opens it. The App's token is
+# minted only once there is a pull request to open, and only with the two
+# permissions that takes. Everything before that (reading the plugin's
+# release and its attestation, both public, and running the vendoring
+# script) has the run's own read-only token, which the checkout does not
+# leave behind for the script to find.
 
 on:
   schedule:
@@ -43,19 +48,10 @@ jobs:
       PLUGIN: modeled-information-format/mif-docs-plugin
       LOCK: crates/mif-mcp/skills/VENDOR.json
     steps:
-      - name: Mint App token (scoped to this repository)
-        id: token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
-        with:
-          client-id: ${{ vars.CATALOG_CLIENT_APP_ID }}
-          private-key: ${{ secrets.CATALOG_CLIENT_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name }}
-
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          token: ${{ steps.token.outputs.token }}
+          persist-credentials: false
 
       - name: Find the release to vendor
         id: find
@@ -70,9 +66,16 @@ jobs:
           else
             want="$(gh api "repos/${PLUGIN}/releases/latest" --jq '.tag_name')"
           fi
-          # The whole value, not one line of it.
-          if [[ ! "${want}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          # The whole value, not one line of it. Both are written to the
+          # step's outputs, and the pin is read from a file a pull request
+          # can change.
+          tag='^v[0-9]+\.[0-9]+\.[0-9]+$'
+          if [[ ! "${want}" =~ ${tag} ]]; then
             echo "::error::'${want}' is not a release tag of the form vX.Y.Z"
+            exit 1
+          fi
+          if [[ ! "${have}" =~ ${tag} ]]; then
+            echo "::error file=${LOCK}::the pinned tag '${have}' is not of the form vX.Y.Z"
             exit 1
           fi
           echo "have=${have}" >>"${GITHUB_OUTPUT}"
@@ -91,6 +94,8 @@ jobs:
 
       # Verify first: only a release whose artifact carries a provenance
       # attestation signed by the plugin's own release workflow is vendored.
+      # The plugin is a public repository: its releases, commits and
+      # attestations are read with this run's own token.
       - name: Verify the release's attestation
         id: verify
         if: steps.find.outputs.stale == 'true'
@@ -120,6 +125,7 @@ jobs:
           echo "built=${built}" >>"${GITHUB_OUTPUT}"
 
       - name: Vendor
+        id: vendor
         if: steps.find.outputs.stale == 'true'
         env:
           WANT: ${{ steps.find.outputs.want }}
@@ -134,9 +140,29 @@ jobs:
             exit 1
           fi
           git status --short | head -50
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "changed=true" >>"${GITHUB_OUTPUT}"
+          else
+            echo "::notice::vendoring ${WANT} changed nothing"
+            echo "changed=false" >>"${GITHUB_OUTPUT}"
+          fi
+
+      # Only now, with something to push: a token for this repository alone,
+      # with no more than pushing a branch and opening a pull request take.
+      - name: Mint App token (this repository; contents and pull requests)
+        id: token
+        if: steps.vendor.outputs.changed == 'true' && !inputs.dry-run
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ vars.CATALOG_CLIENT_APP_ID }}
+          private-key: ${{ secrets.CATALOG_CLIENT_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
 
       - name: Open the pull request
-        if: steps.find.outputs.stale == 'true' && !inputs.dry-run
+        if: steps.vendor.outputs.changed == 'true' && !inputs.dry-run
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           HAVE: ${{ steps.find.outputs.have }}
@@ -144,36 +170,78 @@ jobs:
           APP: ${{ steps.token.outputs.app-slug }}
         run: |
           set -euo pipefail
-          branch="chore/vendor-skills-${WANT}"
-          open="$(gh pr list --head "${branch}" --state open --json number --jq 'length')"
-          if [ "${open}" != "0" ]; then
-            echo "::notice::a pull request for ${branch} is already open"
-            exit 0
-          fi
-          # A branch with no open pull request is a run that stopped half
-          # way, or a pull request someone closed: say so, do not pass quietly.
-          if [ -n "$(git ls-remote --heads origin "${branch}")" ]; then
-            echo "::error::${branch} exists with no open pull request; delete the branch to try again"
+          prefix="chore/vendor-skills-"
+          branch="${prefix}${WANT}"
+          bot="${APP}[bot]"
+          # The id makes the address GitHub links to the bot's account.
+          bot_id="$(gh api "/users/${bot}" --jq '.id')"
+          if [[ ! "${bot_id}" =~ ^[0-9]+$ ]]; then
+            echo "::error::could not find the user id of ${bot}"
             exit 1
           fi
-          if [ -z "$(git status --porcelain)" ]; then
-            echo "::notice::vendoring ${WANT} changed nothing"
-            exit 0
+          # The checkout kept no credential: git asks gh, which has the
+          # App's token from this step's environment.
+          gh auth setup-git
+
+          number="$(gh pr list --head "${branch}" --state open --json number --jq '.[0].number // empty')"
+          if [ -n "${number}" ]; then
+            echo "::notice::pull request #${number} for ${branch} is already open"
+          else
+            # A branch with no open pull request is a run that stopped half
+            # way, or a pull request someone closed: say so, do not pass quietly.
+            if [ -n "$(git ls-remote --heads origin "${branch}")" ]; then
+              echo "::error::${branch} exists with no open pull request; delete the branch to try again"
+              exit 1
+            fi
+            git config user.name "${bot}"
+            git config user.email "${bot_id}+${bot}@users.noreply.github.com"
+            git switch -c "${branch}"
+            git add crates/mif-mcp/skills
+            git commit -m "chore(mcp): vendor mif-docs skills ${WANT}"
+            git push origin "${branch}"
+            {
+              echo "Re-vendors the skills \`mif-mcp\` embeds from mif-docs-plugin ${HAVE} to ${WANT}, with \`crates/mif-mcp/vendor-skills.sh\`."
+              echo
+              echo "- The release artifact's attestation was verified against the plugin's release workflow, and ${WANT} is the commit it was built from."
+              echo "- Release notes: https://github.com/${PLUGIN}/releases/tag/${WANT}"
+              echo
+              echo "Before merging: add a CHANGELOG entry, and read the skill changes for anything that names a tool or argument \`mif-mcp\` does not have."
+            } >"${RUNNER_TEMP}/body.md"
+            url="$(gh pr create --base "${GITHUB_REF_NAME}" --head "${branch}" \
+              --title "chore(mcp): vendor mif-docs skills ${WANT}" \
+              --body-file "${RUNNER_TEMP}/body.md")"
+            echo "${url}"
+            number="${url##*/}"
+            if [[ ! "${number}" =~ ^[0-9]+$ ]]; then
+              echo "::error::could not read the pull request's number from '${url}'"
+              exit 1
+            fi
           fi
-          git config user.name "${APP}[bot]"
-          git config user.email "${APP}[bot]@users.noreply.github.com"
-          git switch -c "${branch}"
-          git add crates/mif-mcp/skills
-          git commit -m "chore(mcp): vendor mif-docs skills ${WANT}"
-          git push origin "${branch}"
-          {
-            echo "Re-vendors the skills \`mif-mcp\` embeds from mif-docs-plugin ${HAVE} to ${WANT}, with \`crates/mif-mcp/vendor-skills.sh\`."
-            echo
-            echo "- The release artifact's attestation was verified against the plugin's release workflow, and ${WANT} is the commit it was built from."
-            echo "- Release notes: https://github.com/${PLUGIN}/releases/tag/${WANT}"
-            echo
-            echo "Before merging: add a CHANGELOG entry, and read the skill changes for anything that names a tool or argument \`mif-mcp\` does not have."
-          } >"${RUNNER_TEMP}/body.md"
-          gh pr create --base "${GITHUB_REF_NAME}" --head "${branch}" \
-            --title "chore(mcp): vendor mif-docs skills ${WANT}" \
-            --body-file "${RUNNER_TEMP}/body.md"
+
+          # An earlier pull request of this workflow for an older release is
+          # superseded. It is one only if this App's bot opened it, from a
+          # branch of this repository named as this workflow names them.
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls?state=open&per_page=100" \
+            | jq -r --arg prefix "${prefix}" --arg repo "${GITHUB_REPOSITORY}" \
+              --arg bot "${bot}" --argjson id "${bot_id}" '
+                .[]
+                | select(.user.id == $id and .user.login == $bot)
+                | select(.head.repo.full_name == $repo)
+                | select(.head.ref | startswith($prefix))
+                | "\(.number) \(.head.ref)"' \
+            | while read -r old ref; do
+              tag="${ref#"${prefix}"}"
+              if [[ ! "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || [ "${tag}" = "${WANT}" ]; then
+                continue
+              fi
+              # Only an older release: a newer one named by hand stays open.
+              newest="$(printf '%s\n%s\n' "${tag}" "${WANT}" | sort -V | tail -n 1)"
+              if [ "${newest}" != "${WANT}" ]; then
+                continue
+              fi
+              gh pr close "${old}" \
+                --comment "Superseded by #${number}, which vendors ${WANT}."
+              gh api --method DELETE "repos/${GITHUB_REPOSITORY}/git/refs/heads/${ref}" \
+                || echo "::warning::could not delete ${ref}, the branch of #${old}"
+              echo "::notice::closed #${old} (${tag}), superseded by #${number}"
+            done

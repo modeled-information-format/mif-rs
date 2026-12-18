@@ -37,6 +37,7 @@ export interface SetReport {
   duplicate_ids?: Record<string, string[]>;
   unreadable?: { file: string; problem: string; detail: string }[];
   omitted?: number;
+  duplicates_omitted?: number;
   members?: Member[];
   links?: Link[];
   graph_omitted?: number;
@@ -295,6 +296,9 @@ export function renderSet(root: HTMLElement, report: SetReport): void {
         duplicates.map(([id, files]) => [id, files.join(", ")]),
       ),
     );
+    if (report.duplicates_omitted) {
+      root.append(element(document, "p", `${report.duplicates_omitted} more ids or documents with a shared id are not listed.`, "note"));
+    }
   }
   if (unreadable.length > 0) {
     root.append(

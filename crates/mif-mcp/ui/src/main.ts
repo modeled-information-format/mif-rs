@@ -69,10 +69,38 @@ function stores(): Record<string, unknown> {
   return kept;
 }
 
+/** Every store a match has been seen to come from since the tool was called, in the order seen. */
+let seen: string[] = [];
+
+/** Remembers the stores the matches of `result` came from. */
+function remember(result: SearchResult): void {
+  for (const match of result.matches) {
+    if (typeof match.root === "string" && !seen.includes(match.root)) seen.push(match.root);
+  }
+}
+
 async function matches(name: string, args: Record<string, unknown>): Promise<SearchResult> {
   const answer = parse(await ask(name, args));
   if (!isSearchResult(answer)) throw new Error("the answer was not a list of matches");
+  remember(answer);
   return answer;
+}
+
+/**
+ * The stores to look for documents similar to a match in. The tool reads
+ * the document from the first store that holds its id, so the store the
+ * match came from is put first: two stores may hold a document of the same
+ * id. The others follow it: those the call named, and any a match has been
+ * seen to come from, which is how the default store is known when the call
+ * named none.
+ */
+function storesFrom(root: string | undefined): Record<string, unknown> {
+  if (!root) return stores();
+  const extra = Array.isArray(input["extra_db_paths"]) ? input["extra_db_paths"] : [];
+  const others = [input["db_path"], ...extra, ...seen].filter(
+    (path, at, all): path is string => typeof path === "string" && path !== root && all.indexOf(path) === at,
+  );
+  return { db_path: root, ...(others.length > 0 ? { extra_db_paths: others } : {}) };
 }
 
 /** What the search explorer may ask for: reads only, against the same stores. */
@@ -81,7 +109,7 @@ function asks(): Asks {
     // Searching again keeps the call's filters and changes the query alone.
     // Only a search has a query; the host need not say which tool this was.
     search: typeof input["query"] === "string" ? (query) => matches("search_documents", { ...input, query }) : null,
-    similar: (id) => matches("find_similar_documents", { id, ...stores() }),
+    similar: (id, root) => matches("find_similar_documents", { id, ...storesFrom(root) }),
     section: async (id, heading, root) => {
       // A match from one of several stores is read from that store: two
       // stores may hold a document of the same id.
@@ -102,6 +130,12 @@ function asks(): Asks {
  * Draws a document set, then asks for its members and links to draw the
  * picture. The model's own call leaves them out, since they make the answer
  * long; without them the counts and the lists are still shown.
+ *
+ * The second answer is drawn only when it describes the set the first one
+ * did: as many documents, and the same verdict. A host that did not pass on
+ * the call's arguments, or files that changed in between, would otherwise
+ * put another set's report, such as an empty and so complete one, in place
+ * of the tool's own. The first report then stands, without the picture.
  */
 function drawSet(report: Parameters<typeof renderSet>[1]): void {
   drawing += 1;
@@ -111,7 +145,8 @@ function drawSet(report: Parameters<typeof renderSet>[1]): void {
   ask("check_document_set", { ...input, links: true })
     .then((said) => {
       const full = parse(said);
-      if (call === drawing && isSetReport(full)) renderSet(root, full);
+      if (call !== drawing || !isSetReport(full)) return;
+      if (full.documents === report.documents && full.complete === report.complete) renderSet(root, full);
     })
     .catch(() => {
       // The lists already drawn stand.
@@ -172,6 +207,7 @@ app.ontoolinput = (params) => {
   // A second call to the same view is followed in place of the first.
   stopPolling();
   input = params.arguments ?? {};
+  seen = [];
   const dir = typeof input["dir"] === "string" ? input["dir"] : "";
   renderMessage(root, "Working", dir ? `Going through ${dir}.` : undefined);
   const tool = app.getHostContext()?.toolInfo?.tool.name;
@@ -191,6 +227,7 @@ app.ontoolresult = (result) => {
     drawSet(answer);
   } else if (isSearchResult(answer)) {
     const query = typeof input["query"] === "string" ? input["query"] : "";
+    remember(answer);
     const title = query ? `Search: ${query}` : typeof input["id"] === "string" ? "Similar documents" : "Search results";
     renderSearch(root, title, query, answer, asks());
   } else if (isProblem(answer)) {
