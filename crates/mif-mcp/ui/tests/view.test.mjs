@@ -277,6 +277,9 @@ test("a document set is still listed when the links cannot be fetched", async ()
   }`);
   await view.getByRole("heading", { name: "Targets that are no member" }).waitFor();
   assert.match(await view.locator("p.note").first().innerText(), /Not complete/);
+  // The refused call has been answered before the picture is looked for.
+  await page.waitForFunction(() => window.calls.length === 1);
+  await page.waitForTimeout(100);
   assert.equal(await view.locator("svg.graph").count(), 0);
   await page.close();
 });
@@ -338,5 +341,56 @@ test("a failed lookup from a match is reported and never shown as a result", asy
   await view.getByRole("button", { name: "Show the whole section" }).first().click();
   await view.getByText("Could not read it: no such document").waitFor();
   assert.equal(await view.locator("li.match").count(), 2);
+  await page.close();
+});
+
+test("a late answer about an earlier set never replaces what came after it", async () => {
+  const { page, view } = await open(`{
+    tool: "check_document_set",
+    input: { dir: "docs" },
+    result: ${JSON.stringify(text(SET))},
+    answer: () => new Promise(() => {}),
+  }`);
+  await view.getByRole("heading", { name: "Document set" }).waitFor();
+  await page.waitForFunction(() => window.calls.length === 1);
+  // The host reuses the view for a call that is then cancelled; only then
+  // does the first call's answer arrive.
+  await page.evaluate(() => window.again());
+  await view.getByRole("heading", { name: "Working" }).waitFor();
+  await page.evaluate((full) => window.late(full), text(SET_FULL));
+  await page.waitForTimeout(150);
+  assert.equal(await view.locator("svg.graph").count(), 0);
+  await view.getByRole("heading", { name: "Working" }).waitFor();
+  await page.close();
+});
+
+test("a set drawn in part says so, and long names are cut in the picture only", async () => {
+  const long = "docs/a-member-with-a-very-long-file-name-indeed.md";
+  const partial = {
+    ...SET_FULL,
+    members: [...SET_FULL.members, { file: long }],
+    graph_omitted: 7,
+  };
+  const { page, view } = await open(`{
+    tool: "check_document_set",
+    input: { dir: "docs" },
+    result: ${JSON.stringify(text(SET))},
+    answer: () => (${JSON.stringify(text(partial))}),
+  }`);
+  await view.locator("svg.graph").waitFor();
+  assert.match(await view.locator("p.note").filter({ hasText: "too large" }).innerText(), /7 more/);
+  const labels = await view.locator("svg.graph text").allTextContents();
+  assert.ok(labels.every((label) => label.length <= 24), labels.join());
+  // Every label lies inside the picture.
+  const inside = await view.locator("svg.graph").evaluate((svg) => {
+    const box = svg.getBoundingClientRect();
+    return [...svg.querySelectorAll("text")].every((label) => {
+      const at = label.getBoundingClientRect();
+      return at.left >= box.left - 1 && at.right <= box.right + 1;
+    });
+  });
+  assert.equal(inside, true);
+  await view.locator("svg.graph circle").last().click();
+  await view.getByText("not all of them are listed").waitFor();
   await page.close();
 });

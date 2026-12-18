@@ -194,21 +194,18 @@ pub(crate) fn check(params: &CheckDocumentSetParams) -> Result<DocumentSetReport
         unresolved.len().saturating_sub(LIST_LIMIT) + unreadable.len().saturating_sub(LIST_LIMIT);
     unresolved.truncate(LIST_LIMIT);
     unreadable.truncate(LIST_LIMIT);
-    let graph_omitted =
-        members.len().saturating_sub(GRAPH_LIMIT) + links.len().saturating_sub(GRAPH_LIMIT);
+    let in_graph = members.len() + links.len();
     links.truncate(GRAPH_LIMIT);
-    let listed = params.links.then(|| {
-        members
-            .iter()
-            .take(GRAPH_LIMIT)
-            .map(|member| MemberEntry {
-                file: member.file.display().to_string(),
-                id: member.id.clone(),
-                title: member.title.clone(),
-            })
-            .collect()
-    });
-    Ok(DocumentSetReport {
+    let listed: Vec<MemberEntry> = members
+        .iter()
+        .take(GRAPH_LIMIT)
+        .map(|member| MemberEntry {
+            file: member.file.display().to_string(),
+            id: member.id.clone(),
+            title: member.title.clone(),
+        })
+        .collect();
+    let mut report = DocumentSetReport {
         complete,
         documents: members.len(),
         relationships,
@@ -216,10 +213,36 @@ pub(crate) fn check(params: &CheckDocumentSetParams) -> Result<DocumentSetReport
         duplicate_ids: ids,
         unreadable,
         omitted: (omitted > 0).then_some(omitted),
-        members: listed,
+        members: params.links.then_some(listed),
         links: params.links.then_some(links),
-        graph_omitted: (params.links && graph_omitted > 0).then_some(graph_omitted),
-    })
+        graph_omitted: None,
+    };
+    if params.links {
+        fit(&mut report, in_graph);
+    }
+    Ok(report)
+}
+
+/// Shortens the members and links of `report` until it is no longer than
+/// the longest answer a tool gives, and records how many of the `in_graph`
+/// members and links were left out. The check's own lists are kept whole.
+fn fit(report: &mut DocumentSetReport, in_graph: usize) {
+    loop {
+        let listed =
+            report.members.as_ref().map_or(0, Vec::len) + report.links.as_ref().map_or(0, Vec::len);
+        let left_out = in_graph.saturating_sub(listed);
+        report.graph_omitted = (left_out > 0).then_some(left_out);
+        let length = serde_json::to_string(report).map_or(0, |text| text.len());
+        if length <= crate::batch::REPORT_LIMIT || listed == 0 {
+            return;
+        }
+        if let Some(links) = report.links.as_mut() {
+            links.truncate(links.len() * 3 / 4);
+        }
+        if let Some(members) = report.members.as_mut() {
+            members.truncate(members.len() * 3 / 4);
+        }
+    }
 }
 
 fn read(file: &Path, resolved: PathBuf) -> Result<Member, crate::McpError> {
@@ -383,6 +406,45 @@ mod tests {
         assert_eq!(links[0]["type"], "relates-to");
         assert!(links[0]["to"].as_str().unwrap().ends_with("b.md"), "{full}");
         assert!(full.get("graph_omitted").is_none(), "{full}");
+    }
+
+    #[test]
+    fn a_large_set_listed_with_its_links_stays_within_the_answer_bound() {
+        let dir = tempfile::tempdir().unwrap();
+        let name = |n: usize| format!("a-member-with-a-fairly-long-file-name-{n:04}.md");
+        for n in 0..300 {
+            let next = name((n + 1) % 300);
+            let linked = format!(
+                "title: Member {n}\nrelationships:\n  - type: relates-to\n    target: {next}\n"
+            );
+            let id = format!("00000000-0000-4000-8000-{n:012}");
+            std::fs::write(dir.path().join(name(n)), document(&id, &linked)).unwrap();
+        }
+        let asked = check(&CheckDocumentSetParams {
+            files: Vec::new(),
+            dir: Some(dir.path().to_path_buf()),
+            links: true,
+        })
+        .unwrap();
+        let text = serde_json::to_string(&asked).unwrap();
+        assert!(
+            text.len() <= crate::batch::REPORT_LIMIT,
+            "{} characters",
+            text.len()
+        );
+        let full: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(full["complete"], true);
+        assert_eq!(full["documents"], 300);
+        let members = full["members"].as_array().unwrap();
+        let links = full["links"].as_array().unwrap();
+        assert!(
+            !members.is_empty() && members.len() < 300,
+            "{}",
+            members.len()
+        );
+        assert_eq!(members[0]["title"], "Member 0");
+        let listed = u64::try_from(members.len() + links.len()).unwrap();
+        assert_eq!(full["graph_omitted"].as_u64().unwrap(), 600 - listed);
     }
 
     #[test]

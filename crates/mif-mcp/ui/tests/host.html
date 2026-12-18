@@ -36,7 +36,9 @@
       if (!window.script.hold) window.finish();
     } else if (message.method === "tools/call") {
       window.calls.push(message.params);
-      send({ id: message.id, result: window.script.answer(message.params) });
+      // An answer may be a promise; `window.late` answers the first call by hand.
+      window.late = (result) => send({ id: message.id, result });
+      Promise.resolve(window.script.answer(message.params)).then((result) => send({ id: message.id, result }));
     } else if (message.id !== undefined && message.method) {
       send({ id: message.id, result: {} });
     }

@@ -1747,7 +1747,7 @@ impl Mif {
                         share an id. Use it after writing a document set, such as one the \
                         doc-set-planner skill plans. Reads only. Answers `complete` and what \
                         is unresolved. `links: true` also lists the members and the links \
-                        between them, which is long; leave it off unless you need the graph.",
+                        between them, as many as fit; leave it off unless you need the graph.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,

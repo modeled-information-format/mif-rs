@@ -755,7 +755,13 @@ fn the_view_is_served_and_the_batch_tools_point_at_it() {
     assert!(session.hello["result"]["capabilities"]["resources"].is_object());
 
     let tools = session.call("tools/list", &json!({}));
-    for name in ["validate_mif_corpus", "ingest_mif_corpus"] {
+    for name in [
+        "validate_mif_corpus",
+        "ingest_mif_corpus",
+        "check_document_set",
+        "search_documents",
+        "find_similar_documents",
+    ] {
         let meta = &tool_named(&tools, name)["_meta"];
         assert_eq!(meta["ui"]["resourceUri"], VIEW, "{name}");
         assert_eq!(meta["ui/resourceUri"], VIEW, "{name}");

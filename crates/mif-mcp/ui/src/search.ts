@@ -41,8 +41,12 @@ export interface Asks {
   search: ((query: string) => Promise<SearchResult>) | null;
   /** The documents similar to `id`. */
   similar: (id: string) => Promise<SearchResult>;
-  /** The whole section `heading` of `id`, or the whole document without one. */
-  section: (id: string, heading: string | undefined) => Promise<string>;
+  /**
+   * The whole section `heading` of `id` as written, or without a heading
+   * what the store keeps for the document's opening. `root` is the store
+   * the match came from, when several were searched.
+   */
+  section: (id: string, heading: string | undefined, root: string | undefined) => Promise<string>;
 }
 
 const score = (match: Match): string => (match.cosine ?? match.score).toFixed(3);
@@ -60,12 +64,12 @@ function card(document: Document, match: Match, asks: Asks, show: (title: string
   if (match.text) made.append(text);
   const state = element(document, "p", undefined, "note");
 
-  const whole = element(document, "button", "Show the whole section");
+  const whole = element(document, "button", match.heading ? "Show the whole section" : "Show the opening");
   whole.type = "button";
   whole.addEventListener("click", () => {
     whole.disabled = true;
     asks
-      .section(match.id, match.heading)
+      .section(match.id, match.heading, match.root)
       .then((section) => {
         text.textContent = section;
         if (!text.isConnected) made.insertBefore(text, state);

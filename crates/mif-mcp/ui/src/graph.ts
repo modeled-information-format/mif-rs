@@ -56,6 +56,10 @@ const SVG = "http://www.w3.org/2000/svg";
 const SIZE = 520;
 const MIDDLE = SIZE / 2;
 const RADIUS = 200;
+/** Room on each side of the circle for the labels. */
+const MARGIN = 150;
+/** The longest label drawn; a longer name is cut and shown whole on hover. */
+const LABEL = 24;
 
 function shape(document: Document, tag: string, attributes: Record<string, string | number>): SVGElement {
   const made = document.createElementNS(SVG, tag);
@@ -64,7 +68,10 @@ function shape(document: Document, tag: string, attributes: Record<string, strin
 }
 
 /** The last part of a path, for a short label. */
-const short = (file: string): string => file.split("/").pop() ?? file;
+function short(file: string): string {
+  const name = file.split("/").pop() ?? file;
+  return name.length > LABEL ? `${name.slice(0, LABEL - 1)}…` : name;
+}
 
 function picture(
   document: Document,
@@ -74,9 +81,8 @@ function picture(
   choose: (file: string | null) => void,
 ): { svg: SVGElement; mark: (file: string | null) => void } {
   const svg = shape(document, "svg", {
-    viewBox: `0 0 ${SIZE} ${SIZE}`,
-    role: "img",
-    "aria-label": `${members.length} documents and ${links.length} relationships between them; the tables below list them.`,
+    viewBox: `${-MARGIN} 0 ${SIZE + 2 * MARGIN} ${SIZE}`,
+    role: "group",
     class: "graph",
   });
   const place = new Map<string, { x: number; y: number }>();
@@ -94,6 +100,10 @@ function picture(
     lines.push({ line, link });
     svg.append(line);
   }
+  svg.setAttribute(
+    "aria-label",
+    `${members.length} documents and ${lines.length} relationships between them; the tables below list them.`,
+  );
 
   const dots: { dot: SVGElement; file: string }[] = [];
   // A label for every member is unreadable past a few dozen.
@@ -200,6 +210,7 @@ export function renderSet(root: HTMLElement, report: SetReport): void {
   const links = report.links ?? [];
   if (members.length > 0) {
     const broken = new Set(unresolved.map((entry) => entry.file));
+    const partial = (report.graph_omitted ?? 0) > 0 || (report.omitted ?? 0) > 0;
     const chosen = element(document, "div", undefined, "chosen");
     const say = (file: string | null): void => {
       if (file === null) {
@@ -232,7 +243,13 @@ export function renderSet(root: HTMLElement, report: SetReport): void {
           ),
         );
       }
-      if (own.length === 0 && lost.length === 0) chosen.append(element(document, "p", "It declares no relationship and nothing points at it.", "note"));
+      if (own.length === 0 && lost.length === 0) {
+        // A list that was cut short cannot say that there are none.
+        const none = partial
+          ? "None of the relationships listed are its own; not all of them are listed."
+          : "It declares no relationship and nothing points at it.";
+        chosen.append(element(document, "p", none, "note"));
+      }
     };
     let mark: (file: string | null) => void = () => undefined;
     const choose = (file: string | null): void => {
@@ -243,7 +260,17 @@ export function renderSet(root: HTMLElement, report: SetReport): void {
     mark = drawn.mark;
     root.append(drawn.svg);
     if (report.graph_omitted) {
-      root.append(element(document, "p", `${report.graph_omitted} more members or relationships are not drawn.`, "note"));
+      root.append(
+        element(
+          document,
+          "p",
+          `The set is too large to draw whole: ${report.graph_omitted} more members or relationships are not listed, and a relationship is drawn only when both its documents are.`,
+          "note",
+        ),
+      );
+    }
+    if (report.omitted) {
+      root.append(element(document, "p", "Only the members with a listed lost target are marked.", "note"));
     }
     root.append(chosen);
     say(null);

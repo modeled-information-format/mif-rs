@@ -76,13 +76,17 @@ async function matches(name: string, args: Record<string, unknown>): Promise<Sea
 }
 
 /** What the search explorer may ask for: reads only, against the same stores. */
-function asks(tool: string | undefined): Asks {
+function asks(): Asks {
   return {
     // Searching again keeps the call's filters and changes the query alone.
-    search: tool === "search_documents" ? (query) => matches("search_documents", { ...input, query }) : null,
+    // Only a search has a query; the host need not say which tool this was.
+    search: typeof input["query"] === "string" ? (query) => matches("search_documents", { ...input, query }) : null,
     similar: (id) => matches("find_similar_documents", { id, ...stores() }),
-    section: async (id, heading) => {
-      const answer = parse(await ask("get_passage", { id, ...(heading ? { heading } : {}), ...stores() }));
+    section: async (id, heading, root) => {
+      // A match from one of several stores is read from that store: two
+      // stores may hold a document of the same id.
+      const from = root ? { db_path: root } : stores();
+      const answer = parse(await ask("get_passage", { id, ...(heading ? { heading } : {}), ...from }));
       const sections = isRecord(answer) && Array.isArray(answer["sections"]) ? answer["sections"] : [];
       const text = sections
         .map((section: unknown) => (isRecord(section) && typeof section["text"] === "string" ? section["text"] : ""))
@@ -93,9 +97,6 @@ function asks(tool: string | undefined): Asks {
     },
   };
 }
-
-/** Which call's set is being drawn; an older answer is dropped. */
-let drawing = 0;
 
 /**
  * Draws a document set, then asks for its members and links to draw the
@@ -117,6 +118,9 @@ function drawSet(report: Parameters<typeof renderSet>[1]): void {
     });
 }
 
+/** Which call's set is being drawn; an older answer is dropped. */
+let drawing = 0;
+
 /** How often a running job is asked how far it has come. */
 const POLL_MS = 1000;
 
@@ -130,6 +134,8 @@ let following = 0;
 
 function stopPolling(): void {
   following += 1;
+  // A set's links asked for by an earlier call are no longer wanted.
+  drawing += 1;
   clearTimeout(polling);
   polling = undefined;
 }
@@ -184,10 +190,9 @@ app.ontoolresult = (result) => {
   } else if (isSetReport(answer)) {
     drawSet(answer);
   } else if (isSearchResult(answer)) {
-    const tool = app.getHostContext()?.toolInfo?.tool.name;
     const query = typeof input["query"] === "string" ? input["query"] : "";
-    const title = tool === "find_similar_documents" ? "Similar documents" : query ? `Search: ${query}` : "Search results";
-    renderSearch(root, title, query, answer, asks(tool));
+    const title = query ? `Search: ${query}` : typeof input["id"] === "string" ? "Similar documents" : "Search results";
+    renderSearch(root, title, query, answer, asks());
   } else if (isProblem(answer)) {
     renderMessage(root, answer.title ?? "The job could not run", answer.detail);
   } else {
