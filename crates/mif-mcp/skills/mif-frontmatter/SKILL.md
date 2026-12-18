@@ -25,7 +25,7 @@ hard constraint on an L1 field, not an implementation detail to leave
 implicit, so surface it every time L1 is discussed, not only when actually
 writing the YAML. For what distinguishes the three values and how to choose
 one before drafting, see
-[Documentation Taxonomy](../../docs/explanation/documentation-taxonomy.md) —
+[Documentation Taxonomy](references/documentation-taxonomy.md) —
 the canonical source for this enum; don't restate its definitions here.
 
 ## Level floors (attempt the highest the context supports)
@@ -48,7 +48,7 @@ the canonical source for this enum; don't restate its definitions here.
   `urn:mif:<uuid>`; a bundle-relative path (`/semantic/policy.md`) is the
   RECOMMENDED target for a concept in the same bundle.
 - `type` -> `conceptType`; MUST be one of `semantic`, `episodic`, `procedural`
-  (see [Documentation Taxonomy](../../docs/explanation/documentation-taxonomy.md)
+  (see [Documentation Taxonomy](references/documentation-taxonomy.md)
   for what each means and how to pick one). `@type` is always `Concept`. The
   document *genre* (adr, tutorial, runbook…) lives in `namespace`/`tags`,
   **not** in `type`.

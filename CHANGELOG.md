@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-18
+
 ### Added
 
 - **CI**: the `Vendor mif-docs skills` workflow opens a pull request that re-vendors the skills `mif-mcp` embeds when mif-docs-plugin has a newer release, after verifying that release's attestation. `just vendor-skills` now runs `crates/mif-mcp/vendor-skills.sh`, the script the workflow runs.
@@ -16,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`mif-mcp`**: the skills served are those of mif-docs-plugin v0.12.0. Each skill now carries its own copies of the shared pages it links to, under `references/`, so a link in a skill leads to a file the server serves.
 - **`mif-mcp`**: a tool call that answers with a problem is marked `isError`, so a client that looks only at that flag knows the call failed. The text is the same problem as before. A whole-directory report that lists failed documents is not an error.
 - **`mif-mcp`**: every tool refuses an argument it does not have and names it; the eleven earlier tools ignored one. Each tool's schema says so (`additionalProperties: false`).
 - **`mif-mcp`**: a `find_similar_documents` match carries the `path` and `title` of its document, as a `search_documents` match does.
