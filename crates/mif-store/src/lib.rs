@@ -569,6 +569,19 @@ pub struct StoredVector {
     pub updated_at: String,
 }
 
+/// Where a stored document was ingested from and what it is called, from
+/// [`VectorStore::origin`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct DocumentOrigin {
+    /// The path the document was ingested from. `None` for a document
+    /// stored before sources were kept.
+    pub source: Option<String>,
+    /// The document's title. `None` for a document stored before titles
+    /// were kept, or whose title was written for other content.
+    pub title: Option<String>,
+}
+
 /// One ranked result from [`VectorStore::top_k_similar`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct SimilarityMatch {
@@ -1072,6 +1085,37 @@ impl VectorStore {
             })
         })
         .transpose()
+    }
+
+    /// Where the document `id` was ingested from and what it is called, or
+    /// `None` if no such document is stored. A ranking such as
+    /// [`Self::top_k_similar`] gives ids alone; this names them.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError::Query`] if the underlying `SQLite` statement
+    /// fails.
+    pub fn origin(&self, id: &str) -> Result<Option<DocumentOrigin>, StoreError> {
+        // A title is kept with the hash of the content it was read from; a
+        // release that predates titles rewrites the content and leaves the
+        // title behind, so one that no longer matches is not reported.
+        let sql = if self.has_text {
+            "SELECT source, CASE WHEN meta_hash = content_hash THEN title END
+             FROM embeddings WHERE id = ?1"
+        } else if self.has_passages {
+            "SELECT source, NULL FROM embeddings WHERE id = ?1"
+        } else {
+            "SELECT NULL, NULL FROM embeddings WHERE id = ?1"
+        };
+        self.conn
+            .query_row(sql, [id], |row| {
+                Ok(DocumentOrigin {
+                    source: row.get(0)?,
+                    title: row.get(1)?,
+                })
+            })
+            .optional()
+            .map_err(query_error)
     }
 
     /// Returns the total number of embeddings in the store.
@@ -2534,6 +2578,31 @@ mod tests {
             .search(&[0.0, 1.0], 10, &SearchFilter::default())
             .unwrap_err();
         assert!(matches!(error, StoreError::VectorBlobMismatch { .. }));
+    }
+
+    #[test]
+    fn origin_names_a_stored_document_and_nothing_else() {
+        let (_dir, store) = open_temp_store();
+        let vector = [1.0_f32, 0.0];
+        let passages = [passage(None, &vector)];
+        store
+            .upsert_document(&DocumentVectors {
+                source: Some("docs/adr/0001.md"),
+                title: Some("Use SQLite"),
+                ..document("urn:mif:named", &vector, &passages)
+            })
+            .unwrap();
+        store.upsert("urn:mif:legacy", &vector, "h", "t").unwrap();
+
+        let named = store.origin("urn:mif:named").unwrap().unwrap();
+        assert_eq!(named.source.as_deref(), Some("docs/adr/0001.md"));
+        assert_eq!(named.title.as_deref(), Some("Use SQLite"));
+        // Stored with a vector alone: it is there, with nothing to name it.
+        assert_eq!(
+            store.origin("urn:mif:legacy").unwrap(),
+            Some(DocumentOrigin::default())
+        );
+        assert_eq!(store.origin("urn:mif:absent").unwrap(), None);
     }
 
     #[test]

@@ -857,3 +857,63 @@ fn a_client_that_shows_views_can_read_a_jobs_progress_and_no_other_is_offered_it
     );
     assert_eq!(refused["result"]["isError"], true, "{refused}");
 }
+
+#[test]
+fn a_problem_is_an_error_and_a_verdict_is_not() {
+    let project = tempfile::tempdir().unwrap();
+    std::fs::write(project.path().join("doc.md"), DOCUMENT).unwrap();
+    let mut session = Session::start(project.path(), &["--no-skills"], &json!({}));
+
+    let fine = session.call(
+        "tools/call",
+        &json!({"name": "validate_mif_document", "arguments": {"file": "doc.md"}}),
+    );
+    assert_ne!(fine["result"]["isError"], true, "{fine}");
+
+    let missing = session.call(
+        "tools/call",
+        &json!({"name": "validate_mif_document", "arguments": {"file": "absent.md"}}),
+    );
+    assert_eq!(missing["result"]["isError"], true, "{missing}");
+    assert!(said(&missing).contains("mif-mcp-io"), "{missing}");
+
+    // A batch report lists problems and is not one: the job itself ran.
+    let report = session.call(
+        "tools/call",
+        &json!({"name": "validate_mif_corpus", "arguments": {"dir": "."}}),
+    );
+    assert_ne!(report["result"]["isError"], true, "{report}");
+    // A job that could not run answers with a problem.
+    let none = session.call(
+        "tools/call",
+        &json!({"name": "validate_mif_corpus", "arguments": {"dir": "no-such-dir"}}),
+    );
+    assert_eq!(none["result"]["isError"], true, "{none}");
+}
+
+#[test]
+fn every_tool_refuses_an_argument_it_does_not_have_and_names_it() {
+    let project = tempfile::tempdir().unwrap();
+    let mut session = Session::start(project.path(), &["--no-skills"], &json!({}));
+    let listed = session.call("tools/list", &json!({}));
+    let tools = listed["result"]["tools"].as_array().unwrap();
+    assert!(tools.len() >= 14, "{listed}");
+    for tool in tools {
+        let name = tool["name"].as_str().unwrap();
+        // Each tool's schema says so, and the call is refused by name.
+        assert_eq!(
+            tool["inputSchema"]["additionalProperties"], false,
+            "{name} accepts arguments it does not have"
+        );
+        let answer = session.call(
+            "tools/call",
+            &json!({"name": name, "arguments": {"no_such_argument": 1}}),
+        );
+        let refused = answer["result"]["isError"] == true || answer.get("error").is_some();
+        assert!(refused, "{name}: {answer}");
+        assert!(
+            answer.to_string().contains("no_such_argument"),
+            "{name}: {answer}"
+        );
+    }
+}

@@ -32,6 +32,7 @@ mod skills;
 
 /// Parameters for the `validate_mif_document` tool.
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct ValidateParams {
     /// Path to the MIF document (markdown with frontmatter, or a JSON-LD
     /// projection) to validate.
@@ -45,6 +46,7 @@ struct ValidateParams {
 
 /// Parameters for the `resolve_ontology_reference` tool.
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct ResolveParams {
     /// The ontology ID to resolve.
     id: String,
@@ -54,6 +56,7 @@ struct ResolveParams {
 
 /// Parameters for the `ingest_mif_document` tool.
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct IngestParams {
     /// Path to the MIF document (markdown with frontmatter, or a JSON-LD
     /// projection) to ingest.
@@ -100,6 +103,7 @@ struct IngestReport {
 
 /// Parameters for the `search_documents` tool.
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct SearchParams {
     /// The query text to embed and rank stored documents against.
     query: String,
@@ -163,6 +167,7 @@ enum SearchModeParam {
 
 /// Parameters for the `get_passage` tool.
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct GetPassageParams {
     /// The id of an ingested document (as reported by `ingest_mif_document`
     /// and `search_documents`).
@@ -237,6 +242,7 @@ struct GetPassageResult {
 
 /// Parameters for the `remove_document` tool.
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct RemoveParams {
     /// The id of the document to remove (as returned by
     /// `ingest_mif_document`).
@@ -260,6 +266,7 @@ struct RemoveReport {
 
 /// Parameters for the `find_similar_documents` tool.
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct FindSimilarParams {
     /// The id of an already-ingested document (as returned by
     /// `ingest_mif_document`).
@@ -282,6 +289,7 @@ struct FindSimilarParams {
 
 /// Parameters for the `corpus_stats` tool.
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct CorpusStatsParams {
     /// Path to the `SQLite` vector store database. Defaults to
     /// the store kept for the project in the current directory, under
@@ -296,6 +304,7 @@ struct CorpusStatsParams {
 
 /// Parameters for the `roundtrip_mif_document` tool.
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct RoundtripParams {
     /// Path to the MIF document (markdown with frontmatter, or a JSON-LD
     /// projection) to check.
@@ -310,6 +319,7 @@ struct RoundtripParams {
 
 /// Parameters for the `emit_jsonld_document` tool.
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct EmitJsonldParams {
     /// Path to the MIF document (markdown with frontmatter, or a JSON-LD
     /// projection) to project.
@@ -328,6 +338,7 @@ struct EmitJsonldParams {
 
 /// Parameters for the `emit_markdown_document` tool.
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct EmitMarkdownParams {
     /// Path to the JSON-LD MIF document to project.
     file: PathBuf,
@@ -1130,7 +1141,11 @@ fn find_similar_documents_inner(
             .filter(|m| m.id != id)
             .take(limit)
             .collect();
-        return Ok(to_search_result(matches));
+        let mut result = to_search_result(matches);
+        for entry in &mut result.matches {
+            name_match(&store, entry)?;
+        }
+        return Ok(result);
     }
 
     // Multi-root: the anchor id can independently exist in every queried
@@ -1149,7 +1164,34 @@ fn find_similar_documents_inner(
         .filter(|m| m.id != id)
         .take(limit)
         .collect();
-    Ok(to_rooted_search_result(matches))
+    // Each match says which root it came from; a root is opened once.
+    let mut stores: Vec<(PathBuf, mif_store::VectorStore)> = Vec::new();
+    let mut entries = Vec::with_capacity(matches.len());
+    for found in matches {
+        let at = if let Some(at) = stores.iter().position(|(root, _)| *root == found.root) {
+            at
+        } else {
+            let store = mif_store::VectorStore::open(&found.root)?;
+            stores.push((found.root.clone(), store));
+            stores.len() - 1
+        };
+        let mut result = to_rooted_search_result(vec![found]);
+        if let (Some(mut entry), Some((_, store))) = (result.matches.pop(), stores.get(at)) {
+            name_match(store, &mut entry)?;
+            entries.push(entry);
+        }
+    }
+    Ok(SearchResult { matches: entries })
+}
+
+/// Fills in the path and title of a match that came with its id alone, so
+/// the answer names the document as a search's does.
+fn name_match(store: &mif_store::VectorStore, entry: &mut MatchEntry) -> Result<(), McpError> {
+    if let Some(origin) = store.origin(&entry.id)? {
+        entry.path = origin.source;
+        entry.title = origin.title;
+    }
+    Ok(())
 }
 
 /// Summarizes the vector store's contents.
@@ -2573,6 +2615,10 @@ No type field.
             .collect();
         assert!(!ids.contains(&"urn:mif:e9102de6-c15d-5144-a51d-f2d60dcb1edf"));
         assert!(ids.contains(&"urn:mif:e1a0fca4-f6b3-5599-89c2-c8a60ef9cb39"));
+        // A match is named as a search's is: by the path it was ingested from.
+        for found in value["matches"].as_array().unwrap() {
+            assert!(found["path"].is_string(), "{found}");
+        }
     }
 
     #[test]
@@ -2599,6 +2645,10 @@ No type field.
             .collect();
         assert!(!ids.contains(&"urn:mif:e9102de6-c15d-5144-a51d-f2d60dcb1edf"));
         assert!(ids.contains(&"urn:mif:e1a0fca4-f6b3-5599-89c2-c8a60ef9cb39"));
+        // A match is named as a search's is: by the path it was ingested from.
+        for found in value["matches"].as_array().unwrap() {
+            assert!(found["path"].is_string(), "{found}");
+        }
     }
 
     #[test]
@@ -2676,6 +2726,10 @@ No type field.
             .collect();
         assert!(!ids.contains(&"urn:mif:e9102de6-c15d-5144-a51d-f2d60dcb1edf"));
         assert!(ids.contains(&"urn:mif:e1a0fca4-f6b3-5599-89c2-c8a60ef9cb39"));
+        // A match is named as a search's is: by the path it was ingested from.
+        for found in value["matches"].as_array().unwrap() {
+            assert!(found["path"].is_string(), "{found}");
+        }
     }
 
     #[test]
