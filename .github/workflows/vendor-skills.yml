@@ -1,0 +1,179 @@
+name: Vendor mif-docs skills
+
+# Keeps the skills mif-mcp embeds at the latest attested release of
+# mif-docs-plugin. When crates/mif-mcp/skills/VENDOR.json pins an older tag,
+# this verifies the newer release's attestation, re-vendors with the same
+# script `just vendor-skills` runs, and opens a pull request as the catalog
+# App. Nothing merges by itself: the pull request goes through CI and review
+# like any other, and a person adds its changelog entry.
+#
+# A pull request opened with GITHUB_TOKEN would start no workflow, so CI
+# would never run on it; that is why an App opens it.
+
+on:
+  schedule:
+    - cron: "23 7 * * 2" # Tuesdays, after the catalog hub's Monday run
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The mif-docs-plugin release tag to vendor (default: the latest release)"
+        type: string
+        default: ""
+      dry-run:
+        description: "Verify and vendor, but push and open nothing"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vendor-skills
+  cancel-in-progress: false
+
+jobs:
+  vendor:
+    name: Vendor the latest attested skills
+    runs-on: ubuntu-latest
+    # Without the App there is no identity to open the pull request with.
+    if: vars.CATALOG_CLIENT_APP_ID != ''
+    permissions:
+      contents: read
+    env:
+      PLUGIN: modeled-information-format/mif-docs-plugin
+      LOCK: crates/mif-mcp/skills/VENDOR.json
+    steps:
+      - name: Mint App token (scoped to this repository)
+        id: token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ vars.CATALOG_CLIENT_APP_ID }}
+          private-key: ${{ secrets.CATALOG_CLIENT_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          token: ${{ steps.token.outputs.token }}
+
+      - name: Find the release to vendor
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WANTED: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          have="$(jq -r '.tag' "${LOCK}")"
+          if [ -n "${WANTED}" ]; then
+            want="${WANTED}"
+          else
+            want="$(gh api "repos/${PLUGIN}/releases/latest" --jq '.tag_name')"
+          fi
+          # The whole value, not one line of it.
+          if [[ ! "${want}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::'${want}' is not a release tag of the form vX.Y.Z"
+            exit 1
+          fi
+          echo "have=${have}" >>"${GITHUB_OUTPUT}"
+          echo "want=${want}" >>"${GITHUB_OUTPUT}"
+          newest="$(printf '%s\n%s\n' "${have}" "${want}" | sort -V | tail -n 1)"
+          if [ "${have}" = "${want}" ]; then
+            echo "::notice::the skills are already at ${want}"
+            echo "stale=false" >>"${GITHUB_OUTPUT}"
+          elif [ -z "${WANTED}" ] && [ "${newest}" != "${want}" ]; then
+            # Only a tag named by hand may move the pin back.
+            echo "::notice::the skills are at ${have}, newer than the latest release ${want}"
+            echo "stale=false" >>"${GITHUB_OUTPUT}"
+          else
+            echo "stale=true" >>"${GITHUB_OUTPUT}"
+          fi
+
+      # Verify first: only a release whose artifact carries a provenance
+      # attestation signed by the plugin's own release workflow is vendored.
+      - name: Verify the release's attestation
+        id: verify
+        if: steps.find.outputs.stale == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WANT: ${{ steps.find.outputs.want }}
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          gh release download "${WANT}" --repo "${PLUGIN}" \
+            --pattern "mif-docs-plugin-${WANT}.tar.gz" --dir "${work}"
+          gh attestation verify "${work}/mif-docs-plugin-${WANT}.tar.gz" \
+            --repo "${PLUGIN}" \
+            --signer-workflow "${PLUGIN}/.github/workflows/release.yml"
+          # The skills are vendored from the tag, so the tag must be the
+          # commit the attested artifact was built from.
+          built="$(gh attestation verify "${work}/mif-docs-plugin-${WANT}.tar.gz" \
+            --repo "${PLUGIN}" \
+            --signer-workflow "${PLUGIN}/.github/workflows/release.yml" \
+            --format json \
+            --jq '.[0].verificationResult.statement.predicate.buildDefinition.resolvedDependencies[0].digest.gitCommit')"
+          tagged="$(gh api "repos/${PLUGIN}/commits/${WANT}" --jq '.sha')"
+          if [ -z "${built}" ] || [ "${built}" != "${tagged}" ]; then
+            echo "::error::${WANT} is at ${tagged}, but its attested artifact was built from '${built}'"
+            exit 1
+          fi
+          echo "built=${built}" >>"${GITHUB_OUTPUT}"
+
+      - name: Vendor
+        if: steps.find.outputs.stale == 'true'
+        env:
+          WANT: ${{ steps.find.outputs.want }}
+          BUILT: ${{ steps.verify.outputs.built }}
+        run: |
+          set -euo pipefail
+          bash crates/mif-mcp/vendor-skills.sh "${WANT}"
+          # What was vendored is what was verified: the tag has not moved.
+          vendored="$(jq -r '.commit' "${LOCK}")"
+          if [ "${vendored}" != "${BUILT}" ]; then
+            echo "::error::vendored ${vendored}, but the attested artifact was built from ${BUILT}"
+            exit 1
+          fi
+          git status --short | head -50
+
+      - name: Open the pull request
+        if: steps.find.outputs.stale == 'true' && !inputs.dry-run
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          HAVE: ${{ steps.find.outputs.have }}
+          WANT: ${{ steps.find.outputs.want }}
+          APP: ${{ steps.token.outputs.app-slug }}
+        run: |
+          set -euo pipefail
+          branch="chore/vendor-skills-${WANT}"
+          open="$(gh pr list --head "${branch}" --state open --json number --jq 'length')"
+          if [ "${open}" != "0" ]; then
+            echo "::notice::a pull request for ${branch} is already open"
+            exit 0
+          fi
+          # A branch with no open pull request is a run that stopped half
+          # way, or a pull request someone closed: say so, do not pass quietly.
+          if [ -n "$(git ls-remote --heads origin "${branch}")" ]; then
+            echo "::error::${branch} exists with no open pull request; delete the branch to try again"
+            exit 1
+          fi
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "::notice::vendoring ${WANT} changed nothing"
+            exit 0
+          fi
+          git config user.name "${APP}[bot]"
+          git config user.email "${APP}[bot]@users.noreply.github.com"
+          git switch -c "${branch}"
+          git add crates/mif-mcp/skills
+          git commit -m "chore(mcp): vendor mif-docs skills ${WANT}"
+          git push origin "${branch}"
+          {
+            echo "Re-vendors the skills \`mif-mcp\` embeds from mif-docs-plugin ${HAVE} to ${WANT}, with \`crates/mif-mcp/vendor-skills.sh\`."
+            echo
+            echo "- The release artifact's attestation was verified against the plugin's release workflow, and ${WANT} is the commit it was built from."
+            echo "- Release notes: https://github.com/${PLUGIN}/releases/tag/${WANT}"
+            echo
+            echo "Before merging: add a CHANGELOG entry, and read the skill changes for anything that names a tool or argument \`mif-mcp\` does not have."
+          } >"${RUNNER_TEMP}/body.md"
+          gh pr create --base "${GITHUB_REF_NAME}" --head "${branch}" \
+            --title "chore(mcp): vendor mif-docs skills ${WANT}" \
+            --body-file "${RUNNER_TEMP}/body.md"

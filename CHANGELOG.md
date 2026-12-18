@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **CI**: the `Vendor mif-docs skills` workflow opens a pull request that re-vendors the skills `mif-mcp` embeds when mif-docs-plugin has a newer release, after verifying that release's attestation. `just vendor-skills` now runs `crates/mif-mcp/vendor-skills.sh`, the script the workflow runs.
 - **`mif-store`**: `VectorStore::origin` gives the path a stored document was ingested from and its title, as the new `DocumentOrigin`.
 
 ### Changed
