@@ -447,6 +447,23 @@ mod tests {
     }
 
     #[test]
+    fn a_set_saved_with_crlf_line_endings_is_read_as_its_lf_twin() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("spec")).unwrap();
+        let by_path = "relationships:\n  - type: derived-from\n    target: /spec/b.md\n";
+        let a = document(A, by_path).replace('\n', "\r\n");
+        std::fs::write(dir.path().join("a.md"), a).unwrap();
+        let by_id = format!("relationships:\n  - type: relates-to\n    target: urn:mif:{A}\n");
+        let b = document(B, &by_id).replace('\n', "\r\n");
+        std::fs::write(dir.path().join("spec").join("b.md"), b).unwrap();
+
+        let report = report(dir.path());
+        assert_eq!(report["complete"], true, "{report}");
+        assert_eq!(report["documents"], 2);
+        assert_eq!(report["relationships"], 2);
+    }
+
+    #[test]
     fn members_and_links_are_listed_only_when_asked_for() {
         let dir = tempfile::tempdir().unwrap();
         let linked = format!("relationships:\n  - type: relates-to\n    target: urn:mif:{B}\n");

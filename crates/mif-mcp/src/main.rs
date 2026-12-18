@@ -758,9 +758,14 @@ fn project_to_jsonld(
 /// is used rather than `std`'s `DefaultHasher`, whose algorithm is
 /// explicitly documented as unstable across Rust versions and would make
 /// this "stable" claim false for a value that outlives a single build.
+///
+/// The hash is of the text as `mif_frontmatter::normalize_text` gives it,
+/// which is the text the document was read as: saving a document with the
+/// other line endings, or with a byte order mark, does not change it.
 fn content_hash(contents: &str) -> String {
     const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
     const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
+    let contents = mif_frontmatter::normalize_text(contents);
     let mut hash = FNV_OFFSET_BASIS;
     for byte in contents.as_bytes() {
         hash ^= u64::from(*byte);
@@ -2112,6 +2117,49 @@ created: 2026-07-02T00:00:00Z
 
 Test content via MCP.
 ";
+
+    #[test]
+    fn the_tools_read_a_crlf_document_as_its_lf_twin() {
+        // The test writes the `\r\n` bytes itself, so it does not depend
+        // on how git checked the repository out.
+        let crlf = VALID_MARKDOWN_FIXTURE.replace('\n', "\r\n");
+        assert!(crlf.starts_with("---\r\n"));
+        let with_mark = format!("\u{feff}{crlf}");
+        let lf_file = write_temp_file(VALID_MARKDOWN_FIXTURE);
+        let emit = |file: &tempfile::NamedTempFile| {
+            Mif.emit_jsonld_document(Parameters(EmitJsonldParams {
+                file: file.path().to_path_buf(),
+                out: None,
+                shape: None,
+            }))
+        };
+        let from_lf = emit(&lf_file);
+        assert!(from_lf.contains("\"content\": \"Test content via MCP.\""));
+
+        for contents in [&crlf, &with_mark] {
+            let file = write_temp_file(contents);
+            let validated = Mif.validate_mif_document(Parameters(ValidateParams {
+                file: file.path().to_path_buf(),
+                level: None,
+            }));
+            assert!(validated.ends_with(": valid"), "{validated}");
+            let roundtrip = Mif.roundtrip_mif_document(Parameters(RoundtripParams {
+                file: file.path().to_path_buf(),
+                shape: None,
+            }));
+            assert!(roundtrip.ends_with("roundtrip lossless"), "{roundtrip}");
+            assert_eq!(emit(&file), from_lf);
+        }
+        assert_eq!(
+            super::content_hash(&crlf),
+            super::content_hash(VALID_MARKDOWN_FIXTURE),
+            "one document, saved two ways, is not a changed document"
+        );
+        assert_eq!(
+            super::content_hash(&with_mark),
+            super::content_hash(VALID_MARKDOWN_FIXTURE)
+        );
+    }
 
     // See the identical fixture and its rationale in mif-cli's test module.
     const DRIFTING_MARKDOWN_FIXTURE: &str = "---\nid: b9ec008c-8581-5ffd-b826-fc0ae7569661\ntype: semantic\n123: orphaned-value\n---\n\nBody.\n";
