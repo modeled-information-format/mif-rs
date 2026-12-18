@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-18
+
 ### Added
 
 - **`mif-mcp`**: serves the [mif-docs](https://github.com/modeled-information-format/mif-docs-plugin) skills over the MCP skills extension (`io.modelcontextprotocol/skills`): 43 skills from `mif-docs-plugin` 0.11.1, embedded in the binary and pinned by `crates/mif-mcp/skills/VENDOR.json`. `--skills-dir DIR` serves a folder in their place; `--no-skills` serves none. See ADR-0024.
