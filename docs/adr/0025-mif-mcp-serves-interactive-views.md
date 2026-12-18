@@ -107,7 +107,14 @@ depend on the machine that built it.
 - **A view may call only what reads.** Every tool that writes carries
   `_meta.ui.visibility: ["model"]`, which tells a host not to let a view
   call it. A test holds that this list is exactly the tools not annotated
-  read-only. The page itself calls one tool, `validate_mif_document`.
+  read-only. The page itself calls two tools, both of which read:
+  `validate_mif_document` and `get_job_progress`.
+- **Progress through a tool of the view's own.** A view can call tools and
+  nothing else, so it cannot poll a task. The server keeps each batch job's
+  latest progress in memory, by tool and directory, and `get_job_progress`
+  reads it. The tool carries `_meta.ui.visibility: ["app"]` and is listed
+  only for a client that declares the extension: no model is offered it,
+  and a client without Apps still sees fourteen tools.
 - **The page asks for nothing.** It declares no network origins and no
   permissions, loads nothing from outside itself, and sets document text
   only as text.
@@ -136,6 +143,8 @@ depend on the machine that built it.
   supports Apps reads the tool metadata.
 - The page is tested against a stand-in host. A real host is checked by
   hand, in VS Code Copilot.
+- No host is known to support both Apps and Tasks, so progress in a view is
+  tested only against the stand-in host.
 
 ## Decision Outcome
 
@@ -172,3 +181,4 @@ draws and which tools it calls.
 | A view may call only tools that read | crates/mif-mcp/src/apps.rs | `WRITES`, `describe` | compliant |
 | Tools answer in text as before | crates/mif-mcp/tests/skills_and_tasks.rs | `the_view_is_served_and_the_batch_tools_point_at_it` | compliant |
 | Document text is set only as text | crates/mif-mcp/ui/src/report.ts | `element` | compliant |
+| The progress tool is offered only to a client that shows views | crates/mif-mcp/src/server.rs, crates/mif-mcp/src/apps.rs | `tools`, `progress_tool` | compliant |

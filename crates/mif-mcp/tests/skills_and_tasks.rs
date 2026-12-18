@@ -808,3 +808,52 @@ fn no_view_is_served_or_named_when_views_are_turned_off() {
     let read = session.call("resources/read", &json!({"uri": VIEW}));
     assert!(read.get("error").is_some(), "{read}");
 }
+
+#[test]
+fn a_client_that_shows_views_can_read_a_jobs_progress_and_no_other_is_offered_it() {
+    let dir = tempfile::tempdir().unwrap();
+    corpus(dir.path());
+
+    let mut plain = Session::start(dir.path(), &["--no-skills"], &json!({}));
+    let tools = plain.call("tools/list", &json!({}));
+    let names: Vec<&str> = tools["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|tool| tool["name"].as_str())
+        .collect();
+    assert!(!names.contains(&"get_job_progress"), "{names:?}");
+    drop(plain);
+
+    let shows_views = json!({"extensions": {"io.modelcontextprotocol/ui":
+        {"mimeTypes": ["text/html;profile=mcp-app"]}}});
+    let mut session = Session::start(dir.path(), &["--no-skills"], &shows_views);
+    let tools = session.call("tools/list", &json!({}));
+    assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 15);
+    let progress = tool_named(&tools, "get_job_progress");
+    assert_eq!(progress["_meta"]["ui"]["visibility"], json!(["app"]));
+    assert_eq!(progress["annotations"]["readOnlyHint"], true);
+
+    let asked = json!({"tool": "validate_mif_corpus", "dir": "corpus"});
+    let before = session.tool("get_job_progress", &asked);
+    assert_eq!(before["state"], "unknown");
+
+    session.tool("validate_mif_corpus", &json!({"dir": "corpus"}));
+    let after = session.tool("get_job_progress", &asked);
+    assert_eq!(after["state"], "finished", "{after}");
+    assert_eq!(after["done"], 2);
+    assert_eq!(after["total"], 2);
+
+    session.tool("validate_mif_corpus", &json!({"dir": "nowhere"}));
+    let failed = session.tool(
+        "get_job_progress",
+        &json!({"tool": "validate_mif_corpus", "dir": "nowhere"}),
+    );
+    assert_eq!(failed["state"], "failed", "{failed}");
+
+    let refused = session.call(
+        "tools/call",
+        &json!({"name": "get_job_progress", "arguments": {"tool": "x", "dir": "y", "extra": 1}}),
+    );
+    assert_eq!(refused["result"]["isError"], true, "{refused}");
+}

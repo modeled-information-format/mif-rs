@@ -194,6 +194,41 @@ export function renderReport(root: HTMLElement, report: BatchReport, recheck: Re
   root.append(filter, shown, table);
 }
 
+/** How far a running job has come, as `get_job_progress` answers. */
+export interface JobProgress {
+  state: string;
+  done: number;
+  total: number;
+  working_on?: string;
+}
+
+/** Whether `value` is a job's progress. */
+export function isJobProgress(value: unknown): value is JobProgress {
+  return (
+    isRecord(value) &&
+    typeof value["state"] === "string" &&
+    typeof value["done"] === "number" &&
+    typeof value["total"] === "number"
+  );
+}
+
+/** Draws a running job: how many documents are done, and the one in hand. */
+export function renderProgress(root: HTMLElement, dir: string, progress: JobProgress): void {
+  const document = root.ownerDocument;
+  const bar = element(document, "progress");
+  bar.max = Math.max(progress.total, 1);
+  bar.value = progress.done;
+  bar.setAttribute("aria-label", "Documents done");
+  const counted = progress.total > 0 ? `${progress.done} of ${progress.total} done` : "Finding the documents";
+  root.replaceChildren(
+    element(document, "h1", "Working"),
+    element(document, "p", dir, "where"),
+    bar,
+    element(document, "p", counted, "note"),
+  );
+  if (progress.working_on) root.append(element(document, "p", progress.working_on, "where"));
+}
+
 /** Draws a line of text in place of a report: waiting, or what went wrong. */
 export function renderMessage(root: HTMLElement, title: string, detail?: string): void {
   const document = root.ownerDocument;

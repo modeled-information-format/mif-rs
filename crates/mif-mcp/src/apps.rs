@@ -11,8 +11,147 @@
 //! the model's alone, so a click in a view never changes a file or the
 //! store.
 
-use rmcp::model::{MetaObject, ReadResourceResult, Resource, ResourceContents, Tool};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use rmcp::model::{
+    ClientCapabilities, MetaObject, ReadResourceResult, Resource, ResourceContents, Tool,
+    ToolAnnotations,
+};
+use rmcp::schemars;
 use serde_json::json;
+
+/// The extension a client declares when it can show views.
+const EXTENSION: &str = "io.modelcontextprotocol/ui";
+
+/// The tool a view polls while a batch job runs. It is listed only for a
+/// client that shows views, and is the view's alone: the model never sees it.
+pub(crate) const PROGRESS_TOOL: &str = "get_job_progress";
+
+/// The most jobs whose progress is remembered.
+const JOBS_KEPT: usize = 64;
+
+/// Whether `capabilities` say the client shows views.
+pub(crate) fn shows_views(capabilities: &ClientCapabilities) -> bool {
+    capabilities
+        .extensions
+        .as_ref()
+        .is_some_and(|extensions| extensions.contains_key(EXTENSION))
+}
+
+/// Parameters for the `get_job_progress` tool.
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct JobProgressParams {
+    /// The batch tool that was called: `validate_mif_corpus` or
+    /// `ingest_mif_corpus`.
+    tool: String,
+    /// The `dir` that call was given, spelled the same way.
+    dir: PathBuf,
+}
+
+/// How far a batch job has come.
+#[derive(Debug, Clone, serde::Serialize)]
+pub(crate) struct JobProgress {
+    /// `working`, `finished`, `cancelled`, `failed`, or `unknown` when no
+    /// such job was started.
+    pub(crate) state: &'static str,
+    /// Documents finished.
+    pub(crate) done: usize,
+    /// Documents found.
+    pub(crate) total: usize,
+    /// The document being worked on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) working_on: Option<String>,
+}
+
+impl JobProgress {
+    /// Progress in `state` with nothing counted yet.
+    pub(crate) const fn in_state(state: &'static str) -> Self {
+        Self {
+            state,
+            done: 0,
+            total: 0,
+            working_on: None,
+        }
+    }
+}
+
+/// The latest progress of each batch job, by tool and directory. Held in
+/// memory, as the tasks are.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Jobs(Arc<Mutex<BTreeMap<String, JobProgress>>>);
+
+impl Jobs {
+    /// The key of the job `tool` runs over `dir`.
+    pub(crate) fn key(tool: &str, dir: &Path) -> String {
+        format!("{tool}\n{}", dir.display())
+    }
+
+    /// Records where the job `key` is.
+    pub(crate) fn set(&self, key: &str, progress: JobProgress) {
+        let mut jobs = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if jobs.len() >= JOBS_KEPT && !jobs.contains_key(key) {
+            jobs.retain(|_, job| job.state == "working");
+        }
+        jobs.insert(key.to_owned(), progress);
+    }
+
+    /// Changes only the state of the job `key`, keeping its counts.
+    pub(crate) fn settle(&self, key: &str, state: &'static str) {
+        let mut jobs = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let job = jobs
+            .entry(key.to_owned())
+            .or_insert_with(|| JobProgress::in_state(state));
+        job.state = state;
+        job.working_on = None;
+        drop(jobs);
+    }
+
+    /// The answer of `get_job_progress` for `arguments`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the deserialization error if the arguments are not the
+    /// tool's, an argument it does not have included.
+    pub(crate) fn answer(
+        &self,
+        arguments: Option<&serde_json::Map<String, serde_json::Value>>,
+    ) -> Result<String, serde_json::Error> {
+        let arguments = serde_json::Value::Object(arguments.cloned().unwrap_or_default());
+        let params: JobProgressParams = serde_json::from_value(arguments)?;
+        let key = Self::key(&params.tool, &params.dir);
+        let progress = self
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&key)
+            .cloned()
+            .unwrap_or_else(|| JobProgress::in_state("unknown"));
+        serde_json::to_string(&progress)
+    }
+}
+
+/// The definition of `get_job_progress`.
+pub(crate) fn progress_tool() -> Tool {
+    let description = "Use it from a view, while `validate_mif_corpus` or `ingest_mif_corpus` \
+                       is still running, to show how far the job has come. It answers with the \
+                       `state` (`working`, `finished`, `cancelled`, `failed`, or `unknown` when \
+                       no such job was started), the documents `done` of the `total`, and the \
+                       one being `working_on`. It reads only. The report itself comes from the \
+                       batch tool's own answer.";
+    let schema = rmcp::handler::server::common::schema_for_type::<JobProgressParams>();
+    let mut tool = Tool::new(PROGRESS_TOOL, description, schema).with_annotations(
+        ToolAnnotations::new()
+            .read_only(true)
+            .destructive(false)
+            .idempotent(true)
+            .open_world(false),
+    );
+    tool.meta = Some(meta(json!({"ui": {"visibility": ["app"]}})));
+    tool
+}
 
 /// The view's resource URI.
 pub(crate) const VIEW_URI: &str = "ui://mif-mcp/app.html";
@@ -86,7 +225,12 @@ pub(crate) fn describe(mut tool: Tool) -> Tool {
 
 #[cfg(test)]
 mod tests {
-    use super::{VIEW_MIME_TYPE, VIEW_URI, WITH_VIEW, WRITES, describe, read, resource};
+    use std::path::Path;
+
+    use super::{
+        JobProgress, Jobs, VIEW_MIME_TYPE, VIEW_URI, WITH_VIEW, WRITES, describe, progress_tool,
+        read, resource,
+    };
     use crate::Mif;
 
     #[test]
@@ -139,5 +283,59 @@ mod tests {
             assert_eq!(described["_meta"]["ui"]["resourceUri"], VIEW_URI);
             assert_eq!(described["_meta"]["ui/resourceUri"], VIEW_URI);
         }
+    }
+
+    fn arguments(value: &serde_json::Value) -> Option<&serde_json::Map<String, serde_json::Value>> {
+        value.as_object()
+    }
+
+    #[test]
+    fn progress_is_kept_by_tool_and_directory_and_is_unknown_for_no_job() {
+        let jobs = Jobs::default();
+        let key = Jobs::key("validate_mif_corpus", Path::new("docs"));
+        jobs.set(
+            &key,
+            JobProgress {
+                state: "working",
+                done: 2,
+                total: 5,
+                working_on: Some("docs/c.md".to_owned()),
+            },
+        );
+        let asked = serde_json::json!({"tool": "validate_mif_corpus", "dir": "docs"});
+        let answer: serde_json::Value =
+            serde_json::from_str(&jobs.answer(arguments(&asked)).unwrap()).unwrap();
+        assert_eq!(answer["state"], "working");
+        assert_eq!(answer["done"], 2);
+        assert_eq!(answer["working_on"], "docs/c.md");
+
+        jobs.settle(&key, "cancelled");
+        let answer: serde_json::Value =
+            serde_json::from_str(&jobs.answer(arguments(&asked)).unwrap()).unwrap();
+        assert_eq!(answer["state"], "cancelled");
+        assert_eq!(answer["done"], 2, "the counts are kept");
+        assert!(answer["working_on"].is_null());
+
+        let other = serde_json::json!({"tool": "ingest_mif_corpus", "dir": "docs"});
+        let answer = jobs.answer(arguments(&other)).unwrap();
+        assert!(answer.contains("unknown"), "{answer}");
+    }
+
+    #[test]
+    fn the_progress_tool_refuses_an_argument_it_does_not_have() {
+        let asked = serde_json::json!({"tool": "x", "dir": "docs", "verbose": true});
+        let error = Jobs::default().answer(arguments(&asked)).unwrap_err();
+        assert!(error.to_string().contains("verbose"), "{error}");
+    }
+
+    #[test]
+    fn the_progress_tool_is_the_views_alone_and_reads_only() {
+        let tool = serde_json::to_value(progress_tool()).unwrap();
+        assert_eq!(
+            tool["_meta"]["ui"]["visibility"],
+            serde_json::json!(["app"])
+        );
+        assert_eq!(tool["annotations"]["readOnlyHint"], true);
+        assert!(tool["description"].as_str().unwrap().starts_with("Use it"));
     }
 }

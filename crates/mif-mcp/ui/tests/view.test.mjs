@@ -94,7 +94,7 @@ test("checking a file again calls the read-only tool with the level, and shows t
   await view.getByRole("button", { name: "Check again" }).nth(1).click();
   await view.getByText("still missing").waitFor();
 
-  const calls = await page.evaluate(() => window.calls);
+  const calls = (await page.evaluate(() => window.calls)).filter((call) => call.name !== "get_job_progress");
   assert.deepEqual(calls.map((call) => call.name), ["validate_mif_document", "validate_mif_document"]);
   assert.deepEqual(calls[0].arguments, { file: "docs/a.md", level: 2 });
   await page.close();
@@ -115,13 +115,51 @@ test("an ingest report names the store, and a problem is shown as one", async ()
   await opened.page.close();
 });
 
-test("the view calls no tool on its own", async () => {
+test("a running job shows its progress until the report arrives", async () => {
+  const { page, view } = await open(`{
+    hold: true,
+    tool: "validate_mif_corpus",
+    input: { dir: "docs" },
+    result: ${JSON.stringify(text(REPORT))},
+    answer: () => (${JSON.stringify(text({ state: "working", done: 3, total: 5, working_on: "docs/d.md" }))}),
+  }`);
+  await view.getByText("3 of 5 done").waitFor();
+  assert.equal(await view.locator("progress").getAttribute("value"), "3");
+  assert.match(await view.locator("#view").innerText(), /docs\/d\.md/);
+  const [call] = await page.evaluate(() => window.calls);
+  assert.equal(call.name, "get_job_progress");
+  assert.deepEqual(call.arguments, { tool: "validate_mif_corpus", dir: "docs" });
+
+  await page.evaluate(() => window.finish());
+  await view.getByRole("heading", { name: "Validation report" }).waitFor();
+  const asked = (await page.evaluate(() => window.calls)).length;
+  await page.waitForTimeout(1500);
+  assert.equal((await page.evaluate(() => window.calls)).length, asked, "polling stops with the report");
+  await page.close();
+});
+
+test("a host that will not answer for progress still gets the report", async () => {
+  const { page, view } = await open(`{
+    hold: true,
+    input: { dir: "docs" },
+    result: ${JSON.stringify(text(REPORT))},
+    answer: () => ({ isError: true, content: [{ type: "text", text: "no such tool" }] }),
+  }`);
+  await view.getByRole("heading", { name: "Working" }).waitFor();
+  await page.evaluate(() => window.finish());
+  await view.getByRole("heading", { name: "Validation report" }).waitFor();
+  await page.close();
+});
+
+test("the view calls no tool but the one that reads progress, on its own", async () => {
   const { page, view } = await open(`{
     input: { dir: "docs" },
     result: ${JSON.stringify(text(REPORT))},
     answer: () => ({ content: [] }),
   }`);
   await view.getByRole("heading", { name: "Validation report" }).waitFor();
-  assert.deepEqual(await page.evaluate(() => window.calls), []);
+  const names = new Set((await page.evaluate(() => window.calls)).map((call) => call.name));
+  names.delete("get_job_progress");
+  assert.deepEqual([...names], []);
   await page.close();
 });

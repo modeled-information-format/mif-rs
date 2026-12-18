@@ -21,12 +21,17 @@
           protocolVersion: message.params.protocolVersion,
           hostInfo: { name: "stand-in host", version: "0" },
           hostCapabilities: { serverTools: {} },
-          hostContext: { theme: window.script.theme ?? "light" },
+          hostContext: {
+            theme: window.script.theme ?? "light",
+            toolInfo: { tool: { name: window.script.tool ?? "validate_mif_corpus", inputSchema: { type: "object" } } },
+          },
         },
       });
     } else if (message.method === "ui/notifications/initialized") {
       send({ method: "ui/notifications/tool-input", params: { arguments: window.script.input } });
-      send({ method: "ui/notifications/tool-result", params: window.script.result });
+      // A script that holds the result lets a test watch the job run.
+      window.finish = () => send({ method: "ui/notifications/tool-result", params: window.script.result });
+      if (!window.script.hold) window.finish();
     } else if (message.method === "tools/call") {
       window.calls.push(message.params);
       send({ id: message.id, result: window.script.answer(message.params) });

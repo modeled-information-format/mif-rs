@@ -8,7 +8,17 @@ import {
   type McpUiHostContext,
 } from "@modelcontextprotocol/ext-apps";
 import "./styles.css";
-import { isBatchReport, isProblem, parse, renderMessage, renderReport, textOf, type Recheck } from "./report";
+import {
+  isBatchReport,
+  isJobProgress,
+  isProblem,
+  parse,
+  renderMessage,
+  renderProgress,
+  renderReport,
+  textOf,
+  type Recheck,
+} from "./report";
 
 const root = document.getElementById("view") as HTMLElement;
 const app = new App({ name: "mif-mcp views", version: "0.1.0" });
@@ -30,13 +40,46 @@ const recheck: Recheck = async (file) => {
   return null;
 };
 
+/** How often a running job is asked how far it has come. */
+const POLL_MS = 1000;
+
+/** The timer that polls a running job; `undefined` once its answer is in. */
+let polling: ReturnType<typeof setTimeout> | undefined;
+let answered = false;
+
+function stopPolling(): void {
+  answered = true;
+  clearTimeout(polling);
+  polling = undefined;
+}
+
+/**
+ * Asks the server how far the job has come, and again a second later, until
+ * the tool's own answer arrives. A host that will not make the call, or a
+ * server without the tool, ends it quietly: the report still comes.
+ */
+async function poll(tool: string, dir: string): Promise<void> {
+  try {
+    const result = await app.callServerTool({ name: "get_job_progress", arguments: { tool, dir } });
+    const progress = parse(textOf(result));
+    if (answered || result.isError || !isJobProgress(progress)) return;
+    if (progress.state === "working") renderProgress(root, dir, progress);
+    polling = setTimeout(() => void poll(tool, dir), POLL_MS);
+  } catch {
+    // No progress to show.
+  }
+}
+
 app.ontoolinput = (params) => {
   input = params.arguments ?? {};
   const dir = typeof input["dir"] === "string" ? input["dir"] : "";
   renderMessage(root, "Working", dir ? `Going through ${dir}.` : undefined);
+  const tool = app.getHostContext()?.toolInfo?.tool.name;
+  if (tool && dir && !answered) void poll(tool, dir);
 };
 
 app.ontoolresult = (result) => {
+  stopPolling();
   const answer = parse(textOf(result));
   if (isBatchReport(answer)) {
     renderReport(root, answer, recheck);
@@ -47,7 +90,10 @@ app.ontoolresult = (result) => {
   }
 };
 
-app.ontoolcancelled = () => renderMessage(root, "Cancelled", "The job was stopped before it answered.");
+app.ontoolcancelled = () => {
+  stopPolling();
+  renderMessage(root, "Cancelled", "The job was stopped before it answered.");
+};
 app.onhostcontextchanged = (context) => follow(context);
 
 renderMessage(root, "Waiting for the result");

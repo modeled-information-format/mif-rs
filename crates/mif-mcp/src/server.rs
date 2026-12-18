@@ -27,6 +27,7 @@ use rmcp::task_manager::{TaskContext, TaskExit, TaskManager, TaskOptions};
 use rmcp::{ErrorData, RoleServer, ServerHandler};
 
 use crate::Mif;
+use crate::apps::{JobProgress, Jobs};
 use crate::batch::{Job, Progress};
 use crate::skills::PLUGIN_VERSION;
 
@@ -41,6 +42,8 @@ pub(crate) struct Server {
     stopping: Arc<AtomicBool>,
     /// Whether the interactive views are served.
     apps: bool,
+    /// How far each batch job has come, for a view to show.
+    jobs: Jobs,
 }
 
 impl Server {
@@ -53,6 +56,7 @@ impl Server {
     ) -> Self {
         Self {
             apps,
+            jobs: Jobs::default(),
             skills: skills.map(Arc::new),
             skills_problem,
             tasks: TaskManager::new(),
@@ -78,13 +82,21 @@ impl Server {
 
     /// Every tool, in a fixed order, with what a host needs to know about
     /// views when they are served.
-    fn tools(&self) -> Vec<Tool> {
+    ///
+    /// `for_views` says the client shows views: it is also given the tool a
+    /// view polls for a job's progress. No other client is, since the tool
+    /// is of no use to a model and would cost it context.
+    fn tools(&self, for_views: bool) -> Vec<Tool> {
         let tools = Mif::tool_router().list_all();
-        if self.apps {
-            tools.into_iter().map(crate::apps::describe).collect()
-        } else {
-            tools
+        if !self.apps {
+            return tools;
         }
+        let mut tools: Vec<Tool> = tools.into_iter().map(crate::apps::describe).collect();
+        if for_views {
+            tools.push(crate::apps::progress_tool());
+            tools.sort_by(|a, b| a.name.cmp(&b.name));
+        }
+        tools
     }
 
     fn instructions(&self) -> String {
@@ -125,10 +137,22 @@ struct Watch {
     task: Option<TaskContext>,
     /// Whether the call was cancelled or the server is stopping.
     stop: Box<dyn Fn() -> bool + Send>,
+    /// Where a view reads the job's progress from, and under which key.
+    jobs: Jobs,
+    key: String,
 }
 
 impl Progress for Watch {
     fn step(&self, done: usize, total: usize, next: &Path) {
+        self.jobs.set(
+            &self.key,
+            JobProgress {
+                state: "working",
+                done,
+                total,
+                working_on: Some(next.display().to_string()),
+            },
+        );
         if let Some(task) = &self.task {
             task.set_status_message(format!(
                 "{done} of {total} done; working on {}",
@@ -138,6 +162,15 @@ impl Progress for Watch {
     }
 
     fn finished(&self, total: usize) {
+        self.jobs.set(
+            &self.key,
+            JobProgress {
+                state: "finished",
+                done: total,
+                total,
+                working_on: None,
+            },
+        );
         if let Some(task) = &self.task {
             task.set_status_message(format!("{total} of {total} done"));
         }
@@ -160,12 +193,18 @@ async fn run_job(job: Job, client: String, watch: Watch) -> Result<(String, bool
     tokio::task::spawn_blocking(move || match job.run(&client, &watch) {
         Ok(report) => {
             let cancelled = report.cancelled();
+            if cancelled {
+                watch.jobs.settle(&watch.key, "cancelled");
+            }
             if let (true, Some(task)) = (cancelled, &watch.task) {
                 task.set_status_message(report.summary());
             }
             (report.render(), cancelled)
         },
-        Err(error) => (error.to_problem().to_json(), false),
+        Err(error) => {
+            watch.jobs.settle(&watch.key, "failed");
+            (error.to_problem().to_json(), false)
+        },
     })
     .await
     .map_err(|error| ErrorData::internal_error(format!("the job did not finish: {error}"), None))
@@ -225,6 +264,16 @@ impl ServerHandler for Server {
         request: CallToolRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
+        if self.apps && request.name == crate::apps::PROGRESS_TOOL {
+            let answer = match self.jobs.answer(request.arguments.as_ref()) {
+                Ok(text) => text_result(text),
+                Err(error) => {
+                    let text = format!("failed to deserialize parameters: {error}");
+                    CallToolResult::error(vec![ContentBlock::text(text)])
+                },
+            };
+            return Ok(answer.into());
+        }
         let Some(job) = Job::parse(&request.name, request.arguments.as_ref()) else {
             let call = ToolCallContext::new(&Mif, request, context);
             return Mif::tool_router().call(call).await;
@@ -246,12 +295,17 @@ impl ServerHandler for Server {
             .client_capabilities()
             .is_some_and(|capabilities| capabilities.supports_tasks());
         let stopping = self.stopping();
+        let jobs = self.jobs.clone();
+        let key = Jobs::key(job.tool(), job.dir());
+        jobs.set(&key, JobProgress::in_state("working"));
         if !wants_task {
             // Stops when the client cancels the request, or the session ends.
             let cancel = context.ct.clone();
             let watch = Watch {
                 task: None,
                 stop: Box::new(move || cancel.is_cancelled() || stopping.load(Ordering::Relaxed)),
+                jobs,
+                key,
             };
             let (text, _) = run_job(job, client, watch).await?;
             return Ok(text_result(text).into());
@@ -263,6 +317,8 @@ impl ServerHandler for Server {
                 let watch = Watch {
                     task: Some(task),
                     stop: Box::new(move || stopping.load(Ordering::Relaxed)),
+                    jobs,
+                    key,
                 };
                 Box::pin(run_task(job, client, watch))
             },
@@ -281,7 +337,11 @@ impl ServerHandler for Server {
             .is_some_and(|version| version >= ProtocolVersion::V_2026_07_28);
         Ok(ListToolsResult {
             result_type: Some(ResultType::COMPLETE),
-            tools: self.tools(),
+            tools: self.tools(
+                context
+                    .client_capabilities()
+                    .is_some_and(|capabilities| crate::apps::shows_views(&capabilities)),
+            ),
             meta: None,
             next_cursor: None,
             ttl_ms: cache_hints.then_some(0),
@@ -290,6 +350,9 @@ impl ServerHandler for Server {
     }
 
     fn get_tool(&self, name: &str) -> Option<Tool> {
+        if self.apps && name == crate::apps::PROGRESS_TOOL {
+            return Some(crate::apps::progress_tool());
+        }
         let tool = Mif::tool_router().get(name).cloned()?;
         Some(if self.apps {
             crate::apps::describe(tool)
