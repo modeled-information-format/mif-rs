@@ -241,7 +241,12 @@ fn text_result(text: String) -> CallToolResult {
 /// lists problems inside it is not one.
 fn is_problem(text: &str) -> bool {
     serde_json::from_str::<serde_json::Value>(text).is_ok_and(|value| {
-        value.get("type").is_some_and(serde_json::Value::is_string)
+        // A document's own JSON-LD, which `emit_jsonld_document` answers
+        // with, may have keys of these names; its `type` is no problem type.
+        value
+            .get("type")
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|kind| kind.starts_with(mif_problem::ERROR_TYPE_BASE_URI))
             && value.get("title").is_some_and(serde_json::Value::is_string)
             && value
                 .get("status")

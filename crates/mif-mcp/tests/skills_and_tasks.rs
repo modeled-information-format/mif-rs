@@ -878,11 +878,31 @@ fn a_problem_is_an_error_and_a_verdict_is_not() {
     assert!(said(&missing).contains("mif-mcp-io"), "{missing}");
 
     // A batch report lists problems and is not one: the job itself ran.
+    std::fs::write(
+        project.path().join("bad.md"),
+        "---\ntype: semantic\n---\n\n# No id\n",
+    )
+    .unwrap();
     let report = session.call(
         "tools/call",
         &json!({"name": "validate_mif_corpus", "arguments": {"dir": "."}}),
     );
     assert_ne!(report["result"]["isError"], true, "{report}");
+    assert!(said(&report).contains("\"failed\":1"), "{report}");
+
+    // A document's own JSON-LD is an answer, whatever its keys are called.
+    let shaped = "---\n'@context': https://mif-spec.dev/schema/context.jsonld\n\
+                  '@type': Concept\n'@id': urn:mif:6f1d2c3a-4b5e-4f70-8a91-b2c3d4e5f607\n\
+                  conceptType: semantic\ncreated: '2026-01-01T00:00:00Z'\ntype: incident\n\
+                  title: Outage\nstatus: 503\nexit_code: 1\n---\n\n# Outage\n\nText.\n";
+    std::fs::write(project.path().join("shaped.md"), shaped).unwrap();
+    let emitted = session.call(
+        "tools/call",
+        &json!({"name": "emit_jsonld_document",
+                "arguments": {"file": "shaped.md", "shape": "pre-projected"}}),
+    );
+    assert_ne!(emitted["result"]["isError"], true, "{emitted}");
+    assert!(said(&emitted).contains("\"exit_code\""), "{emitted}");
     // A job that could not run answers with a problem.
     let none = session.call(
         "tools/call",
