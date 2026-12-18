@@ -41,11 +41,13 @@ The folder is, in this order:
 2. the one named by the `MIF_PROJECT_DIR` variable, when it is not empty;
 3. the folder the server was started in.
 
-A client decides where it starts a server, and does not always start it in the project, so name the folder when the client can. In a `.mcp.json`:
+A client decides where it starts a server. Claude Code starts it in the session's folder, so nothing needs naming there. A client that starts it somewhere else, or one registration meant for one fixed project, names the folder:
 
 ```json
-{"mcpServers": {"mif-mcp": {"command": "mif-mcp", "env": {"MIF_PROJECT_DIR": "${CLAUDE_PROJECT_DIR:-}"}}}}
+{"mcpServers": {"mif-mcp": {"command": "mif-mcp", "args": ["--project", "/path/to/project"]}}}
 ```
+
+An empty `MIF_PROJECT_DIR` counts as unset, so a configuration may fill it from a variable the client does not always have.
 
 A named folder that does not exist stops the server with the reason. The server's instructions name the folder in use, and `corpus_stats` reports it as `project`, with `project_from` saying which of the three it came from.
 
