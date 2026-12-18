@@ -39,8 +39,11 @@ export function isSearchResult(value: unknown): value is SearchResult {
 export interface Asks {
   /** Searches again with the same store and filters. `null` when the call was not a search with a query. */
   search: ((query: string) => Promise<SearchResult>) | null;
-  /** The documents similar to `id`. */
-  similar: (id: string) => Promise<SearchResult>;
+  /**
+   * The documents similar to `id`. `root` is the store the match came from,
+   * when several were searched: the document is read from that one.
+   */
+  similar: (id: string, root: string | undefined) => Promise<SearchResult>;
   /**
    * The whole section `heading` of `id` as written, or without a heading
    * what the store keeps for the document's opening. `root` is the store
@@ -51,7 +54,20 @@ export interface Asks {
 
 const score = (match: Match): string => (match.cosine ?? match.score).toFixed(3);
 
-function card(document: Document, match: Match, asks: Asks, show: (title: string, result: SearchResult) => void): HTMLElement {
+/**
+ * Starts a question whose answer replaces the list of matches, and returns
+ * a check of whether it is still the last one asked: an answer that comes
+ * after a later question was asked is not drawn over that question's.
+ */
+type Begin = () => () => boolean;
+
+function card(
+  document: Document,
+  match: Match,
+  asks: Asks,
+  begin: Begin,
+  show: (title: string, result: SearchResult) => void,
+): HTMLElement {
   const made = element(document, "li", undefined, "match");
   made.dataset["id"] = match.id;
   const kinds = [match.entity_type, match.concept_type].filter((kind): kind is string => typeof kind === "string");
@@ -87,10 +103,15 @@ function card(document: Document, match: Match, asks: Asks, show: (title: string
   like.type = "button";
   like.addEventListener("click", () => {
     like.disabled = true;
+    const latest = begin();
     asks
-      .similar(match.id)
-      .then((result) => show(`Similar to ${match.title ?? match.path ?? match.id}`, result))
+      .similar(match.id, match.root)
+      .then((result) => {
+        if (latest()) show(`Similar to ${match.title ?? match.path ?? match.id}`, result);
+        else like.disabled = false;
+      })
       .catch((error: unknown) => {
+        // The card says what went wrong with its own question either way.
         state.textContent = `Could not search: ${String(error instanceof Error ? error.message : error)}`;
         state.className = "note state-bad";
         like.disabled = false;
@@ -108,11 +129,19 @@ export function renderSearch(root: HTMLElement, title: string, query: string, re
   const list = element(document, "ol", undefined, "matches");
   const heading = element(document, "h1", title);
   const counted = element(document, "p", undefined, "note");
+  // Which question was asked last: a search and a look for similar
+  // documents both replace the list, and may be answered out of order.
+  let asked = 0;
+  const begin: Begin = () => {
+    asked += 1;
+    const mine = asked;
+    return () => mine === asked;
+  };
   const show = (shownTitle: string, shown: SearchResult): void => {
     heading.textContent = shownTitle;
     counted.className = "note";
     counted.textContent = shown.matches.length === 0 ? "Nothing matched." : `${shown.matches.length} documents, most similar first.`;
-    list.replaceChildren(...shown.matches.map((match) => card(document, match, asks, show)));
+    list.replaceChildren(...shown.matches.map((match) => card(document, match, asks, begin, show)));
   };
 
   root.replaceChildren(heading);
@@ -132,9 +161,14 @@ export function renderSearch(root: HTMLElement, title: string, query: string, re
       const wanted = box.value.trim();
       if (wanted === "" || go.disabled) return;
       go.disabled = true;
+      const latest = begin();
       search(wanted)
-        .then((found) => show(`Search: ${wanted}`, found))
+        .then((found) => {
+          if (latest()) show(`Search: ${wanted}`, found);
+        })
         .catch((error: unknown) => {
+          // A later question's answer is not written over.
+          if (!latest()) return;
           counted.textContent = `Could not search: ${String(error instanceof Error ? error.message : error)}`;
           counted.className = "note state-bad";
         })

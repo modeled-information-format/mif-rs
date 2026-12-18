@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **`mif-mcp`**: `check_document_set` lists at most 50 duplicated ids and 10 files for each, and reports how many more there are in the new `duplicates_omitted`.
+
+### Fixed
+
+- **`mif-mcp`**: a `check_document_set` answer never exceeds 25,000 characters. `unresolved`, `unreadable` and `duplicate_ids` were bounded by count at most, so long paths, targets or ids made a longer answer; entries past the limit are now left out and counted in `omitted` and `duplicates_omitted`.
+- **`mif-mcp`** views: the document-set view keeps the tool's own report when its second call, which asks for the members and links, answers about another set (a different document count or verdict), and draws no picture then. A host that did not pass on the call's arguments could otherwise replace an incomplete report with an empty, complete one.
+- **`mif-mcp`** views: "Find similar documents" on a match from one of several stores reads the document from the store the match came from, as "Show the whole section" does; a document of the same id in an earlier store was used before.
+- **`mif-mcp`** views: in the search explorer, a slow answer to an earlier search or look for similar documents no longer replaces the matches of a later one.
+- **CI**: the `Vendor mif-docs skills` workflow mints the catalog App's token only when it has a pull request to open, with `contents` and `pull-requests` write alone, and the checkout no longer leaves a credential for the vendoring script to find. Its commits carry the bot's id in their address, so they link to the bot's account. It fails on a pinned tag that is not `vX.Y.Z`, and closes an earlier pull request of its own for an older release when it opens one for a newer.
+
 ## [0.18.0] - 2026-12-18
 
 ### Added

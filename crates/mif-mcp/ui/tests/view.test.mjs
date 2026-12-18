@@ -284,6 +284,41 @@ test("a document set is still listed when the links cannot be fetched", async ()
   await page.close();
 });
 
+test("a second answer about another set never replaces the tool's own report", async () => {
+  // A host that did not pass on the call's arguments: the second call names
+  // no member, and an empty set is complete.
+  const { page, view } = await open(`{
+    tool: "check_document_set",
+    input: {},
+    result: ${JSON.stringify(text(SET))},
+    answer: () => (${JSON.stringify(text({ complete: true, documents: 0, relationships: 0, members: [], links: [] }))}),
+  }`);
+  await view.getByRole("heading", { name: "Targets that are no member" }).waitFor();
+  await page.waitForFunction(() => window.calls.length === 1);
+  await page.waitForTimeout(100);
+  assert.match(await view.locator("p.note").first().innerText(), /Not complete/);
+  assert.deepEqual((await view.locator(".counts li").allInnerTexts()).slice(0, 2), ["3documents", "3relationships"]);
+  assert.equal(await view.locator("svg.graph").count(), 0);
+  await page.close();
+});
+
+test("a set that changed between the two calls keeps the tool's own report", async () => {
+  // As many documents, but the lost target has since been written.
+  const fixed = { ...SET_FULL, complete: true, unresolved: undefined };
+  const { page, view } = await open(`{
+    tool: "check_document_set",
+    input: { dir: "docs" },
+    result: ${JSON.stringify(text(SET))},
+    answer: () => (${JSON.stringify(text(fixed))}),
+  }`);
+  await view.getByRole("heading", { name: "Targets that are no member" }).waitFor();
+  await page.waitForFunction(() => window.calls.length === 1);
+  await page.waitForTimeout(100);
+  assert.match(await view.locator("p.note").first().innerText(), /Not complete/);
+  assert.equal(await view.locator("svg.graph").count(), 0);
+  await page.close();
+});
+
 const FOUND = {
   matches: [
     { id: "urn:mif:1", score: 0.031, cosine: 0.82, path: "docs/a.md", title: "Alpha", heading: "Scope", text: "The first passage." },
@@ -392,5 +427,55 @@ test("a set drawn in part says so, and long names are cut in the picture only", 
   assert.equal(inside, true);
   await view.locator("svg.graph circle").last().click();
   await view.getByText("not all of them are listed").waitFor();
+  await page.close();
+});
+
+test("similar documents are looked for from the store the match came from", async () => {
+  // Two stores hold a document of the same id; the match is the second one's.
+  const rooted = {
+    matches: [
+      { id: "urn:mif:1", score: 0.03, path: "docs/a.md", title: "Alpha", heading: "Scope", root: "b.db" },
+      { id: "urn:mif:2", score: 0.02, path: "docs/b.md", title: "Beta", root: "default.db" },
+    ],
+  };
+  const { page, view } = await open(`{
+    tool: "search_documents",
+    input: { query: "cats", extra_db_paths: ["b.db", "c.db"] },
+    result: ${JSON.stringify(text(rooted))},
+    answer: () => (${JSON.stringify(text({ matches: [] }))}),
+  }`);
+  await view.getByRole("heading", { name: "Search: cats" }).waitFor();
+  await view.getByRole("button", { name: "Find similar documents" }).first().click();
+  await view.getByText("Nothing matched.").waitFor();
+  const calls = (await page.evaluate(() => window.calls)).map(({ name, arguments: given }) => ({ name, arguments: given }));
+  assert.deepEqual(calls, [
+    // The match's store first, so the id is read from it; then the other
+    // stores named, and the default one, known from a match it gave.
+    { name: "find_similar_documents", arguments: { id: "urn:mif:1", db_path: "b.db", extra_db_paths: ["c.db", "default.db"] } },
+  ]);
+  await page.close();
+});
+
+test("a late answer to an earlier question never replaces a later one's matches", async () => {
+  const { page, view } = await open(`{
+    tool: "search_documents",
+    input: { query: "cats", db_path: "store.db" },
+    result: ${JSON.stringify(text(FOUND))},
+    answer: (call) =>
+      call.name === "find_similar_documents"
+        ? new Promise((resolve) => { window.release = resolve; })
+        : (${JSON.stringify(text({ matches: [{ id: "urn:mif:7", score: 0.5, path: "docs/d.md", title: "Dogs" }] }))}),
+  }`);
+  await view.getByRole("heading", { name: "Search: cats" }).waitFor();
+  // The look for similar documents is slow; a search asked after it is not.
+  await view.getByRole("button", { name: "Find similar documents" }).first().click();
+  await page.waitForFunction(() => window.calls.length === 1);
+  await view.getByRole("searchbox").fill("dogs");
+  await view.getByRole("button", { name: "Search", exact: true }).click();
+  await view.getByRole("heading", { name: "Search: dogs" }).waitFor();
+  await page.evaluate((late) => window.release(late), text({ matches: [{ id: "urn:mif:9", score: 0.9, path: "docs/z.md", title: "Zed" }] }));
+  await page.waitForTimeout(150);
+  assert.equal(await view.getByRole("heading", { name: "Search: dogs" }).count(), 1);
+  assert.deepEqual(await view.locator("li.match h2").allInnerTexts(), ["Dogs"]);
   await page.close();
 });
