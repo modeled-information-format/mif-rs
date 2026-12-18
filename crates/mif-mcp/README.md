@@ -16,8 +16,8 @@ Serves over stdio: fourteen tools, most mirroring `mif-cli`; the [mif-docs skill
 - `emit_jsonld_document` — project a MIF document to its canonical JSON-LD form, proving the round trip is lossless in the process. Pure: no db, no embedder.
 - `emit_markdown_document` — project a JSON-LD MIF document to its canonical markdown-with-frontmatter form, proving the round trip is lossless in the process. Pure: no db, no embedder.
 - `validate_mif_corpus` — validate every MIF markdown document beneath `dir`, as `validate_mif_document` does for one. See [Batch jobs and tasks](#batch-jobs-and-tasks).
-- `ingest_mif_corpus` — ingest every MIF markdown document beneath `dir`, as `ingest_mif_document` does for one, loading the embedding model once.
-- `check_document_set` — say whether a set of documents (`files`, and every document beneath `dir`) is link-complete: every `relationships[]` target of a member is another member, by its `urn:mif:` id or by a path its file ends with, and no two members share an id. The answer has `complete`, the counts, and what is `unresolved`, duplicated, or `unreadable`. It reads only, and does not validate the members.
+- `ingest_mif_corpus` — ingest every MIF markdown document beneath `dir`, as `ingest_mif_document` does for one, loading the embedding model once, before the first document. If the model cannot be loaded, the job stops with that one problem.
+- `check_document_set` — say whether a set of documents (`files`, and every document beneath `dir`) is link-complete: every `relationships[]` target of a member is another member, by its `urn:mif:` id or by path, and no two members share an id. A path target is taken relative to the declaring document's folder; one written without `..`, such as the root-relative `/spec/b.md`, also matches another member whose path ends with it. A file named twice under different spellings is one member. The answer has `complete`, the counts, and what is `unresolved`, duplicated, or `unreadable`. It reads only, and does not validate the members.
 
 `search_documents`, `find_similar_documents`, `get_passage`, and `corpus_stats` all also accept an `extra_db_paths` array alongside `db_path` to query multiple vector store roots (e.g. a project-local store layered with a shared central one): `search_documents` and `find_similar_documents` merge-rank matches from every root into one result list (in `hybrid` mode, cosine similarities are ranked together and each document keeps the lexical rank it has in its own root); `get_passage` takes the document from the first root that holds it; `corpus_stats` instead returns a summed `total_count` across every root plus a per-root `extra_roots` breakdown (there is no query vector in a stats call, so nothing is ranked). Omitting `extra_db_paths` (or passing an empty array) queries only `db_path` (or its default), unchanged from single-root usage, and no `root` field appears in the output. While only an earlier release has stored documents, naming its `.mif/vectors.db` in `extra_db_paths` leaves the default store out, so `corpus_stats` reports the first path given as `db`.
 
@@ -25,9 +25,9 @@ Serves over stdio: fourteen tools, most mirroring `mif-cli`; the [mif-docs skill
 
 `validate_mif_corpus` and `ingest_mif_corpus` walk `dir` as `mif-cli ingest` does: every `.md` file that opens with frontmatter is a document, and hidden directories and `node_modules` are not entered.
 
-A client that declares the MCP tasks extension (`io.modelcontextprotocol/tasks`) gets a task in answer. `tasks/get` reports its progress in `statusMessage` and, once it is `completed`, the report in `result`; `tasks/cancel` stops it before the next document. Any other client gets the same report from the call itself, which blocks until the job is done. Tasks are held in memory: one is lost if the server stops, and the job is run again.
+A client that declares the MCP tasks extension (`io.modelcontextprotocol/tasks`) gets a task in answer. `tasks/get` reports its progress in `statusMessage` and, once it is `completed`, the report in `result`; `tasks/cancel` stops it before the next document, and the `cancelled` task keeps its counts in `statusMessage`, since it has no result. Any other client gets the same report from the call itself, which blocks until the job is done or the client cancels the request. Every running job stops when the session ends. Tasks are held in memory: one is lost if the server stops, and the job is run again.
 
-The report has `total`, `succeeded`, `failed`, and up to `max_failures` (default 25) `failures`, each with the `file`, the `problem` type the single-document tool reports, and a `detail` of at most 300 characters. It never exceeds 25,000 characters: failures past that are counted in `failures_omitted`.
+The report has `total`, `succeeded`, `failed`, and up to `max_failures` (default 25, at most 100) `failures`, each with the `file`, the `problem` type the single-document tool reports, and a `detail` of at most 300 characters. It never exceeds 25,000 characters: failures past that are counted in `failures_omitted`.
 
 `ingest_mif_corpus` writes the vector store, and appends one JSON line per document to `audit.log` in the data folder (`$XDG_DATA_HOME/mif` by default): the `time`, the `client`, the `action`, the `target`, and the `outcome`. If the log cannot be written, the job goes on and the report's `note` says so.
 
@@ -40,6 +40,8 @@ Four of the plugin's skills are not served, because they run the plugin's node s
 Nothing checks a document written from a served skill: the plugin's guard is a Claude Code hook. Call `validate_mif_document` on it.
 
 A client that does not support the extension sees no difference.
+
+If the built-in skills cannot be unpacked, because the temporary folder cannot be written, the server starts without them and says so in its instructions. A `--skills-dir` folder that cannot be read still stops it.
 
 ## Arguments
 

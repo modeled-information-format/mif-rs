@@ -1701,9 +1701,23 @@ async fn main() -> anyhow::Result<()> {
         (None, false) => skills::SkillSource::Embedded,
     };
     // Loading reads every skill file with blocking I/O.
-    let catalog = tokio::task::spawn_blocking(move || skills::load(&source)).await??;
-    let service = server::Server::new(catalog).serve(stdio()).await?;
-    service.waiting().await?;
+    let built_in = matches!(source, skills::SkillSource::Embedded);
+    let loaded = tokio::task::spawn_blocking(move || skills::load(&source)).await?;
+    let (catalog, problem) = match loaded {
+        Ok(catalog) => (catalog, None),
+        // No tool needs the skills, so a temporary folder that cannot be
+        // written is not a reason to serve nothing. A folder the caller
+        // named is: they asked for those skills.
+        Err(error) if built_in => (None, Some(error.to_string())),
+        Err(error) => return Err(error.into()),
+    };
+    let server = server::Server::new(catalog, problem);
+    let stopping = server.stopping();
+    let service = server.serve(stdio()).await?;
+    let ended = service.waiting().await;
+    // A job on a blocking thread outlives the session unless it is told.
+    stopping.store(true, std::sync::atomic::Ordering::Relaxed);
+    ended?;
     Ok(())
 }
 

@@ -8,6 +8,7 @@
 
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use mif_problem::ToProblem;
 use rmcp::handler::server::skill_catalog::SkillCatalog;
@@ -25,30 +26,43 @@ use rmcp::task_manager::{TaskContext, TaskExit, TaskManager, TaskOptions};
 use rmcp::{ErrorData, RoleServer, ServerHandler};
 
 use crate::Mif;
-use crate::batch::{Job, Progress, Unwatched};
+use crate::batch::{Job, Progress};
 use crate::skills::PLUGIN_VERSION;
 
 /// The server's state: the skills it serves, and the tasks it is running.
 #[derive(Clone)]
 pub(crate) struct Server {
     skills: Option<Arc<SkillCatalog>>,
+    /// Why the built-in skills are not served, when they were meant to be.
+    skills_problem: Option<String>,
     tasks: TaskManager,
+    /// Set when the session has ended, so running jobs stop.
+    stopping: Arc<AtomicBool>,
 }
 
 impl Server {
-    /// A server that serves `skills`, or none.
-    pub(crate) fn new(skills: Option<SkillCatalog>) -> Self {
+    /// A server that serves `skills`, or none. `skills_problem` says why
+    /// there are none when the built-in ones could not be made ready.
+    pub(crate) fn new(skills: Option<SkillCatalog>, skills_problem: Option<String>) -> Self {
         Self {
             skills: skills.map(Arc::new),
+            skills_problem,
             tasks: TaskManager::new(),
+            stopping: Arc::new(AtomicBool::new(false)),
         }
+    }
+
+    /// The flag to set once the session has ended: every running job stops
+    /// before its next document.
+    pub(crate) fn stopping(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.stopping)
     }
 
     fn catalog(&self) -> Result<&SkillCatalog, ErrorData> {
         self.skills.as_deref().ok_or_else(|| {
             ErrorData::new(
                 ErrorCode::METHOD_NOT_FOUND,
-                "this server was started with --no-skills and serves no skills",
+                "this server is serving no skills",
                 None,
             )
         })
@@ -68,60 +82,70 @@ impl Server {
                  nothing else here checks it.",
             );
         }
+        if let Some(problem) = &self.skills_problem {
+            text.push_str(" The built-in skills are not being served: ");
+            text.push_str(problem);
+        }
         text
     }
 }
 
-/// Reports a task's progress as its status message, and reads its
-/// cancellation flag.
-struct Watched(TaskContext);
+/// Who a running job answers to: the task it reports progress on, if it is
+/// one, and whatever can ask it to stop.
+struct Watch {
+    task: Option<TaskContext>,
+    /// Whether the call was cancelled or the server is stopping.
+    stop: Box<dyn Fn() -> bool + Send>,
+}
 
-impl Progress for Watched {
+impl Progress for Watch {
     fn step(&self, done: usize, total: usize, next: &Path) {
-        self.0.set_status_message(format!(
-            "{done} of {total} done; working on {}",
-            next.display()
-        ));
+        if let Some(task) = &self.task {
+            task.set_status_message(format!(
+                "{done} of {total} done; working on {}",
+                next.display()
+            ));
+        }
     }
 
     fn finished(&self, total: usize) {
-        self.0
-            .set_status_message(format!("{total} of {total} done"));
+        if let Some(task) = &self.task {
+            task.set_status_message(format!("{total} of {total} done"));
+        }
     }
 
     fn cancelled(&self) -> bool {
-        self.0.is_cancel_requested()
+        (self.stop)()
+            || self
+                .task
+                .as_ref()
+                .is_some_and(TaskContext::is_cancel_requested)
     }
 }
 
 /// Runs `job` off the async runtime and renders its answer: the report, or
-/// the problem that stopped it. The flag says whether it was cancelled.
-async fn run_job(
-    job: Job,
-    client: String,
-    progress: Option<TaskContext>,
-) -> Result<(String, bool), ErrorData> {
-    tokio::task::spawn_blocking(move || {
-        let outcome = progress.map_or_else(
-            || job.run(&client, &Unwatched),
-            |context| job.run(&client, &Watched(context)),
-        );
-        match outcome {
-            Ok(report) => {
-                let cancelled = report.cancelled();
-                (report.render(), cancelled)
-            },
-            Err(error) => (error.to_problem().to_json(), false),
-        }
+/// the problem that stopped it. The flag says whether it was cancelled; a
+/// cancelled task keeps the counts as its status message, since it has no
+/// result to carry the report.
+async fn run_job(job: Job, client: String, watch: Watch) -> Result<(String, bool), ErrorData> {
+    tokio::task::spawn_blocking(move || match job.run(&client, &watch) {
+        Ok(report) => {
+            let cancelled = report.cancelled();
+            if let (true, Some(task)) = (cancelled, &watch.task) {
+                task.set_status_message(report.summary());
+            }
+            (report.render(), cancelled)
+        },
+        Err(error) => (error.to_problem().to_json(), false),
     })
     .await
     .map_err(|error| ErrorData::internal_error(format!("the job did not finish: {error}"), None))
 }
 
-/// Runs `job` as the task `task`: its report on completion, or
+/// Runs `job` as a task: its report on completion, or
 /// [`TaskExit::Cancelled`] if it stopped because it was asked to.
-async fn run_task(job: Job, client: String, task: TaskContext) -> Result<CallToolResult, TaskExit> {
-    let (text, cancelled) = run_job(job, client, Some(task)).await?;
+async fn run_task(job: Job, client: String, watch: Watch) -> Result<CallToolResult, TaskExit> {
+    let (text, cancelled) = run_job(job, client, watch).await?;
     if cancelled {
         return Err(TaskExit::Cancelled);
     }
@@ -185,14 +209,27 @@ impl ServerHandler for Server {
         let wants_task = context
             .client_capabilities()
             .is_some_and(|capabilities| capabilities.supports_tasks());
+        let stopping = self.stopping();
         if !wants_task {
-            let (text, _) = run_job(job, client, None).await?;
+            // Stops when the client cancels the request, or the session ends.
+            let cancel = context.ct.clone();
+            let watch = Watch {
+                task: None,
+                stop: Box::new(move || cancel.is_cancelled() || stopping.load(Ordering::Relaxed)),
+            };
+            let (text, _) = run_job(job, client, watch).await?;
             return Ok(text_result(text).into());
         }
 
         let task = self.tasks.spawn(
             TaskOptions::new().with_status_message("starting"),
-            move |task| Box::pin(run_task(job, client, task)),
+            move |task| {
+                let watch = Watch {
+                    task: Some(task),
+                    stop: Box::new(move || stopping.load(Ordering::Relaxed)),
+                };
+                Box::pin(run_task(job, client, watch))
+            },
         );
         Ok(CallToolResponse::Task(CreateTaskResult::new(task)))
     }

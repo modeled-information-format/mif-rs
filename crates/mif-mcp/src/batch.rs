@@ -20,6 +20,10 @@ pub(crate) const REPORT_LIMIT: usize = 25_000;
 /// How many failures a report lists when the call does not say.
 const DEFAULT_MAX_FAILURES: usize = 25;
 
+/// The most failures a report lists, whatever the call asks for: about what
+/// fits in [`REPORT_LIMIT`] characters.
+const MAX_FAILURES: usize = 100;
+
 /// The most characters of one failure's detail a report keeps.
 const DETAIL_LIMIT: usize = 300;
 
@@ -34,8 +38,8 @@ pub(crate) struct ValidateCorpusParams {
     /// MIF level floor to require of every document (1, 2, or 3). Defaults
     /// to 1.
     pub(crate) level: Option<u8>,
-    /// The most failures to list (default 25). The counts always cover
-    /// every document.
+    /// The most failures to list (default 25, at most 100). The counts
+    /// always cover every document.
     pub(crate) max_failures: Option<usize>,
 }
 
@@ -51,8 +55,8 @@ pub(crate) struct IngestCorpusParams {
     /// kept for the project in the current directory, as
     /// `ingest_mif_document` does.
     pub(crate) db_path: Option<PathBuf>,
-    /// The most failures to list (default 25). The counts always cover
-    /// every document.
+    /// The most failures to list (default 25, at most 100). The counts
+    /// always cover every document.
     pub(crate) max_failures: Option<usize>,
 }
 
@@ -134,6 +138,19 @@ impl BatchReport {
         self.cancelled
     }
 
+    /// The counts in one line, for a job that was stopped: a cancelled task
+    /// has no result to carry the report.
+    pub(crate) fn summary(&self) -> String {
+        format!(
+            "cancelled: {} of {} reached ({} succeeded, {} failed), {} not reached",
+            self.succeeded + self.failed,
+            self.total,
+            self.succeeded,
+            self.failed,
+            self.not_reached
+        )
+    }
+
     /// The report as JSON text of at most [`REPORT_LIMIT`] characters:
     /// failures are dropped from the end of the list, and counted in
     /// `failures_omitted`, until it fits.
@@ -209,7 +226,7 @@ fn validate(
 ) -> Result<BatchReport, McpError> {
     let files = documents(&params.dir)?;
     let mut report = start("validate", &params.dir, files.len());
-    let limit = params.max_failures.unwrap_or(DEFAULT_MAX_FAILURES);
+    let limit = failure_limit(params.max_failures);
     for (done, file) in files.iter().enumerate() {
         if stop(&mut report, progress, done, file) {
             break;
@@ -230,7 +247,15 @@ fn ingest(
     let mut report = start("ingest", &params.dir, files.len());
     let (db, _) = crate::resolve_ingest_path(params.db_path.as_deref())?;
     report.db = Some(db.display().to_string());
-    let limit = params.max_failures.unwrap_or(DEFAULT_MAX_FAILURES);
+    let limit = failure_limit(params.max_failures);
+    // Loaded once, before the first document: a model that cannot be loaded
+    // stops the job with that one problem, where loading per document would
+    // try, and wait, once for every file.
+    let mut embedder = if files.is_empty() {
+        None
+    } else {
+        Some(mif_embed::Embedder::load()?)
+    };
 
     let mut audit = match AuditLog::open(client) {
         Ok(log) => Some(log),
@@ -239,7 +264,6 @@ fn ingest(
             None
         },
     };
-    let mut embedder = None;
     for (done, file) in files.iter().enumerate() {
         if stop(&mut report, progress, done, file) {
             break;
@@ -257,6 +281,10 @@ fn ingest(
     }
     finish(&report, progress);
     Ok(report)
+}
+
+fn failure_limit(asked: Option<usize>) -> usize {
+    asked.unwrap_or(DEFAULT_MAX_FAILURES).min(MAX_FAILURES)
 }
 
 fn start(action: &'static str, dir: &Path, total: usize) -> BatchReport {
@@ -430,13 +458,14 @@ mod tests {
         let job = Job::Validate(ValidateCorpusParams {
             dir: dir.path().to_path_buf(),
             level: None,
-            max_failures: Some(200),
+            max_failures: Some(usize::MAX),
         });
         let text = job.run("test", &Unwatched).unwrap().render();
         assert!(text.chars().count() <= REPORT_LIMIT);
         let report: serde_json::Value = serde_json::from_str(&text).unwrap();
         assert_eq!(report["failed"], 200);
         let listed = report["failures"].as_array().unwrap().len();
+        assert!(listed <= super::MAX_FAILURES, "{listed} listed");
         assert_eq!(report["failures_omitted"], 200 - listed);
     }
 
@@ -474,6 +503,10 @@ mod tests {
         });
         let report = job.run("test", &CancelAfter(2, Cell::new(0))).unwrap();
         assert!(report.cancelled());
+        assert_eq!(
+            report.summary(),
+            "cancelled: 2 of 5 reached (2 succeeded, 0 failed), 3 not reached"
+        );
         let report: serde_json::Value = serde_json::from_str(&report.render()).unwrap();
         assert_eq!(report["succeeded"], 2);
         assert_eq!(report["not_reached"], 3);

@@ -69,7 +69,10 @@ pub(crate) struct DocumentSetReport {
 }
 
 struct Member {
+    /// The path as it was given, for the report.
     file: PathBuf,
+    /// The path with links and `.` and `..` resolved, for comparing.
+    resolved: PathBuf,
     id: Option<String>,
     relationships: Vec<(String, String)>,
 }
@@ -87,13 +90,18 @@ pub(crate) fn check(params: &CheckDocumentSetParams) -> Result<DocumentSetReport
         crate::batch::walk_documents(dir, &mut found)?;
         files.extend(found);
     }
-    files.sort();
-    files.dedup();
+    // One file can be named twice under different spellings (`docs/a.md`,
+    // `./docs/a.md`, an absolute path): it is one member.
+    let mut by_resolved: BTreeMap<PathBuf, PathBuf> = BTreeMap::new();
+    for file in files {
+        let resolved = std::fs::canonicalize(&file).unwrap_or_else(|_| file.clone());
+        by_resolved.entry(resolved).or_insert(file);
+    }
 
     let mut members = Vec::new();
     let mut unreadable = Vec::new();
-    for file in files {
-        match read(&file) {
+    for (resolved, file) in by_resolved {
+        match read(&file, resolved) {
             Ok(member) => members.push(member),
             Err(error) => {
                 let problem = error.to_problem();
@@ -120,7 +128,7 @@ pub(crate) fn check(params: &CheckDocumentSetParams) -> Result<DocumentSetReport
     for member in &members {
         for (relationship, target) in &member.relationships {
             relationships += 1;
-            if !resolves(target, &members, &ids) {
+            if !resolves(target, member, &members, &ids) {
                 unresolved.push(Unresolved {
                     file: member.file.display().to_string(),
                     relationship: relationship.clone(),
@@ -147,7 +155,7 @@ pub(crate) fn check(params: &CheckDocumentSetParams) -> Result<DocumentSetReport
     })
 }
 
-fn read(file: &Path) -> Result<Member, crate::McpError> {
+fn read(file: &Path, resolved: PathBuf) -> Result<Member, crate::McpError> {
     let contents = std::fs::read_to_string(file).map_err(|source| crate::McpError::Io {
         path: file.display().to_string(),
         source,
@@ -175,28 +183,71 @@ fn read(file: &Path) -> Result<Member, crate::McpError> {
         .unwrap_or_default();
     Ok(Member {
         file: file.to_path_buf(),
+        resolved,
         id: text(&jsonld, "@id"),
         relationships,
     })
 }
 
-/// Whether `target` is a member: a `urn:mif:` id one of them has, or a
-/// bundle-relative path one of their files ends with.
-fn resolves(target: &str, members: &[Member], ids: &BTreeMap<String, Vec<String>>) -> bool {
+/// Whether `target`, declared by `from`, is a member.
+///
+/// A `urn:` target is a member's id. A path target is a member when it names
+/// one relative to the declaring document's folder, or, written without
+/// `..`, when another member's path ends with it: the set's root is not
+/// known, so a root-relative path such as `/spec/b.md` is matched from the
+/// end. The declaring document never satisfies its own target that way,
+/// which would hide a missing file of the same name elsewhere.
+fn resolves(
+    target: &str,
+    from: &Member,
+    members: &[Member],
+    ids: &BTreeMap<String, Vec<String>>,
+) -> bool {
     if target.starts_with("urn:") {
         return ids.contains_key(target);
     }
-    let wanted: Vec<Component<'_>> = Path::new(target)
+    let path = Path::new(target);
+    if path.is_relative()
+        && let Some(folder) = from.resolved.parent()
+    {
+        let beside = normalize(&folder.join(path));
+        if members.iter().any(|member| member.resolved == beside) {
+            return true;
+        }
+    }
+    if path.components().any(|part| part == Component::ParentDir) {
+        return false;
+    }
+    let wanted: Vec<Component<'_>> = path
         .components()
         .filter(|part| matches!(part, Component::Normal(_)))
         .collect();
     if wanted.is_empty() {
         return false;
     }
-    members.iter().any(|member| {
-        let have: Vec<Component<'_>> = member.file.components().collect();
-        have.ends_with(&wanted)
-    })
+    members
+        .iter()
+        .filter(|member| member.resolved != from.resolved)
+        .any(|member| {
+            let have: Vec<Component<'_>> = member.resolved.components().collect();
+            have.ends_with(&wanted)
+        })
+}
+
+/// `path` with `.` dropped and each `..` taking back the part before it,
+/// without reading the file system.
+fn normalize(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => {},
+            Component::ParentDir => {
+                out.pop();
+            },
+            other => out.push(other),
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -277,5 +328,57 @@ mod tests {
         let report = serde_json::to_value(report).unwrap();
         assert_eq!(report["complete"], false);
         assert_eq!(report["unreadable"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_file_named_twice_under_two_spellings_is_one_member() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("docs")).unwrap();
+        let file = dir.path().join("docs").join("a.md");
+        std::fs::write(&file, document(A, "")).unwrap();
+
+        let report = check(&CheckDocumentSetParams {
+            files: vec![file],
+            dir: Some(dir.path().join("docs").join("..").join("docs")),
+        })
+        .unwrap();
+        let report = serde_json::to_value(report).unwrap();
+        assert_eq!(report["documents"], 1, "{report}");
+        assert_eq!(report["complete"], true, "{report}");
+    }
+
+    #[test]
+    fn a_document_does_not_satisfy_its_own_target_by_sharing_a_file_name() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("guide")).unwrap();
+        // Means a root index that was never written.
+        let root_index = "relationships:\n  - type: derived-from\n    target: /index.md\n";
+        std::fs::write(
+            dir.path().join("guide").join("index.md"),
+            document(A, root_index),
+        )
+        .unwrap();
+
+        let report = report(dir.path());
+        assert_eq!(report["complete"], false, "{report}");
+        assert_eq!(report["unresolved"][0]["target"], "/index.md");
+    }
+
+    #[test]
+    fn a_target_with_parent_steps_is_resolved_from_the_declaring_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        for folder in ["guide", "api", "x/api"] {
+            std::fs::create_dir_all(dir.path().join(folder)).unwrap();
+        }
+        let up = "relationships:\n  - type: derived-from\n    target: ../api/overview.md\n";
+        std::fs::write(dir.path().join("guide").join("a.md"), document(A, up)).unwrap();
+        // Only a look-alike deeper in the tree exists: not the target.
+        let other = dir.path().join("x").join("api").join("overview.md");
+        std::fs::write(&other, document(B, "")).unwrap();
+        assert_eq!(report(dir.path())["complete"], false);
+
+        std::fs::rename(&other, dir.path().join("api").join("overview.md")).unwrap();
+        let report = report(dir.path());
+        assert_eq!(report["complete"], true, "{report}");
     }
 }

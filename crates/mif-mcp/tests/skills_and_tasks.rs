@@ -30,11 +30,22 @@ impl Session {
     /// Starts the server in `base` with `arguments`, as a client with
     /// `capabilities`.
     fn start(base: &Path, arguments: &[&str], capabilities: &Value) -> Self {
+        Self::start_with(base, arguments, capabilities, &[])
+    }
+
+    /// As [`Self::start`], with `environment` set for the server.
+    fn start_with(
+        base: &Path,
+        arguments: &[&str],
+        capabilities: &Value,
+        environment: &[(&str, &str)],
+    ) -> Self {
         let mut server = Command::new(env!("CARGO_BIN_EXE_mif-mcp"))
             .args(arguments)
             .current_dir(base)
             .env("XDG_DATA_HOME", base.join("data"))
             .env("XDG_CONFIG_HOME", base.join("config"))
+            .envs(environment.iter().copied())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -351,4 +362,48 @@ fn a_directory_that_is_not_there_is_reported_as_a_problem() {
     let mut session = Session::start(dir.path(), &["--no-skills"], &json!({}));
     let problem = session.tool("validate_mif_corpus", &json!({"dir": "missing"}));
     assert_eq!(problem["status"], 404, "{problem}");
+}
+
+#[cfg(unix)]
+#[test]
+fn the_tools_are_served_when_the_built_in_skills_cannot_be_unpacked() {
+    let base = tempfile::tempdir().unwrap();
+    let nowhere = [("TMPDIR", "/nonexistent/mif-mcp-tmp")];
+    let mut session = Session::start_with(base.path(), &[], &json!({}), &nowhere);
+
+    let capabilities = &session.hello["result"]["capabilities"];
+    assert!(capabilities["tools"].is_object(), "{}", session.hello);
+    assert!(capabilities["extensions"][SKILLS].is_null());
+    let instructions = session.hello["result"]["instructions"].as_str().unwrap();
+    assert!(instructions.contains("not being served"), "{instructions}");
+    let tools = session.call("tools/list", &json!({}));
+    assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 14);
+}
+
+#[test]
+fn a_cancelled_task_keeps_its_counts_as_its_status_message() {
+    let dir = tempfile::tempdir().unwrap();
+    let corpus = dir.path().join("corpus");
+    std::fs::create_dir(&corpus).unwrap();
+    for n in 0..4000 {
+        std::fs::write(corpus.join(format!("{n:04}.md")), VALID).unwrap();
+    }
+    let capabilities = json!({"extensions": {TASKS: {}}});
+    let mut session = Session::start(dir.path(), &["--no-skills"], &capabilities);
+    let created = session.call(
+        "tools/call",
+        &json!({"name": "validate_mif_corpus", "arguments": {"dir": "corpus"}}),
+    );
+    let task_id = created["result"]["taskId"].as_str().unwrap().to_owned();
+    session.call("tasks/cancel", &json!({"taskId": task_id}));
+
+    let settled = session.settle(&task_id);
+    // Cancelling is cooperative: a job that finished first is `completed`.
+    if settled["status"] == "cancelled" {
+        let message = settled["statusMessage"].as_str().unwrap();
+        assert!(message.starts_with("cancelled: "), "{message}");
+        assert!(message.ends_with("not reached"), "{message}");
+    } else {
+        assert_eq!(settled["status"], "completed", "{settled}");
+    }
 }
