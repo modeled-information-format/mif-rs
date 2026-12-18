@@ -256,7 +256,7 @@ fn the_built_in_skills_are_listed_and_their_files_are_read() {
 #[test]
 fn no_skills_are_declared_or_served_when_they_are_turned_off() {
     let dir = tempfile::tempdir().unwrap();
-    let mut session = Session::start(dir.path(), &["--no-skills"], &json!({}));
+    let mut session = Session::start(dir.path(), &["--no-skills", "--no-apps"], &json!({}));
     let capabilities = &session.hello["result"]["capabilities"];
     assert!(
         capabilities["extensions"].get(SKILLS).is_none(),
@@ -734,4 +734,77 @@ fn a_relative_folder_argument_is_read_from_where_the_server_started() {
         listed["result"]["skills"][0]["frontmatter"]["name"], "one",
         "{listed}"
     );
+}
+
+const VIEW: &str = "ui://mif-mcp/app.html";
+
+fn tool_named<'a>(tools: &'a Value, name: &str) -> &'a Value {
+    tools["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["name"] == name)
+        .unwrap()
+}
+
+#[test]
+fn the_view_is_served_and_the_batch_tools_point_at_it() {
+    let dir = tempfile::tempdir().unwrap();
+    // With the skills off, the view is still a resource.
+    let mut session = Session::start(dir.path(), &["--no-skills"], &json!({}));
+    assert!(session.hello["result"]["capabilities"]["resources"].is_object());
+
+    let tools = session.call("tools/list", &json!({}));
+    for name in ["validate_mif_corpus", "ingest_mif_corpus"] {
+        let meta = &tool_named(&tools, name)["_meta"];
+        assert_eq!(meta["ui"]["resourceUri"], VIEW, "{name}");
+        assert_eq!(meta["ui/resourceUri"], VIEW, "{name}");
+    }
+    // A view may call what reads, and nothing that writes.
+    for name in [
+        "ingest_mif_corpus",
+        "ingest_mif_document",
+        "remove_document",
+    ] {
+        let visibility = &tool_named(&tools, name)["_meta"]["ui"]["visibility"];
+        assert_eq!(visibility, &json!(["model"]), "{name}");
+    }
+    assert!(tool_named(&tools, "validate_mif_document")["_meta"].is_null());
+
+    let listed = session.call("resources/list", &json!({}));
+    let resources = listed["result"]["resources"].as_array().unwrap();
+    assert_eq!(resources.len(), 1, "{listed}");
+    assert_eq!(resources[0]["uri"], VIEW);
+    assert_eq!(resources[0]["mimeType"], "text/html;profile=mcp-app");
+
+    let read = session.call("resources/read", &json!({"uri": VIEW}));
+    let page = &read["result"]["contents"][0];
+    assert_eq!(page["mimeType"], "text/html;profile=mcp-app");
+    assert!(
+        page["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("<!doctype html>")
+    );
+    assert_eq!(page["_meta"]["ui"]["prefersBorder"], true);
+
+    // The tool answers in text as before: the view adds, and replaces nothing.
+    corpus(dir.path());
+    let report = session.tool("validate_mif_corpus", &json!({"dir": "corpus"}));
+    assert_eq!(report["total"], 2);
+}
+
+#[test]
+fn no_view_is_served_or_named_when_views_are_turned_off() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut session = Session::start(dir.path(), &["--no-apps"], &json!({}));
+    let tools = session.call("tools/list", &json!({}));
+    for tool in tools["result"]["tools"].as_array().unwrap() {
+        assert!(tool["_meta"].is_null(), "{tool}");
+    }
+    let listed = session.call("resources/list", &json!({}));
+    let resources = listed["result"]["resources"].as_array().unwrap();
+    assert!(resources.iter().all(|resource| resource["uri"] != VIEW));
+    let read = session.call("resources/read", &json!({"uri": VIEW}));
+    assert!(read.get("error").is_some(), "{read}");
 }

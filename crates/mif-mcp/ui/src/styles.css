@@ -1,0 +1,104 @@
+/* The host's theme where it gives one; MIF cyan and amber only for status. */
+:root {
+  color-scheme: light dark;
+  --ok: #34d3e8;
+  --warn: #f5b642;
+  --text: var(--color-text-primary, CanvasText);
+  --muted: var(--color-text-secondary, GrayText);
+  --surface: var(--color-background-secondary, color-mix(in srgb, CanvasText 5%, Canvas));
+  --line: var(--color-border-primary, color-mix(in srgb, CanvasText 18%, Canvas));
+  font-family: var(--font-sans, system-ui, sans-serif);
+  font-size: var(--font-text-sm-size, 14px);
+}
+body {
+  margin: 0;
+  padding: 12px;
+  color: var(--text);
+  background: var(--color-background-primary, Canvas);
+}
+h1 {
+  font-size: 1.1rem;
+  margin: 0 0 4px;
+}
+.where {
+  color: var(--muted);
+  margin: 0 0 12px;
+  overflow-wrap: anywhere;
+}
+.counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+.counts li {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px 10px;
+}
+.counts b {
+  font-size: 1.2rem;
+  margin-right: 6px;
+}
+.counts .ok {
+  border-left: 4px solid var(--ok);
+}
+.counts .bad {
+  border-left: 4px solid var(--warn);
+}
+.note {
+  color: var(--muted);
+  margin: 0 0 12px;
+}
+input[type="search"] {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  margin: 0 0 8px;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font: inherit;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+th,
+td {
+  text-align: left;
+  vertical-align: top;
+  padding: 6px 8px;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+th {
+  color: var(--muted);
+  font-weight: 600;
+}
+button {
+  font: inherit;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 3px 8px;
+  cursor: pointer;
+}
+button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.state-ok {
+  color: var(--ok);
+}
+.state-bad {
+  color: var(--warn);
+}
+progress {
+  width: 100%;
+}

@@ -22,6 +22,7 @@ use rmcp::handler::server::wrapper::Parameters;
 use rmcp::transport::stdio;
 use rmcp::{ServiceExt, schemars, tool, tool_router};
 
+mod apps;
 mod audit;
 mod batch;
 mod docset;
@@ -1756,6 +1757,10 @@ struct Arguments {
     /// to `MIF_PROJECT_DIR`, or else the folder the server was started in.
     #[arg(long, value_name = "DIR")]
     project: Option<PathBuf>,
+    /// Serve no interactive views (MCP Apps). Every tool answers in text
+    /// either way.
+    #[arg(long)]
+    no_apps: bool,
 }
 
 #[tokio::main]
@@ -1795,7 +1800,7 @@ async fn main() -> anyhow::Result<()> {
         Err(error) if built_in => (None, Some(error.to_string())),
         Err(error) => return Err(error.into()),
     };
-    let server = server::Server::new(catalog, problem);
+    let server = server::Server::new(catalog, problem, !arguments.no_apps);
     let stopping = server.stopping();
     let service = server.serve(stdio()).await?;
     let ended = service.waiting().await;

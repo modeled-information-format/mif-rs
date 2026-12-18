@@ -39,13 +39,20 @@ pub(crate) struct Server {
     tasks: TaskManager,
     /// Set when the session has ended, so running jobs stop.
     stopping: Arc<AtomicBool>,
+    /// Whether the interactive views are served.
+    apps: bool,
 }
 
 impl Server {
     /// A server that serves `skills`, or none. `skills_problem` says why
     /// there are none when the built-in ones could not be made ready.
-    pub(crate) fn new(skills: Option<SkillCatalog>, skills_problem: Option<String>) -> Self {
+    pub(crate) fn new(
+        skills: Option<SkillCatalog>,
+        skills_problem: Option<String>,
+        apps: bool,
+    ) -> Self {
         Self {
+            apps,
             skills: skills.map(Arc::new),
             skills_problem,
             tasks: TaskManager::new(),
@@ -67,6 +74,17 @@ impl Server {
                 None,
             )
         })
+    }
+
+    /// Every tool, in a fixed order, with what a host needs to know about
+    /// views when they are served.
+    fn tools(&self) -> Vec<Tool> {
+        let tools = Mif::tool_router().list_all();
+        if self.apps {
+            tools.into_iter().map(crate::apps::describe).collect()
+        } else {
+            tools
+        }
     }
 
     fn instructions(&self) -> String {
@@ -179,6 +197,13 @@ impl ServerHandler for Server {
                 .enable_skills_with_directory_read()
                 .enable_tasks()
                 .build()
+        } else if self.apps {
+            // The view is a resource, with or without the skills.
+            ServerCapabilities::builder()
+                .enable_tools()
+                .enable_resources()
+                .enable_tasks()
+                .build()
         } else {
             ServerCapabilities::builder()
                 .enable_tools()
@@ -256,7 +281,7 @@ impl ServerHandler for Server {
             .is_some_and(|version| version >= ProtocolVersion::V_2026_07_28);
         Ok(ListToolsResult {
             result_type: Some(ResultType::COMPLETE),
-            tools: Mif::tool_router().list_all(),
+            tools: self.tools(),
             meta: None,
             next_cursor: None,
             ttl_ms: cache_hints.then_some(0),
@@ -265,7 +290,12 @@ impl ServerHandler for Server {
     }
 
     fn get_tool(&self, name: &str) -> Option<Tool> {
-        Mif::tool_router().get(name).cloned()
+        let tool = Mif::tool_router().get(name).cloned()?;
+        Some(if self.apps {
+            crate::apps::describe(tool)
+        } else {
+            tool
+        })
     }
 
     async fn get_task(
@@ -322,9 +352,15 @@ impl ServerHandler for Server {
         _request: Option<PaginatedRequestParams>,
         _context: RequestContext<RoleServer>,
     ) -> Result<ListResourcesResult, ErrorData> {
-        Ok(ListResourcesResult::with_all_items(
-            self.catalog()?.resources(),
-        ))
+        let mut resources = match (&self.skills, self.apps) {
+            (Some(catalog), _) => catalog.resources(),
+            (None, true) => Vec::new(),
+            (None, false) => return Err(self.catalog().err().unwrap_or_default()),
+        };
+        if self.apps {
+            resources.push(crate::apps::resource());
+        }
+        Ok(ListResourcesResult::with_all_items(resources))
     }
 
     async fn read_resource(
@@ -332,8 +368,14 @@ impl ServerHandler for Server {
         request: ReadResourceRequestParams,
         _context: RequestContext<RoleServer>,
     ) -> Result<ReadResourceResponse, ErrorData> {
-        self.catalog()?
-            .read_resource(&request.uri)
+        if self.apps
+            && let Some(view) = crate::apps::read(&request.uri)
+        {
+            return Ok(view.into());
+        }
+        self.skills
+            .as_deref()
+            .and_then(|catalog| catalog.read_resource(&request.uri))
             .map(Into::into)
             .ok_or_else(|| ErrorData::resource_not_found(request.uri, None))
     }

@@ -3,3 +3,5 @@
 crates/mif-schema/src/schemas/** -text
 # Byte-exact vendored mif-docs skills: VENDOR.json pins their sha256.
 crates/mif-mcp/skills/** -text
+# The built page mif-mcp embeds: CI compares it byte for byte with a fresh build.
+crates/mif-mcp/ui/dist/** -text linguist-generated=true

@@ -17,6 +17,8 @@ extend-exclude = [
     ".git/",
     # Vendored byte-exact from mif-docs-plugin; fixed there, not here.
     "crates/mif-mcp/skills/",
+    # Built from crates/mif-mcp/ui; minified, and holds its dependencies.
+    "crates/mif-mcp/ui/dist/",
 ]
 
 [default.extend-words]

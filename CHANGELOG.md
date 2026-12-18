@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`mif-mcp`**: `check_document_set` says whether every `relationships[]` target of a set of documents is a member of the set.
 - **`just`**: `vendor-skills <tag> [src]` and `skills-drift`.
 - **`mif-mcp`**: a project folder, named with `--project` or `MIF_PROJECT_DIR` and otherwise the folder the server was started in. Relative paths resolve against it and its store is the default. A tool that writes a file or ingests refuses a path outside it with the new problem `mif-mcp-outside-project/v1`; an ingest that names its store with `db_path` takes documents from anywhere, and tools that only read take any path. The server's instructions name the folder, and `corpus_stats` reports it as `project` and `project_from`.
+- **`mif-mcp`**: serves an interactive view as an MCP App (`io.modelcontextprotocol/ui`) for `validate_mif_corpus` and `ingest_mif_corpus`: the report as counts and a filterable list of failures, each of which can be checked again. Every tool still answers in full as text, a view cannot call a tool that writes, and `--no-apps` turns views off. ADR-0025.
+- **`just`**: `build-views`, `views-drift` and `test-views`.
 
 ### Changed
 

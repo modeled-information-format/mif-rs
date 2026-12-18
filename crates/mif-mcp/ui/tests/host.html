@@ -1,0 +1,40 @@
+<!doctype html>
+<!-- A stand-in host for tests: it speaks just enough of the MCP Apps protocol
+     to open the view, hand it a tool call and its result, and answer the
+     tool calls the view makes. The test supplies `window.script`. -->
+<meta charset="utf-8" />
+<title>stand-in host</title>
+<iframe id="view" sandbox="allow-scripts" style="width: 900px; height: 700px"></iframe>
+<script>
+  const frame = document.getElementById("view");
+  window.calls = [];
+  window.methods = [];
+  const send = (message) => frame.contentWindow.postMessage({ jsonrpc: "2.0", ...message }, "*");
+  window.addEventListener("message", (event) => {
+    if (event.source !== frame.contentWindow) return;
+    const message = event.data;
+    window.methods.push(message.method ?? "(answer)");
+    if (message.method === "ui/initialize") {
+      send({
+        id: message.id,
+        result: {
+          protocolVersion: message.params.protocolVersion,
+          hostInfo: { name: "stand-in host", version: "0" },
+          hostCapabilities: { serverTools: {} },
+          hostContext: { theme: window.script.theme ?? "light" },
+        },
+      });
+    } else if (message.method === "ui/notifications/initialized") {
+      send({ method: "ui/notifications/tool-input", params: { arguments: window.script.input } });
+      send({ method: "ui/notifications/tool-result", params: window.script.result });
+    } else if (message.method === "tools/call") {
+      window.calls.push(message.params);
+      send({ id: message.id, result: window.script.answer(message.params) });
+    } else if (message.id !== undefined && message.method) {
+      send({ id: message.id, result: {} });
+    }
+  });
+  window.open_view = (url) => {
+    frame.src = url;
+  };
+</script>
