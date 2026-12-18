@@ -1,0 +1,10 @@
+ontology:
+  id: tarn-rota
+  version: 1.0.0
+  description: Invented vocabulary for keepers' turns of duty
+  extends:
+    - crew-base
+entity_types:
+  - name: turn
+    base: episodic
+    description: One turn of duty

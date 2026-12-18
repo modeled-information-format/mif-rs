@@ -59,7 +59,9 @@ Asking the client for its roots is not used: protocol revision 2026-07-28 forbid
 
 The server delivers the [mif-docs](https://github.com/modeled-information-format/mif-docs-plugin) skills, one per document genre, over the MCP skills extension (`io.modelcontextprotocol/skills`): `skills/list`, `skills/get`, and each file through `resources/read` at `skill://<name>/...`, with its sha256 digest. They are embedded from one `mif-docs-plugin` release, which the server names in its `serverInfo.description`; [`skills/VENDOR.json`](skills/VENDOR.json) pins it.
 
-Four of the plugin's skills are not served, because they run the plugin's node scripts: `audit-docs`, `mif-provenance`, `mif-to-pdf`, and `svg-charts`.
+Four of the plugin's skills are not served, because they run the plugin's node scripts: `audit-docs`, `mif-provenance`, `mif-to-pdf`, and `svg-charts`. [`skills/VENDOR.json`](skills/VENDOR.json) names them under `excluded`, and `vendor-skills.sh` skips whatever is named there.
+
+`audit-docs`, `mif-provenance`, and `mif-to-pdf` stay plugin-only by decision (owner, 2026-12-18). This is not a gap waiting to be filled: each depends on the mif-docs plugin's Node scripts (the audit scripts, the provenance ledger and its hooks, and the browser PDF renderer), which this server does not carry. Install the plugin to use them.
 
 Nothing checks a document written from a served skill: the plugin's guard is a Claude Code hook. Call `validate_mif_document` on it.
 
@@ -99,6 +101,10 @@ The page is built from `ui/` (`just build-views`) and committed as `ui/dist/app.
 
 The [defaults and the configuration file](https://github.com/modeled-information-format/mif-rs#folders)
 are those of every MIF tool.
+
+## Evaluation
+
+[`evals/`](evals/README.md) holds ten question and answer pairs over a fixed corpus, in the mcp-builder evaluation format, for testing how well a model answers with these tools alone. `cargo test -p mif-mcp --test evaluation` checks that every answer still holds. The tools that need the embedding model are not covered; the folder's README says why.
 
 ## Error output format
 

@@ -1,0 +1,42 @@
+{
+  "@context": "https://mif-spec.dev/schema/context.jsonld",
+  "@type": "Concept",
+  "@id": "urn:mif:e81f4a30-19fc-45d7-9e62-360859f52740",
+  "conceptType": "procedural",
+  "created": "2018-06-01T09:00:00Z",
+  "modified": "2019-05-20T10:00:00Z",
+  "namespace": "tarn-skerry/handbook",
+  "title": "Keeper's Handbook: Night Watch",
+  "tags": [
+    "handbook",
+    "watch"
+  ],
+  "ontology": {
+    "@type": "OntologyReference",
+    "id": "tarn-lamps",
+    "version": "1.2.0"
+  },
+  "temporal": {
+    "@type": "TemporalMetadata",
+    "validFrom": "2018-06-01T00:00:00Z",
+    "recordedAt": "2018-06-01T09:00:00Z",
+    "ttl": "P5Y"
+  },
+  "provenance": {
+    "@type": "Provenance",
+    "sourceType": "external_import",
+    "trustLevel": "verified"
+  },
+  "relationships": [
+    {
+      "type": "relates-to",
+      "target": "urn:mif:1b2e7d63-4c8f-4e2a-8d95-6f3b8c2e5a71"
+    },
+    {
+      "type": "relates-to",
+      "target": "/stations/fog-signal.md"
+    }
+  ],
+  "timestamp": "2019-05-20T10:00:00Z",
+  "content": "# Keeper's Handbook: Night Watch\n\nAn invented page of standing orders for the watch from dusk to dawn.\n\n## Each hour\n\n- Check that the lamp is lit and the lens is turning.\n- Read the barometer and enter it in the log.\n\n## In fog\n\nStart the fog signal and call the principal keeper."
+}

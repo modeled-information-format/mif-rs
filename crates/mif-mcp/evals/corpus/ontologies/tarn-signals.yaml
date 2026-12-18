@@ -1,0 +1,13 @@
+ontology:
+  id: tarn-signals
+  version: 0.9.0
+  description: Invented vocabulary for the fog signal of one station
+  extends:
+    - aids-to-navigation
+entity_types:
+  - name: compressor
+    base: semantic
+    description: The air compressor
+  - name: sounding
+    base: procedural
+    description: How the signal is sounded

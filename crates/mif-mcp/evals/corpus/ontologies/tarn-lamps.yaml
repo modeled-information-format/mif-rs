@@ -1,0 +1,13 @@
+ontology:
+  id: tarn-lamps
+  version: 1.2.0
+  description: Invented vocabulary for the lamp room of one station
+  extends:
+    - aids-to-navigation
+entity_types:
+  - name: optic
+    base: semantic
+    description: A lens assembly
+  - name: lamp-change
+    base: episodic
+    description: One replacement of a lamp

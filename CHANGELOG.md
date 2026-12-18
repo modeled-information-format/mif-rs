@@ -7,9 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`mif-mcp`**: an evaluation in `crates/mif-mcp/evals/`: ten question and answer pairs in the mcp-builder format, over a small invented corpus kept beside them. A new test, `evaluation`, works every answer out again from the tools, so an answer cannot go stale unnoticed. The tools that need the embedding model are not covered.
+
 ### Changed
 
 - **`mif-mcp`**: `check_document_set` lists at most 50 duplicated ids and 10 files for each, and reports how many more there are in the new `duplicates_omitted`.
+- **Docs**: the `mif-mcp` README and ADR-0024 record that `audit-docs`, `mif-provenance` and `mif-to-pdf` stay plugin-only by decision (owner, 2026-12-18), because they depend on the mif-docs plugin's Node scripts.
 
 ### Fixed
 

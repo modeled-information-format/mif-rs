@@ -1,0 +1,17 @@
+{
+  "@context": "https://mif-spec.dev/schema/context.jsonld",
+  "@type": "Concept",
+  "@id": "urn:mif:0a316c52-3b1e-47f9-9084-582a71b47962",
+  "conceptType": "episodic",
+  "created": "2019-12-24T18:00:00Z",
+  "modified": "2019-12-26T08:00:00Z",
+  "namespace": "tarn-skerry/log",
+  "title": "Christmas Eve Watch",
+  "temporal": {
+    "@type": "TemporalMetadata",
+    "validFrom": "2019-12-24T16:00:00Z",
+    "recordedAt": "2019-12-24T18:00:00Z"
+  },
+  "timestamp": "2019-12-25T00:00:00Z",
+  "content": "# Christmas Eve Watch\n\nA quiet invented watch with a light northerly and good visibility."
+}
