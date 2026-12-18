@@ -39,7 +39,6 @@ jobs:
     if: vars.CATALOG_CLIENT_APP_ID != ''
     permissions:
       contents: read
-      attestations: read
     env:
       PLUGIN: modeled-information-format/mif-docs-plugin
       LOCK: crates/mif-mcp/skills/VENDOR.json
@@ -71,14 +70,20 @@ jobs:
           else
             want="$(gh api "repos/${PLUGIN}/releases/latest" --jq '.tag_name')"
           fi
-          if ! printf '%s' "${want}" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+          # The whole value, not one line of it.
+          if [[ ! "${want}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::'${want}' is not a release tag of the form vX.Y.Z"
             exit 1
           fi
           echo "have=${have}" >>"${GITHUB_OUTPUT}"
           echo "want=${want}" >>"${GITHUB_OUTPUT}"
+          newest="$(printf '%s\n%s\n' "${have}" "${want}" | sort -V | tail -n 1)"
           if [ "${have}" = "${want}" ]; then
             echo "::notice::the skills are already at ${want}"
+            echo "stale=false" >>"${GITHUB_OUTPUT}"
+          elif [ -z "${WANTED}" ] && [ "${newest}" != "${want}" ]; then
+            # Only a tag named by hand may move the pin back.
+            echo "::notice::the skills are at ${have}, newer than the latest release ${want}"
             echo "stale=false" >>"${GITHUB_OUTPUT}"
           else
             echo "stale=true" >>"${GITHUB_OUTPUT}"
@@ -87,6 +92,7 @@ jobs:
       # Verify first: only a release whose artifact carries a provenance
       # attestation signed by the plugin's own release workflow is vendored.
       - name: Verify the release's attestation
+        id: verify
         if: steps.find.outputs.stale == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -111,14 +117,22 @@ jobs:
             echo "::error::${WANT} is at ${tagged}, but its attested artifact was built from '${built}'"
             exit 1
           fi
+          echo "built=${built}" >>"${GITHUB_OUTPUT}"
 
       - name: Vendor
         if: steps.find.outputs.stale == 'true'
         env:
           WANT: ${{ steps.find.outputs.want }}
+          BUILT: ${{ steps.verify.outputs.built }}
         run: |
           set -euo pipefail
           bash crates/mif-mcp/vendor-skills.sh "${WANT}"
+          # What was vendored is what was verified: the tag has not moved.
+          vendored="$(jq -r '.commit' "${LOCK}")"
+          if [ "${vendored}" != "${BUILT}" ]; then
+            echo "::error::vendored ${vendored}, but the attested artifact was built from ${BUILT}"
+            exit 1
+          fi
           git status --short | head -50
 
       - name: Open the pull request
@@ -127,20 +141,27 @@ jobs:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           HAVE: ${{ steps.find.outputs.have }}
           WANT: ${{ steps.find.outputs.want }}
+          APP: ${{ steps.token.outputs.app-slug }}
         run: |
           set -euo pipefail
           branch="chore/vendor-skills-${WANT}"
-          if [ -n "$(git ls-remote --heads origin "${branch}")" ]; then
-            echo "::notice::${branch} already exists; its pull request is the one to review"
+          open="$(gh pr list --head "${branch}" --state open --json number --jq 'length')"
+          if [ "${open}" != "0" ]; then
+            echo "::notice::a pull request for ${branch} is already open"
             exit 0
+          fi
+          # A branch with no open pull request is a run that stopped half
+          # way, or a pull request someone closed: say so, do not pass quietly.
+          if [ -n "$(git ls-remote --heads origin "${branch}")" ]; then
+            echo "::error::${branch} exists with no open pull request; delete the branch to try again"
+            exit 1
           fi
           if [ -z "$(git status --porcelain)" ]; then
             echo "::notice::vendoring ${WANT} changed nothing"
             exit 0
           fi
-          app="$(gh api user --jq '.login' 2>/dev/null || true)"
-          git config user.name "${app:-mif-catalog[bot]}"
-          git config user.email "${app:-mif-catalog[bot]}@users.noreply.github.com"
+          git config user.name "${APP}[bot]"
+          git config user.email "${APP}[bot]@users.noreply.github.com"
           git switch -c "${branch}"
           git add crates/mif-mcp/skills
           git commit -m "chore(mcp): vendor mif-docs skills ${WANT}"
