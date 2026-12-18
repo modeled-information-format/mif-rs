@@ -221,3 +221,122 @@ test("polling stops once the job has ended, and a second call is followed alone"
   assert.ok(made >= 2 && made <= 4, `one loop polls about once a second, made ${made} in 3s`);
   await twice.page.close();
 });
+
+const SET = {
+  complete: false,
+  documents: 3,
+  relationships: 3,
+  unresolved: [{ file: "docs/c.md", type: "relates-to", target: "docs/<b>gone</b>.md" }],
+};
+const SET_FULL = {
+  ...SET,
+  members: [
+    { file: "docs/a.md", title: "Alpha" },
+    { file: "docs/b.md", title: "<img src=x onerror=window.top.postMessage('pwned','*')>" },
+    { file: "docs/c.md" },
+  ],
+  links: [
+    { from: "docs/a.md", type: "relates-to", to: "docs/b.md" },
+    { from: "docs/b.md", type: "derived-from", to: "docs/a.md" },
+  ],
+};
+
+test("a document set is drawn from a second, read-only call that asks for its links", async () => {
+  const { page, view } = await open(`{
+    tool: "check_document_set",
+    input: { dir: "docs" },
+    result: ${JSON.stringify(text(SET))},
+    answer: (call) => call.arguments.links === true ? (${JSON.stringify(text(SET_FULL))}) : (${JSON.stringify(text(SET))}),
+  }`);
+  await view.getByRole("heading", { name: "Document set" }).waitFor();
+  await view.locator("svg.graph").waitFor();
+  assert.equal(await view.locator("svg.graph circle").count(), 3);
+  assert.equal(await view.locator("svg.graph line").count(), 2);
+  assert.equal(await view.locator("svg.graph circle.bad").count(), 1, "the member with a lost target is marked");
+  const calls = (await page.evaluate(() => window.calls)).map(({ name, arguments: given }) => ({ name, arguments: given }));
+  assert.deepEqual(calls, [{ name: "check_document_set", arguments: { dir: "docs", links: true } }]);
+  // No job is polled for: this tool reports no progress.
+  assert.equal(calls.some((call) => call.name === "get_job_progress"), false);
+
+  await view.locator("svg.graph circle").first().click();
+  await view.getByRole("heading", { name: "Alpha" }).waitFor();
+  assert.equal(await view.locator(".chosen tbody tr").count(), 2);
+  assert.equal(await view.locator("svg.graph line.on").count(), 2);
+  // The lost target is listed as text, and a title from a document is never run.
+  assert.match(await view.locator("table").last().innerText(), /<b>gone<\/b>/);
+  assert.equal(await view.locator("img").count(), 0);
+  await page.close();
+});
+
+test("a document set is still listed when the links cannot be fetched", async () => {
+  const { page, view } = await open(`{
+    tool: "check_document_set",
+    input: { files: ["docs/c.md"] },
+    result: ${JSON.stringify(text(SET))},
+    answer: () => ({ isError: true, content: [{ type: "text", text: "refused" }] }),
+  }`);
+  await view.getByRole("heading", { name: "Targets that are no member" }).waitFor();
+  assert.match(await view.locator("p.note").first().innerText(), /Not complete/);
+  assert.equal(await view.locator("svg.graph").count(), 0);
+  await page.close();
+});
+
+const FOUND = {
+  matches: [
+    { id: "urn:mif:1", score: 0.031, cosine: 0.82, path: "docs/a.md", title: "Alpha", heading: "Scope", text: "The first passage." },
+    { id: "urn:mif:2", score: 0.02, cosine: 0.4, path: "docs/b.md", text: "<img src=x onerror=window.top.postMessage('pwned','*')>" },
+  ],
+};
+
+test("search results can be searched again, opened, and followed to similar documents", async () => {
+  const { page, view } = await open(`{
+    tool: "search_documents",
+    input: { query: "cats", db_path: "store.db", mode: "hybrid" },
+    result: ${JSON.stringify(text(FOUND))},
+    answer: (call) => {
+      if (call.name === "get_passage") return ${JSON.stringify(text({ id: "urn:mif:1", sections: [{ heading: "Scope", text: "The whole section, as written." }] }))};
+      if (call.name === "find_similar_documents") return ${JSON.stringify(text({ matches: [{ id: "urn:mif:9", score: 0.9, path: "docs/z.md", title: "Zed" }] }))};
+      return ${JSON.stringify(text({ matches: [] }))};
+    },
+  }`);
+  await view.getByRole("heading", { name: "Search: cats" }).waitFor();
+  assert.equal(await view.locator("li.match").count(), 2);
+  assert.match(await view.locator("li.match .where").first().innerText(), /docs\/a\.md · similarity 0\.820/);
+  assert.equal(await view.locator("img").count(), 0, "text from a document is never markup");
+
+  await view.getByRole("button", { name: "Show the whole section" }).first().click();
+  await view.getByText("The whole section, as written.").waitFor();
+
+  await view.getByRole("button", { name: "Find similar documents" }).first().click();
+  await view.getByRole("heading", { name: "Similar to Alpha" }).waitFor();
+  assert.equal(await view.locator("li.match").count(), 1);
+
+  await view.getByRole("searchbox").fill("dogs");
+  await view.getByRole("button", { name: "Search", exact: true }).click();
+  await view.getByText("Nothing matched.").waitFor();
+
+  const calls = (await page.evaluate(() => window.calls)).map(({ name, arguments: given }) => ({ name, arguments: given }));
+  assert.deepEqual(calls, [
+    { name: "get_passage", arguments: { id: "urn:mif:1", heading: "Scope", db_path: "store.db" } },
+    { name: "find_similar_documents", arguments: { id: "urn:mif:1", db_path: "store.db" } },
+    // Searching again keeps the store and the filters of the first call.
+    { name: "search_documents", arguments: { query: "dogs", db_path: "store.db", mode: "hybrid" } },
+  ]);
+  await page.close();
+});
+
+test("a failed lookup from a match is reported and never shown as a result", async () => {
+  const { page, view } = await open(`{
+    tool: "find_similar_documents",
+    input: { id: "urn:mif:1" },
+    result: ${JSON.stringify(text(FOUND))},
+    answer: () => ({ isError: true, content: [{ type: "text", text: ${JSON.stringify(JSON.stringify({ type: "https://mif-spec.dev/problems/x", title: "Not found", status: 404, detail: "no such document", exit_code: 2 }))} }] }),
+  }`);
+  await view.getByRole("heading", { name: "Similar documents" }).waitFor();
+  // A call that was not a search with a query has no box to search again.
+  assert.equal(await view.getByRole("searchbox").count(), 0);
+  await view.getByRole("button", { name: "Show the whole section" }).first().click();
+  await view.getByText("Could not read it: no such document").waitFor();
+  assert.equal(await view.locator("li.match").count(), 2);
+  await page.close();
+});

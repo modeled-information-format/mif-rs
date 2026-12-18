@@ -12,6 +12,7 @@ import {
   isBatchReport,
   isJobProgress,
   isProblem,
+  isRecord,
   parse,
   renderMessage,
   renderProgress,
@@ -19,6 +20,8 @@ import {
   textOf,
   type Recheck,
 } from "./report";
+import { isSetReport, renderSet } from "./graph";
+import { isSearchResult, renderSearch, type Asks, type SearchResult } from "./search";
 
 const root = document.getElementById("view") as HTMLElement;
 const app = new App({ name: "mif-mcp views", version: "0.1.0" });
@@ -46,6 +49,73 @@ const recheck: Recheck = async (file) => {
   if (!result.isError && said !== null && said.trimEnd().endsWith(": valid")) return null;
   return `Could not check: ${said ?? "the tool gave no answer"}`;
 };
+
+/** The tool's answer as text, or a rejection saying what went wrong. */
+async function ask(name: string, args: Record<string, unknown>): Promise<string> {
+  const result = await app.callServerTool({ name, arguments: args });
+  const said = textOf(result);
+  const answer = parse(said);
+  if (isProblem(answer)) throw new Error(answer.detail ?? answer.title ?? answer.type);
+  if (result.isError || said === null) throw new Error(said ?? "the tool gave no answer");
+  return said;
+}
+
+/** The arguments that say which stores to read, as the tool was called with them. */
+function stores(): Record<string, unknown> {
+  const kept: Record<string, unknown> = {};
+  for (const key of ["db_path", "extra_db_paths"]) {
+    if (input[key] !== undefined && input[key] !== null) kept[key] = input[key];
+  }
+  return kept;
+}
+
+async function matches(name: string, args: Record<string, unknown>): Promise<SearchResult> {
+  const answer = parse(await ask(name, args));
+  if (!isSearchResult(answer)) throw new Error("the answer was not a list of matches");
+  return answer;
+}
+
+/** What the search explorer may ask for: reads only, against the same stores. */
+function asks(tool: string | undefined): Asks {
+  return {
+    // Searching again keeps the call's filters and changes the query alone.
+    search: tool === "search_documents" ? (query) => matches("search_documents", { ...input, query }) : null,
+    similar: (id) => matches("find_similar_documents", { id, ...stores() }),
+    section: async (id, heading) => {
+      const answer = parse(await ask("get_passage", { id, ...(heading ? { heading } : {}), ...stores() }));
+      const sections = isRecord(answer) && Array.isArray(answer["sections"]) ? answer["sections"] : [];
+      const text = sections
+        .map((section: unknown) => (isRecord(section) && typeof section["text"] === "string" ? section["text"] : ""))
+        .filter((part: string) => part !== "")
+        .join("\n\n");
+      if (text === "") throw new Error("the document has no stored text; ingest it again");
+      return text;
+    },
+  };
+}
+
+/** Which call's set is being drawn; an older answer is dropped. */
+let drawing = 0;
+
+/**
+ * Draws a document set, then asks for its members and links to draw the
+ * picture. The model's own call leaves them out, since they make the answer
+ * long; without them the counts and the lists are still shown.
+ */
+function drawSet(report: Parameters<typeof renderSet>[1]): void {
+  drawing += 1;
+  const call = drawing;
+  renderSet(root, report);
+  if (report.members !== undefined) return;
+  ask("check_document_set", { ...input, links: true })
+    .then((said) => {
+      const full = parse(said);
+      if (call === drawing && isSetReport(full)) renderSet(root, full);
+    })
+    .catch(() => {
+      // The lists already drawn stand.
+    });
+}
 
 /** How often a running job is asked how far it has come. */
 const POLL_MS = 1000;
@@ -99,7 +169,9 @@ app.ontoolinput = (params) => {
   const dir = typeof input["dir"] === "string" ? input["dir"] : "";
   renderMessage(root, "Working", dir ? `Going through ${dir}.` : undefined);
   const tool = app.getHostContext()?.toolInfo?.tool.name;
-  if (tool && dir) void poll(tool, dir, following);
+  // Only the batch jobs report how far they have come.
+  const batch = tool === "validate_mif_corpus" || tool === "ingest_mif_corpus";
+  if (batch && dir) void poll(tool, dir, following);
 };
 
 app.ontoolresult = (result) => {
@@ -109,6 +181,13 @@ app.ontoolresult = (result) => {
     // Only a validation can be checked again by validating: a document
     // that failed to ingest may have failed for another reason.
     renderReport(root, answer, answer.action === "validate" ? recheck : null);
+  } else if (isSetReport(answer)) {
+    drawSet(answer);
+  } else if (isSearchResult(answer)) {
+    const tool = app.getHostContext()?.toolInfo?.tool.name;
+    const query = typeof input["query"] === "string" ? input["query"] : "";
+    const title = tool === "find_similar_documents" ? "Similar documents" : query ? `Search: ${query}` : "Search results";
+    renderSearch(root, title, query, answer, asks(tool));
   } else if (isProblem(answer)) {
     renderMessage(root, answer.title ?? "The job could not run", answer.detail);
   } else {
