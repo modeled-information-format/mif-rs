@@ -11,6 +11,39 @@ conformance path** — identical input + identical resolved schema yields an
 identical verdict. Backed by `ajv` (+ `ajv-formats`) against the **canonical**
 schema at `https://mif-spec.dev/schema/`.
 
+## Which gate you have
+
+How you run the gate depends on how this skill reached you. The gate itself,
+schema, level floor and lossless round trip, gives the same verdict either
+way.
+
+| This skill came from | Run the gate with |
+| --- | --- |
+| The mif-docs plugin (a `scripts/` folder is beside `skills/`) | The node commands under Commands below |
+| The `mif-mcp` server (a `skill://` resource, no `scripts/` folder) | The server's tools, in the table below |
+
+From `mif-mcp` there are no node scripts and nothing to hydrate: the server
+carries the pinned schema. Nothing checks a document unless you call the tool,
+so call it after every write of a document this gate covers.
+
+| To do this | Call this `mif-mcp` tool |
+| --- | --- |
+| Gate one document at a level | `validate_mif_document` with `file` and `level` |
+| Gate every document under a directory | `validate_mif_corpus` with `dir` and `level` |
+| Prove the round trip is lossless | `roundtrip_mif_document` with `file` |
+| Markdown to JSON-LD | `emit_jsonld_document` with `file` |
+| JSON-LD to markdown | `validate_mif_document` on the JSON-LD, then `emit_markdown_document` with `file` |
+
+The server's `emit_markdown_document` proves the round trip but does not
+schema-check its input, where the node command does. Validate the JSON-LD
+first so that a schema-invalid document is not projected unnoticed.
+
+A document of `type: adr` is not gated here by either route: the ADR genre is
+checked by the structured-madr Action, as the `adr` skill says.
+
+A tool answers with the verdict, or with a problem that names what failed.
+Where the text below says "exits non-zero", read "answers with a problem".
+
 ## What it proves
 
 1. **Schema-conformant** — the doc's JSON-LD projection validates against the
@@ -37,6 +70,9 @@ reporting an `emit-jsonld`/`emit-markdown`/`roundtrip` result.
 
 ## The schema is a refreshable cache, never the authority
 
+This section is about the plugin's node engine. The `mif-mcp` server embeds
+the schema of the MIF release it pins and fetches nothing.
+
 The bundled schema hydrates from `mif-spec.dev` into `schema/.cache/<ver>/`
 from the pinned MIF release's mirror (`MIF_SPEC_VERSION` in
 `scripts/hydrate-schema.mjs`), never the floating `latest`; `schema/VENDOR.lock`
@@ -48,6 +84,9 @@ is `npm run hydrate-schema` with network access. Offline, validation uses the
 last hydrated version. Determinism holds *within* a resolved version.
 
 ## Commands
+
+These run from the plugin's folder. From `mif-mcp`, use the tools in "Which
+gate you have".
 
 ```bash
 npm run hydrate-schema                      # refresh canonical schema cache

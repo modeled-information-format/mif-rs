@@ -1,7 +1,7 @@
 {
-  "pluginVersion": "0.11.0",
-  "tag": "v0.11.0",
-  "commit": "55581a2345389a3ad0ef61be826c51e3f0b17c2e",
+  "pluginVersion": "0.11.1",
+  "tag": "v0.11.1",
+  "commit": "7714a5c73bdbae0a4abc400da42be0cd314e29af",
   "source": "https://github.com/modeled-information-format/mif-docs-plugin",
   "excluded": {
     "audit-docs": "runs the plugin's node audit scripts and Claude Code agents; no mif-rs equivalent",
@@ -127,9 +127,9 @@
     "market-research-report/templates/bad.md": "0eb49162e08eab3219db7e1e8f2905f70c61292dcc6ec91cb0c9410606454439",
     "market-research-report/templates/good-l1.md": "9f89c388fa1b144ae9b050a3c1d56bf3eb755ee013605a60e030364d56a09419",
     "market-research-report/templates/good.md": "a1b71abaa9f3131898c70f362f1d384ef2375aed0b03cc2eb2f1b3ef40da8763",
-    "mif-corpus/SKILL.md": "4abb8270ff22e9b0df7a5795b5c173203f2641d37a95f783962de23684192121",
+    "mif-corpus/SKILL.md": "42d0df024ba0432e945df15318b58f881431adcdfc7e40c9e7d4f8a344c3d5ca",
     "mif-frontmatter/SKILL.md": "4e3093935e557a88c0dc0ec4e0196895df7ba6ba04fac8b49f76dceea2d48840",
-    "mif-validate/SKILL.md": "743d83da0b4817e6929a57e2e6173659a205420599251738c670876fbc67f379",
+    "mif-validate/SKILL.md": "9c52aba0b1c4c15bd695b0a4db02328856d73b00463c92c3e66a5085e5a8eb4c",
     "nist-sp/SKILL.md": "0738e2089dc5cac8f4812df232c246ce723f0853c113c98f1ea6cfb868933f07",
     "nist-sp/templates/bad.md": "c642cee775ce8c90131b486d81eecae4f01f57bf96b490be770ce7dc758fd2b0",
     "nist-sp/templates/good-l1.md": "e9c0b27553275f14804f6a8bd048b5820aacb7a469df00705af8f25d86421da2",

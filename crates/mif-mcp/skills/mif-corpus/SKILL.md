@@ -28,13 +28,25 @@ enhancement layer: nothing in this suite's conformance path depends on it.
 
 ## Store convention
 
-- The vector store lives at **`.mif/vectors.db`**, created on first ingest.
-  The tools' default is relative to the **working directory** — run them from
-  the repo root so the store lands at `<repo>/.mif/vectors.db` (or pass
-  `--db-path` / the `db_path` parameter to pin it explicitly; a run from a
-  subdirectory otherwise creates a second store silently). It is
-  **gitignored** — a derived local index, never committed, never an
-  authority.
+- Where the vector store is depends on the mif-rs release. It is created on
+  first ingest. `corpus-stats` / `corpus_stats` reports its path.
+  - **0.16.0 and later**: one store for each working directory, in the user's
+    data folder: `$XDG_DATA_HOME/mif/stores/<folder>-<digest>/vectors.db`
+    (`~/.local/share` when the variable is not set).
+  - **0.15.0 and earlier**: `.mif/vectors.db` in the working directory.
+- Run the tools from the repo root: a run from a subdirectory uses another
+  store. To use one store whatever the directory or the release, name it with
+  `--db-path` / the `db_path` parameter.
+- The problem `earlier-store-unused/v1` means that 0.16.0 found a
+  `.mif/vectors.db` it does not use by default. Either name it
+  (`--db-path .mif/vectors.db`) or ingest the documents again. Do not choose
+  for the user, and do not delete it.
+- A store that another program made in the project, such as that of a MIF
+  Obsidian vault, is always named with `--db-path` / `db_path`.
+- `missing-parent-dir` from a search or `corpus-stats` without `--db-path`
+  means that nothing was ingested from this directory yet.
+- The store is a derived local index: never committed (a `.mif/vectors.db` in
+  the project is **gitignored**), never an authority.
 - Document ids are the MIF `@id` (`urn:mif:<id>` from the frontmatter `id`).
 - Re-ingesting a changed document upserts its embedding; ingest is
   **fail-closed** — a document that fails schema validation or the lossless
@@ -84,7 +96,7 @@ section alone, so there is no need to read the whole document.
 `search_documents`/`find_similar_documents`/`corpus_stats` accept an
 additional, repeatable root: `--extra-db-path <path>` on the CLI, an
 `extra_db_paths` array parameter on the MCP tools. This lets a query span
-the project-local `.mif/vectors.db` **and** any number of other vector
+the project's own store **and** any number of other vector
 stores in one call — most commonly a shared, user-level central corpus that
 multiple projects ingest into (e.g. the
 [`claude-artifact-authoring`](https://github.com/modeled-information-format/claude-code-plugins/tree/main/plugins/claude-artifact-authoring)
@@ -127,8 +139,8 @@ that the adr *genre* is validated by the structured-madr Action, not
 
 ## First-run cost
 
-The first ingest or search downloads the sentence-embedding model into the
-local hf-hub cache — it needs network access once and takes noticeably longer
+The first ingest or search downloads the sentence-embedding model into a
+local cache — it needs network access once and takes noticeably longer
 than subsequent runs. Vectors are 384-dimensional. Warn about this before a
 first bulk ingest; after the model is cached, runs are local and fast.
 
