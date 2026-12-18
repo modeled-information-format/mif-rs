@@ -11,6 +11,8 @@ readme = "README.md"
 keywords = ["mif", "mcp"]
 categories = ["command-line-utilities"]
 
+build = "build.rs"
+
 [[bin]]
 name = "mif-mcp"
 path = "src/main.rs"
@@ -29,11 +31,15 @@ mif-store.workspace = true
 clap.workspace = true
 thiserror.workspace = true
 chrono.workspace = true
-rmcp = { workspace = true, features = ["server", "transport-io"] }
+rmcp = { workspace = true, features = ["server", "transport-io", "skills-fs"] }
 serde.workspace = true
 serde_json.workspace = true
 tokio = { version = "1.52.3", features = ["rt-multi-thread", "macros", "io-std"] }
 anyhow = "1.0.103"
+tempfile.workspace = true
+
+[build-dependencies]
+serde_json.workspace = true
 
 [dev-dependencies]
-tempfile.workspace = true
+sha2.workspace = true

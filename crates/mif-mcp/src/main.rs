@@ -1,6 +1,7 @@
 //! MCP server for the MIF (Modeled Information Format) ecosystem.
 //!
-//! Exposes nine operations as MCP tools: `validate_mif_document`,
+//! Exposes fourteen operations as MCP tools, the mif-docs skills, and batch
+//! jobs as tasks (see [`server`]). Among the tools: `validate_mif_document`,
 //! `resolve_ontology_reference`, `ingest_mif_document`,
 //! `search_documents`, `find_similar_documents`, `corpus_stats`,
 //! `roundtrip_mif_document`, `emit_jsonld_document`, and
@@ -19,7 +20,13 @@ use std::path::{Path, PathBuf};
 use mif_problem::{ProblemMeta, ToProblem};
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::transport::stdio;
-use rmcp::{ServerHandler, ServiceExt, schemars, tool, tool_handler, tool_router};
+use rmcp::{ServiceExt, schemars, tool, tool_router};
+
+mod audit;
+mod batch;
+mod docset;
+mod server;
+mod skills;
 
 /// Parameters for the `validate_mif_document` tool.
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
@@ -712,6 +719,17 @@ fn ingest_mif_document_inner(
     file: &Path,
     db_path: Option<&Path>,
 ) -> Result<IngestReport, McpError> {
+    ingest_with(file, db_path, &mut None)
+}
+
+/// [`ingest_mif_document_inner`] with the embedding model kept in
+/// `embedder` between calls, so a batch loads it once. It is loaded only
+/// when the first document that validates needs it.
+fn ingest_with(
+    file: &Path,
+    db_path: Option<&Path>,
+    embedder: &mut Option<mif_embed::Embedder>,
+) -> Result<IngestReport, McpError> {
     let contents = std::fs::read_to_string(file).map_err(|source| McpError::Io {
         path: file.display().to_string(),
         source,
@@ -728,7 +746,10 @@ fn ingest_mif_document_inner(
         .get("@id")
         .and_then(serde_json::Value::as_str)
         .map_or_else(|| file.display().to_string(), ToString::to_string);
-    let embedder = mif_embed::Embedder::load()?;
+    let embedder = match embedder {
+        Some(loaded) => loaded,
+        None => embedder.insert(mif_embed::Embedder::load()?),
+    };
     let stored = embedder.embed_document(&jsonld)?;
     let summary = stored.first().map_or(&[][..], |p| p.vector.as_slice());
     let passages: Vec<mif_store::PassageVector<'_>> = stored
@@ -1459,17 +1480,81 @@ impl Mif {
             .and_then(|shape| emit_markdown_document_inner(&file, out.as_deref(), shape))
             .unwrap_or_else(|error| error.to_problem().to_json())
     }
+
+    #[tool(
+        description = "Validate every MIF markdown document beneath a directory, as \
+                        `validate_mif_document` does for one, and answer with counts and the \
+                        failures. Use it in place of one call per file. A client that \
+                        supports MCP tasks gets a task to poll and may cancel it. Reads only. \
+                        Fix a listed file, then check it with `validate_mif_document`.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    fn validate_mif_corpus(
+        &self,
+        Parameters(params): Parameters<batch::ValidateCorpusParams>,
+    ) -> String {
+        run_batch(&batch::Job::Validate(params))
+    }
+
+    #[tool(
+        description = "Ingest every MIF markdown document beneath a directory into the vector \
+                        store, as `ingest_mif_document` does for one, loading the embedding \
+                        model once, and answer with counts and the failures. A client that \
+                        supports MCP tasks gets a task to poll and may cancel it. Writes the \
+                        store, and one line per document to the audit log. Follow with \
+                        `search_documents` or `corpus_stats`.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    fn ingest_mif_corpus(
+        &self,
+        Parameters(params): Parameters<batch::IngestCorpusParams>,
+    ) -> String {
+        run_batch(&batch::Job::Ingest(params))
+    }
+
+    #[tool(
+        description = "Check that a set of MIF documents is link-complete: every \
+                        `relationships[]` target of a member is another member, by its \
+                        `urn:mif:` id or by a path its file ends with, and no two members \
+                        share an id. Use it after writing a document set, such as one the \
+                        doc-set-planner skill plans. Reads only. Answers `complete` and what \
+                        is unresolved.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    fn check_document_set(
+        &self,
+        Parameters(params): Parameters<docset::CheckDocumentSetParams>,
+    ) -> String {
+        match docset::check(&params) {
+            Ok(report) => serde_json::to_string(&report).unwrap_or_else(|_| "{}".to_string()),
+            Err(error) => error.to_problem().to_json(),
+        }
+    }
 }
 
-// `rmcp`'s `#[tool_handler]` expands to `async` trait methods with no
-// `.await`; the generated code isn't ours to change.
-#[allow(clippy::unused_async_trait_impl)]
-#[tool_handler(
-    name = "mif-mcp",
-    instructions = "Validate, ingest, and semantically search MIF documents, and resolve MIF \
-                    ontology references"
-)]
-impl ServerHandler for Mif {}
+/// Runs a batch job to its report, for a caller that cannot name its
+/// client: the server itself goes through [`server`].
+fn run_batch(job: &batch::Job) -> String {
+    match job.run("unknown", &batch::Unwatched) {
+        Ok(report) => report.render(),
+        Err(error) => error.to_problem().to_json(),
+    }
+}
 
 /// Serves over standard input and output.
 #[derive(Debug, clap::Parser)]
@@ -1484,6 +1569,13 @@ struct Arguments {
     /// `$XDG_CONFIG_HOME/mif/config.toml`, or else `$XDG_CACHE_HOME/mif`.
     #[arg(long, value_name = "DIR")]
     cache_dir: Option<PathBuf>,
+    /// Serve the skills beneath this folder, each a folder with a
+    /// `SKILL.md`, in place of the mif-docs skills built in.
+    #[arg(long, value_name = "DIR", conflicts_with = "no_skills")]
+    skills_dir: Option<PathBuf>,
+    /// Serve no skills.
+    #[arg(long)]
+    no_skills: bool,
 }
 
 #[tokio::main]
@@ -1493,7 +1585,14 @@ async fn main() -> anyhow::Result<()> {
         data_dir: arguments.data_dir,
         cache_dir: arguments.cache_dir,
     });
-    let service = Mif.serve(stdio()).await?;
+    let source = match (arguments.skills_dir, arguments.no_skills) {
+        (_, true) => skills::SkillSource::Off,
+        (Some(dir), false) => skills::SkillSource::Dir(dir),
+        (None, false) => skills::SkillSource::Embedded,
+    };
+    // Loading reads every skill file with blocking I/O.
+    let catalog = tokio::task::spawn_blocking(move || skills::load(&source)).await??;
+    let service = server::Server::new(catalog).serve(stdio()).await?;
     service.waiting().await?;
     Ok(())
 }
