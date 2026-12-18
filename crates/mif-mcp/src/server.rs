@@ -226,8 +226,52 @@ async fn run_task(job: Job, client: String, watch: Watch) -> Result<CallToolResu
     Ok(text_result(text))
 }
 
+/// A tool's answer in text: an error when the text is a problem, so a
+/// client that looks only at `isError` knows the call failed.
 fn text_result(text: String) -> CallToolResult {
-    CallToolResult::success(vec![ContentBlock::text(text)])
+    if is_problem(&text) {
+        CallToolResult::error(vec![ContentBlock::text(text)])
+    } else {
+        CallToolResult::success(vec![ContentBlock::text(text)])
+    }
+}
+
+/// Whether `text` is a problem as [`mif_problem`] writes one: a JSON object
+/// with a `type`, a `title`, a `status` and an `exit_code`. A report that
+/// lists problems inside it is not one.
+fn is_problem(text: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(text).is_ok_and(|value| {
+        // A document's own JSON-LD, which `emit_jsonld_document` answers
+        // with, may have keys of these names; its `type` is no problem type.
+        value
+            .get("type")
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|kind| kind.starts_with(mif_problem::ERROR_TYPE_BASE_URI))
+            && value.get("title").is_some_and(serde_json::Value::is_string)
+            && value
+                .get("status")
+                .is_some_and(serde_json::Value::is_number)
+            && value.get("exit_code").is_some()
+    })
+}
+
+/// Marks a finished call as an error when what it answered is a problem.
+/// The tools of [`Mif`] answer in text either way; this is where the two
+/// are told apart for the client.
+fn mark_problem(response: CallToolResponse) -> CallToolResponse {
+    match response {
+        CallToolResponse::Complete(mut result) => {
+            let problem = result
+                .content
+                .iter()
+                .any(|block| block.as_text().is_some_and(|text| is_problem(&text.text)));
+            if problem {
+                result.is_error = Some(true);
+            }
+            CallToolResponse::Complete(result)
+        },
+        other => other,
+    }
 }
 
 // The trait's methods are `async`, and most of these answer from memory
@@ -282,7 +326,7 @@ impl ServerHandler for Server {
         }
         let Some(job) = Job::parse(&request.name, request.arguments.as_ref()) else {
             let call = ToolCallContext::new(&Mif, request, context);
-            return Mif::tool_router().call(call).await;
+            return Mif::tool_router().call(call).await.map(mark_problem);
         };
         let job = match job {
             Ok(job) => job,

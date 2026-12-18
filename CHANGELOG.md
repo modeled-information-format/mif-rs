@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`mif-store`**: `VectorStore::origin` gives the path a stored document was ingested from and its title, as the new `DocumentOrigin`.
+
+### Changed
+
+- **`mif-mcp`**: a tool call that answers with a problem is marked `isError`, so a client that looks only at that flag knows the call failed. The text is the same problem as before. A whole-directory report that lists failed documents is not an error.
+- **`mif-mcp`**: every tool refuses an argument it does not have and names it; the eleven earlier tools ignored one. Each tool's schema says so (`additionalProperties: false`).
+- **`mif-mcp`**: a `find_similar_documents` match carries the `path` and `title` of its document, as a `search_documents` match does.
+
 ## [0.17.0] - 2026-12-18
 
 ### Added
