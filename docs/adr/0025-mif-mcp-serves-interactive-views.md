@@ -101,14 +101,18 @@ depend on the machine that built it.
 - **Text stays the answer.** A tool that has a view returns exactly what it
   returned before. The page parses that JSON text: no structured result is
   added, so the model and the view cannot be shown two versions.
-- **Tools point at the view through `_meta`.** `validate_mif_corpus` and
-  `ingest_mif_corpus` carry `_meta.ui.resourceUri`, and the older
+- **Tools point at the view through `_meta`.** `validate_mif_corpus`,
+  `ingest_mif_corpus`, `check_document_set`, `search_documents` and
+  `find_similar_documents` carry `_meta.ui.resourceUri`, and the older
   `_meta["ui/resourceUri"]` key for hosts that read that.
 - **A view may call only what reads.** Every tool that writes carries
   `_meta.ui.visibility: ["model"]`, which tells a host not to let a view
   call it. A test holds that this list is exactly the tools not annotated
-  read-only. The page itself calls two tools, both of which read:
-  `validate_mif_document` and `get_job_progress`.
+  read-only. The page itself calls only tools that read:
+  `validate_mif_document`, `get_job_progress`, `check_document_set`,
+  `search_documents`, `find_similar_documents` and `get_passage`. The
+  document-set picture is the one place a view shows more than the text
+  the model was given: it reads the set again to get the links.
 - **Progress through a tool of the view's own.** A view can call tools and
   nothing else, so it cannot poll a task. The server keeps each batch job's
   latest progress in memory, by tool and directory, and `get_job_progress`

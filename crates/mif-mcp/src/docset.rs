@@ -13,6 +13,9 @@ use rmcp::schemars;
 /// The most unresolved targets or unreadable files a report lists.
 const LIST_LIMIT: usize = 50;
 
+/// The most members or links a report lists when asked for them.
+const GRAPH_LIMIT: usize = 400;
+
 /// Parameters for the `check_document_set` tool.
 #[derive(Debug, Clone, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -23,6 +26,35 @@ pub(crate) struct CheckDocumentSetParams {
     /// A directory whose MIF markdown documents are all members, in
     /// addition to `files`.
     pub(crate) dir: Option<PathBuf>,
+    /// Also list the `members` and the `links` between them, for drawing
+    /// the set as a graph. Off by default: the check itself does not need
+    /// them, and they make the answer long.
+    #[serde(default)]
+    pub(crate) links: bool,
+}
+
+/// A member of the set, listed when `links` is asked for.
+#[derive(Debug, serde::Serialize)]
+struct MemberEntry {
+    /// The path as it was given.
+    file: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    title: Option<String>,
+}
+
+/// A relationship whose target is a member, listed when `links` is asked
+/// for.
+#[derive(Debug, serde::Serialize)]
+struct Link {
+    /// The member that declares the relationship.
+    from: String,
+    /// The relationship type.
+    #[serde(rename = "type")]
+    relationship: String,
+    /// The member the target resolves to.
+    to: String,
 }
 
 /// A relationship whose target is no member of the set.
@@ -66,6 +98,16 @@ pub(crate) struct DocumentSetReport {
     /// Entries left out of the lists above.
     #[serde(skip_serializing_if = "Option::is_none")]
     omitted: Option<usize>,
+    /// Every member, up to a bounded number, when `links` was asked for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    members: Option<Vec<MemberEntry>>,
+    /// Every relationship whose target is a member, up to a bounded
+    /// number, when `links` was asked for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    links: Option<Vec<Link>>,
+    /// Members and links left out of those two lists.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    graph_omitted: Option<usize>,
 }
 
 struct Member {
@@ -74,6 +116,7 @@ struct Member {
     /// The path with links and `.` and `..` resolved, for comparing.
     resolved: PathBuf,
     id: Option<String>,
+    title: Option<String>,
     relationships: Vec<(String, String)>,
 }
 
@@ -125,15 +168,22 @@ pub(crate) fn check(params: &CheckDocumentSetParams) -> Result<DocumentSetReport
 
     let mut relationships = 0;
     let mut unresolved = Vec::new();
+    let mut links = Vec::new();
     for member in &members {
         for (relationship, target) in &member.relationships {
             relationships += 1;
-            if !resolves(target, member, &members, &ids) {
-                unresolved.push(Unresolved {
+            match resolves(target, member, &members) {
+                Some(to) if params.links => links.push(Link {
+                    from: member.file.display().to_string(),
+                    relationship: relationship.clone(),
+                    to: to.file.display().to_string(),
+                }),
+                Some(_) => {},
+                None => unresolved.push(Unresolved {
                     file: member.file.display().to_string(),
                     relationship: relationship.clone(),
                     target: target.clone(),
-                });
+                }),
             }
         }
     }
@@ -144,7 +194,18 @@ pub(crate) fn check(params: &CheckDocumentSetParams) -> Result<DocumentSetReport
         unresolved.len().saturating_sub(LIST_LIMIT) + unreadable.len().saturating_sub(LIST_LIMIT);
     unresolved.truncate(LIST_LIMIT);
     unreadable.truncate(LIST_LIMIT);
-    Ok(DocumentSetReport {
+    let in_graph = members.len() + links.len();
+    links.truncate(GRAPH_LIMIT);
+    let listed: Vec<MemberEntry> = members
+        .iter()
+        .take(GRAPH_LIMIT)
+        .map(|member| MemberEntry {
+            file: member.file.display().to_string(),
+            id: member.id.clone(),
+            title: member.title.clone(),
+        })
+        .collect();
+    let mut report = DocumentSetReport {
         complete,
         documents: members.len(),
         relationships,
@@ -152,7 +213,36 @@ pub(crate) fn check(params: &CheckDocumentSetParams) -> Result<DocumentSetReport
         duplicate_ids: ids,
         unreadable,
         omitted: (omitted > 0).then_some(omitted),
-    })
+        members: params.links.then_some(listed),
+        links: params.links.then_some(links),
+        graph_omitted: None,
+    };
+    if params.links {
+        fit(&mut report, in_graph);
+    }
+    Ok(report)
+}
+
+/// Shortens the members and links of `report` until it is no longer than
+/// the longest answer a tool gives, and records how many of the `in_graph`
+/// members and links were left out. The check's own lists are kept whole.
+fn fit(report: &mut DocumentSetReport, in_graph: usize) {
+    loop {
+        let listed =
+            report.members.as_ref().map_or(0, Vec::len) + report.links.as_ref().map_or(0, Vec::len);
+        let left_out = in_graph.saturating_sub(listed);
+        report.graph_omitted = (left_out > 0).then_some(left_out);
+        let length = serde_json::to_string(report).map_or(0, |text| text.len());
+        if length <= crate::batch::REPORT_LIMIT || listed == 0 {
+            return;
+        }
+        if let Some(links) = report.links.as_mut() {
+            links.truncate(links.len() * 3 / 4);
+        }
+        if let Some(members) = report.members.as_mut() {
+            members.truncate(members.len() * 3 / 4);
+        }
+    }
 }
 
 fn read(file: &Path, resolved: PathBuf) -> Result<Member, crate::McpError> {
@@ -185,11 +275,12 @@ fn read(file: &Path, resolved: PathBuf) -> Result<Member, crate::McpError> {
         file: file.to_path_buf(),
         resolved,
         id: text(&jsonld, "@id"),
+        title: text(&jsonld, "title"),
         relationships,
     })
 }
 
-/// Whether `target`, declared by `from`, is a member.
+/// The member `target`, declared by `from`, names, if it names one.
 ///
 /// A `urn:` target is a member's id. A path target is a member when it names
 /// one relative to the declaring document's folder, or, written without
@@ -197,38 +288,35 @@ fn read(file: &Path, resolved: PathBuf) -> Result<Member, crate::McpError> {
 /// known, so a root-relative path such as `/spec/b.md` is matched from the
 /// end. The declaring document never satisfies its own target that way,
 /// which would hide a missing file of the same name elsewhere.
-fn resolves(
-    target: &str,
-    from: &Member,
-    members: &[Member],
-    ids: &BTreeMap<String, Vec<String>>,
-) -> bool {
+fn resolves<'a>(target: &str, from: &Member, members: &'a [Member]) -> Option<&'a Member> {
     if target.starts_with("urn:") {
-        return ids.contains_key(target);
+        return members
+            .iter()
+            .find(|member| member.id.as_deref() == Some(target));
     }
     let path = Path::new(target);
     if path.is_relative()
         && let Some(folder) = from.resolved.parent()
     {
         let beside = normalize(&folder.join(path));
-        if members.iter().any(|member| member.resolved == beside) {
-            return true;
+        if let Some(member) = members.iter().find(|member| member.resolved == beside) {
+            return Some(member);
         }
     }
     if path.components().any(|part| part == Component::ParentDir) {
-        return false;
+        return None;
     }
     let wanted: Vec<Component<'_>> = path
         .components()
         .filter(|part| matches!(part, Component::Normal(_)))
         .collect();
     if wanted.is_empty() {
-        return false;
+        return None;
     }
     members
         .iter()
         .filter(|member| member.resolved != from.resolved)
-        .any(|member| {
+        .find(|member| {
             let have: Vec<Component<'_>> = member.resolved.components().collect();
             have.ends_with(&wanted)
         })
@@ -268,6 +356,7 @@ mod tests {
         let report = check(&CheckDocumentSetParams {
             files: Vec::new(),
             dir: Some(dir.to_path_buf()),
+            links: false,
         })
         .unwrap();
         serde_json::to_value(report).unwrap()
@@ -286,6 +375,76 @@ mod tests {
         assert_eq!(report["complete"], true, "{report}");
         assert_eq!(report["documents"], 2);
         assert_eq!(report["relationships"], 2);
+    }
+
+    #[test]
+    fn members_and_links_are_listed_only_when_asked_for() {
+        let dir = tempfile::tempdir().unwrap();
+        let linked = format!("relationships:\n  - type: relates-to\n    target: urn:mif:{B}\n");
+        std::fs::write(dir.path().join("a.md"), document(A, &linked)).unwrap();
+        std::fs::write(dir.path().join("b.md"), document(B, "")).unwrap();
+
+        let plain = report(dir.path());
+        assert!(plain.get("members").is_none(), "{plain}");
+        assert!(plain.get("links").is_none(), "{plain}");
+
+        let asked = check(&CheckDocumentSetParams {
+            files: Vec::new(),
+            dir: Some(dir.path().to_path_buf()),
+            links: true,
+        })
+        .unwrap();
+        let full = serde_json::to_value(asked).unwrap();
+        assert_eq!(full["complete"], true, "{full}");
+        assert_eq!(full["members"].as_array().unwrap().len(), 2, "{full}");
+        let links = full["links"].as_array().unwrap();
+        assert_eq!(links.len(), 1, "{full}");
+        assert!(
+            links[0]["from"].as_str().unwrap().ends_with("a.md"),
+            "{full}"
+        );
+        assert_eq!(links[0]["type"], "relates-to");
+        assert!(links[0]["to"].as_str().unwrap().ends_with("b.md"), "{full}");
+        assert!(full.get("graph_omitted").is_none(), "{full}");
+    }
+
+    #[test]
+    fn a_large_set_listed_with_its_links_stays_within_the_answer_bound() {
+        let dir = tempfile::tempdir().unwrap();
+        let name = |n: usize| format!("a-member-with-a-fairly-long-file-name-{n:04}.md");
+        for n in 0..300 {
+            let next = name((n + 1) % 300);
+            let linked = format!(
+                "title: Member {n}\nrelationships:\n  - type: relates-to\n    target: {next}\n"
+            );
+            let id = format!("00000000-0000-4000-8000-{n:012}");
+            std::fs::write(dir.path().join(name(n)), document(&id, &linked)).unwrap();
+        }
+        let asked = check(&CheckDocumentSetParams {
+            files: Vec::new(),
+            dir: Some(dir.path().to_path_buf()),
+            links: true,
+        })
+        .unwrap();
+        let text = serde_json::to_string(&asked).unwrap();
+        assert!(
+            text.len() <= crate::batch::REPORT_LIMIT,
+            "{} characters",
+            text.len()
+        );
+        let full: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(full["complete"], true);
+        assert_eq!(full["documents"], 300);
+        let members = full["members"].as_array().unwrap();
+        let links = full["links"].as_array().unwrap();
+        assert!(
+            !members.is_empty() && members.len() < 300,
+            "{}",
+            members.len()
+        );
+        assert_eq!(members[0]["title"], "Member 0");
+        let listed = u64::try_from(members.len() + links.len()).unwrap();
+        assert_eq!(full["graph_omitted"].as_u64().unwrap(), 600 - listed);
     }
 
     #[test]
@@ -323,6 +482,7 @@ mod tests {
         let report = check(&CheckDocumentSetParams {
             files: vec![file],
             dir: None,
+            links: false,
         })
         .unwrap();
         let report = serde_json::to_value(report).unwrap();
@@ -340,6 +500,7 @@ mod tests {
         let report = check(&CheckDocumentSetParams {
             files: vec![file],
             dir: Some(dir.path().join("docs").join("..").join("docs")),
+            links: false,
         })
         .unwrap();
         let report = serde_json::to_value(report).unwrap();

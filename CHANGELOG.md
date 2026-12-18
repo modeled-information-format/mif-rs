@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **CI**: the `Vendor mif-docs skills` workflow opens a pull request that re-vendors the skills `mif-mcp` embeds when mif-docs-plugin has a newer release, after verifying that release's attestation. `just vendor-skills` now runs `crates/mif-mcp/vendor-skills.sh`, the script the workflow runs.
+- **`mif-mcp`**: two more interactive views, drawn by the same page. `check_document_set` opens a document-set graph: the members, a line for each relationship, and the targets that are no member. `search_documents` and `find_similar_documents` open a search explorer: the matches, a box to search again, and for each match its whole section and its similar documents. Both call only tools that read.
+- **`mif-mcp`**: `check_document_set` takes `links: true` to also list the `members` and the `links` between them, as many as fit in an answer, with `graph_omitted` counting the rest.
 - **`mif-store`**: `VectorStore::origin` gives the path a stored document was ingested from and its title, as the new `DocumentOrigin`.
 
 ### Changed

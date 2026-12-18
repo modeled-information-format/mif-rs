@@ -163,7 +163,13 @@ pub(crate) const VIEW_MIME_TYPE: &str = "text/html;profile=mcp-app";
 const PAGE: &str = include_str!("../ui/dist/app.html");
 
 /// The tools whose result the view draws.
-const WITH_VIEW: &[&str] = &["ingest_mif_corpus", "validate_mif_corpus"];
+const WITH_VIEW: &[&str] = &[
+    "check_document_set",
+    "find_similar_documents",
+    "ingest_mif_corpus",
+    "search_documents",
+    "validate_mif_corpus",
+];
 
 /// The tools that write a file or the store: a view may not call them.
 const WRITES: &[&str] = &[

@@ -55,7 +55,7 @@ export function parse(text: string | null): unknown {
   }
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
+export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** Whether `value` is a batch report. */
@@ -77,7 +77,8 @@ export function isProblem(value: unknown): value is Problem {
 /** Checks one file again; resolves to what is wrong, or `null` when it passes. */
 export type Recheck = (file: string) => Promise<string | null>;
 
-function element<K extends keyof HTMLElementTagNameMap>(
+/** A new element holding `text` as text, never as markup. */
+export function element<K extends keyof HTMLElementTagNameMap>(
   document: Document,
   tag: K,
   text?: string,

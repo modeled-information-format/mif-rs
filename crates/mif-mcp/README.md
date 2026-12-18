@@ -17,7 +17,7 @@ Serves over stdio: fourteen tools, most mirroring `mif-cli`; the [mif-docs skill
 - `emit_markdown_document` — project a JSON-LD MIF document to its canonical markdown-with-frontmatter form, proving the round trip is lossless in the process. Pure: no db, no embedder.
 - `validate_mif_corpus` — validate every MIF markdown document beneath `dir`, as `validate_mif_document` does for one. See [Batch jobs and tasks](#batch-jobs-and-tasks).
 - `ingest_mif_corpus` — ingest every MIF markdown document beneath `dir`, as `ingest_mif_document` does for one, loading the embedding model once, before the first document. If the model cannot be loaded, the job stops with that one problem.
-- `check_document_set` — say whether a set of documents (`files`, and every document beneath `dir`) is link-complete: every `relationships[]` target of a member is another member, by its `urn:mif:` id or by path, and no two members share an id. A path target is taken relative to the declaring document's folder; one written without `..`, such as the root-relative `/spec/b.md`, also matches another member whose path ends with it. A file named twice under different spellings is one member. The answer has `complete`, the counts, and what is `unresolved`, duplicated, or `unreadable`. It reads only, and does not validate the members.
+- `check_document_set` — say whether a set of documents (`files`, and every document beneath `dir`) is link-complete: every `relationships[]` target of a member is another member, by its `urn:mif:` id or by path, and no two members share an id. A path target is taken relative to the declaring document's folder; one written without `..`, such as the root-relative `/spec/b.md`, also matches another member whose path ends with it. A file named twice under different spellings is one member. The answer has `complete`, the counts, and what is `unresolved`, duplicated, or `unreadable`. It reads only, and does not validate the members. `links: true` also lists the `members` and the `links` between them, as many as fit in the 25,000 characters an answer may have; `graph_omitted` counts the rest.
 
 A call that fails answers with a problem in text and `isError: true`. Every tool refuses an argument it does not have and names it.
 
@@ -71,11 +71,15 @@ A client of protocol revision 2026-07-28, which has no `initialize` handshake, i
 
 ## Views
 
-A host that supports MCP Apps (`io.modelcontextprotocol/ui`) can show a page beside a tool's result. The server serves one, `ui://mif-mcp/app.html`, and points `validate_mif_corpus` and `ingest_mif_corpus` at it: the report as counts and a list of failures that can be filtered, with a button to check one file again.
+A host that supports MCP Apps (`io.modelcontextprotocol/ui`) can show a page beside a tool's result. The server serves one, `ui://mif-mcp/app.html`, and points five tools at it. The one page draws whichever answer it is given:
+
+- **Corpus report**, for `validate_mif_corpus` and `ingest_mif_corpus`: counts and a list of failures that can be filtered, with a button to check one file again.
+- **Document-set graph**, for `check_document_set`: the members on a circle with a line for each relationship, the members with a target that is no member marked, and the unresolved targets, shared ids and unreadable files in tables. Choosing a member lists its relationships. The view asks for the members and links itself, with `links: true`, so the model's own answer stays short and the picture is a fresh read of the set. A set too large to list whole is drawn in part, and the view says so.
+- **Search explorer**, for `search_documents` and `find_similar_documents`: the matches with their path, similarity and passage, a box to search again with the same store and filters, and for each match its whole section (`get_passage`) and the documents similar to it.
 
 - Every tool still answers in full as text. A client without Apps loses nothing.
 - While a job runs, the view shows how many documents are done. It reads that from `get_job_progress`, a tool listed only for a client that declares Apps and marked as the view's alone, so a model is never offered it. Progress is kept in memory, by tool and `dir`.
-- The view calls only `validate_mif_document` and `get_job_progress`, which read. The tools that write (`ingest_mif_document`, `ingest_mif_corpus`, `remove_document`, and the two `emit_` tools) are marked as the model's alone, so a host does not let a view call them.
+- The views call only tools that read: `validate_mif_document`, `get_job_progress`, `check_document_set`, `search_documents`, `find_similar_documents` and `get_passage`. The tools that write (`ingest_mif_document`, `ingest_mif_corpus`, `remove_document`, and the two `emit_` tools) are marked as the model's alone, so a host does not let a view call them.
 - The page is one self-contained file. It asks for no network access and no permissions, and takes its colors and fonts from the host.
 - `--no-apps` serves no view and leaves the tools' metadata as it was.
 
