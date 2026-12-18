@@ -454,6 +454,24 @@ mod tests {
     }
 
     #[test]
+    fn a_corpus_checked_out_with_crlf_line_endings_validates() {
+        // What a Windows checkout with `core.autocrlf=true` holds. The
+        // test writes the `\r\n` bytes itself, so it does not depend on how
+        // git checked this repository out.
+        let dir = tempfile::tempdir().unwrap();
+        let crlf = VALID.replace('\n', "\r\n");
+        assert!(crlf.starts_with("---\r\n"));
+        std::fs::write(dir.path().join("crlf.md"), &crlf).unwrap();
+        std::fs::write(dir.path().join("marked.md"), format!("\u{feff}{crlf}")).unwrap();
+        std::fs::write(dir.path().join("lf.md"), VALID).unwrap();
+
+        let report = validate(dir.path(), None);
+        assert_eq!(report["total"], 3, "{report}");
+        assert_eq!(report["succeeded"], 3, "{report}");
+        assert_eq!(report["failed"], 0, "{report}");
+    }
+
+    #[test]
     fn an_empty_corpus_is_an_answer_and_not_an_error() {
         let dir = tempfile::tempdir().unwrap();
         let report = validate(dir.path(), None);

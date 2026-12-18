@@ -943,9 +943,14 @@ fn project_to_jsonld(
 /// is used rather than `std`'s `DefaultHasher`, whose algorithm is
 /// explicitly documented as unstable across Rust versions and would make
 /// this "stable" claim false for a value that outlives a single build.
+///
+/// The hash is of the text as `mif_frontmatter::normalize_text` gives it,
+/// which is the text the document was read as: saving a document with the
+/// other line endings, or with a byte order mark, does not change it.
 fn content_hash(contents: &str) -> String {
     const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
     const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
+    let contents = mif_frontmatter::normalize_text(contents);
     let mut hash = FNV_OFFSET_BASIS;
     for byte in contents.as_bytes() {
         hash ^= u64::from(*byte);

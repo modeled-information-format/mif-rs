@@ -29,11 +29,19 @@
 //!   `additionalProperties: false`, so unrecognized top-level keys are
 //!   already spec-legal; silently dropping them was a bug in the reference
 //!   converter, not a behavior worth preserving.
+//! - `mif_convert.py` reads a file in Python's text mode, which turns both
+//!   `\r\n` and a bare `\r` into `\n` before the frontmatter is looked for.
+//!   This crate takes text its caller has already read, so [`parse_markdown`]
+//!   does the `\r\n` half itself (see [`normalize_text`]), and also drops a
+//!   leading UTF-8 byte order mark, which Python keeps. It leaves a bare `\r`
+//!   alone, which is what the mif-docs Node engine does.
 //! - Where Python would raise an unhandled exception on malformed input
 //!   (e.g. frontmatter that parses to a YAML scalar instead of a mapping,
 //!   or an `id` field that isn't a string), this crate returns a
 //!   [`FrontmatterError`] variant instead, since library code here may not
 //!   panic.
+
+use std::borrow::Cow;
 
 use mif_problem::{
     Applicability, CodeAction, ProblemDetails, ProblemMeta, SuggestedFix, ToProblem,
@@ -78,7 +86,7 @@ pub type Frontmatter = Mapping;
 #[derive(Debug, thiserror::Error)]
 pub enum FrontmatterError {
     /// The input did not start with a `---\n...\n---` YAML frontmatter
-    /// block.
+    /// block (`\r\n` line endings are read as `\n`; see [`normalize_text`]).
     #[error("no YAML frontmatter block found")]
     MissingFrontmatter,
     /// The frontmatter block was not valid YAML.
@@ -291,6 +299,42 @@ impl ToProblem for FrontmatterError {
     }
 }
 
+/// The text of a document as this crate reads it: without a leading UTF-8
+/// byte order mark, and with every `\r\n` line ending written as `\n`.
+///
+/// A document saved by a Windows editor, or checked out by a git with
+/// `core.autocrlf=true`, differs from the same document saved elsewhere only
+/// in these bytes. Reading both as one text makes everything derived from
+/// them the same: the body, the JSON-LD `content`, the passages and their
+/// spans, and the markdown written back, which always has `\n` line endings.
+///
+/// A `\r` with no `\n` after it is left as it is. It is not a line ending
+/// here, as it is not in the mif-docs Node engine, so a file whose line
+/// endings are all bare `\r` has no frontmatter block.
+///
+/// [`parse_markdown`] and [`roundtrip_lossless`] do this themselves. Call it
+/// directly for anything else worked out from the text of a file, such as a
+/// hash of its content, so that it too is the same for both copies. Text
+/// that needs no change is returned borrowed.
+///
+/// # Examples
+///
+/// ```
+/// let lf = "---\nid: b9ec008c-8581-5ffd-b826-fc0ae7569661\n---\n\nBody.\n";
+/// let crlf = "\u{feff}---\r\nid: b9ec008c-8581-5ffd-b826-fc0ae7569661\r\n---\r\n\r\nBody.\r\n";
+/// assert_eq!(mif_frontmatter::normalize_text(crlf), lf);
+/// assert_eq!(mif_frontmatter::normalize_text(lf), lf);
+/// ```
+#[must_use]
+pub fn normalize_text(text: &str) -> Cow<'_, str> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    if text.contains("\r\n") {
+        Cow::Owned(text.replace("\r\n", "\n"))
+    } else {
+        Cow::Borrowed(text)
+    }
+}
+
 /// Splits a concept file into (frontmatter, body).
 ///
 /// Mirrors `mif_convert.py`'s `FRONTMATTER_RE` (`^---\n(.*?)\n---\n?(.*)$`,
@@ -298,10 +342,15 @@ impl ToProblem for FrontmatterError {
 /// `---\n` to the first subsequent `\n---`, and one following newline (if
 /// present) is consumed before the body begins.
 ///
+/// The text is read through [`normalize_text`] first, so a leading byte
+/// order mark is ignored and a `\r\n` line ending is a `\n`: a document
+/// saved with Windows line endings gives the same frontmatter and the same
+/// body, with `\n` line endings, as the same document saved with `\n`.
+///
 /// # Errors
 ///
 /// Returns [`FrontmatterError::MissingFrontmatter`] if `md_text` does not
-/// start with `---\n` or contains no closing `\n---` delimiter, or
+/// start with `---` and a line ending, or contains no closing `---` line, or
 /// [`FrontmatterError::Yaml`]/[`FrontmatterError::NotAMapping`] if the
 /// frontmatter block is not a valid YAML mapping.
 ///
@@ -312,8 +361,13 @@ impl ToProblem for FrontmatterError {
 /// let (frontmatter, body) = mif_frontmatter::parse_markdown(md).unwrap();
 /// assert_eq!(frontmatter.get("id").and_then(|v| v.as_str()), Some("b9ec008c-8581-5ffd-b826-fc0ae7569661"));
 /// assert_eq!(body, "\nBody text.\n");
+///
+/// // The same document with Windows line endings reads the same.
+/// let crlf = md.replace('\n', "\r\n");
+/// assert_eq!(mif_frontmatter::parse_markdown(&crlf).unwrap(), (frontmatter, body));
 /// ```
 pub fn parse_markdown(md_text: &str) -> Result<(Frontmatter, String), FrontmatterError> {
+    let md_text = normalize_text(md_text);
     let after_open = md_text
         .strip_prefix("---\n")
         .ok_or(FrontmatterError::MissingFrontmatter)?;
@@ -1491,5 +1545,86 @@ This exec-summary synthesis covers example findings.
         assert_eq!(problem.exit_code, Some(1));
         assert!(problem.suggested_fix.is_some());
         assert!(!problem.code_actions.is_empty());
+    }
+
+    /// A document with a multi-line frontmatter scalar and a body holding a
+    /// heading, a code fence and a table, saved with `\n` line endings.
+    const LINE_ENDING_FIXTURE: &str = "---\nid: b9ec008c-8581-5ffd-b826-fc0ae7569661\ntype: semantic\ncreated: 2026-01-01T00:00:00Z\ntitle: Line endings\nsummary: |\n  First line.\n  Second line.\ntags:\n  - one\n  - two\n---\n\n# Heading\n\nFirst paragraph,\nwrapped.\n\n```sh\necho one\necho two\n```\n\n| a | b |\n| - | - |\n| 1 | 2 |\n";
+
+    /// Everything the crate derives from a document, for comparing one
+    /// document with a copy of it saved another way.
+    fn derived(md: &str) -> (super::Frontmatter, String, serde_json::Value, String) {
+        let (frontmatter, body) = parse_markdown(md).unwrap();
+        let jsonld = md_to_jsonld(&frontmatter, &body).unwrap();
+        let emitted = serialize_markdown(&frontmatter, &body).unwrap();
+        roundtrip_lossless(md).unwrap();
+        (frontmatter, body, jsonld, emitted)
+    }
+
+    #[test]
+    fn a_crlf_document_reads_as_its_lf_twin() {
+        let crlf = LINE_ENDING_FIXTURE.replace('\n', "\r\n");
+        assert_eq!(crlf.matches("\r\n").count(), 26);
+
+        let from_lf = derived(LINE_ENDING_FIXTURE);
+        let from_crlf = derived(&crlf);
+        assert_eq!(from_crlf, from_lf);
+
+        let (_frontmatter, body, jsonld, emitted) = from_crlf;
+        assert!(!body.contains('\r'));
+        assert!(!emitted.contains('\r'));
+        assert!(!serde_json::to_string(&jsonld).unwrap().contains("\\r"));
+        assert_eq!(jsonld["summary"], "First line.\nSecond line.\n");
+    }
+
+    #[test]
+    fn a_document_with_mixed_line_endings_reads_as_its_lf_twin() {
+        // Only the frontmatter fences and some body lines end in `\r\n`,
+        // as after an editor on one system changes part of a file from
+        // another.
+        let mixed = LINE_ENDING_FIXTURE
+            .replacen("---\n", "---\r\n", 2)
+            .replace("wrapped.\n", "wrapped.\r\n")
+            .replace("echo one\n", "echo one\r\n");
+        assert_ne!(mixed, LINE_ENDING_FIXTURE);
+        assert_eq!(derived(&mixed), derived(LINE_ENDING_FIXTURE));
+    }
+
+    #[test]
+    fn a_crlf_closing_fence_at_the_end_of_the_file_is_read() {
+        let (frontmatter, body) = parse_markdown("---\r\nid: only\r\n---\r\n").unwrap();
+        assert_eq!(
+            frontmatter.get("id").and_then(|id| id.as_str()),
+            Some("only")
+        );
+        assert_eq!(body, "");
+        let (_frontmatter, body) = parse_markdown("---\r\nid: only\r\n---").unwrap();
+        assert_eq!(body, "");
+    }
+
+    #[test]
+    fn a_leading_byte_order_mark_is_not_part_of_the_document() {
+        let lf = derived(LINE_ENDING_FIXTURE);
+        let with_mark = format!("\u{feff}{LINE_ENDING_FIXTURE}");
+        assert_eq!(derived(&with_mark), lf);
+        let with_mark_and_crlf = with_mark.replace('\n', "\r\n");
+        assert_eq!(derived(&with_mark_and_crlf), lf);
+    }
+
+    #[test]
+    fn a_lone_carriage_return_is_not_a_line_ending() {
+        // The mif-docs Node engine reads `\r\n` and `\n` as line endings and
+        // nothing else, so a file with bare `\r` line endings has no
+        // frontmatter fence in either engine.
+        let cr_only = LINE_ENDING_FIXTURE.replace('\n', "\r");
+        assert!(matches!(
+            parse_markdown(&cr_only),
+            Err(FrontmatterError::MissingFrontmatter)
+        ));
+
+        // A bare `\r` inside a line is text, and is kept.
+        let (_frontmatter, body) =
+            parse_markdown("---\r\nid: x\r\n---\r\n\r\nkept\rhere\r\n").unwrap();
+        assert_eq!(body, "\nkept\rhere\n");
     }
 }

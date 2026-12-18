@@ -18,6 +18,27 @@ the full pipeline end to end and fails with a [`FrontmatterError::RoundTripDrift
 if the recovered markdown doesn't match the canonical serialization of the
 original.
 
+## Line endings and the byte order mark
+
+`parse_markdown` and `roundtrip_lossless` read a document through
+`normalize_text`, which drops a leading UTF-8 byte order mark and writes
+every `\r\n` line ending as `\n`. A document saved with Windows line
+endings, or checked out by a git with `core.autocrlf=true`, therefore gives
+the same frontmatter, body, JSON-LD and round trip as the same document
+saved with `\n`. `serialize_markdown` always writes `\n`.
+
+| In the file | Read as |
+| --- | --- |
+| `\n` | a line ending |
+| `\r\n` | a line ending, the same as `\n` |
+| a leading U+FEFF | nothing |
+| `\r` with no `\n` after it | the character itself, not a line ending |
+
+A file whose line endings are all bare `\r` has no frontmatter block and
+fails with `FrontmatterError::MissingFrontmatter`. Call `normalize_text`
+directly for anything else worked out from a file's text, such as a hash of
+its content, so that it does not differ between the two copies either.
+
 ## `FrontmatterShape`
 
 A document's frontmatter can express its `@id`/`@type`/`conceptType`
@@ -70,6 +91,12 @@ frontmatter block through YAML/JSON conversion failures to
   unrecognized top-level keys are already spec-legal; silently dropping
   them was a bug in the reference converter, not a behavior worth
   preserving.
+- `mif_convert.py` reads a file in Python's text mode, which turns both
+  `\r\n` and a bare `\r` into `\n` before the frontmatter is looked for.
+  This crate takes text its caller has already read, so `parse_markdown`
+  does the `\r\n` half itself and also drops a leading byte order mark,
+  which Python keeps. It leaves a bare `\r` alone, as the mif-docs Node
+  engine does.
 - Where Python would raise an unhandled exception on malformed input (e.g.
   frontmatter that parses to a YAML scalar instead of a mapping, or an `id`
   field that isn't a string), this crate returns a `FrontmatterError`

@@ -6,5 +6,6 @@ crates/mif-mcp/skills/** -text
 # The built page mif-mcp embeds: CI compares it byte for byte with a fresh build.
 crates/mif-mcp/ui/dist/** -text linguist-generated=true
 # The mif-mcp evaluation corpus: its answers are checked against these bytes,
-# and a document checked out with CRLF line endings is not read as MIF.
+# so every checkout has the same ones. (A document checked out with CRLF line
+# endings is read as its LF twin; this rule is not what makes it readable.)
 crates/mif-mcp/evals/corpus/** -text
