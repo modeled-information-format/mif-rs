@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`mif-mcp`**: `validate_mif_corpus` and `ingest_mif_corpus` work through every MIF markdown document beneath a directory and answer with one report of at most 25,000 characters. A client that declares the MCP tasks extension (`io.modelcontextprotocol/tasks`) gets a task it polls and may cancel; any other client gets the report from the call. `ingest_mif_corpus` loads the embedding model once, and appends one line per document to `audit.log` in the data folder.
 - **`mif-mcp`**: `check_document_set` says whether every `relationships[]` target of a set of documents is a member of the set.
 - **`just`**: `vendor-skills <tag> [src]` and `skills-drift`.
-- **`mif-mcp`**: a project folder, named with `--project` or `MIF_PROJECT_DIR` and otherwise the folder the server was started in. Relative paths resolve against it and its store is the default. A tool that writes a file or ingests refuses a path outside it with the new problem `mif-mcp-outside-project/v1`; tools that only read take any path. The server's instructions name the folder, and `corpus_stats` reports it as `project` and `project_from`.
+- **`mif-mcp`**: a project folder, named with `--project` or `MIF_PROJECT_DIR` and otherwise the folder the server was started in. Relative paths resolve against it and its store is the default. A tool that writes a file or ingests refuses a path outside it with the new problem `mif-mcp-outside-project/v1`; an ingest that names its store with `db_path` takes documents from anywhere, and tools that only read take any path. The server's instructions name the folder, and `corpus_stats` reports it as `project` and `project_from`.
 
 ### Changed
 

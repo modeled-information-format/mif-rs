@@ -657,6 +657,15 @@ fn a_write_outside_the_project_folder_is_refused_and_a_read_is_not() {
         "{ingest}"
     );
 
+    // Unless the store to put it in is named: that is the caller's say.
+    let store = outside.path().join("named.db");
+    let named = session.call(
+        "tools/call",
+        &json!({"name": "ingest_mif_corpus",
+            "arguments": {"dir": outside.path(), "db_path": store}}),
+    );
+    assert!(!said(&named).contains("outside-project"), "{named}");
+
     // Inside the project the same write goes through.
     let inside = session.call(
         "tools/call",

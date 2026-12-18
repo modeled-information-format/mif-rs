@@ -640,9 +640,10 @@ impl ToProblem for McpError {
                 .meta()
                 .into_details(env!("CARGO_PKG_NAME"), self.to_string())
                 .with_suggested_fix(mif_problem::SuggestedFix::new(
-                    "Use a path inside the project folder. To work on another folder, start \
-                     the server with `--project <folder>` or `MIF_PROJECT_DIR` naming it. \
-                     Tools that only read, such as `validate_mif_document`, take any path.",
+                    "Use a path inside the project folder. To ingest documents from elsewhere, \
+                     name the store to put them in with `db_path`. To work on another folder, \
+                     start the server with `--project <folder>` or `MIF_PROJECT_DIR` naming \
+                     it. Tools that only read, such as `validate_mif_document`, take any path.",
                     mif_problem::Applicability::MaybeIncorrect,
                 )),
             Self::SectionNotFound { .. } => self
@@ -773,7 +774,11 @@ fn ingest_with(
     db_path: Option<&Path>,
     embedder: &mut Option<mif_embed::Embedder>,
 ) -> Result<IngestReport, McpError> {
-    in_project(file)?;
+    // A store the caller named is their say on where the documents go, so
+    // only the project's own store is kept to the project's documents.
+    if db_path.is_none() {
+        in_project(file)?;
+    }
     let contents = std::fs::read_to_string(file).map_err(|source| McpError::Io {
         path: file.display().to_string(),
         source,

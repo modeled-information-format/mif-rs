@@ -33,7 +33,7 @@ The report has `total`, `succeeded`, `failed`, and up to `max_failures` (default
 
 ## The project folder
 
-The server works on one project folder. A relative path given to a tool resolves against it, the store used when no `db_path` is given is that project's, and a tool that writes a file or ingests refuses a path outside it with the problem `mif-mcp-outside-project`. Tools that only read take any path.
+The server works on one project folder. A relative path given to a tool resolves against it, the store used when no `db_path` is given is that project's, and a tool that writes a file or ingests refuses a path outside it with the problem `mif-mcp-outside-project`. An ingest that names its store with `db_path` takes documents from anywhere. Tools that only read take any path.
 
 The folder is, in this order:
 
