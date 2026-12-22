@@ -41,7 +41,7 @@ jobs:
       packages: read
     # modeled-information-format/.github main @ c72b3fae (2026-11-24)
     uses: >-
-      modeled-information-format/.github/.github/workflows/reusable-sast-codeql.yml@905734d8acae211c2695e37c66920ceca0928f20
+      modeled-information-format/.github/.github/workflows/reusable-sast-codeql.yml@a3adc33ab363cb153693639a4129d2d294a57e4d
     with:
       languages: rust
       build-mode: none
@@ -56,7 +56,7 @@ jobs:
       pull-requests: write
     # modeled-information-format/.github main @ c72b3fae (2026-11-24)
     uses: >-
-      modeled-information-format/.github/.github/workflows/reusable-sca-osv.yml@905734d8acae211c2695e37c66920ceca0928f20
+      modeled-information-format/.github/.github/workflows/reusable-sca-osv.yml@a3adc33ab363cb153693639a4129d2d294a57e4d
     with:
       fail-on-severity: high
       # Scope OSV to the workspace's single Rust lockfile.
@@ -74,7 +74,7 @@ jobs:
       actions: read
     # modeled-information-format/.github main @ c72b3fae (2026-11-24)
     uses: >-
-      modeled-information-format/.github/.github/workflows/reusable-scorecard.yml@0d1d922afecafee20f87cd6784ed708c58c82c29
+      modeled-information-format/.github/.github/workflows/reusable-scorecard.yml@a3adc33ab363cb153693639a4129d2d294a57e4d
     with:
       # The OpenSSF publish API rejects a scorecard job that sets env vars,
       # which the reusable workflow does to gate the App-token mint. Same
@@ -97,6 +97,6 @@ jobs:
       packages: read
     # modeled-information-format/.github main @ c72b3fae (2026-11-24)
     uses: >-
-      modeled-information-format/.github/.github/workflows/reusable-trivy.yml@2b830628985b935875a8d954740f10758868c9ee
+      modeled-information-format/.github/.github/workflows/reusable-trivy.yml@a3adc33ab363cb153693639a4129d2d294a57e4d
     with:
       scan-iac: true
