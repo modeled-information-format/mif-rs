@@ -1,4 +1,9 @@
 version: 2
+# A few grouped PRs per ecosystem per week, not one per dependency. Majors are
+# left out of the groups on purpose: each arrives alone and waits for a person.
+# Patch and minor are separate groups because auto-merge holds a 0.x minor
+# (0.43 to 0.44) as a breaking change; in a shared group it would hold the
+# patches too.
 updates:
   # Rust dependencies (Cargo)
   - package-ecosystem: "cargo"
@@ -17,27 +22,16 @@ updates:
     reviewers:
       - "modeled-information-format"
     groups:
-      dev-dependencies:
+      cargo-patch:
         patterns:
-          - "proptest*"
-          - "test-*"
-          - "criterion*"
+          - "*"
+        update-types:
+          - "patch"
+      cargo-minor:
+        patterns:
+          - "*"
         update-types:
           - "minor"
-          - "patch"
-      async-runtime:
-        patterns:
-          - "tokio*"
-          - "async-*"
-        update-types:
-          - "minor"
-          - "patch"
-      serde-ecosystem:
-        patterns:
-          - "serde*"
-        update-types:
-          - "minor"
-          - "patch"
 
   # GitHub Actions
   - package-ecosystem: "github-actions"
@@ -56,12 +50,28 @@ updates:
     reviewers:
       - "modeled-information-format"
     groups:
-      github-actions:
+      # init, analyze and upload-sarif must move together, majors included.
+      # The first matching group wins, so this one comes first.
+      codeql-action:
+        patterns:
+          - "github/codeql-action/*"
+      org-pins:
+        patterns:
+          - "modeled-information-format/*"
+      actions-patch:
         patterns:
           - "*"
+        exclude-patterns:
+          - "modeled-information-format/*"
+        update-types:
+          - "patch"
+      actions-minor:
+        patterns:
+          - "*"
+        exclude-patterns:
+          - "modeled-information-format/*"
         update-types:
           - "minor"
-          - "patch"
 
   # Docker base images (Dockerfile) — keeps the digest pins fresh.
   - package-ecosystem: "docker"
@@ -79,3 +89,7 @@ updates:
       - "docker"
     reviewers:
       - "modeled-information-format"
+    groups:
+      docker:
+        patterns:
+          - "*"

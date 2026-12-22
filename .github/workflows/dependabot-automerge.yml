@@ -1,32 +1,31 @@
+---
+name: Dependabot auto-merge
 
-name: Dependabot Auto-Merge
+# Thin caller of the org reusable. It approves and arms Dependabot PRs whose
+# updates are allowed (patch, minor, org SHA re-pins, image digest bumps) and
+# keeps them up to date with main, so they merge without a person. How it works:
+# https://github.com/modeled-information-format/.github/blob/main/docs/runbooks/dependabot-automerge-runbook.md
 
-on:
-  pull_request:
-    types: [opened, synchronize, reopened]
+"on":
+  # Deliberately no pull_request trigger. GitHub blocks pull_request_target on
+  # public repositories, and a pull_request run that Dependabot triggers cannot
+  # read the Actions secret. These three events can, and the job runs only on
+  # main, so it never runs a PR's or another branch's copy of the workflow.
+  push:
+    branches: [main]
+  schedule:
+    - cron: '6-59/15 * * * *'
+  workflow_dispatch:
 
-# Least privilege: read-all at the top; the auto-merge job is granted write
-# only because it enables auto-merge on Dependabot PRs.
 permissions:
   contents: read
+  pull-requests: read
+  checks: read
+  statuses: read
 
 jobs:
-  auto-merge:
-    name: Auto-merge Dependabot PRs
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      pull-requests: write
-    if: github.actor == 'dependabot[bot]'
-    
-    steps:
-      - name: Dependabot metadata
-        id: metadata
-        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v2.2.0
-
-      - name: Auto-merge patch and minor updates
-        if: steps.metadata.outputs.update-type == 'version-update:semver-patch' || steps.metadata.outputs.update-type == 'version-update:semver-minor'
-        run: gh pr merge --auto --squash "$PR_URL"
-        env:
-          PR_URL: ${{ github.event.pull_request.html_url }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  automerge:
+    # modeled-information-format/.github main @ 16765ca
+    uses: modeled-information-format/.github/.github/workflows/reusable-dependabot-automerge.yml@16765ca4687425bc7c846e9a4e774511a56c657e
+    secrets:
+      app-private-key: ${{ secrets.AUTOMERGE_CLIENT_APP_PRIVATE_KEY }}
