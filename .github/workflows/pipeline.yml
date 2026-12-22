@@ -115,7 +115,7 @@ jobs:
       contents: read
     # modeled-information-format/.github main @ c72b3fae (2026-11-24)
     uses: >-
-      modeled-information-format/.github/.github/workflows/pin-check.yml@c72b3fae829318990ba3da9b9d5ea0671ac5151f
+      modeled-information-format/.github/.github/workflows/pin-check.yml@ce770d2dcd206a73a4a75dcf29d2ba31c1881acc
 
   # Required check context: "validate-workflows / actionlint" — lints every
   # workflow file for syntax/semantic errors (separate concern from pin-check's
@@ -129,7 +129,7 @@ jobs:
       contents: read
     # modeled-information-format/.github main @ c72b3fae (2026-11-24)
     uses: >-
-      modeled-information-format/.github/.github/workflows/reusable-actionlint.yml@c72b3fae829318990ba3da9b9d5ea0671ac5151f
+      modeled-information-format/.github/.github/workflows/reusable-actionlint.yml@ce770d2dcd206a73a4a75dcf29d2ba31c1881acc
 
   # -----------------------------------------------------------
   # Docker — after CI; PR = build-only, push on main/tags
@@ -188,7 +188,7 @@ jobs:
       contents: read
     # modeled-information-format/.github main @ c72b3fae (2026-11-24)
     uses: >-
-      modeled-information-format/.github/.github/workflows/sign-and-attest.yml@c72b3fae829318990ba3da9b9d5ea0671ac5151f
+      modeled-information-format/.github/.github/workflows/sign-and-attest.yml@ce770d2dcd206a73a4a75dcf29d2ba31c1881acc
     with:
       image-name: ghcr.io/${{ github.repository }}/${{ matrix.bin }}
       image-digest: >-
@@ -213,7 +213,7 @@ jobs:
       contents: read
     # modeled-information-format/.github main @ c72b3fae (2026-11-24)
     uses: >-
-      modeled-information-format/.github/.github/workflows/verify-attestation.yml@c72b3fae829318990ba3da9b9d5ea0671ac5151f
+      modeled-information-format/.github/.github/workflows/verify-attestation.yml@ce770d2dcd206a73a4a75dcf29d2ba31c1881acc
     with:
       image-ref: >-
         ghcr.io/${{ github.repository }}/${{ matrix.bin }}@${{
@@ -249,7 +249,7 @@ jobs:
       packages: read
     # modeled-information-format/.github main @ c72b3fae (2026-11-24)
     uses: >-
-      modeled-information-format/.github/.github/workflows/reusable-trivy.yml@2b830628985b935875a8d954740f10758868c9ee
+      modeled-information-format/.github/.github/workflows/reusable-trivy.yml@ce770d2dcd206a73a4a75dcf29d2ba31c1881acc
     with:
       image-ref: >-
         ghcr.io/${{ github.repository }}/${{
@@ -271,7 +271,7 @@ jobs:
       contents: read
     # modeled-information-format/.github main @ c72b3fae (2026-11-24)
     uses: >-
-      modeled-information-format/.github/.github/workflows/reusable-attest-scan.yml@2b830628985b935875a8d954740f10758868c9ee
+      modeled-information-format/.github/.github/workflows/reusable-attest-scan.yml@ce770d2dcd206a73a4a75dcf29d2ba31c1881acc
     with:
       subject-name: >-
         ghcr.io/${{ github.repository }}/${{
