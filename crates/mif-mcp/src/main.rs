@@ -1850,8 +1850,7 @@ async fn main() -> anyhow::Result<()> {
     };
     let server = server::Server::new(catalog, problem, !arguments.no_apps);
     let stopping = server.stopping();
-    let service = server.serve(stdio()).await?;
-    let ended = service.waiting().await;
+    let ended = server.serve(stdio()).await?.waiting().await;
     // A job on a blocking thread outlives the session unless it is told.
     stopping.store(true, std::sync::atomic::Ordering::Relaxed);
     ended?;

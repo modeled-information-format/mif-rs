@@ -276,7 +276,7 @@ jobs:
       - name: Install cargo-audit
         # v2.67.25
         uses: >-
-          taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347
+          taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c
         with:
           tool: cargo-audit
 
@@ -362,7 +362,7 @@ jobs:
       packages: read   # reusable's analyze job declares it (CodeQL pkg resolution)
     # modeled-information-format/.github main @ c72b3fae (2026-11-24)
     uses: >-
-      modeled-information-format/.github/.github/workflows/reusable-sast-codeql.yml@ce96285029d0da7308e6d3c1e39a6922a99bf374
+      modeled-information-format/.github/.github/workflows/reusable-sast-codeql.yml@905734d8acae211c2695e37c66920ceca0928f20
     with:
       languages: rust
       build-mode: none
@@ -377,7 +377,7 @@ jobs:
       pull-requests: write   # reusable's (skipped) dependency-review job declares it
     # modeled-information-format/.github main @ c72b3fae (2026-11-24)
     uses: >-
-      modeled-information-format/.github/.github/workflows/reusable-sca-osv.yml@2b830628985b935875a8d954740f10758868c9ee
+      modeled-information-format/.github/.github/workflows/reusable-sca-osv.yml@905734d8acae211c2695e37c66920ceca0928f20
     with:
       fail-on-severity: high
       scan-args: |-
@@ -587,7 +587,7 @@ jobs:
       - name: Create GitHub Release
         # v3.0.0
         uses: >-
-          softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60
+          softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5
         with:
           tag_name: ${{ github.ref_name }}
           name: Release ${{ needs.meta.outputs.version }}
