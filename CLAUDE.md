@@ -291,7 +291,7 @@ All public items require doc comments (`missing_docs = "warn"` workspace-wide). 
 - **Wildcards**: wildcard version requirements denied.
 - **Multiple versions**: set to `warn`, not `deny` — real-world dependency graphs (this one included: `hashbrown` 0.16 vs 0.17 via `jsonschema` vs `serde_norway`) routinely carry duplicate transitive versions that aren't worth pinning around.
 
-**Dependency feature hygiene**: don't take a crate's default features blind. `jsonschema`'s defaults pull in a full `reqwest`/`rustls`/`aws-lc-rs` HTTP-resolver stack for `$ref` resolution this workspace doesn't use (all `$ref`s resolve offline via a custom `Registry` in `mif-schema`) — it's pinned `default-features = false` in `[workspace.dependencies]`. Check `cargo tree -i <suspicious-crate>` when a build pulls in something unexpected.
+**Dependency feature hygiene**: don't take a crate's default features blind. `jsonschema`'s defaults pull in a full `reqwest`/`rustls`/`aws-lc-rs` HTTP-resolver stack for `$ref` resolution this workspace doesn't use (all `$ref`s resolve offline via a custom `Registry` in `mif-schema`) — it's pinned `default-features = false` in `[workspace.dependencies]`. Check `cargo tree -i <suspicious-crate>` when a build pulls in something unexpected. One accepted exception (owner decision, 2026-12-22): `aws-lc-rs` is in the tree as rustls's crypto provider, because `ureq` 3.6 made it the default and `hf-hub` takes `ureq`'s default features, which this workspace cannot turn off.
 
 ### Testing
 
@@ -379,5 +379,5 @@ Release builds use `panic = "abort"` to eliminate unwinding tables, reducing bin
 
 ### Why Ban `openssl` and `atty`
 
-- **`openssl`**: links to a system C library with complex build requirements and CVE history. `rustls` is a pure-Rust TLS implementation with smaller attack surface.
+- **`openssl`**: links to a system C library with complex build requirements and CVE history. `rustls` is a Rust TLS implementation with smaller attack surface; its crypto provider here is `aws-lc-rs` (C and assembly), which needs a C compiler at build time but no system library.
 - **`atty`**: unmaintained and unnecessary since Rust 1.70 added `std::io::IsTerminal` to the standard library.

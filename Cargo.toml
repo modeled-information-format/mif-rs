@@ -60,7 +60,9 @@ sha2 = "0.11.0"
 # HTTP(S) fetch of the canonical ontology registry index/files, for the same
 # vendoring path. rustls-backed (no openssl); already pulled transitively by
 # hf-hub's own "ureq" feature, so this is not a new transitive dependency,
-# only a new direct one.
+# only a new direct one. Since ureq 3.6 its default `rustls` feature uses the
+# aws-lc-rs crypto provider (C and assembly, built with a C compiler). hf-hub
+# takes ureq's default features, so the provider cannot be chosen here.
 ureq = "3.3.0"
 # Deterministic UUIDv5 concept URNs (`mif_core::concept_urn`), matching the
 # MIF repo's `scripts/migrate_0_1_to_1_0.py` namespace. `v5` only (pulls
