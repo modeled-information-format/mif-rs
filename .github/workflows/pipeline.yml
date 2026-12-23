@@ -113,7 +113,6 @@ jobs:
       || inputs.stage == 'ci'
     permissions:
       contents: read
-    # modeled-information-format/.github main @ c72b3fae (2026-11-24)
     uses: >-
       modeled-information-format/.github/.github/workflows/pin-check.yml@abb78cbc46c6286df6d90d1b0ee9ccc100bbc19f
 
@@ -127,7 +126,6 @@ jobs:
       || inputs.stage == 'ci'
     permissions:
       contents: read
-    # modeled-information-format/.github main @ c72b3fae (2026-11-24)
     uses: >-
       modeled-information-format/.github/.github/workflows/reusable-actionlint.yml@abb78cbc46c6286df6d90d1b0ee9ccc100bbc19f
 
@@ -186,7 +184,6 @@ jobs:
       attestations: write
       packages: write
       contents: read
-    # modeled-information-format/.github main @ c72b3fae (2026-11-24)
     uses: >-
       modeled-information-format/.github/.github/workflows/sign-and-attest.yml@abb78cbc46c6286df6d90d1b0ee9ccc100bbc19f
     with:
@@ -211,7 +208,6 @@ jobs:
       attestations: read
       packages: read
       contents: read
-    # modeled-information-format/.github main @ c72b3fae (2026-11-24)
     uses: >-
       modeled-information-format/.github/.github/workflows/verify-attestation.yml@abb78cbc46c6286df6d90d1b0ee9ccc100bbc19f
     with:
@@ -247,7 +243,6 @@ jobs:
       security-events: write
       actions: read
       packages: read
-    # modeled-information-format/.github main @ c72b3fae (2026-11-24)
     uses: >-
       modeled-information-format/.github/.github/workflows/reusable-trivy.yml@abb78cbc46c6286df6d90d1b0ee9ccc100bbc19f
     with:
@@ -269,7 +264,6 @@ jobs:
       id-token: write
       attestations: write
       contents: read
-    # modeled-information-format/.github main @ c72b3fae (2026-11-24)
     uses: >-
       modeled-information-format/.github/.github/workflows/reusable-attest-scan.yml@abb78cbc46c6286df6d90d1b0ee9ccc100bbc19f
     with:
