@@ -24,6 +24,15 @@ updates:
       - "rust"
     reviewers:
       - "modeled-information-format"
+    ignore:
+      # hf-hub 1.x and tokenizers 1.x are rewrites: hf-hub 1.x has no ureq
+      # transport, and tokenizers 1.x has a different loading and encoding
+      # API. mif-embed is built on the 0.x versions. Remove these entries when
+      # mif-embed moves to 1.x.
+      - dependency-name: "hf-hub"
+        versions: [">=1.0.0"]
+      - dependency-name: "tokenizers"
+        versions: [">=1.0.0"]
     open-pull-requests-limit: 10
     groups:
       cargo-0x:
