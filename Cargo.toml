@@ -27,7 +27,7 @@ homepage = "https://mif-spec.dev"
 thiserror = "2.0.18"
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = { version = "1.0.150", features = ["preserve_order"] }
-jsonschema = { version = "0.66.1", default-features = false }
+jsonschema = { version = "0.67.0", default-features = false }
 clap = { version = "4.6.1", features = ["derive"] }
 rmcp = "3.13.0"
 tempfile = "3.27.0"
@@ -42,7 +42,7 @@ chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 # Already present transitively (tokenizers' "fancy-regex" feature); used
 # directly by mif-rh for markdown-render lookaround (autolink/deglob), which
 # Rust's standard `regex` crate deliberately doesn't support.
-fancy-regex = "0.21.0"
+fancy-regex = "0.22.0"
 # Stale-PID liveness check for mif-rh's review lock, without raw signal calls
 # (this workspace forbids unsafe_code workspace-wide). Previously exact-pinned
 # on the belief that sysinfo >=0.38 required a newer Rust than this
