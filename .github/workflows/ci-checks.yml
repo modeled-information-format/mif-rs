@@ -118,7 +118,7 @@ jobs:
       - name: Install Rust toolchain
         # master
         uses: >-
-          dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88
+          dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
         with:
           toolchain: ${{ inputs.rust-version }}
           components: rustfmt
@@ -137,7 +137,7 @@ jobs:
       - name: Install Rust toolchain
         # master
         uses: >-
-          dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88
+          dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
         with:
           toolchain: ${{ inputs.rust-version }}
           components: clippy
@@ -176,7 +176,7 @@ jobs:
       - name: Install Rust toolchain
         # master
         uses: >-
-          dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88
+          dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
         with:
           toolchain: ${{ inputs.rust-version }}
 
@@ -239,7 +239,7 @@ jobs:
       - name: Install Rust toolchain
         # master
         uses: >-
-          dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88
+          dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
         with:
           toolchain: ${{ inputs.rust-version }}
 
@@ -291,7 +291,7 @@ jobs:
       - name: Install Rust toolchain
         # master
         uses: >-
-          dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88
+          dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
         with:
           toolchain: ${{ inputs.rust-version }}
 
@@ -341,7 +341,7 @@ jobs:
       - name: Install Rust toolchain
         # master
         uses: >-
-          dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88
+          dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
         with:
           toolchain: "${{ inputs.msrv }}"
 
