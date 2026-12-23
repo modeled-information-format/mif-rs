@@ -27,7 +27,7 @@ homepage = "https://mif-spec.dev"
 thiserror = "2.0.18"
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = { version = "1.0.150", features = ["preserve_order"] }
-jsonschema = { version = "0.65.0", default-features = false }
+jsonschema = { version = "0.67.0", default-features = false }
 clap = { version = "4.6.1", features = ["derive"] }
 rmcp = "3.13.0"
 tempfile = "3.27.0"
@@ -37,12 +37,12 @@ candle-nn = "0.11.0"
 candle-transformers = "0.11.0"
 tokenizers = { version = "0.23.1", default-features = false, features = ["progressbar", "fancy-regex"] }
 hf-hub = { version = "0.5.0", default-features = false, features = ["ureq"] }
-rusqlite = { version = "0.43.0", features = ["bundled"] }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 # Already present transitively (tokenizers' "fancy-regex" feature); used
 # directly by mif-rh for markdown-render lookaround (autolink/deglob), which
 # Rust's standard `regex` crate deliberately doesn't support.
-fancy-regex = "0.21.0"
+fancy-regex = "0.22.0"
 # Stale-PID liveness check for mif-rh's review lock, without raw signal calls
 # (this workspace forbids unsafe_code workspace-wide). Previously exact-pinned
 # on the belief that sysinfo >=0.38 required a newer Rust than this
@@ -60,7 +60,9 @@ sha2 = "0.11.0"
 # HTTP(S) fetch of the canonical ontology registry index/files, for the same
 # vendoring path. rustls-backed (no openssl); already pulled transitively by
 # hf-hub's own "ureq" feature, so this is not a new transitive dependency,
-# only a new direct one.
+# only a new direct one. Since ureq 3.6 its default `rustls` feature uses the
+# aws-lc-rs crypto provider (C and assembly, built with a C compiler). hf-hub
+# takes ureq's default features, so the provider cannot be chosen here.
 ureq = "3.3.0"
 # Deterministic UUIDv5 concept URNs (`mif_core::concept_urn`), matching the
 # MIF repo's `scripts/migrate_0_1_to_1_0.py` namespace. `v5` only (pulls

@@ -3,8 +3,8 @@ id = "RUSTSEC-2024-0436"
 reason = """
 unmaintained transitive dependency of `gemm` (candle-core's matmul backend); \
 gemm 0.19.0 is its latest release and still depends on it, so there is no \
-upgrade path from within this workspace. Same advisory already ignored in \
-deny.toml (cargo-deny) and audit.toml (cargo-audit).
+upgrade path from within this workspace. cargo-deny does not report it (the workspace does not depend on `paste` \
+directly), so deny.toml does not list it; the cargo-audit step of security-audit.yml ignores it.
 """
 
 [[IgnoredVulns]]

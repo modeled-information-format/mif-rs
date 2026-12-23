@@ -510,8 +510,7 @@ async fn main() -> anyhow::Result<()> {
         data_dir: None,
         cache_dir: arguments.cache_dir,
     });
-    let service = MifRh.serve(stdio()).await?;
-    service.waiting().await?;
+    MifRh.serve(stdio()).await?.waiting().await?;
     Ok(())
 }
 

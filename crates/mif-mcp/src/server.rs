@@ -325,8 +325,10 @@ impl ServerHandler for Server {
             return Ok(answer.into());
         }
         let Some(job) = Job::parse(&request.name, request.arguments.as_ref()) else {
-            let call = ToolCallContext::new(&Mif, request, context);
-            return Mif::tool_router().call(call).await.map(mark_problem);
+            return Mif::tool_router()
+                .call(ToolCallContext::new(&Mif, request, context))
+                .await
+                .map(mark_problem);
         };
         let job = match job {
             Ok(job) => job,
