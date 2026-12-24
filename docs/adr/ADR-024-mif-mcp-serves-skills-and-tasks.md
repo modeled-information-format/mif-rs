@@ -210,3 +210,20 @@ in `crates/mif-mcp/src/skills.rs` hold the lock file's digests.
 plugin-only, because they depend on the mif-docs plugin's Node scripts. Their
 absence from `mif-mcp` is the decision, not work left to do. `svg-charts`
 remains excluded for the reason this record gives.
+
+### 2026-12-24
+
+**Status:** Compliant
+
+**Findings:**
+
+| Finding | Files | Lines | Assessment |
+| --- | --- | --- | --- |
+| The Context and the Neutral consequences no longer present the mif-docs plugin as serving Claude Code alone | docs/adr/ADR-024-mif-mcp-serves-skills-and-tasks.md | Background and Problem Statement, Neutral | accepted |
+
+**Summary:** The wording about which clients the mif-docs plugin serves changed on
+2026-12-24 with the owner's approval: "the `mif-docs` Claude Code plugin"
+became "the `mif-docs` plugin", and "the route for Claude Code" became "the
+route for a client that loads plugins". The decision did not change.
+
+**Action Required:** None.

@@ -337,7 +337,7 @@ consistent and the loss on paraphrases is small, and because
 The measurement has limits. It is one English documentation corpus. The
 identifier and title queries were generated from the corpus, and the 21
 paraphrase queries were written by hand for this measurement, so that row
-is weak evidence in either direction. It was not repeated on the vault
+is weak evidence in either direction. It was not repeated on the bundle
 that ADR-021 measured.
 
 ## Related Decisions
@@ -387,5 +387,21 @@ arbitrary order of five equal lexical matches put the wrong document first.
 
 **Summary:** The implementation matches the decision. The measurements in
 Decision Outcome were taken with the code this ADR describes.
+
+**Action Required:** None.
+
+### 2026-12-24
+
+**Status:** Compliant
+
+**Findings:**
+
+| Finding | Files | Lines | Assessment |
+| --- | --- | --- | --- |
+| The measured set of MIF documents is called a "bundle" where this record said "vault" | docs/adr/ADR-022-hybrid-search-and-stored-passage-text.md | Decision Outcome | accepted |
+
+**Summary:** The owner approved a terminology change from "vault" to "bundle" on
+2026-12-24, to follow the org style guide. The decision and the measurements
+are unchanged.
 
 **Action Required:** None.

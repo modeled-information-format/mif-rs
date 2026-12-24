@@ -52,8 +52,8 @@ hero:
 import { Card, CardGrid } from '@astrojs/starlight/components';
 
 `mif-rs` implements the [MIF (Modeled Information Format)](https://mif-spec.dev)
-specification as nine Cargo workspace crates: seven libraries and two thin
-binaries built on top of them.
+specification as a Cargo workspace of twelve crates: eight libraries and four
+thin binaries built on top of them.
 
 <CardGrid>
   <Card title="Validate" icon="approve-check">
@@ -77,9 +77,13 @@ binaries built on top of them.
   </Card>
 </CardGrid>
 
-Both `mif-cli` and `mif-mcp` are thin consumers of those five libraries: a
-command-line tool and an MCP server exposing the identical
-validate/ingest/search/resolve operations as tools for an agent.
+Both `mif-cli` and `mif-mcp` are thin consumers of seven of the libraries, the
+five above with `mif-core` and `mif-problem`: a command-line tool and an MCP
+server exposing the identical validate/ingest/search/resolve operations as
+tools for an agent.
+
+The other three crates are the research-harness ontology engine: the `mif-rh`
+library, and the `mif-rh-cli` and `mif-rh-mcp` binaries built on it.
 
 ## Errors are a first-class, machine-readable surface
 

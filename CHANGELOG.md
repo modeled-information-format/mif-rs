@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Dependencies**: `jsonschema` 0.66.1 to 0.67.0 and `fancy-regex` 0.21.0 to 0.22.0. No code changed for either.
 - **Site**: Starlight 0.41.3 to 0.43.4, with `astro` 7.5.3, `astro-mermaid` 2.2.2 and `starlight-llms-txt` 0.12.0. The built pages read the same.
 - **`mif-mcp`**: the embedded skills are recorded as mif-docs-plugin v0.12.1 (was v0.12.0). No skill file changed between the two releases, so the skills served are the same.
+- **Docs**: the decision records are named `docs/adr/ADR-NNN-title.md` (were `NNNN-title.md`), to follow the org style guide. Each keeps its number, so `0015` is now `ADR-015`, and each old page of the site redirects to the new one. Entries below this one keep the numbers they were written with.
+- **Docs**: ADR-021 and ADR-022 say "bundle" for the measured set of MIF documents (was "vault"), and ADR-024 no longer presents the mif-docs plugin as serving Claude Code alone. No decision or measurement changed; each record has a dated Audit entry.
+- **Docs**: the home page and the README count and list all twelve workspace crates, eight libraries and four binaries, with the three `mif-rh` crates; the README lists all twelve `mif-cli` subcommands.
+- **Site**: the stylesheet is the org's canonical `mif-brand.css` with a lock file, the home page art follows the light and dark themes, and the "MIF ecosystem" links match the org style guide. Pull requests run the org `style-gate` check.
 
 ## [0.18.1] - 2026-12-18
 
