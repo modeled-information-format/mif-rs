@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Dependencies**: `jsonschema` 0.66.1 to 0.67.0 and `fancy-regex` 0.21.0 to 0.22.0. No code changed for either.
 - **Site**: Starlight 0.41.3 to 0.43.4, with `astro` 7.5.3, `astro-mermaid` 2.2.2 and `starlight-llms-txt` 0.12.0. The built pages read the same.
+- **`mif-mcp`**: the embedded skills are recorded as mif-docs-plugin v0.12.1 (was v0.12.0). No skill file changed between the two releases, so the skills served are the same.
 
 ## [0.18.1] - 2026-12-18
 
