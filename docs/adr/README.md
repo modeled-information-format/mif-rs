@@ -75,7 +75,11 @@ a new, superseding ADR instead.
 
 ## Record names
 
-The records were renamed in December 2026, from `NNNN-title.md` to
+A record is named `docs/adr/ADR-NNN-title-with-dashes.md`. `NNN` is three
+digits, in sequence from `001`. The record's heading opens with the same
+identifier: `# ADR-026: Title`. Write `ADR-026` when referring to it.
+
+The records were renamed on 2026-12-24, from `NNNN-title.md` to
 `ADR-NNN-title.md`, to follow the org
 [style guide](https://github.com/modeled-information-format/.github/blob/main/STYLE-GUIDE.md).
 Each record kept its number: `0015` became `ADR-015`. A dated entry in a

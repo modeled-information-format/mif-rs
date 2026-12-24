@@ -79,7 +79,8 @@ chmod +x mif-cli-0.1.0-linux-amd64
 ```
 
 Every release attaches attested binaries named `{bin}-{version}-{platform}`
-for both `mif-cli` and `mif-mcp`, across `linux-amd64`, `linux-arm64`,
+for each of the four binaries (`mif-cli`, `mif-mcp`, `mif-rh-cli`,
+`mif-rh-mcp`), across `linux-amd64`, `linux-arm64`,
 `macos-amd64`, `macos-arm64`, `windows-amd64` — plus one combined CycloneDX
 SBOM and one `mif-rs-{version}-checksums.txt`. See
 [SECURITY.md](../../SECURITY.md#verifying-release-artifacts) for the full
@@ -102,7 +103,7 @@ gh workflow run publish.yml
 Complete the one-time setup per crate: crates.io crate Settings > Trusted
 Publishing > add this repo, workflow `publish.yml`, environment `release`
 (not `copilot` — that was the upstream template's environment name before
-this repo renamed it). Each of the 9 crates needs this linkage
+this repo renamed it). Each of the 12 crates needs this linkage
 independently.
 
 ### crates.io publish fails with "crate already exists"

@@ -130,7 +130,7 @@ CI (`pipeline.yml`, `quality-gates.yml`) runs formatting, lint, tests, docs,
 supply-chain checks, and the org's SAST/SCA/Scorecard/Trivy gates on every
 push and PR. Releases are tag-triggered (`release.yml`, `publish.yml`,
 `package-homebrew.yml`) and produce SLSA-attested, multi-platform binaries
-for both `mif-cli` and `mif-mcp`, plus crates.io publication via Trusted
+for `mif-cli`, `mif-mcp`, `mif-rh-cli` and `mif-rh-mcp`, plus crates.io publication via Trusted
 Publishing. See [`docs/runbooks/RELEASING.md`](docs/runbooks/RELEASING.md)
 for the full procedure and [`SECURITY.md`](SECURITY.md#verifying-release-artifacts)
 for artifact verification commands.
