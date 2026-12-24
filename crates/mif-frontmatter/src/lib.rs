@@ -500,8 +500,8 @@ pub enum FrontmatterShape {
     PreProjected,
 }
 
-impl TryFrom<&str> for FrontmatterShape {
-    type Error = FrontmatterError;
+impl std::str::FromStr for FrontmatterShape {
+    type Err = FrontmatterError;
 
     /// Parses a shape name: `"v1-canonical"` or `"pre-projected"`. The
     /// single parser both `mif-cli` and `mif-mcp` call, so a caller-facing
@@ -511,12 +511,27 @@ impl TryFrom<&str> for FrontmatterShape {
     /// # Errors
     ///
     /// Returns [`FrontmatterError::UnknownShape`] for any other string.
-    fn try_from(value: &str) -> Result<Self, Self::Error> {
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value {
             "v1-canonical" => Ok(Self::V1Canonical),
             "pre-projected" => Ok(Self::PreProjected),
             other => Err(FrontmatterError::UnknownShape(other.to_string())),
         }
+    }
+}
+
+impl TryFrom<&str> for FrontmatterShape {
+    type Error = FrontmatterError;
+
+    /// Parses a shape name, exactly as the [`FromStr`](std::str::FromStr)
+    /// implementation does.
+    /// Kept so that existing callers of `try_from` keep compiling.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FrontmatterError::UnknownShape`] for any other string.
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
+        value.parse()
     }
 }
 

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`mif-frontmatter`**: `FrontmatterShape` implements `FromStr`, so
+  `"v1-canonical".parse()` works. `TryFrom<&str>` stays and gives the same
+  result. Clippy on Rust 1.101 requires `FromStr` here.
+
 ### Changed
 
 - **Dependencies**: `jsonschema` 0.66.1 to 0.67.0 and `fancy-regex` 0.21.0 to 0.22.0. No code changed for either.
