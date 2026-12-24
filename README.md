@@ -1,5 +1,3 @@
-# mif-rs
-
 <p align="center">
   <img src=".github/social-preview.png" width="860"
        alt="mif-rs, a Rust implementation of MIF. The chevron-M mark and wordmark on a dark
@@ -7,6 +5,8 @@
             mif-schema, mif-ontology, mif-embed, mif-store — as machine-cyan and human-amber
             chips.">
 </p>
+
+# mif-rs
 
 <!-- Badges -->
 [![CI](https://github.com/modeled-information-format/mif-rs/actions/workflows/pipeline.yml/badge.svg)](https://github.com/modeled-information-format/mif-rs/actions/workflows/pipeline.yml)
@@ -30,8 +30,11 @@ Rust implementation of the [MIF (Modeled Information Format)](https://mif-spec.d
 | [`mif-frontmatter`](crates/mif-frontmatter) | library | Markdown frontmatter <-> JSON-LD lossless round-trip |
 | [`mif-embed`](crates/mif-embed) | library | Local sentence-embedding inference |
 | [`mif-store`](crates/mif-store) | library | `SQLite` vector store for document embeddings |
-| [`mif-cli`](crates/mif-cli) | binary | Command-line interface (`validate`, `ontology resolve`, `ingest`, `search`, `get-passage`, `find-similar`, `corpus-stats`, `remove`, `prune`) |
+| [`mif-cli`](crates/mif-cli) | binary | Command-line interface (`validate`, `ontology resolve`, `ingest`, `search`, `get-passage`, `find-similar`, `corpus-stats`, `remove`, `prune`, `roundtrip`, `emit-jsonld`, `emit-markdown`) |
 | [`mif-mcp`](crates/mif-mcp) | binary | MCP server exposing the same operations as tools, whole-directory validation and ingestion as tasks, and the mif-docs skills |
+| [`mif-rh`](crates/mif-rh) | library | Compiled ontology resolution and review engine for research-harness-template corpora |
+| [`mif-rh-cli`](crates/mif-rh-cli) | binary | Command-line interface for the `mif-rh` engine |
+| [`mif-rh-mcp`](crates/mif-rh-mcp) | binary | MCP server for the `mif-rh` engine |
 
 ## MIF specification compatibility
 
@@ -127,7 +130,7 @@ CI (`pipeline.yml`, `quality-gates.yml`) runs formatting, lint, tests, docs,
 supply-chain checks, and the org's SAST/SCA/Scorecard/Trivy gates on every
 push and PR. Releases are tag-triggered (`release.yml`, `publish.yml`,
 `package-homebrew.yml`) and produce SLSA-attested, multi-platform binaries
-for both `mif-cli` and `mif-mcp`, plus crates.io publication via Trusted
+for `mif-cli`, `mif-mcp`, `mif-rh-cli` and `mif-rh-mcp`, plus crates.io publication via Trusted
 Publishing. See [`docs/runbooks/RELEASING.md`](docs/runbooks/RELEASING.md)
 for the full procedure and [`SECURITY.md`](SECURITY.md#verifying-release-artifacts)
 for artifact verification commands.

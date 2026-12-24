@@ -22,10 +22,10 @@ audience:
   - developers
   - architects
 related:
-  - 0017-rfc9457-error-uri-hosted-on-pages.md
+  - ADR-017-rfc9457-error-uri-hosted-on-pages.md
 ---
 
-# ADR-0018: Publish rustdoc Alongside the Starlight Site in One Pages Deployment
+# ADR-018: Publish rustdoc Alongside the Starlight Site in One Pages Deployment
 
 ## Status
 
@@ -225,7 +225,7 @@ independent deployments.
 
 ## Related Decisions
 
-- [ADR-0017: RFC 9457 error URI hosted on Pages](https://modeled-information-format.github.io/mif-rs/adr/0017-rfc9457-error-uri-hosted-on-pages/) — another decision that depends on this repository's Pages deployment.
+- [ADR-017: RFC 9457 error URI hosted on Pages](https://modeled-information-format.github.io/mif-rs/adr/adr-017-rfc9457-error-uri-hosted-on-pages/) — another decision that depends on this repository's Pages deployment.
 
 ## Links
 

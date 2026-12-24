@@ -21,10 +21,10 @@ audience:
   - developers
   - architects
 related:
-  - 0003-virtual-cargo-workspace.md
+  - ADR-003-virtual-cargo-workspace.md
 ---
 
-# ADR-0007: Generic Frontmatter Pass-Through, Not a Curated Field List
+# ADR-007: Generic Frontmatter Pass-Through, Not a Curated Field List
 
 ## Status
 
@@ -233,7 +233,7 @@ fixture round-trips losslessly.
 
 ## Related Decisions
 
-- [ADR-0003: Virtual Cargo Workspace](https://modeled-information-format.github.io/mif-rs/adr/0003-virtual-cargo-workspace/) — establishes the workspace `mif-frontmatter` is a member of.
+- [ADR-003: Virtual Cargo Workspace](https://modeled-information-format.github.io/mif-rs/adr/adr-003-virtual-cargo-workspace/) — establishes the workspace `mif-frontmatter` is a member of.
 
 ## Links
 

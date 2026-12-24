@@ -21,10 +21,10 @@ audience:
   - developers
   - architects
 related:
-  - 0003-virtual-cargo-workspace.md
+  - ADR-003-virtual-cargo-workspace.md
 ---
 
-# ADR-0004: Library Crates Never Depend on the Binary Crates
+# ADR-004: Library Crates Never Depend on the Binary Crates
 
 ## Status
 
@@ -200,7 +200,7 @@ independently reusable — measured by: none of `mif-core`, `mif-schema`,
 
 ## Related Decisions
 
-- [ADR-0003: Virtual Cargo Workspace, Not a Root Package](https://modeled-information-format.github.io/mif-rs/adr/0003-virtual-cargo-workspace/) —
+- [ADR-003: Virtual Cargo Workspace, Not a Root Package](https://modeled-information-format.github.io/mif-rs/adr/adr-003-virtual-cargo-workspace/) —
   establishes the workspace structure this dependency direction governs.
 
 ## Links

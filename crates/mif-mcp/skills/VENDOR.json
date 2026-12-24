@@ -1,7 +1,7 @@
 {
-  "pluginVersion": "0.12.0",
-  "tag": "v0.12.0",
-  "commit": "15f510598fc0ed09489477dc90e701721d055687",
+  "pluginVersion": "0.12.1",
+  "tag": "v0.12.1",
+  "commit": "ddc749440836f8f18ee149dd7ab8fdd16e9d0d00",
   "source": "https://github.com/modeled-information-format/mif-docs-plugin",
   "excluded": {
     "audit-docs": "runs the plugin's node audit scripts and Claude Code agents; no mif-rs equivalent",

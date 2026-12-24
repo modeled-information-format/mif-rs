@@ -22,11 +22,11 @@ audience:
   - developers
   - architects
 related:
-  - 0005-per-crate-thiserror-error-enums.md
-  - 0018-rustdoc-and-starlight-unified-pages-deployment.md
+  - ADR-005-per-crate-thiserror-error-enums.md
+  - ADR-018-rustdoc-and-starlight-unified-pages-deployment.md
 ---
 
-# ADR-0017: RFC 9457 Error-Type URIs Hosted on This Repository's Own GitHub Pages Site
+# ADR-017: RFC 9457 Error-Type URIs Hosted on This Repository's Own GitHub Pages Site
 
 ## Status
 
@@ -241,8 +241,8 @@ once).
 
 ## Related Decisions
 
-- [ADR-0005: Per-Crate `thiserror` Error Enums](https://modeled-information-format.github.io/mif-rs/adr/0005-per-crate-thiserror-error-enums/) — establishes the per-crate error-enum pattern that each implements `ToProblem` against, producing the type URIs this decision hosts.
-- [ADR-0018: Rustdoc and Starlight Unified Pages Deployment](https://modeled-information-format.github.io/mif-rs/adr/0018-rustdoc-and-starlight-unified-pages-deployment/) — establishes the GitHub Pages site this decision hosts the error reference pages on.
+- [ADR-005: Per-Crate `thiserror` Error Enums](https://modeled-information-format.github.io/mif-rs/adr/adr-005-per-crate-thiserror-error-enums/) — establishes the per-crate error-enum pattern that each implements `ToProblem` against, producing the type URIs this decision hosts.
+- [ADR-018: Rustdoc and Starlight Unified Pages Deployment](https://modeled-information-format.github.io/mif-rs/adr/adr-018-rustdoc-and-starlight-unified-pages-deployment/) — establishes the GitHub Pages site this decision hosts the error reference pages on.
 
 ## Links
 

@@ -30,7 +30,7 @@ citations:
     accessed: '2026-07-02'
 relationships:
   - type: relates-to
-    target: adr/0002-documentation-directory-structure.md
+    target: adr/ADR-002-documentation-directory-structure.md
 ontology:
   '@type': OntologyReference
   id: mif-docs
@@ -55,8 +55,10 @@ docs/
 ├── adr/
 ├── benchmarks/
 ├── distribution/
+├── references/
 ├── runbooks/
 ├── security/
+├── spec/
 ├── testing/
 ├── ux/
 └── workflows/
@@ -130,6 +132,15 @@ CI workflow documents under `docs/workflows/`.
 | [Software Bill of Materials (SBOM)](workflows/SBOM.md) | how-to | CycloneDX SBOM generation for supply-chain transparency. |
 | [Spell Checking with typos](workflows/SPELL-CHECK.md) | how-to | Spell checking of docs, code comments, and string literals; warns but does not fail CI. |
 
+## Error reference
+
+The RFC 9457 problem catalog under `docs/references/errors/`. The site serves
+it, and each problem's `type` URI resolves to its page there.
+
+| Document | Diátaxis mode | Description |
+| --- | --- | --- |
+| [Error reference](references/errors/index.md) | reference | Every problem type the workspace emits, one page per type and version. |
+
 ## Deployment
 
 | Document | Diátaxis mode | Description |
@@ -140,8 +151,4 @@ CI workflow documents under `docs/workflows/`.
 
 Decision records under `docs/adr/`. See
 [docs/adr/README.md](adr/README.md) for the full ADR lifecycle process.
-
-| ADR | Title |
-| --- | --- |
-| [ADR-0001](adr/0001-use-architectural-decision-records.md) | Use Architectural Decision Records |
-| [ADR-0002](adr/0002-documentation-directory-structure.md) | Documentation Directory Structure |
+The [ADR index](adr/README.md#adr-index) there lists every record.

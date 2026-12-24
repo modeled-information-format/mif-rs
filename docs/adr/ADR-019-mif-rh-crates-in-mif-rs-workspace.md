@@ -23,11 +23,11 @@ audience:
   - developers
   - architects
 related:
-  - 0003-virtual-cargo-workspace.md
-  - 0004-libraries-never-depend-on-binaries.md
+  - ADR-003-virtual-cargo-workspace.md
+  - ADR-004-libraries-never-depend-on-binaries.md
 ---
 
-# ADR-0019: Ship the Research-Harness Ontology Engine as mif-rh Crates Inside the mif-rs Workspace
+# ADR-019: Ship the Research-Harness Ontology Engine as mif-rh Crates Inside the mif-rs Workspace
 
 ## Status
 
@@ -61,7 +61,7 @@ decision retroactively.
    `research-harness-template` design-doc set encounter `hoe` and
    `harness-ontology-engine` and find no repository by either name; without a
    recorded decision the mismatch reads as drift rather than choice.
-2. **Reconstructed rationale**: like ADR-0015, this record is written after
+2. **Reconstructed rationale**: like ADR-015, this record is written after
    the fact. The rationale below is reconstructed from the workspace's own
    established conventions, not transcribed from an original comparison —
    none exists.
@@ -75,7 +75,7 @@ decision retroactively.
    (local embeddings), and `mif-problem` (RFC 9457 envelopes). WHEN the
    engine's crates live in the same workspace as those libraries, THE SYSTEM
    SHALL catch a breaking library change in the same PR that introduces it —
-   the same driver ADR-0003 records for the workspace itself.
+   the same driver ADR-003 records for the workspace itself.
 2. **Shared quality and release infrastructure.** A standalone repository
    would need its own clippy/deny/CI/release/attestation stack duplicated
    from this one. Inside `mif-rs`, the mif-rh crates inherit workspace lints,
@@ -85,7 +85,7 @@ decision retroactively.
 
 ### Secondary Decision Drivers
 
-1. **ADR-0004's layering already fits**: one library crate plus thin binary
+1. **ADR-004's layering already fits**: one library crate plus thin binary
    consumers is this workspace's established shape; the RFC's
    engine-core/cli/mcp-server split maps onto it one-to-one.
 2. **Ecosystem naming coherence**: `mif-rh*` names the crates by what they
@@ -140,7 +140,7 @@ only naming and packaging differ.
   inherited for free — the release workflows already scale to any number of
   members and `[[bin]]` targets by design.
 - Two thin binaries keep the CLI free of MCP wire-protocol dependencies and
-  the MCP server free of `clap`, matching ADR-0004's thin-consumer pattern.
+  the MCP server free of `clap`, matching ADR-004's thin-consumer pattern.
 
 **Disadvantages**:
 
@@ -257,9 +257,9 @@ implementation.
 
 ## Related Decisions
 
-- [ADR-0003: Virtual Cargo Workspace, Not a Root Package](https://modeled-information-format.github.io/mif-rs/adr/0003-virtual-cargo-workspace/) — the workspace this decision extends to three more members.
-- [ADR-0004: Library Crates Never Depend on the Binary Crates](https://modeled-information-format.github.io/mif-rs/adr/0004-libraries-never-depend-on-binaries/) — the layering pattern the mif-rh crates follow.
-- [ADR-0020: mif-rh-mcp Speaks stdio-Only MCP Transport](https://modeled-information-format.github.io/mif-rs/adr/0020-mif-rh-mcp-stdio-only-transport/) — the companion record closing the same RFC's transport question.
+- [ADR-003: Virtual Cargo Workspace, Not a Root Package](https://modeled-information-format.github.io/mif-rs/adr/adr-003-virtual-cargo-workspace/) — the workspace this decision extends to three more members.
+- [ADR-004: Library Crates Never Depend on the Binary Crates](https://modeled-information-format.github.io/mif-rs/adr/adr-004-libraries-never-depend-on-binaries/) — the layering pattern the mif-rh crates follow.
+- [ADR-020: mif-rh-mcp Speaks stdio-Only MCP Transport](https://modeled-information-format.github.io/mif-rs/adr/adr-020-mif-rh-mcp-stdio-only-transport/) — the companion record closing the same RFC's transport question.
 
 ## Links
 

@@ -23,10 +23,10 @@ audience:
   - developers
   - architects
 related:
-  - 0019-mif-rh-crates-in-mif-rs-workspace.md
+  - ADR-019-mif-rh-crates-in-mif-rs-workspace.md
 ---
 
-# ADR-0020: mif-rh-mcp Speaks stdio-Only MCP Transport
+# ADR-020: mif-rh-mcp Speaks stdio-Only MCP Transport
 
 ## Status
 
@@ -197,7 +197,7 @@ design — the transport must not be added without one.
 
 ## Related Decisions
 
-- [ADR-0019: Ship the Research-Harness Ontology Engine as mif-rh Crates Inside the mif-rs Workspace](https://modeled-information-format.github.io/mif-rs/adr/0019-mif-rh-crates-in-mif-rs-workspace/) — the companion record for the same RFC's packaging deviation.
+- [ADR-019: Ship the Research-Harness Ontology Engine as mif-rh Crates Inside the mif-rs Workspace](https://modeled-information-format.github.io/mif-rs/adr/adr-019-mif-rh-crates-in-mif-rs-workspace/) — the companion record for the same RFC's packaging deviation.
 
 ## Links
 

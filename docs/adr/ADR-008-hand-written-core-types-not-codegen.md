@@ -21,11 +21,11 @@ audience:
   - developers
   - architects
 related:
-  - 0003-virtual-cargo-workspace.md
-  - 0006-vendor-json-schema-at-compile-time.md
+  - ADR-003-virtual-cargo-workspace.md
+  - ADR-006-vendor-json-schema-at-compile-time.md
 ---
 
-# ADR-0008: Hand-Written Core Types, Not Schema-to-Rust Codegen
+# ADR-008: Hand-Written Core Types, Not Schema-to-Rust Codegen
 
 ## Status
 
@@ -226,8 +226,8 @@ throughout.
 
 ## Related Decisions
 
-- [ADR-0003: Virtual Cargo Workspace](https://modeled-information-format.github.io/mif-rs/adr/0003-virtual-cargo-workspace/)
-- [ADR-0006: Vendor the Canonical JSON Schema at Compile Time, Not Fetch at Validate Time](https://modeled-information-format.github.io/mif-rs/adr/0006-vendor-json-schema-at-compile-time/)
+- [ADR-003: Virtual Cargo Workspace](https://modeled-information-format.github.io/mif-rs/adr/adr-003-virtual-cargo-workspace/)
+- [ADR-006: Vendor the Canonical JSON Schema at Compile Time, Not Fetch at Validate Time](https://modeled-information-format.github.io/mif-rs/adr/adr-006-vendor-json-schema-at-compile-time/)
 
 ## Links
 

@@ -212,9 +212,9 @@ renamed it, so protection rules configured under **Settings > Environments >
 release** apply to all three gated workflows. Separately, `release.yml`'s
 metadata-resolution `meta` job reads *every* `[[bin]]` target workspace-wide via
 `cargo metadata`'s `.packages[].targets[]`, never `.packages[0]` — it already
-builds both binary crates in this workspace (`mif-cli` and `mif-mcp`) across
-every platform, and a future third binary crate would need zero workflow
-changes to join them.
+builds all four binary crates in this workspace (`mif-cli`, `mif-mcp`,
+`mif-rh-cli` and `mif-rh-mcp`) across every platform, and a future binary
+crate would need zero workflow changes to join them.
 
 ## In short
 

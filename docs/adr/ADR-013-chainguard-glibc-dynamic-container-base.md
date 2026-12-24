@@ -22,10 +22,10 @@ audience:
   - developers
   - architects
 related:
-  - 0012-cargo-chef-docker-layer-caching.md
+  - ADR-012-cargo-chef-docker-layer-caching.md
 ---
 
-# ADR-0013: Chainguard glibc-dynamic as the Container Runtime Base, Superseding distroless/cc-debian12
+# ADR-013: Chainguard glibc-dynamic as the Container Runtime Base, Superseding distroless/cc-debian12
 
 ## Status
 
@@ -218,7 +218,7 @@ stated recheck-by date, not a growing permanent list.
 
 ## Related Decisions
 
-- [ADR-0012: Cargo Chef Docker Layer Caching](https://modeled-information-format.github.io/mif-rs/adr/0012-cargo-chef-docker-layer-caching/)
+- [ADR-012: Cargo Chef Docker Layer Caching](https://modeled-information-format.github.io/mif-rs/adr/adr-012-cargo-chef-docker-layer-caching/)
 
 ## Links
 
