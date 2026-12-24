@@ -114,7 +114,7 @@ jobs:
     permissions:
       contents: read
     uses: >-
-      modeled-information-format/.github/.github/workflows/pin-check.yml@abb78cbc46c6286df6d90d1b0ee9ccc100bbc19f
+      modeled-information-format/.github/.github/workflows/pin-check.yml@52452d3710b417bb91ca963e2d193d1da136ade8
 
   # Required check context: "validate-workflows / actionlint" — lints every
   # workflow file for syntax/semantic errors (separate concern from pin-check's
@@ -127,7 +127,7 @@ jobs:
     permissions:
       contents: read
     uses: >-
-      modeled-information-format/.github/.github/workflows/reusable-actionlint.yml@abb78cbc46c6286df6d90d1b0ee9ccc100bbc19f
+      modeled-information-format/.github/.github/workflows/reusable-actionlint.yml@52452d3710b417bb91ca963e2d193d1da136ade8
 
   # -----------------------------------------------------------
   # Docker — after CI; PR = build-only, push on main/tags
@@ -185,7 +185,7 @@ jobs:
       packages: write
       contents: read
     uses: >-
-      modeled-information-format/.github/.github/workflows/sign-and-attest.yml@abb78cbc46c6286df6d90d1b0ee9ccc100bbc19f
+      modeled-information-format/.github/.github/workflows/sign-and-attest.yml@52452d3710b417bb91ca963e2d193d1da136ade8
     with:
       image-name: ghcr.io/${{ github.repository }}/${{ matrix.bin }}
       image-digest: >-
@@ -209,7 +209,7 @@ jobs:
       packages: read
       contents: read
     uses: >-
-      modeled-information-format/.github/.github/workflows/verify-attestation.yml@abb78cbc46c6286df6d90d1b0ee9ccc100bbc19f
+      modeled-information-format/.github/.github/workflows/verify-attestation.yml@52452d3710b417bb91ca963e2d193d1da136ade8
     with:
       image-ref: >-
         ghcr.io/${{ github.repository }}/${{ matrix.bin }}@${{
@@ -244,7 +244,7 @@ jobs:
       actions: read
       packages: read
     uses: >-
-      modeled-information-format/.github/.github/workflows/reusable-trivy.yml@abb78cbc46c6286df6d90d1b0ee9ccc100bbc19f
+      modeled-information-format/.github/.github/workflows/reusable-trivy.yml@52452d3710b417bb91ca963e2d193d1da136ade8
     with:
       image-ref: >-
         ghcr.io/${{ github.repository }}/${{
@@ -265,7 +265,7 @@ jobs:
       attestations: write
       contents: read
     uses: >-
-      modeled-information-format/.github/.github/workflows/reusable-attest-scan.yml@abb78cbc46c6286df6d90d1b0ee9ccc100bbc19f
+      modeled-information-format/.github/.github/workflows/reusable-attest-scan.yml@52452d3710b417bb91ca963e2d193d1da136ade8
     with:
       subject-name: >-
         ghcr.io/${{ github.repository }}/${{
