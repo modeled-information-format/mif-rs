@@ -22,11 +22,11 @@ audience:
   - developers
   - architects
 related:
-  - 0003-virtual-cargo-workspace.md
-  - 0009-pedantic-clippy-lint-groups.md
+  - ADR-003-virtual-cargo-workspace.md
+  - ADR-009-pedantic-clippy-lint-groups.md
 ---
 
-# ADR-0010: Release Profile: panic = "abort", strip, and Thin LTO
+# ADR-010: Release Profile: panic = "abort", strip, and Thin LTO
 
 ## Status
 
@@ -235,9 +235,9 @@ strip = false
 
 ## Related Decisions
 
-- [ADR-0003: Virtual Cargo Workspace, Not a Root Package](https://modeled-information-format.github.io/mif-rs/adr/0003-virtual-cargo-workspace/) —
+- [ADR-003: Virtual Cargo Workspace, Not a Root Package](https://modeled-information-format.github.io/mif-rs/adr/adr-003-virtual-cargo-workspace/) —
   establishes the workspace whose root `Cargo.toml` carries these profiles.
-- [ADR-0009: Pedantic Clippy Lint Groups](https://modeled-information-format.github.io/mif-rs/adr/0009-pedantic-clippy-lint-groups/) —
+- [ADR-009: Pedantic Clippy Lint Groups](https://modeled-information-format.github.io/mif-rs/adr/adr-009-pedantic-clippy-lint-groups/) —
   establishes the `clippy::panic = "deny"` lint policy this decision relies
   on as the reason a panic-unwind-and-recover path was never a real use case
   here.

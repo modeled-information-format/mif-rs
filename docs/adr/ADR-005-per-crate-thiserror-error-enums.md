@@ -21,11 +21,11 @@ audience:
   - developers
   - architects
 related:
-  - 0003-virtual-cargo-workspace.md
-  - 0004-libraries-never-depend-on-binaries.md
+  - ADR-003-virtual-cargo-workspace.md
+  - ADR-004-libraries-never-depend-on-binaries.md
 ---
 
-# ADR-0005: Per-Crate thiserror Error Enums, No Shared Top-Level Error Type
+# ADR-005: Per-Crate thiserror Error Enums, No Shared Top-Level Error Type
 
 ## Status
 
@@ -118,7 +118,7 @@ fallible functions return or convert into.
 - **Schedule Risk**: Medium. Adding a new crate to the workspace means
   negotiating changes to a shared type other crates also depend on.
 - **Ecosystem Risk**: High. Undermines the workspace's existing pattern of
-  independently scoped library crates (see ADR-0004).
+  independently scoped library crates (see ADR-004).
 
 ### Option 2: Each crate owns its own `thiserror`-derived enum (chosen)
 
@@ -265,10 +265,10 @@ doc comment states this design intent explicitly:
 
 ## Related Decisions
 
-- [ADR-0003: Virtual Cargo Workspace](https://modeled-information-format.github.io/mif-rs/adr/0003-virtual-cargo-workspace/) —
+- [ADR-003: Virtual Cargo Workspace](https://modeled-information-format.github.io/mif-rs/adr/adr-003-virtual-cargo-workspace/) —
   establishes the multi-crate workspace structure whose members each own an
   independent error enum under this decision.
-- [ADR-0004: Libraries Never Depend on Binaries](https://modeled-information-format.github.io/mif-rs/adr/0004-libraries-never-depend-on-binaries/) —
+- [ADR-004: Libraries Never Depend on Binaries](https://modeled-information-format.github.io/mif-rs/adr/adr-004-libraries-never-depend-on-binaries/) —
   the same directional-dependency discipline that keeps library crates from
   depending on binary crates also keeps them from being forced into a shared
   error type only the binaries would otherwise motivate.

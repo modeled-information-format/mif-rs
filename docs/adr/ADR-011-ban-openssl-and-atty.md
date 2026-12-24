@@ -22,10 +22,10 @@ audience:
   - developers
   - architects
 related:
-  - 0003-virtual-cargo-workspace.md
+  - ADR-003-virtual-cargo-workspace.md
 ---
 
-# ADR-0011: Ban openssl and atty; Use rustls and std::io::IsTerminal
+# ADR-011: Ban openssl and atty; Use rustls and std::io::IsTerminal
 
 ## Status
 
@@ -229,7 +229,7 @@ matches).
 
 ## Related Decisions
 
-- [ADR-0003: Virtual Cargo Workspace, Not a Root Package](https://modeled-information-format.github.io/mif-rs/adr/0003-virtual-cargo-workspace/) — establishes the workspace structure this ban applies across.
+- [ADR-003: Virtual Cargo Workspace, Not a Root Package](https://modeled-information-format.github.io/mif-rs/adr/adr-003-virtual-cargo-workspace/) — establishes the workspace structure this ban applies across.
 
 ## Links
 

@@ -1,6 +1,6 @@
 ---
 title: "Passage-Level Embedding and Best-Passage Search"
-description: "Embed each MIF document as a summary passage plus heading-scoped body passages, store them beside the document vector, and rank search results by each document's best-matching passage, amending ADR-0015's one-vector-per-document design."
+description: "Embed each MIF document as a summary passage plus heading-scoped body passages, store them beside the document vector, and rank search results by each document's best-matching passage, amending ADR-015's one-vector-per-document design."
 type: adr
 conceptType: semantic
 x-ontology:
@@ -23,16 +23,16 @@ audience:
   - developers
   - architects
 related:
-  - 0015-local-embeddings-sqlite-vector-store.md
-  - 0004-libraries-never-depend-on-binaries.md
+  - ADR-015-local-embeddings-sqlite-vector-store.md
+  - ADR-004-libraries-never-depend-on-binaries.md
 ---
 
-# ADR-0021: Passage-Level Embedding and Best-Passage Search
+# ADR-021: Passage-Level Embedding and Best-Passage Search
 
 ## Status
 
-Accepted. Amends [ADR-0015: Local Embeddings and a SQLite Brute-Force Vector
-Store](https://modeled-information-format.github.io/mif-rs/adr/0015-local-embeddings-sqlite-vector-store/):
+Accepted. Amends [ADR-015: Local Embeddings and a SQLite Brute-Force Vector
+Store](https://modeled-information-format.github.io/mif-rs/adr/adr-015-local-embeddings-sqlite-vector-store/):
 the model, local inference, the SQLite store, and brute-force ranking all
 stand. What changes is what is embedded for a document and what `search`
 ranks.
@@ -87,7 +87,7 @@ for 52% and 50%.
 
 ### Secondary Decision Drivers
 
-1. **The offline, single-binary, brute-force design of ADR-0015 stays.**
+1. **The offline, single-binary, brute-force design of ADR-015 stays.**
 2. **A hit should name the section that matched**, so a caller can cite it.
 
 ## Considered Options
@@ -230,7 +230,7 @@ Compatibility is part of the decision:
 ### Neutral
 
 1. **Brute force still holds.** One search over 28,185 passages took under
-   0.1 seconds, model load included. ADR-0015's O(n) limit is about twenty
+   0.1 seconds, model load included. ADR-015's O(n) limit is about twenty
    times closer than it was and is still not near.
 2. **The skipped sections are a convention.** `Relationships` and
    `Navigation` are link lists in the corpora this was built for. A corpus
@@ -268,8 +268,8 @@ the result.
 
 ## Related Decisions
 
-- [ADR-0015: Local Embeddings and a SQLite Brute-Force Vector Store](https://modeled-information-format.github.io/mif-rs/adr/0015-local-embeddings-sqlite-vector-store/) — amended by this ADR.
-- [ADR-0004: Libraries Never Depend on Binaries](https://modeled-information-format.github.io/mif-rs/adr/0004-libraries-never-depend-on-binaries/) — why the passage builder lives in `mif-embed` and both binaries call it.
+- [ADR-015: Local Embeddings and a SQLite Brute-Force Vector Store](https://modeled-information-format.github.io/mif-rs/adr/adr-015-local-embeddings-sqlite-vector-store/) — amended by this ADR.
+- [ADR-004: Libraries Never Depend on Binaries](https://modeled-information-format.github.io/mif-rs/adr/adr-004-libraries-never-depend-on-binaries/) — why the passage builder lives in `mif-embed` and both binaries call it.
 
 ## Links
 

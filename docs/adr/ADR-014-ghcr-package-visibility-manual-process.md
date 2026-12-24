@@ -22,10 +22,10 @@ audience:
   - developers
   - architects
 related:
-  - 0013-chainguard-glibc-dynamic-container-base.md
+  - ADR-013-chainguard-glibc-dynamic-container-base.md
 ---
 
-# ADR-0014: GHCR Package Visibility: Manual, Not Automated
+# ADR-014: GHCR Package Visibility: Manual, Not Automated
 
 ## Status
 
@@ -273,7 +273,7 @@ onboarding/release runbook.
 
 ## Related Decisions
 
-- [ADR-0013: Chainguard glibc-dynamic as the Container Runtime Base, Superseding distroless/cc-debian12](https://modeled-information-format.github.io/mif-rs/adr/0013-chainguard-glibc-dynamic-container-base/)
+- [ADR-013: Chainguard glibc-dynamic as the Container Runtime Base, Superseding distroless/cc-debian12](https://modeled-information-format.github.io/mif-rs/adr/adr-013-chainguard-glibc-dynamic-container-base/)
 
 ## Links
 

@@ -1,0 +1,19 @@
+---
+name: style-gate
+
+# The org style check (STYLE-GUIDE.md in modeled-information-format/.github):
+# stylesheet copy, hex colors, banned words, decision records, docs folders and
+# required files. Thin caller of the central reusable, pinned by full commit SHA.
+
+"on":
+  pull_request:
+
+permissions: {}
+
+jobs:
+  style-gate:
+    permissions:
+      contents: read
+      actions: read
+    uses: >-
+      modeled-information-format/.github/.github/workflows/reusable-style-gate.yml@4e461d4b51b0c81b3f81e803cc97c26ea3431aff

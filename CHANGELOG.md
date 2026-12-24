@@ -114,7 +114,7 @@ MIF specification pin moves to 1.5.0.
 
 ## [0.13.0] - 2026-11-25
 
-Search is hybrid by default, and a match carries the passage that matched. MIF specification pin unchanged (1.4.2). See [ADR-0022](docs/adr/0022-hybrid-search-and-stored-passage-text.md).
+Search is hybrid by default, and a match carries the passage that matched. MIF specification pin unchanged (1.4.2). See [ADR-0022](docs/adr/ADR-022-hybrid-search-and-stored-passage-text.md).
 
 ### Added
 
@@ -272,7 +272,6 @@ Aligns mif-rs with MIF specification **1.4.2** (which carries the 1.4.0 schema a
   identical to v0.3.0. The v0.3.0 GitHub release and crates.io channels
   are fully attested; its container images remain unattested because
   tag-triggered runs are locked to the workflow content at the tag.
-
 
 ## [0.3.0] - 2026-07-04
 

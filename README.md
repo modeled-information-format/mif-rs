@@ -1,5 +1,3 @@
-# mif-rs
-
 <p align="center">
   <img src=".github/social-preview.png" width="860"
        alt="mif-rs, a Rust implementation of MIF. The chevron-M mark and wordmark on a dark
@@ -7,6 +5,8 @@
             mif-schema, mif-ontology, mif-embed, mif-store — as machine-cyan and human-amber
             chips.">
 </p>
+
+# mif-rs
 
 <!-- Badges -->
 [![CI](https://github.com/modeled-information-format/mif-rs/actions/workflows/pipeline.yml/badge.svg)](https://github.com/modeled-information-format/mif-rs/actions/workflows/pipeline.yml)

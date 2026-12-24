@@ -22,7 +22,7 @@ audience:
   - architects
 ---
 
-# ADR-0001: Use Architectural Decision Records
+# ADR-001: Use Architectural Decision Records
 
 ## Status
 

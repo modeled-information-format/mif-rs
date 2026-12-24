@@ -24,12 +24,12 @@ audience:
   - developers
   - architects
 related:
-  - 0006-vendor-json-schema-at-compile-time.md
-  - 0020-mif-rh-mcp-stdio-only-transport.md
-  - 0023-xdg-folders-for-user-files.md
+  - ADR-006-vendor-json-schema-at-compile-time.md
+  - ADR-020-mif-rh-mcp-stdio-only-transport.md
+  - ADR-023-xdg-folders-for-user-files.md
 ---
 
-# ADR-0024: mif-mcp Serves the mif-docs Skills and Runs Batch Jobs as Tasks
+# ADR-024: mif-mcp Serves the mif-docs Skills and Runs Batch Jobs as Tasks
 
 ## Status
 
@@ -40,8 +40,8 @@ Accepted
 ### Background and Problem Statement
 
 The mif-docs skills (one skill per document genre, over a MIF Level-1 floor)
-reach a model only through the `mif-docs` Claude Code plugin. A client that
-is not Claude Code has `mif-mcp`'s tools to validate and search MIF documents
+reach a model only through the `mif-docs` plugin. A client that does not
+load that plugin has `mif-mcp`'s tools to validate and search MIF documents
 and nothing that says how to write one.
 
 Two MCP extensions now cover the gap. Skills over MCP
@@ -70,7 +70,7 @@ the embedding model again.
   beside the skills that say how to write it.
 - What is served is reproducible: a release serves the same bytes everywhere.
 - A client without either extension loses nothing it has today.
-- No network at run time, as [ADR-0006](https://modeled-information-format.github.io/mif-rs/adr/0006-vendor-json-schema-at-compile-time/) holds for the schemas.
+- No network at run time, as [ADR-006](https://modeled-information-format.github.io/mif-rs/adr/adr-006-vendor-json-schema-at-compile-time/) holds for the schemas.
 
 ## Considered Options
 
@@ -157,7 +157,7 @@ run is not a task, because the server cannot write the members.
 - At the time of writing no Claude client is listed as supporting either
   extension; the first clients listed for skills are ChatGPT, Cherry Studio,
   fast-agent and Microsoft Agent Framework.
-- The plugin stays the source of the skills and the route for Claude Code.
+- The plugin stays the source of the skills and the route for a client that loads plugins.
 
 ## Decision Outcome
 
@@ -169,9 +169,9 @@ in `crates/mif-mcp/src/skills.rs` hold the lock file's digests.
 
 ## Related Decisions
 
-- [ADR-0006: Vendor JSON Schema at Compile Time](https://modeled-information-format.github.io/mif-rs/adr/0006-vendor-json-schema-at-compile-time/) — the same vendor-and-pin pattern.
-- [ADR-0020: mif-rh-mcp Speaks stdio-Only MCP Transport](https://modeled-information-format.github.io/mif-rs/adr/0020-mif-rh-mcp-stdio-only-transport/) — the transport both servers keep.
-- [ADR-0023: XDG Folders for a User's Files](https://modeled-information-format.github.io/mif-rs/adr/0023-xdg-folders-for-user-files/) — where the audit log is kept.
+- [ADR-006: Vendor JSON Schema at Compile Time](https://modeled-information-format.github.io/mif-rs/adr/adr-006-vendor-json-schema-at-compile-time/) — the same vendor-and-pin pattern.
+- [ADR-020: mif-rh-mcp Speaks stdio-Only MCP Transport](https://modeled-information-format.github.io/mif-rs/adr/adr-020-mif-rh-mcp-stdio-only-transport/) — the transport both servers keep.
+- [ADR-023: XDG Folders for a User's Files](https://modeled-information-format.github.io/mif-rs/adr/adr-023-xdg-folders-for-user-files/) — where the audit log is kept.
 
 ## Links
 

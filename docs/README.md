@@ -30,7 +30,7 @@ citations:
     accessed: '2026-07-02'
 relationships:
   - type: relates-to
-    target: adr/0002-documentation-directory-structure.md
+    target: adr/ADR-002-documentation-directory-structure.md
 ontology:
   '@type': OntologyReference
   id: mif-docs
@@ -143,5 +143,5 @@ Decision records under `docs/adr/`. See
 
 | ADR | Title |
 | --- | --- |
-| [ADR-0001](adr/0001-use-architectural-decision-records.md) | Use Architectural Decision Records |
-| [ADR-0002](adr/0002-documentation-directory-structure.md) | Documentation Directory Structure |
+| [ADR-001](adr/ADR-001-use-architectural-decision-records.md) | Use Architectural Decision Records |
+| [ADR-002](adr/ADR-002-documentation-directory-structure.md) | Documentation Directory Structure |

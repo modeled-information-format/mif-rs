@@ -23,12 +23,12 @@ audience:
   - developers
   - architects
 related:
-  - 0006-vendor-json-schema-at-compile-time.md
-  - 0020-mif-rh-mcp-stdio-only-transport.md
-  - 0024-mif-mcp-serves-skills-and-tasks.md
+  - ADR-006-vendor-json-schema-at-compile-time.md
+  - ADR-020-mif-rh-mcp-stdio-only-transport.md
+  - ADR-024-mif-mcp-serves-skills-and-tasks.md
 ---
 
-# ADR-0025: mif-mcp Serves Interactive Views as MCP Apps
+# ADR-025: mif-mcp Serves Interactive Views as MCP Apps
 
 ## Status
 
@@ -125,7 +125,7 @@ depend on the machine that built it.
 - **The host's look.** The page takes the host's theme, style variables and
   fonts. MIF cyan and amber mark status and nothing else.
 - **`--no-apps`** serves no view and leaves every tool's metadata as it was.
-- **`resources` under `--no-skills`.** ADR-0024 says `--no-skills` declares
+- **`resources` under `--no-skills`.** ADR-024 says `--no-skills` declares
   neither the skills extension nor `resources`. The view is a resource, so
   with views on `resources` is declared whether or not skills are served;
   `--no-skills --no-apps` declares neither, as before.
@@ -169,9 +169,9 @@ draws and which tools it calls.
 
 ## Related Decisions
 
-- [ADR-0006: Vendor JSON Schema at Compile Time](https://modeled-information-format.github.io/mif-rs/adr/0006-vendor-json-schema-at-compile-time/) — the same commit-and-compare pattern.
-- [ADR-0020: mif-rh-mcp Speaks stdio-Only MCP Transport](https://modeled-information-format.github.io/mif-rs/adr/0020-mif-rh-mcp-stdio-only-transport/) — the transport this keeps.
-- [ADR-0024: mif-mcp Serves the mif-docs Skills and Runs Batch Jobs as Tasks](https://modeled-information-format.github.io/mif-rs/adr/0024-mif-mcp-serves-skills-and-tasks/) — the tools the view draws.
+- [ADR-006: Vendor JSON Schema at Compile Time](https://modeled-information-format.github.io/mif-rs/adr/adr-006-vendor-json-schema-at-compile-time/) — the same commit-and-compare pattern.
+- [ADR-020: mif-rh-mcp Speaks stdio-Only MCP Transport](https://modeled-information-format.github.io/mif-rs/adr/adr-020-mif-rh-mcp-stdio-only-transport/) — the transport this keeps.
+- [ADR-024: mif-mcp Serves the mif-docs Skills and Runs Batch Jobs as Tasks](https://modeled-information-format.github.io/mif-rs/adr/adr-024-mif-mcp-serves-skills-and-tasks/) — the tools the view draws.
 
 ## Links
 
