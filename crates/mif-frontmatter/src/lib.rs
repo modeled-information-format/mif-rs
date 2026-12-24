@@ -523,7 +523,8 @@ impl std::str::FromStr for FrontmatterShape {
 impl TryFrom<&str> for FrontmatterShape {
     type Error = FrontmatterError;
 
-    /// Parses a shape name, exactly as [`FrontmatterShape::from_str`] does.
+    /// Parses a shape name, exactly as the [`FromStr`](std::str::FromStr)
+    /// implementation does.
     /// Kept so that existing callers of `try_from` keep compiling.
     ///
     /// # Errors
