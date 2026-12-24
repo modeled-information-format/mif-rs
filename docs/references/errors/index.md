@@ -3,13 +3,13 @@ title: "Error reference"
 description: "The RFC 9457 Problem Details catalog that every mif-rs crate emits."
 ---
 
-Every library crate in this workspace (`mif-schema`, `mif-ontology`,
-`mif-frontmatter`, `mif-embed`, `mif-store`) and both binaries (`mif-cli`,
-`mif-mcp`) map their errors to an [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457)
+Seven library crates in this workspace (`mif-core`, `mif-schema`,
+`mif-ontology`, `mif-frontmatter`, `mif-embed`, `mif-store`, `mif-rh`) and
+three binaries (`mif-cli`, `mif-mcp`, `mif-rh-mcp`) map their errors to an [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457)
 `application/problem+json` envelope via the shared `mif_problem` crate. Each
 problem type gets a stable, versioned `type` URI of the form:
 
-```
+```text
 https://modeled-information-format.github.io/mif-rs/references/errors/{slug}/{version}
 ```
 

@@ -51,6 +51,35 @@ function crateSidebarItems() {
 export default defineConfig({
   site: "https://modeled-information-format.github.io",
   base: "/mif-rs",
+  // The decision records were renamed from NNNN-title to ADR-NNN-title in
+  // December 2026. Each old route redirects to the record's new route.
+  redirects: {
+    "/adr/0001-use-architectural-decision-records/": "/mif-rs/adr/adr-001-use-architectural-decision-records/",
+    "/adr/0002-documentation-directory-structure/": "/mif-rs/adr/adr-002-documentation-directory-structure/",
+    "/adr/0003-virtual-cargo-workspace/": "/mif-rs/adr/adr-003-virtual-cargo-workspace/",
+    "/adr/0004-libraries-never-depend-on-binaries/": "/mif-rs/adr/adr-004-libraries-never-depend-on-binaries/",
+    "/adr/0005-per-crate-thiserror-error-enums/": "/mif-rs/adr/adr-005-per-crate-thiserror-error-enums/",
+    "/adr/0006-vendor-json-schema-at-compile-time/": "/mif-rs/adr/adr-006-vendor-json-schema-at-compile-time/",
+    "/adr/0007-generic-frontmatter-passthrough/": "/mif-rs/adr/adr-007-generic-frontmatter-passthrough/",
+    "/adr/0008-hand-written-core-types-not-codegen/": "/mif-rs/adr/adr-008-hand-written-core-types-not-codegen/",
+    "/adr/0009-pedantic-clippy-lint-groups/": "/mif-rs/adr/adr-009-pedantic-clippy-lint-groups/",
+    "/adr/0010-release-profile-panic-abort/": "/mif-rs/adr/adr-010-release-profile-panic-abort/",
+    "/adr/0011-ban-openssl-and-atty/": "/mif-rs/adr/adr-011-ban-openssl-and-atty/",
+    "/adr/0012-cargo-chef-docker-layer-caching/": "/mif-rs/adr/adr-012-cargo-chef-docker-layer-caching/",
+    "/adr/0013-chainguard-glibc-dynamic-container-base/": "/mif-rs/adr/adr-013-chainguard-glibc-dynamic-container-base/",
+    "/adr/0014-ghcr-package-visibility-manual-process/": "/mif-rs/adr/adr-014-ghcr-package-visibility-manual-process/",
+    "/adr/0015-local-embeddings-sqlite-vector-store/": "/mif-rs/adr/adr-015-local-embeddings-sqlite-vector-store/",
+    "/adr/0016-lefthook-ci-parity-git-hooks/": "/mif-rs/adr/adr-016-lefthook-ci-parity-git-hooks/",
+    "/adr/0017-rfc9457-error-uri-hosted-on-pages/": "/mif-rs/adr/adr-017-rfc9457-error-uri-hosted-on-pages/",
+    "/adr/0018-rustdoc-and-starlight-unified-pages-deployment/": "/mif-rs/adr/adr-018-rustdoc-and-starlight-unified-pages-deployment/",
+    "/adr/0019-mif-rh-crates-in-mif-rs-workspace/": "/mif-rs/adr/adr-019-mif-rh-crates-in-mif-rs-workspace/",
+    "/adr/0020-mif-rh-mcp-stdio-only-transport/": "/mif-rs/adr/adr-020-mif-rh-mcp-stdio-only-transport/",
+    "/adr/0021-passage-level-embedding-and-search/": "/mif-rs/adr/adr-021-passage-level-embedding-and-search/",
+    "/adr/0022-hybrid-search-and-stored-passage-text/": "/mif-rs/adr/adr-022-hybrid-search-and-stored-passage-text/",
+    "/adr/0023-xdg-folders-for-user-files/": "/mif-rs/adr/adr-023-xdg-folders-for-user-files/",
+    "/adr/0024-mif-mcp-serves-skills-and-tasks/": "/mif-rs/adr/adr-024-mif-mcp-serves-skills-and-tasks/",
+    "/adr/0025-mif-mcp-serves-interactive-views/": "/mif-rs/adr/adr-025-mif-mcp-serves-interactive-views/",
+  },
   // The references/, adr/, and deployment.md paths are symlinked into
   // src/content/docs. Without preserveSymlinks, Vite resolves a symlinked
   // file to its real repo-root path, where the site's own node_modules can't
@@ -116,12 +145,11 @@ export default defineConfig({
           items: [
             { label: "MIF home", link: "https://modeled-information-format.github.io/" },
             { label: "Ecosystem docs", link: "https://modeled-information-format.github.io/docs/" },
-            { label: "Research harness", link: "https://modeled-information-format.github.io/research-harness-template/" },
-            { label: "Ontology corpus", link: "https://modeled-information-format.github.io/ontologies/" },
-            { label: "mif-docs plugin", link: "https://modeled-information-format.github.io/mif-docs-plugin/" },
-            { label: "Plugin marketplace", link: "https://modeled-information-format.github.io/claude-code-plugins/" },
             { label: "mif-release", link: "https://modeled-information-format.github.io/mif-release/" },
             { label: "mif-retrieval", link: "https://modeled-information-format.github.io/mif-retrieval/" },
+            { label: "mif-docs", link: "https://modeled-information-format.github.io/mif-docs-plugin/" },
+            { label: "Ontology corpus", link: "https://modeled-information-format.github.io/ontologies/" },
+            { label: "Plugin marketplace", link: "https://modeled-information-format.github.io/claude-code-plugins/" },
             { label: "Structured MADR", link: "https://smadr.dev/" },
             { label: "Specification (mif-spec.dev)", link: "https://mif-spec.dev/" },
           ],

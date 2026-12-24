@@ -22,10 +22,10 @@ audience:
   - developers
   - architects
 related:
-  - 0003-virtual-cargo-workspace.md
+  - ADR-003-virtual-cargo-workspace.md
 ---
 
-# ADR-0009: Pedantic, Nursery, and Cargo Clippy Lint Groups, Workspace-Wide
+# ADR-009: Pedantic, Nursery, and Cargo Clippy Lint Groups, Workspace-Wide
 
 ## Status
 
@@ -258,7 +258,7 @@ quoted above.
 
 ## Related Decisions
 
-- [ADR-0003: Virtual Cargo Workspace, Not a Root Package](https://modeled-information-format.github.io/mif-rs/adr/0003-virtual-cargo-workspace/) — establishes the 9-member workspace this lint policy applies across.
+- [ADR-003: Virtual Cargo Workspace, Not a Root Package](https://modeled-information-format.github.io/mif-rs/adr/adr-003-virtual-cargo-workspace/) — establishes the 9-member workspace this lint policy applies across.
 
 ## Links
 

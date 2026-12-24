@@ -22,10 +22,10 @@ audience:
   - developers
   - architects
 related:
-  - 0004-libraries-never-depend-on-binaries.md
+  - ADR-004-libraries-never-depend-on-binaries.md
 ---
 
-# ADR-0015: Local Embeddings and a SQLite Brute-Force Vector Store
+# ADR-015: Local Embeddings and a SQLite Brute-Force Vector Store
 
 ## Status
 
@@ -54,8 +54,8 @@ API, a dedicated vector database, or an ANN index. This ADR is being written
 after the fact, and the rationale below is **reconstructed** from this
 workspace's own stated, repeated design values found elsewhere in this
 codebase — chiefly `mif-schema`'s explicit offline-only validation design
-(see [ADR-0006: Vendor the Canonical JSON Schema at Compile Time, Not Fetch
-at Validate Time](https://modeled-information-format.github.io/mif-rs/adr/0006-vendor-json-schema-at-compile-time/)) and
+(see [ADR-006: Vendor the Canonical JSON Schema at Compile Time, Not Fetch
+at Validate Time](https://modeled-information-format.github.io/mif-rs/adr/adr-006-vendor-json-schema-at-compile-time/)) and
 `mif-embed`'s own module doc comment, which describes the crate as loading
 its model "on first use, caching the model files under the platform cache
 directory so later runs are offline." It is not a transcription of an
@@ -63,7 +63,7 @@ original decision record, because none exists.
 
 ### Current Limitations
 
-1. **No original alternatives comparison to cite**: unlike ADR-0006, which
+1. **No original alternatives comparison to cite**: unlike ADR-006, which
    documents an already-considered rejection of network-fetched schema
    validation, no equivalent record exists for the embedding/vector-store
    choice. This ADR fills that gap retroactively rather than quoting a prior
@@ -79,7 +79,7 @@ original decision record, because none exists.
 
 1. **Offline-first precedent**: `mif-cli` and `mif-mcp` are meant to work
    offline after first use, consistent with the offline-first precedent this
-   workspace has already established for schema validation (ADR-0006), which
+   workspace has already established for schema validation (ADR-006), which
    has zero network dependency at validate time.
 2. **No multi-tenant or high-QPS requirement**: a CLI/MCP tool operating over
    one user's local document corpus has no natural multi-tenant or
@@ -123,7 +123,7 @@ instead of running inference locally.
 
 - Requires network access and an API credential for every single use,
   breaking the offline-after-first-fetch precedent this workspace has
-  already established for schema validation (ADR-0006).
+  already established for schema validation (ADR-006).
 - Adds per-call latency and cost that a local-first CLI tool does not need.
 
 **Risk Assessment**:
@@ -132,7 +132,7 @@ instead of running inference locally.
   on network state and a third-party service's uptime.
 - **Schedule Risk**: Low.
 - **Ecosystem Risk**: High. Breaks entirely offline or in airgapped
-  environments, the same failure mode ADR-0006 already rejected for schema
+  environments, the same failure mode ADR-006 already rejected for schema
   validation.
 
 ### Option 2: Local, CPU-only inference via candle plus a SQLite brute-force vector store (chosen)
@@ -217,7 +217,7 @@ external embedding API or a dedicated vector database.
 1. **Fully offline after one-time setup**: no per-query API cost or
    credential requirement, and no separate service to operate.
 2. **Consistent with this workspace's broader offline-first design theme**,
-   already established for schema validation (ADR-0006).
+   already established for schema validation (ADR-006).
 
 ### Negative
 
@@ -253,8 +253,8 @@ few thousand rows," and this ADR does not claim it scales beyond that.
 
 ## Related Decisions
 
-- [ADR-0004: Library Crates Never Depend on the Binary Crates](https://modeled-information-format.github.io/mif-rs/adr/0004-libraries-never-depend-on-binaries/)
-- [ADR-0006: Vendor the Canonical JSON Schema at Compile Time, Not Fetch at Validate Time](https://modeled-information-format.github.io/mif-rs/adr/0006-vendor-json-schema-at-compile-time/) — the offline-first precedent this decision's reconstructed rationale draws on.
+- [ADR-004: Library Crates Never Depend on the Binary Crates](https://modeled-information-format.github.io/mif-rs/adr/adr-004-libraries-never-depend-on-binaries/)
+- [ADR-006: Vendor the Canonical JSON Schema at Compile Time, Not Fetch at Validate Time](https://modeled-information-format.github.io/mif-rs/adr/adr-006-vendor-json-schema-at-compile-time/) — the offline-first precedent this decision's reconstructed rationale draws on.
 
 ## Links
 

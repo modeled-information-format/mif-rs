@@ -22,10 +22,10 @@ audience:
   - developers
   - architects
 related:
-  - 0009-pedantic-clippy-lint-groups.md
+  - ADR-009-pedantic-clippy-lint-groups.md
 ---
 
-# ADR-0016: Lefthook Git Hooks: Fast Pre-Commit, Full CI-Parity Pre-Push
+# ADR-016: Lefthook Git Hooks: Fast Pre-Commit, Full CI-Parity Pre-Push
 
 ## Status
 
@@ -225,7 +225,7 @@ genuinely CI-equivalent, not merely similar — measured by: `lefthook.yml`'s
 
 ## Related Decisions
 
-- [ADR-0009: Pedantic Clippy Lint Groups](https://modeled-information-format.github.io/mif-rs/adr/0009-pedantic-clippy-lint-groups/) — the lint policy this pre-push hook enforces at `cargo clippy -D warnings` time.
+- [ADR-009: Pedantic Clippy Lint Groups](https://modeled-information-format.github.io/mif-rs/adr/adr-009-pedantic-clippy-lint-groups/) — the lint policy this pre-push hook enforces at `cargo clippy -D warnings` time.
 
 ## Links
 

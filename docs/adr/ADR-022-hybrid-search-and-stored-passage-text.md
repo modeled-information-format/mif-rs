@@ -1,7 +1,7 @@
 ---
 # Diátaxis: Explanation
 title: "Hybrid Search and Stored Passage Text"
-description: "Store each passage's text and each section's markdown beside the vectors, rank search by reciprocal rank fusion of cosine similarity and bm25 by default, and return the matching passage with its document, amending ADR-0021's vectors-only store and cosine-only ranking."
+description: "Store each passage's text and each section's markdown beside the vectors, rank search by reciprocal rank fusion of cosine similarity and bm25 by default, and return the matching passage with its document, amending ADR-021's vectors-only store and cosine-only ranking."
 type: adr
 conceptType: semantic
 x-ontology:
@@ -25,17 +25,17 @@ audience:
   - developers
   - architects
 related:
-  - 0021-passage-level-embedding-and-search.md
-  - 0015-local-embeddings-sqlite-vector-store.md
-  - 0004-libraries-never-depend-on-binaries.md
+  - ADR-021-passage-level-embedding-and-search.md
+  - ADR-015-local-embeddings-sqlite-vector-store.md
+  - ADR-004-libraries-never-depend-on-binaries.md
 ---
 
-# ADR-0022: Hybrid Search and Stored Passage Text
+# ADR-022: Hybrid Search and Stored Passage Text
 
 ## Status
 
-Accepted. Amends [ADR-0021: Passage-Level Embedding and Best-Passage
-Search](https://modeled-information-format.github.io/mif-rs/adr/0021-passage-level-embedding-and-search/):
+Accepted. Amends [ADR-021: Passage-Level Embedding and Best-Passage
+Search](https://modeled-information-format.github.io/mif-rs/adr/adr-021-passage-level-embedding-and-search/):
 the passage builder, the passage vectors, and best-passage cosine ranking
 all stand, and remain available unchanged as `--mode semantic`. What changes
 is that the store also keeps text, that `search` ranks by a fusion of two
@@ -85,12 +85,12 @@ document, that document was returned first for 22% and in the top ten for
 3. **A match must be usable without reading the document**: its text, its
    place in the body, and a way to fetch its section.
 4. **An older binary must still be able to use an upgraded store.**
-   ADR-0021 promised this for 0.11.0, and editors and scripts run mixed
+   ADR-021 promised this for 0.11.0, and editors and scripts run mixed
    versions against one database file.
 
 ### Secondary Decision Drivers
 
-1. **The offline, single-binary design of ADR-0015 stays.** No new service
+1. **The offline, single-binary design of ADR-015 stays.** No new service
    and no new index format beside `SQLite`.
 2. **No tuning knob in the default.** A ranking that needs a weight chosen
    per corpus will be wrong on most corpora.
@@ -207,7 +207,7 @@ ranking **by default**.
   to `passages`; a `sections` table; and `passage_text`, an FTS5 table
   (`unicode61` tokenizer) holding passage text.
 - `VectorStore::query` ranks documents. Under `SearchMode::Semantic` it is
-  the ranking of ADR-0021 and the score is the cosine similarity. Under
+  the ranking of ADR-021 and the score is the cosine similarity. Under
   `SearchMode::Hybrid` each document also gets a lexical rank from the
   `bm25` of its best passage, and the score is `1 / (60 + r)` summed over
   its cosine rank and, when it has one, its lexical rank.
@@ -255,7 +255,7 @@ Compatibility is part of the decision:
 - Without `--format json`, `mif-cli search` prints `score  id` lines as
   before.
 
-This amends three statements of ADR-0021. Its fourth primary driver,
+This amends three statements of ADR-021. Its fourth primary driver,
 "existing callers keep working", now holds for a caller that passes
 `--mode semantic` and not for one that relies on the default order or on
 `score` being a cosine similarity. Its statement that `search` prints
@@ -294,7 +294,7 @@ specification, and a document's `EmbeddingReference` is unaffected.
 
 1. **`find-similar` is unchanged.** It compares document vectors.
 2. **Skipped sections are not stored.** The `Relationships` and
-   `Navigation` sections that ADR-0021 leaves out of the passages are also
+   `Navigation` sections that ADR-021 leaves out of the passages are also
    left out of `sections`, so `get_passage` cannot return them.
 3. **A paragraph too long for one passage is reported whole.** Each passage
    it is cut into carries the span of the whole paragraph.
@@ -337,14 +337,14 @@ consistent and the loss on paraphrases is small, and because
 The measurement has limits. It is one English documentation corpus. The
 identifier and title queries were generated from the corpus, and the 21
 paraphrase queries were written by hand for this measurement, so that row
-is weak evidence in either direction. It was not repeated on the vault
-that ADR-0021 measured.
+is weak evidence in either direction. It was not repeated on the bundle
+that ADR-021 measured.
 
 ## Related Decisions
 
-- [ADR-0021: Passage-Level Embedding and Best-Passage Search](https://modeled-information-format.github.io/mif-rs/adr/0021-passage-level-embedding-and-search/) — amended by this ADR.
-- [ADR-0015: Local Embeddings and a SQLite Brute-Force Vector Store](https://modeled-information-format.github.io/mif-rs/adr/0015-local-embeddings-sqlite-vector-store/) — the store this extends; cosine ranking stays brute-force.
-- [ADR-0004: Libraries Never Depend on Binaries](https://modeled-information-format.github.io/mif-rs/adr/0004-libraries-never-depend-on-binaries/) — why fusion lives in `mif-store` and both binaries call it.
+- [ADR-021: Passage-Level Embedding and Best-Passage Search](https://modeled-information-format.github.io/mif-rs/adr/adr-021-passage-level-embedding-and-search/) — amended by this ADR.
+- [ADR-015: Local Embeddings and a SQLite Brute-Force Vector Store](https://modeled-information-format.github.io/mif-rs/adr/adr-015-local-embeddings-sqlite-vector-store/) — the store this extends; cosine ranking stays brute-force.
+- [ADR-004: Libraries Never Depend on Binaries](https://modeled-information-format.github.io/mif-rs/adr/adr-004-libraries-never-depend-on-binaries/) — why fusion lives in `mif-store` and both binaries call it.
 
 ## Links
 
@@ -360,7 +360,7 @@ identifier to return the document that holds it first, with the passage's
 text and a span that slices back to the source line. It also covers the
 type filters, `--mode semantic`, and `get-passage`.
 
-ADR-0021's regression test (`crates/mif-cli/tests/retrieval.rs`) runs
+ADR-021's regression test (`crates/mif-cli/tests/retrieval.rs`) runs
 unchanged under the hybrid default and passes. It failed before lexical
 ties shared a rank: its five documents open with identical boilerplate, a
 paraphrase query shared the word "and" with that boilerplate, and the
@@ -387,5 +387,21 @@ arbitrary order of five equal lexical matches put the wrong document first.
 
 **Summary:** The implementation matches the decision. The measurements in
 Decision Outcome were taken with the code this ADR describes.
+
+**Action Required:** None.
+
+### 2026-12-24
+
+**Status:** Compliant
+
+**Findings:**
+
+| Finding | Files | Lines | Assessment |
+| --- | --- | --- | --- |
+| The measured set of MIF documents is called a "bundle" where this record said "vault" | docs/adr/ADR-022-hybrid-search-and-stored-passage-text.md | Decision Outcome | accepted |
+
+**Summary:** The owner approved a terminology change from "vault" to "bundle" on
+2026-12-24, to follow the org style guide. The decision and the measurements
+are unchanged.
 
 **Action Required:** None.

@@ -22,10 +22,10 @@ audience:
   - developers
   - architects
 related:
-  - 0013-chainguard-glibc-dynamic-container-base.md
+  - ADR-013-chainguard-glibc-dynamic-container-base.md
 ---
 
-# ADR-0012: cargo-chef Multi-Stage Docker Build for Dependency-Layer Caching
+# ADR-012: cargo-chef Multi-Stage Docker Build for Dependency-Layer Caching
 
 ## Status
 
@@ -212,7 +212,7 @@ forward from the original verified measurement recorded in commit
 
 ## Related Decisions
 
-- [ADR-0013: Chainguard glibc-dynamic Container Base](https://modeled-information-format.github.io/mif-rs/adr/0013-chainguard-glibc-dynamic-container-base/) — the runtime stage this Dockerfile's `builder` stage feeds into.
+- [ADR-013: Chainguard glibc-dynamic Container Base](https://modeled-information-format.github.io/mif-rs/adr/adr-013-chainguard-glibc-dynamic-container-base/) — the runtime stage this Dockerfile's `builder` stage feeds into.
 
 ## Links
 

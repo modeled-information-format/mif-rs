@@ -330,10 +330,12 @@ docker buildx build --platform linux/amd64,linux/arm64 \
 
 **Workflow:** `release.yml`, **Trigger:** push of a `v*.*.*` tag.
 
-The release matrix builds both `mif-cli` and `mif-mcp` across 5 platforms and
-publishes all 9 crates (`mif-core`, `mif-problem`, `mif-schema`,
-`mif-frontmatter`, `mif-ontology`, `mif-embed`, `mif-store`, `mif-cli`,
-`mif-mcp`) independently to crates.io. See
+The release matrix builds the four binaries (`mif-cli`, `mif-mcp`,
+`mif-rh-cli`, `mif-rh-mcp`) across 5 platforms, and `publish.yml` publishes
+all 12 crates (`mif-core`, `mif-problem`, `mif-schema`,
+`mif-frontmatter`, `mif-ontology`, `mif-embed`, `mif-store`, `mif-rh`,
+`mif-cli`, `mif-mcp`, `mif-rh-cli`, `mif-rh-mcp`)
+independently to crates.io. See
 [RELEASING.md](https://modeled-information-format.github.io/mif-rs/runbooks/releasing/) for the full chain and monitoring steps; the
 common failure points are:
 

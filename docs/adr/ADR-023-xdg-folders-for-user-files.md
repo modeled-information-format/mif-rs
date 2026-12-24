@@ -23,15 +23,15 @@ audience:
   - developers
   - architects
 related:
-  - 0015-local-embeddings-sqlite-vector-store.md
-  - 0004-libraries-never-depend-on-binaries.md
+  - ADR-015-local-embeddings-sqlite-vector-store.md
+  - ADR-004-libraries-never-depend-on-binaries.md
 ---
 
-# ADR-0023: XDG Folders for a User's Files
+# ADR-023: XDG Folders for a User's Files
 
 ## Status
 
-Accepted. Amends [ADR-0015](https://modeled-information-format.github.io/mif-rs/adr/0015-local-embeddings-sqlite-vector-store/) on
+Accepted. Amends [ADR-015](https://modeled-information-format.github.io/mif-rs/adr/adr-015-local-embeddings-sqlite-vector-store/) on
 where the store and the model are kept.
 
 ## Context
@@ -99,8 +99,8 @@ precedence, and `the_default_store_is_in_the_data_folder` in
 
 ## Related Decisions
 
-- [ADR-0015: Local Embeddings and a SQLite Brute-Force Vector Store](https://modeled-information-format.github.io/mif-rs/adr/0015-local-embeddings-sqlite-vector-store/) — amended by this ADR.
-- [ADR-0004: Libraries Never Depend on Binaries](https://modeled-information-format.github.io/mif-rs/adr/0004-libraries-never-depend-on-binaries/) — why the rule is in `mif-core`.
+- [ADR-015: Local Embeddings and a SQLite Brute-Force Vector Store](https://modeled-information-format.github.io/mif-rs/adr/adr-015-local-embeddings-sqlite-vector-store/) — amended by this ADR.
+- [ADR-004: Libraries Never Depend on Binaries](https://modeled-information-format.github.io/mif-rs/adr/adr-004-libraries-never-depend-on-binaries/) — why the rule is in `mif-core`.
 
 ## Links
 

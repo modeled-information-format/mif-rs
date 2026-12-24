@@ -21,10 +21,10 @@ audience:
   - developers
   - architects
 related:
-  - 0003-virtual-cargo-workspace.md
+  - ADR-003-virtual-cargo-workspace.md
 ---
 
-# ADR-0006: Vendor the Canonical JSON Schema at Compile Time, Not Fetch at Validate Time
+# ADR-006: Vendor the Canonical JSON Schema at Compile Time, Not Fetch at Validate Time
 
 ## Status
 
@@ -217,7 +217,7 @@ succeed with zero network access.
 
 ## Related Decisions
 
-- [ADR-0003: Virtual Cargo Workspace](https://modeled-information-format.github.io/mif-rs/adr/0003-virtual-cargo-workspace/)
+- [ADR-003: Virtual Cargo Workspace](https://modeled-information-format.github.io/mif-rs/adr/adr-003-virtual-cargo-workspace/)
 
 ## Links
 

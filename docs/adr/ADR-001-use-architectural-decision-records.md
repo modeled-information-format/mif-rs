@@ -22,7 +22,7 @@ audience:
   - architects
 ---
 
-# ADR-0001: Use Architectural Decision Records
+# ADR-001: Use Architectural Decision Records
 
 ## Status
 
@@ -234,3 +234,22 @@ every subsequent ADR follows.
 was in active use to migrate away from.
 
 **Action Required:** None — this ADR documents current, already-adopted practice.
+
+### 2026-12-24
+
+**Status:** Compliant
+
+**Findings:**
+
+| Finding | Files | Lines | Assessment |
+| --- | --- | --- | --- |
+| Records are named `ADR-NNN-title.md`, with a three-digit number in sequence from `001` | docs/adr/ | - | accepted |
+
+**Summary:** On 2026-12-24 the records were renamed from `NNNN-title.md` to
+`ADR-NNN-title.md`, under the org style standard (ADR-014 and section 5 of
+`STYLE-GUIDE.md` in `modeled-information-format/.github`). Each record kept
+its number, so `0001` became `ADR-001`. The Decision above says "(0001, 0002,
+…)" because that was the form on the day it was accepted. A new record
+follows the new form.
+
+**Action Required:** None.

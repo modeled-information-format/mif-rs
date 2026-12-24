@@ -103,17 +103,17 @@ Resolved once in the upstream `meta` job (`needs: [meta, build]`), from
 
 | Output | Source | Logic |
 | --- | --- | --- |
-| `bins` | `.packages[].targets[]` | Every `[[bin]]` target across every workspace member (`jq -c '[.packages[].targets[] | select(.kind | index("bin")) | .name] | unique'`) — never `.packages[0]`, which would only see one crate |
-| `bin-count` | `.bins | length` | Used by the downstream `verify` job to compute the expected artifact count dynamically |
+| `bins` | `.packages[].targets[]` | Every `[[bin]]` target across every workspace member (`jq -c '[.packages[].targets[] \| select(.kind \| index("bin")) \| .name] \| unique'`) — never `.packages[0]`, which would only see one crate |
+| `bin-count` | `.bins \| length` | Used by the downstream `verify` job to compute the expected artifact count dynamically |
 | `version` | `GITHUB_REF` or `.packages[0].version` | `refs/tags/v*` → strip the `v` prefix; otherwise (`workflow_dispatch`) `<Cargo.toml version>-dev`. Reading `.packages[0].version` here is safe specifically because every workspace member shares `version.workspace = true` — unlike `bins`, which genuinely differs per crate and must never be read positionally |
 
 **Current repository state**: `cargo metadata` resolves `bins` to
 `["mif-cli", "mif-mcp"]` in this workspace — both are real `[[bin]]` targets
 from day one. `meta` fails only if the *entire* workspace has zero `[[bin]]`
 targets (`::error::no [[bin]] target found in the workspace`), which is not
-the case here. The `build` job matrixes over `bin x platform` (2 bins x 5
-platforms = 10 build legs), so `sbom` downloads and attests binaries for
-both `mif-cli` and `mif-mcp`.
+the case here. The `build` job matrixes over `bin x platform` (4 bins x 5
+platforms = 20 build legs), so `sbom` downloads and attests binaries for
+`mif-cli`, `mif-mcp`, `mif-rh-cli` and `mif-rh-mcp`.
 
 ## SBOM contents (shape)
 
@@ -147,7 +147,7 @@ both `mif-cli` and `mif-mcp`.
 | Field | Value |
 | --- | --- |
 | Predicate type | `https://cyclonedx.org/bom` |
-| Subject | Each file under `dist/*` (every platform binary, both `mif-cli` and `mif-mcp`) |
+| Subject | Each file under `dist/*` (every platform binary of `mif-cli`, `mif-mcp`, `mif-rh-cli` and `mif-rh-mcp`) |
 | Verify | `gh attestation verify <binary> --repo modeled-information-format/mif-rs --predicate-type https://cyclonedx.org/bom` |
 
 ## Examples
