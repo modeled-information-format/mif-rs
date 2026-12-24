@@ -312,3 +312,39 @@ jobs:
           actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
         with:
           subject-path: crates-out/*
+
+      # Signed is not verified. Read each crate's attestation back and fail
+      # the run unless it was signed by this workflow, for this tag, at this
+      # commit. The crates are already on crates.io by now, so this cannot
+      # stop the publish: a failure here says the release is published and
+      # not verified, and needs a person. The attestation can take a moment
+      # to be served, hence the retries.
+      - name: Verify crate provenance
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          count=0
+          for crate in crates-out/*.crate; do
+            verified=0
+            for attempt in 1 2 3 4 5 6; do
+              if gh attestation verify "$crate" \
+                --repo "$GITHUB_REPOSITORY" \
+                --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/publish.yml" \
+                --source-ref "$GITHUB_REF" \
+                --source-digest "$GITHUB_SHA" \
+                --predicate-type https://slsa.dev/provenance/v1; then
+                verified=1
+                break
+              fi
+              echo "attestation not verified (attempt ${attempt}); retrying"
+              sleep 10
+            done
+            if [ "$verified" -ne 1 ]; then
+              echo "::error::no valid provenance attestation for ${crate}"
+              exit 1
+            fi
+            count=$((count + 1))
+          done
+          echo "verified provenance for ${count} crate(s)"
