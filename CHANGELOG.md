@@ -14,9 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `validate_ontology_definition` checked the type of such a field and not its
   format, so `mif-cli validate` and the `mif-mcp` validation tools accepted
   `invalidatedAtTime: yesterday`. The formats in the vendored schemas are
-  `date-time`, `date` and `uri`; a `date-time` needs its offset (RFC 3339), as
-  in the MIF repository's own checks. A document that was accepted with such
-  a value is now reported as invalid ([#285](https://github.com/modeled-information-format/mif-rs/issues/285)).
+  `date-time`, `date` and `uri`. A `date-time` is a date and a time with its
+  offset, or a date alone (`2026-07-03`), which documents written before this
+  check carry; a time with no offset is invalid. A `uri` is an absolute RFC
+  3986 URI: a relative path, or a URL with a letter outside ASCII, in a `uri`
+  field of a document or an ontology definition is now invalid. A document
+  that was accepted with such a value is now reported as invalid ([#285](https://github.com/modeled-information-format/mif-rs/issues/285)).
 
 ## [0.19.0] - 2026-12-24
 
