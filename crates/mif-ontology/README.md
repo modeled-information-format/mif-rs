@@ -3,9 +3,9 @@
 Ontology resolution and classification-confidence capabilities for the
 [MIF (Modeled Information Format)](https://mif-spec.dev) ecosystem.
 
-Resolves the three-tier ontology inheritance chain (`mif-base` ->
-`shared-traits` -> domain ontologies) driven by each ontology definition's
-own `extends` list. Ontology content itself is not vendored — load a corpus
+Resolves the ontology inheritance chain driven by each ontology definition's
+own `extends` list, such as `mif-base` -> `shared-traits` -> a domain
+ontology. A chain may be any depth (MIF 1.6.0, section 10.8.7). Ontology content itself is not vendored — load a corpus
 from a local directory of ontology definition YAML files (e.g. a checkout of
 the `ontologies` repository) via `load_corpus_from_dir`, then resolve with
 `resolve_chain`.

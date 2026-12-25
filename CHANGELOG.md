@@ -20,6 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   3986 URI: a relative path, or a URL with a letter outside ASCII, in a `uri`
   field of a document or an ontology definition is now invalid. A document
   that was accepted with such a value is now reported as invalid ([#285](https://github.com/modeled-information-format/mif-rs/issues/285)).
+- The help of `mif-cli ontology resolve`, and the documentation of
+  `mif-ontology`, `mif-core` and `mif-mcp`, no longer say that an `extends`
+  chain has three tiers. MIF 1.6.0 (section 10.8.7) lets a chain be any
+  depth, and `resolve_chain` never limited it; a test now covers a chain of
+  five ([#286](https://github.com/modeled-information-format/mif-rs/issues/286)).
 
 ## [0.19.0] - 2026-12-24
 
