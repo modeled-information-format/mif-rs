@@ -60,6 +60,10 @@ that exact problem type, one page per `{slug}/{version}` pair below.
 - [nothing-stored/v1](/mif-rs/references/errors/nothing-stored/v1/)
 - [no-project-folder/v1](/mif-rs/references/errors/no-project-folder/v1/)
 
+## Bundles (`mif-core`)
+
+- [bundle-config-invalid/v1](/mif-rs/references/errors/bundle-config-invalid/v1/)
+
 ## Embedding (`mif-embed`)
 
 - [no-cache-dir/v1](/mif-rs/references/errors/no-cache-dir/v1/)

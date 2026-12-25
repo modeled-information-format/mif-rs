@@ -336,3 +336,87 @@ fn the_default_store_is_in_the_data_folder() {
     let stderr = run(&["corpus-stats"]);
     assert!(stderr.contains("user-config-invalid"), "{stderr}");
 }
+
+/// A bundle whose one document links to a concept of the linked bundle
+/// `universe` and to a concept nobody holds.
+fn story_bundle(config: &str) -> std::io::Result<(tempfile::TempDir, std::path::PathBuf)> {
+    let dir = tempfile::tempdir()?;
+    let story = dir.path().join("story");
+    std::fs::create_dir_all(story.join(".mif"))?;
+    std::fs::create_dir_all(story.join("semantic"))?;
+    std::fs::create_dir_all(dir.path().join("universe"))?;
+    std::fs::write(story.join(".mif").join("config.yaml"), config)?;
+    let document = |id: &str, relationships: &str| {
+        format!(
+            "---\nid: {id}\ntype: semantic\ncreated: 2026-01-01T00:00:00Z\n{relationships}---\n\n# \
+             A Title\n\nBody text.\n"
+        )
+    };
+    let scene = story.join("semantic").join("scene.md");
+    std::fs::write(
+        &scene,
+        document(
+            "4b6f1c9e-2d3a-4e5f-8a7b-9c0d1e2f3a4b",
+            "relationships:\n  - type: relates-to\n    target: \
+             urn:mif:5c7a2d0f-3e4b-4f6a-9b8c-0d1e2f3a4b5c\n  - type: relates-to\n    target: \
+             urn:mif:6d8b3e1a-4f5c-4a7b-8c9d-1e2f3a4b5c6d\n",
+        ),
+    )?;
+    std::fs::write(
+        dir.path().join("universe").join("harbor.md"),
+        document("5C7A2D0F-3E4B-4F6A-9B8C-0D1E2F3A4B5C", ""),
+    )?;
+    Ok((dir, scene))
+}
+
+#[test]
+fn validate_resolve_reports_an_unresolved_link_and_exits_zero() {
+    let (_dir, scene) = story_bundle(
+        "linked_bundles:\n  - name: universe\n    location: ../universe\n  - name: remote\n    \
+         location: https://example.org/bundles/a/\n",
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_mif-cli"))
+        .args(["validate", scene.to_str().unwrap(), "--resolve"])
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("scene.md: valid"), "{stdout}");
+    assert!(
+        stdout.contains(
+            "unresolved link -> urn:mif:6d8b3e1a-4f5c-4a7b-8c9d-1e2f3a4b5c6d names no concept"
+        ),
+        "{stdout}"
+    );
+    assert!(stdout.contains("linked bundle 'remote'"), "{stdout}");
+    assert!(
+        stdout.contains("0 in this bundle") && stdout.contains("1 in linked bundles, 1 unresolved"),
+        "{stdout}"
+    );
+
+    // Without the flag nothing is resolved and nothing more is printed.
+    let plain = Command::new(env!("CARGO_BIN_EXE_mif-cli"))
+        .args(["validate", scene.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&plain.stdout).lines().count(), 1);
+}
+
+#[test]
+fn validate_resolve_refuses_a_malformed_bundle_configuration() {
+    let (_dir, scene) = story_bundle("linked_bundles: universe\n").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_mif-cli"))
+        .args([
+            "--format",
+            "json",
+            "validate",
+            scene.to_str().unwrap(),
+            "--resolve",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("bundle-config-invalid"), "{stderr}");
+}
