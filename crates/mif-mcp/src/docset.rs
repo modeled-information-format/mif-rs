@@ -430,9 +430,10 @@ struct Bundles {
     read: BTreeMap<PathBuf, Option<mif_core::BundleLinks>>,
     /// The configurations that cannot be used, for the `unreadable` list.
     unusable: Vec<Unreadable>,
-    /// The bundles that are not read because they are outside the project
-    /// folder, for the notes.
-    outside: Vec<PathBuf>,
+    /// The members whose bundle is not read because its folder is outside
+    /// the project folder, for the note. The folder itself is not named:
+    /// that would tell what lies outside the project folder.
+    outside: std::collections::BTreeSet<PathBuf>,
     /// The notes about members that lie in a linked bundle inside another
     /// bundle.
     nested: Vec<String>,
@@ -458,9 +459,7 @@ impl Bundles {
             .as_ref()
             .is_some_and(|folder| !nearest.starts_with(folder))
         {
-            if !self.outside.contains(&nearest) {
-                self.outside.push(nearest);
-            }
+            self.outside.insert(member.resolved.clone());
             return None;
         }
         let root = match mif_core::bundle_of(&member.resolved) {
@@ -517,17 +516,14 @@ impl Bundles {
     /// full, with the bundle that declares it, and one for a bundle whose
     /// own files could not all be read.
     fn notes(&self) -> Vec<String> {
-        let mut notes: Vec<String> = self
-            .outside
-            .iter()
-            .map(|root| {
-                format!(
-                    "{}: this bundle is outside the project folder; its linked bundles are not \
-                     read",
-                    root.display()
-                )
-            })
-            .collect();
+        let mut notes = Vec::new();
+        if !self.outside.is_empty() {
+            notes.push(format!(
+                "a bundle whose folder is outside the project folder is not read, nor are its \
+                 linked bundles; documents of the set in such a bundle: {}",
+                self.outside.len()
+            ));
+        }
         notes.extend(self.nested.iter().cloned());
         for (root, links) in &self.read {
             let Some(links) = links else { continue };
@@ -1141,7 +1137,11 @@ mod tests {
         let notes = report["linked_bundle_notes"].as_array().unwrap();
         assert_eq!(notes.len(), 1, "{report}");
         let note = notes[0].as_str().unwrap();
-        assert!(note.contains("outside the project folder"), "{note}");
+        assert!(
+            note.ends_with("documents of the set in such a bundle: 1"),
+            "{note}"
+        );
+        assert!(!note.contains(&story.display().to_string()), "{note}");
         assert!(!note.contains("inner"), "{note}");
         assert_eq!(report["unresolved"].as_array().unwrap().len(), 3);
 

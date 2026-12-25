@@ -223,7 +223,8 @@ export function renderSet(root: HTMLElement, report: SetReport): void {
   const links = report.links ?? [];
   if (members.length > 0) {
     const broken = new Set(unresolved.map((entry) => entry.file));
-    const partial = (report.graph_omitted ?? 0) > 0 || (report.omitted ?? 0) > 0;
+    const partial =
+      (report.graph_omitted ?? 0) > 0 || (report.omitted ?? 0) > 0 || (report.elsewhere_omitted ?? 0) > 0;
     const chosen = element(document, "div", undefined, "chosen");
     const say = (file: string | null): void => {
       if (file === null) {
@@ -233,6 +234,7 @@ export function renderSet(root: HTMLElement, report: SetReport): void {
       const member = members.find((entry) => entry.file === file);
       const own = links.filter((link) => link.from === file || link.to === file);
       const lost = unresolved.filter((entry) => entry.file === file);
+      const found = elsewhere.filter((entry) => entry.file === file);
       const clear = element(document, "button", "Show all");
       clear.type = "button";
       clear.addEventListener("click", () => choose(null));
@@ -256,7 +258,17 @@ export function renderSet(root: HTMLElement, report: SetReport): void {
           ),
         );
       }
-      if (own.length === 0 && lost.length === 0) {
+      if (found.length > 0) {
+        chosen.append(
+          element(document, "p", "Targets that are a concept of a linked bundle:", "note"),
+          table(
+            document,
+            ["Relationship", "Target", "Linked bundle", "File"],
+            found.map((entry) => [entry.type, entry.target, entry.bundle, entry.to]),
+          ),
+        );
+      }
+      if (own.length === 0 && lost.length === 0 && found.length === 0) {
         // A list that was cut short cannot say that there are none.
         const none = partial
           ? "None of the relationships listed are its own; not all of them are listed."

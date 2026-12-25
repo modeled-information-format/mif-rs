@@ -463,6 +463,30 @@ test("targets found in a linked bundle are listed, and are not counted as lost",
   await page.close();
 });
 
+test("a chosen document shows its targets that were found in a linked bundle", async () => {
+  const report = {
+    complete: true,
+    documents: 1,
+    relationships: 1,
+    members: [{ file: "story/a.md", title: "Alpha" }],
+    links: [],
+    resolved_elsewhere: [
+      { file: "story/a.md", type: "relates-to", target: "urn:mif:1", bundle: "universe", to: "universe/c.md" },
+    ],
+  };
+  const { page, view } = await open(`{
+    tool: "check_document_set",
+    input: { dir: "story", resolve_links: true },
+    result: ${JSON.stringify(text(report))},
+    answer: () => (${JSON.stringify(text(report))}),
+  }`);
+  await view.locator("svg.graph circle").first().click();
+  await view.getByText("Targets that are a concept of a linked bundle:").waitFor();
+  assert.match(await view.locator(".chosen table").innerText(), /universe\/c\.md/);
+  assert.equal(await view.getByText("It declares no relationship").count(), 0);
+  await page.close();
+});
+
 test("similar documents are looked for from the store the match came from", async () => {
   // Two stores hold a document of the same id; the match is the second one's.
   const rooted = {
