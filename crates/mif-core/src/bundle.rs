@@ -24,7 +24,11 @@ use crate::urn::{CONCEPT_URN_PREFIX, is_concept_urn};
 /// The bundle configuration file, relative to the root of the bundle.
 pub const BUNDLE_CONFIG: &str = ".mif/config.yaml";
 
-/// File names that are never a concept (OKF reserved names).
+/// File names that are never a concept, in any folder of a bundle (MIF
+/// specification §3.3: "Every `.md` file in the bundle other than the OKF
+/// reserved filenames `index.md` and `log.md` is a concept"). The walks that
+/// ingest and validate documents read such a file when it has frontmatter;
+/// this one follows the specification's definition of a concept.
 const RESERVED_FILES: [&str; 2] = ["index.md", "log.md"];
 
 /// The sub-namespaces of `urn:mif:` that never name a concept (§6.1).
@@ -301,7 +305,7 @@ impl Index {
     ) -> Self {
         let mut index = Self::default();
         let mut files = Vec::new();
-        index.walk(root, root, apart, &mut files);
+        index.walk(root, apart, &mut files);
         // In path order, and the first file with an id keeps it, so that the
         // answer does not depend on the order a folder is listed in.
         files.sort();
@@ -319,12 +323,12 @@ impl Index {
     }
 
     /// Collects the `.md` files beneath `folder`, without the reserved file
-    /// names. Hidden folders other than `.mif`, and `node_modules`, are not
-    /// entered, as for every other walk in these tools; a link to a folder
-    /// is not followed, and a link to a file is followed only when the file
-    /// is beneath `top`, the folder the walk began in, so that a bundle
-    /// cannot lead a reader to files outside itself.
-    fn walk(&mut self, top: &Path, folder: &Path, apart: &[PathBuf], files: &mut Vec<PathBuf>) {
+    /// names. Hidden folders and `node_modules` are not entered, as in the
+    /// other walks of these tools, except `.mif`, which holds a bundle's
+    /// entity definitions. No link is followed, to a folder or to a file: a
+    /// link can lead outside the bundle, or to a file of another bundle
+    /// inside it, and the file it leads to is read where it really is.
+    fn walk(&mut self, folder: &Path, apart: &[PathBuf], files: &mut Vec<PathBuf>) {
         let Ok(entries) = std::fs::read_dir(folder) else {
             self.refused += 1;
             return;
@@ -347,20 +351,14 @@ impl Index {
                 && !apart.iter().any(|other| same_folder(other, &path))
                 && !path.join(BUNDLE_CONFIG).is_file();
             if kind.is_dir() && entered {
-                self.walk(top, &path, apart, files);
+                self.walk(&path, apart, files);
             } else if kind.is_dir() {
                 // A hidden folder, `node_modules`, or another bundle.
-            } else if is_concept_file(&path, &name) && (kind.is_file() || links_within(&path, top))
-            {
+            } else if kind.is_file() && is_concept_file(&path, &name) {
                 files.push(path);
             }
         }
     }
-}
-
-/// Whether the link at `path` leads to a file beneath `top`.
-fn links_within(path: &Path, top: &Path) -> bool {
-    std::fs::canonicalize(path).is_ok_and(|target| target.is_file() && target.starts_with(top))
 }
 
 /// Whether the file at `path`, named `name`, may be a concept.
@@ -511,9 +509,24 @@ impl BundleLinks {
         id_of: &dyn Fn(&Path) -> std::io::Result<Option<String>>,
     ) -> Self {
         let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+        // A location that is plainly outside both the allowed folder and
+        // this bundle is refused before the file system is asked about it,
+        // so that the answer does not say what is there.
+        let plainly_outside = |location: &str| {
+            let written = lexical(&root.join(location));
+            !is_uri(location)
+                && within.is_some_and(|allowed| !written.starts_with(allowed))
+                && !written.starts_with(&root)
+        };
         let folders: Vec<Result<PathBuf, LinkedBundleProblem>> = declared
             .iter()
-            .map(|bundle| linked_folder(&root, &bundle.location))
+            .map(|bundle| {
+                if plainly_outside(&bundle.location) {
+                    Err(LinkedBundleProblem::OutsideAllowedFolder)
+                } else {
+                    linked_folder(&root, &bundle.location)
+                }
+            })
             .collect();
         // A linked bundle may lie inside this one. Its concepts are its own,
         // whether or not it may be read.
@@ -601,6 +614,22 @@ impl BundleLinks {
             None => Resolution::Unresolved,
         }
     }
+}
+
+/// `path` with `.` dropped and each `..` taking back the part before it,
+/// without asking the file system.
+fn lexical(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for part in path.components() {
+        match part {
+            std::path::Component::CurDir => {},
+            std::path::Component::ParentDir => {
+                out.pop();
+            },
+            other => out.push(other),
+        }
+    }
+    out
 }
 
 /// The folder a declared `location` names, for the bundle at `root`
@@ -1082,25 +1111,65 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn a_link_to_a_file_outside_the_bundle_is_not_followed() {
+    fn a_link_to_a_file_is_not_followed() {
         let dir = bundles();
         let story = dir.path().join("story");
-        let outside = dir.path().join("private");
-        concept(&outside, "secret.md", NOWHERE);
-        std::os::unix::fs::symlink(outside.join("secret.md"), story.join("leak.md")).unwrap();
-        // A link to a file of the bundle itself is followed.
-        let inside = "aaaaaaaa-0000-4000-8000-000000000007";
-        concept(&story.join("notes"), "real.md", inside);
-        fs::remove_file(story.join("notes").join("real.md")).unwrap();
-        concept(&story.join("kept"), "real.md", inside);
+        // To a file outside the bundle, and to a file of a linked bundle.
+        concept(&dir.path().join("private"), "secret.md", NOWHERE);
         std::os::unix::fs::symlink(
-            story.join("kept").join("real.md"),
-            story.join("notes").join("alias.md"),
+            dir.path().join("private").join("secret.md"),
+            story.join("leak.md"),
+        )
+        .unwrap();
+        std::os::unix::fs::symlink(
+            dir.path().join("universe").join("harbor.md"),
+            story.join("alias.md"),
         )
         .unwrap();
         let links = BundleLinks::read(&story, &id_of).unwrap();
+        assert_eq!(links.unread(), 0);
         assert_eq!(links.resolve(&urn(NOWHERE)), Resolution::Unresolved);
-        assert!(matches!(links.resolve(&urn(inside)), Resolution::Own(_)));
+        // The concept of the linked bundle is still the linked bundle's.
+        assert!(matches!(
+            links.resolve(&urn(THERE)),
+            Resolution::Linked {
+                bundle: "universe",
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn a_location_plainly_outside_the_allowed_folder_is_refused_unseen() {
+        let dir = bundles();
+        let story = dir.path().join("story");
+        let allowed = fs::canonicalize(&story).unwrap();
+        let declared = vec![
+            LinkedBundle {
+                name: "there".to_owned(),
+                location: "../universe".to_owned(),
+            },
+            LinkedBundle {
+                name: "not-there".to_owned(),
+                location: "/no/such/folder/anywhere".to_owned(),
+            },
+            LinkedBundle {
+                name: "remote".to_owned(),
+                location: "https://example.org/a/".to_owned(),
+            },
+        ];
+        let links = BundleLinks::with_declared(&story, declared, Some(&allowed), &id_of);
+        let problems: Vec<&LinkedBundleProblem> =
+            links.notes().iter().map(|note| &note.problem).collect();
+        // The folder that is there and the one that is not get one answer.
+        assert_eq!(
+            problems,
+            [
+                &LinkedBundleProblem::OutsideAllowedFolder,
+                &LinkedBundleProblem::OutsideAllowedFolder,
+                &LinkedBundleProblem::Uri,
+            ]
+        );
     }
 
     #[test]
