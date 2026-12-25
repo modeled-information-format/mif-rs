@@ -141,7 +141,7 @@ pub fn linked_bundles(root: &Path) -> Result<Vec<LinkedBundle>, BundleError> {
         .into_iter()
         .map(Entry::into_bundle)
         .collect::<Result<Vec<_>, _>>()
-        .map_err(&invalid)?;
+        .map_err(invalid)?;
     let mut seen = Vec::new();
     for bundle in &declared {
         if !is_bundle_name(&bundle.name) {
