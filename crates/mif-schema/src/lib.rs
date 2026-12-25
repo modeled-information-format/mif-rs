@@ -11,6 +11,8 @@
 //! immutable upstream mirror (`https://mif-spec.dev/schema/<version>/`) and
 //! sha256, and `just schema-drift` checks the files against that mirror.
 
+mod formats;
+
 use std::sync::OnceLock;
 
 use jsonschema::{Registry, Validator};
@@ -262,8 +264,15 @@ fn build_registry() -> Result<Registry<'static>, String> {
 fn build_validator(schema_json: &str) -> Result<Validator, String> {
     let schema: Value = serde_json::from_str(schema_json).map_err(|e| e.to_string())?;
     let registry = build_registry()?;
+    // Draft 2020-12 leaves `format` an annotation unless a validator is told
+    // to assert it. The MIF repository's own checks assert it (`ajv-formats`),
+    // and these validators do too: `date` and `uri` as the `jsonschema` crate
+    // has them, and `date-time` as `formats` has it, which also takes a date
+    // alone.
     jsonschema::options()
         .with_registry(&registry)
+        .with_format("date-time", formats::is_date_time)
+        .should_validate_formats(true)
         .build(&schema)
         .map_err(|e| e.to_string())
 }
@@ -407,6 +416,49 @@ mod tests {
             "content": "Test content.",
             "created": "2026-07-02T00:00:00Z",
         })
+    }
+
+    #[test]
+    fn a_date_time_field_that_is_no_date_time_is_invalid() {
+        // MIF 1.6.0: `provenance.invalidatedAtTime` is a `date-time`.
+        let mut instance = minimal_valid_document();
+        instance["provenance"] = json!({ "invalidatedAtTime": "yesterday" });
+        let error = validate_document(&instance).unwrap_err().to_string();
+        assert!(error.contains("yesterday"), "{error}");
+
+        instance["provenance"] = json!({ "invalidatedAtTime": "2026-12-24T10:30:00Z" });
+        assert!(validate_document(&instance).is_ok());
+
+        // The same holds for every `date-time` field, `created` included.
+        let mut instance = minimal_valid_document();
+        instance["created"] = json!("last week");
+        assert!(validate_document(&instance).is_err());
+        // A time needs its offset.
+        instance["created"] = json!("2026-07-02T00:00:00");
+        assert!(validate_document(&instance).is_err());
+        instance["created"] = json!("2026-07-02T00:00:00+02:00");
+        assert!(validate_document(&instance).is_ok());
+        // A date alone is accepted, as documents written before the format
+        // was checked have it.
+        instance["created"] = json!("2026-07-02");
+        assert!(validate_document(&instance).is_ok());
+    }
+
+    #[test]
+    fn a_uri_field_that_is_no_absolute_uri_is_invalid() {
+        let ontology = |uri: &str| {
+            let mut instance = minimal_valid_document();
+            instance["ontology"] = json!({ "id": "foo", "version": "1.0.0", "uri": uri });
+            instance
+        };
+        assert!(validate_document(&ontology("https://mif-spec.dev/ontologies/foo")).is_ok());
+        // A relative path, and a URL with a letter outside ASCII (an IRI).
+        assert!(validate_document(&ontology("./ontologies/foo.ontology.yaml")).is_err());
+        assert!(validate_document(&ontology("https://de.wikipedia.org/wiki/\u{dc}bung")).is_err());
+
+        let definition = |schema_url: &str| json!({ "ontology": { "id": "foo", "version": "1.0.0", "schema_url": schema_url } });
+        assert!(validate_ontology_definition(&definition("https://example.org/foo.json")).is_ok());
+        assert!(validate_ontology_definition(&definition("schemas/foo.json")).is_err());
     }
 
     #[test]
