@@ -12,6 +12,10 @@ validates a MIF document (a JSON-LD-projected memory) against
 object against `citation.schema.json`, and `validate_ontology_definition`
 validates an ontology definition object against `ontology.schema.json`.
 
+A field's `format` is checked as well as its type, as the MIF repository's own
+checks do: a `date-time` that is not an RFC 3339 date-time with its offset, a
+`date` that is not `YYYY-MM-DD`, and a `uri` that is not a URI are invalid.
+
 `MifSchemaError` implements `mif_problem::ToProblem`, mapping both its
 variants — `Invalid` (the instance failed schema validation) and
 `SchemaCompilation` (the vendored schema itself failed to compile,

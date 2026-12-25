@@ -262,8 +262,12 @@ fn build_registry() -> Result<Registry<'static>, String> {
 fn build_validator(schema_json: &str) -> Result<Validator, String> {
     let schema: Value = serde_json::from_str(schema_json).map_err(|e| e.to_string())?;
     let registry = build_registry()?;
+    // Draft 2020-12 leaves `format` an annotation unless a validator is told
+    // to assert it. The MIF repository's own checks assert it (`ajv-formats`),
+    // so a `date-time` that is no date-time is invalid there, and is here.
     jsonschema::options()
         .with_registry(&registry)
+        .should_validate_formats(true)
         .build(&schema)
         .map_err(|e| e.to_string())
 }
@@ -407,6 +411,28 @@ mod tests {
             "content": "Test content.",
             "created": "2026-07-02T00:00:00Z",
         })
+    }
+
+    #[test]
+    fn a_date_time_field_that_is_no_date_time_is_invalid() {
+        // MIF 1.6.0: `provenance.invalidatedAtTime` is a `date-time`.
+        let mut instance = minimal_valid_document();
+        instance["provenance"] = json!({ "invalidatedAtTime": "yesterday" });
+        let error = validate_document(&instance).unwrap_err().to_string();
+        assert!(error.contains("yesterday"), "{error}");
+
+        instance["provenance"] = json!({ "invalidatedAtTime": "2026-12-24T10:30:00Z" });
+        assert!(validate_document(&instance).is_ok());
+
+        // The same holds for every field with a format, `created` included.
+        let mut instance = minimal_valid_document();
+        instance["created"] = json!("last week");
+        assert!(validate_document(&instance).is_err());
+        // A date-time needs its offset (RFC 3339), as `ajv-formats` has it.
+        instance["created"] = json!("2026-07-02T00:00:00");
+        assert!(validate_document(&instance).is_err());
+        instance["created"] = json!("2026-07-02T00:00:00+02:00");
+        assert!(validate_document(&instance).is_ok());
     }
 
     #[test]
