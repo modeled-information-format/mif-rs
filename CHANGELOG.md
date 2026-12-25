@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.1] - 2026-12-25
+
 ### Fixed
 
 - **`mif-schema`**: a value that does not have the `format` its schema names
