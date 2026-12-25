@@ -34,8 +34,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `.mif/config.yaml`; `validate --resolve` on a document in no bundle says
   so and resolves nothing. A folder inside the bundle that has a
   configuration of its own, or that the bundle declares as a linked bundle,
-  is another bundle and keeps its own concepts. `mif-mcp` does not read a
-  bundle or a linked bundle outside the project folder. No symbolic
+  is another bundle and keeps its own concepts. A declared
+  bundle inside another declared bundle keeps its concepts too. `mif-mcp`
+  does not read a bundle or a linked bundle outside the project folder. No symbolic
   link is followed, and `index.md` and `log.md` are never a concept, in any
   folder (specification section 3.3). Only folders are read: a `location` that is a URI is reported and holds
   nothing. A `location` that is the bundle itself, or a folder that holds

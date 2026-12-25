@@ -376,8 +376,11 @@ pub enum LinkedBundleProblem {
     NotAFolder,
     /// The location is the declaring bundle, or a folder that holds it.
     HoldsDeclaringBundle,
-    /// The location is outside the folder the caller allows a linked bundle
-    /// to be read from.
+    /// The caller allows a linked bundle to be read from one folder only,
+    /// and the location is not a folder inside it. This is the one answer
+    /// for a folder outside it, a folder that is not there, a file, and
+    /// every other outcome, so that nothing is told about a place outside
+    /// the allowed folder.
     OutsideAllowedFolder,
     /// The location could not be examined.
     Unreadable(String),
@@ -417,7 +420,8 @@ impl std::fmt::Display for LinkedBundleNote {
             },
             LinkedBundleProblem::OutsideAllowedFolder => write!(
                 f,
-                "is outside the folder this tool may read; its concepts are not resolved"
+                "is not a folder inside the folder this tool may read; its concepts are not \
+                 resolved"
             ),
             LinkedBundleProblem::Unreadable(reason) => {
                 write!(
@@ -496,8 +500,9 @@ impl BundleLinks {
     /// Reads the bundle at `root` and the bundles in `declared`, which the
     /// caller has read from its configuration with [`linked_bundles`].
     ///
-    /// With `within`, a linked bundle is read only when its folder is that
-    /// folder or beneath it; another is noted and holds nothing. The bundle
+    /// With `within`, a linked bundle is read only when its location
+    /// resolves to that folder or one beneath it; any other is noted with
+    /// one wording and holds nothing. The bundle
     /// at `root` itself is read whatever `within` is: the caller checks it. A server
     /// that reads a configuration it did not write uses this to stay inside
     /// the folder it works on.
@@ -509,42 +514,38 @@ impl BundleLinks {
         id_of: &dyn Fn(&Path) -> std::io::Result<Option<String>>,
     ) -> Self {
         let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
-        // A location that is plainly outside both the allowed folder and
-        // this bundle is refused before the file system is asked about it,
-        // so that the answer does not say what is there.
-        let plainly_outside = |location: &str| {
-            let written = lexical(&root.join(location));
-            !is_uri(location)
-                && within.is_some_and(|allowed| !written.starts_with(allowed))
-                && !written.starts_with(&root)
-        };
         let folders: Vec<Result<PathBuf, LinkedBundleProblem>> = declared
             .iter()
-            .map(|bundle| {
-                if plainly_outside(&bundle.location) {
-                    Err(LinkedBundleProblem::OutsideAllowedFolder)
-                } else {
-                    linked_folder(&root, &bundle.location)
-                }
-            })
+            .map(|bundle| linked_folder(&root, &bundle.location))
             .collect();
-        // A linked bundle may lie inside this one. Its concepts are its own,
-        // whether or not it may be read.
+        // A declared bundle may lie inside this one, or inside another
+        // declared bundle. Its concepts are its own, whether or not it may
+        // be read, so every walk leaves the other declared folders out.
         let apart: Vec<PathBuf> = folders.iter().flatten().cloned().collect();
         let own = Index::read(&root, &apart, id_of);
-        let allowed = |folder: PathBuf| match within {
-            Some(within) if !folder.starts_with(within) => {
+        // With a limit, a location is read only when it resolves to a folder
+        // inside the limit, and every other outcome gets one answer: what
+        // was found at a place outside the limit is not told.
+        let allowed = |folder: Result<PathBuf, LinkedBundleProblem>| match (folder, within) {
+            (Err(LinkedBundleProblem::Uri), _) => Err(LinkedBundleProblem::Uri),
+            (Ok(folder), Some(within)) if !folder.starts_with(within) => {
                 Err(LinkedBundleProblem::OutsideAllowedFolder)
             },
-            _ => Ok(folder),
+            (Err(_), Some(_)) => Err(LinkedBundleProblem::OutsideAllowedFolder),
+            (folder, _) => folder,
         };
-        let folders = folders.into_iter().map(|folder| folder.and_then(allowed));
+        let folders = folders.into_iter().map(allowed);
         let mut linked = Vec::new();
         let mut notes = Vec::new();
         for (LinkedBundle { name, location }, folder) in declared.into_iter().zip(folders) {
             let (index, problem) = match folder {
                 Ok(folder) => {
-                    let index = Index::read(&folder, &[], id_of);
+                    let others: Vec<PathBuf> = apart
+                        .iter()
+                        .filter(|other| !same_folder(other, &folder))
+                        .cloned()
+                        .collect();
+                    let index = Index::read(&folder, &others, id_of);
                     let refused = index.refused;
                     let problem = (refused > 0).then_some(LinkedBundleProblem::PartlyRead(refused));
                     (index, problem)
@@ -614,22 +615,6 @@ impl BundleLinks {
             None => Resolution::Unresolved,
         }
     }
-}
-
-/// `path` with `.` dropped and each `..` taking back the part before it,
-/// without asking the file system.
-fn lexical(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for part in path.components() {
-        match part {
-            std::path::Component::CurDir => {},
-            std::path::Component::ParentDir => {
-                out.pop();
-            },
-            other => out.push(other),
-        }
-    }
-    out
 }
 
 /// The folder a declared `location` names, for the bundle at `root`
@@ -1086,7 +1071,11 @@ mod tests {
             links.notes().iter().map(|note| &note.problem).collect();
         assert_eq!(problems, [&LinkedBundleProblem::OutsideAllowedFolder; 2]);
         assert_eq!(links.resolve(&urn(THERE)), Resolution::Unresolved);
-        assert!(links.notes()[0].to_string().contains("outside the folder"));
+        assert!(
+            links.notes()[0]
+                .to_string()
+                .contains("not a folder inside the folder")
+        );
     }
 
     #[test]
@@ -1140,36 +1129,97 @@ mod tests {
     }
 
     #[test]
-    fn a_location_plainly_outside_the_allowed_folder_is_refused_unseen() {
+    fn with_a_limit_every_refusal_has_one_answer() {
         let dir = bundles();
         let story = dir.path().join("story");
+        fs::write(story.join("a-file"), "text").unwrap();
         let allowed = fs::canonicalize(&story).unwrap();
-        let declared = vec![
-            LinkedBundle {
-                name: "there".to_owned(),
-                location: "../universe".to_owned(),
-            },
-            LinkedBundle {
-                name: "not-there".to_owned(),
-                location: "/no/such/folder/anywhere".to_owned(),
-            },
-            LinkedBundle {
-                name: "remote".to_owned(),
-                location: "https://example.org/a/".to_owned(),
-            },
+        let entry = |name: &str, location: &str| LinkedBundle {
+            name: name.to_owned(),
+            location: location.to_owned(),
+        };
+        let mut declared = vec![
+            entry("there", "../universe"),
+            entry("not-there", "/no/such/folder/anywhere"),
+            entry("missing-inside", "./missing"),
+            entry("a-file", "./a-file"),
+            entry("holder", ".."),
         ];
+        // A link inside the bundle that leads outside it.
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(dir.path().join("universe"), story.join("probe")).unwrap();
+            declared.push(entry("by-link", "./probe"));
+        }
+        let count = declared.len();
+        declared.push(entry("remote", "https://example.org/a/"));
         let links = BundleLinks::with_declared(&story, declared, Some(&allowed), &id_of);
         let problems: Vec<&LinkedBundleProblem> =
             links.notes().iter().map(|note| &note.problem).collect();
-        // The folder that is there and the one that is not get one answer.
-        assert_eq!(
-            problems,
-            [
-                &LinkedBundleProblem::OutsideAllowedFolder,
-                &LinkedBundleProblem::OutsideAllowedFolder,
-                &LinkedBundleProblem::Uri,
-            ]
+        assert_eq!(problems.len(), count + 1, "{problems:?}");
+        assert!(
+            problems[..count]
+                .iter()
+                .all(|problem| **problem == LinkedBundleProblem::OutsideAllowedFolder),
+            "{problems:?}"
         );
+        assert_eq!(problems[count], &LinkedBundleProblem::Uri);
+        assert_eq!(links.resolve(&urn(THERE)), Resolution::Unresolved);
+    }
+
+    #[test]
+    fn a_location_written_in_another_spelling_of_the_allowed_folder_is_read() {
+        let dir = bundles();
+        let story = dir.path().join("story");
+        // The temporary folder's own spelling may differ from its resolved
+        // one (`/tmp` and `/private/tmp`); the declaration uses the first.
+        let written = dir.path().join("universe");
+        let declared = vec![LinkedBundle {
+            name: "universe".to_owned(),
+            location: written.display().to_string(),
+        }];
+        let allowed = fs::canonicalize(dir.path()).unwrap();
+        let links = BundleLinks::with_declared(&story, declared, Some(&allowed), &id_of);
+        assert!(links.notes().is_empty(), "{:?}", links.notes());
+        assert!(matches!(
+            links.resolve(&urn(THERE)),
+            Resolution::Linked { .. }
+        ));
+    }
+
+    #[test]
+    fn a_declared_bundle_inside_another_declared_bundle_keeps_its_concepts() {
+        let dir = bundles();
+        let story = dir.path().join("story");
+        concept(
+            &dir.path().join("universe").join("characters"),
+            "ada.md",
+            NOWHERE,
+        );
+        for order in [
+            "  - name: chars\n    location: ../universe/characters\n  - name: universe\n    \
+             location: ../universe\n",
+            "  - name: universe\n    location: ../universe\n  - name: chars\n    location: \
+             ../universe/characters\n",
+        ] {
+            config(&story, &format!("linked_bundles:\n{order}"));
+            let links = BundleLinks::read(&story, &id_of).unwrap();
+            assert_eq!(
+                links.resolve(&urn(NOWHERE)),
+                Resolution::Linked {
+                    bundle: "chars",
+                    file: &fs::canonicalize(
+                        dir.path()
+                            .join("universe")
+                            .join("characters")
+                            .join("ada.md")
+                    )
+                    .unwrap(),
+                    also_in: Vec::new(),
+                },
+                "{order}"
+            );
+        }
     }
 
     #[test]

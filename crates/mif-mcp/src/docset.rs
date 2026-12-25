@@ -422,6 +422,9 @@ struct Bundles {
     /// The bundles that are not read because they are outside the project
     /// folder, for the notes.
     outside: Vec<PathBuf>,
+    /// The notes about members that lie in a linked bundle inside another
+    /// bundle.
+    nested: Vec<String>,
 }
 
 impl Bundles {
@@ -433,8 +436,24 @@ impl Bundles {
         if !target.starts_with(mif_core::CONCEPT_URN_PREFIX) {
             return None;
         }
-        // A member in no bundle declares no linked bundle.
-        let root = mif_core::bundle_root(&member.resolved)?;
+        let root = match mif_core::bundle_of(&member.resolved) {
+            mif_core::BundlePlace::Root(root) => root,
+            mif_core::BundlePlace::InLinkedBundle { declared_by, name } => {
+                // The member's own bundle has no configuration to read. Say
+                // so once, or the caller cannot tell why nothing was found.
+                let note = format!(
+                    "{}: the documents in its linked bundle '{name}' are in a folder with no \
+                     .mif/config.yaml of its own; their links are not resolved",
+                    declared_by.display()
+                );
+                if !self.nested.contains(&note) {
+                    self.nested.push(note);
+                }
+                return None;
+            },
+            // A member in no bundle declares no linked bundle.
+            _ => return None,
+        };
         let project = crate::project::current().map(|project| project.folder.as_path());
         if !self.read.contains_key(&root) && project.is_some_and(|folder| !root.starts_with(folder))
         {
@@ -491,6 +510,7 @@ impl Bundles {
                 )
             })
             .collect();
+        notes.extend(self.nested.iter().cloned());
         for (root, links) in &self.read {
             let Some(links) = links else { continue };
             let root = root.display();
@@ -1057,5 +1077,24 @@ mod tests {
         );
         assert_eq!(report["unresolved"].as_array().unwrap().len(), 3);
         assert_eq!(report["complete"], false);
+    }
+
+    #[test]
+    fn a_member_of_a_nested_linked_bundle_is_explained_once() {
+        let dir = story();
+        let story = dir.path().join("story");
+        std::fs::write(
+            story.join(".mif").join("config.yaml"),
+            "linked_bundles:\n  - name: set\n    location: ./set\n",
+        )
+        .unwrap();
+        let report = resolved(&story.join("set"), true);
+        let notes = report["linked_bundle_notes"].as_array().unwrap();
+        assert_eq!(notes.len(), 1, "{report}");
+        assert!(
+            notes[0].as_str().unwrap().contains("linked bundle 'set'"),
+            "{report}"
+        );
+        assert_eq!(report["unresolved"].as_array().unwrap().len(), 3);
     }
 }
