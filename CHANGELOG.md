@@ -9,6 +9,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Links between bundles (MIF 1.6.0, section 5.3.1).** A bundle may declare
+  the bundles it links to under `linked_bundles` in `.mif/config.yaml`. A
+  `urn:mif:<uuid>` relationship target then names a concept of the bundle
+  that holds the relationship, or of the first declared bundle that holds
+  it. Three parts read it:
+  - **`mif-core`**: `BundleLinks` reads a bundle and its declared bundles
+    once, and `resolve` says what a target names (`Resolution`).
+    `linked_bundles` reads the declaration and `bundle_root` finds the
+    bundle of a file. A new error, `bundle-config-invalid`, is for a
+    declaration that cannot be used.
+  - **`mif-cli`**: `validate --resolve` reports each target that names no
+    concept, each declared bundle that was not read, and a count. A target
+    that does not resolve leaves the document valid and the exit code 0, as
+    the specification requires.
+  - **`mif-mcp`**: `check_document_set` takes `resolve_links`. A target that
+    is no member and is a concept of a linked bundle is then listed in
+    `resolved_elsewhere` and does not make the set incomplete.
+    `linked_bundle_notes` names each declared bundle that was not read. The
+    document-set view shows both.
+    Without the option the answer is as before.
+
+  The bundle of a file is the nearest folder above it with a
+  `.mif/config.yaml`; `validate --resolve` on a document in no bundle says
+  so and resolves nothing. A folder inside the bundle that has a
+  configuration of its own, or that the bundle declares as a linked bundle,
+  is another bundle and keeps its own concepts. A declared
+  bundle inside another declared bundle keeps its concepts too. `mif-mcp`
+  does not read a bundle or a linked bundle outside the project folder. No symbolic
+  link is followed, and `index.md` and `log.md` are never a concept, in any
+  folder (specification section 3.3). Only folders are read: a `location` that is a URI is reported and holds
+  nothing. A `location` that is the bundle itself, or a folder that holds
+  it, is not read. The bundles a linked bundle declares are not followed.
+  The vendored schemas stay at MIF 1.5.0: the declaration is in the bundle
+  configuration, which no vendored schema describes.
 - **`mif-frontmatter`**: `FrontmatterShape` implements `FromStr`, so
   `"v1-canonical".parse()` works. `TryFrom<&str>` stays and gives the same
   result. Clippy on Rust 1.101 requires `FromStr` here.

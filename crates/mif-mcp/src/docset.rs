@@ -1,5 +1,8 @@
 //! The link-completeness check of a document set: every `relationships[]`
-//! target of a member resolves to another member.
+//! target of a member resolves to another member. When asked, a
+//! `urn:mif:<uuid>` target that is no member is also looked for in the
+//! bundles that the member's bundle declares in `linked_bundles` (MIF
+//! 1.6.0, section 5.3.1).
 //!
 //! This is the deterministic half of the `doc-set-planner` skill's
 //! validate step. It reads documents and writes nothing.
@@ -35,6 +38,33 @@ pub(crate) struct CheckDocumentSetParams {
     /// them, and they make the answer long.
     #[serde(default)]
     pub(crate) links: bool,
+    /// Also look for a `urn:mif:<uuid>` target that is no member in the
+    /// bundles that the member's bundle declares under `linked_bundles` in
+    /// its `.mif/config.yaml` (MIF 1.6.0, section 5.3.1). A target found
+    /// there is listed in `resolved_elsewhere` and does not make the set
+    /// incomplete. The bundle of a member is the nearest folder above it
+    /// with a `.mif/config.yaml`. A linked bundle outside the project folder
+    /// is not read, and is named in `linked_bundle_notes`. Off by default:
+    /// it reads folders outside the set.
+    #[serde(default)]
+    pub(crate) resolve_links: bool,
+}
+
+/// A relationship whose target is no member and is a concept of a linked
+/// bundle.
+#[derive(Debug, serde::Serialize)]
+struct Elsewhere {
+    /// The document that declares the relationship.
+    file: String,
+    /// The relationship type.
+    #[serde(rename = "type")]
+    relationship: String,
+    /// The target as written.
+    target: String,
+    /// The name of the linked bundle that holds the concept.
+    bundle: String,
+    /// The concept's file.
+    to: String,
 }
 
 /// A member of the set, listed when `links` is asked for.
@@ -93,6 +123,15 @@ pub(crate) struct DocumentSetReport {
     /// Targets that are no member, as many as fit in a bounded answer.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     unresolved: Vec<Unresolved>,
+    /// Targets that are no member and name a concept of a linked bundle,
+    /// when `resolve_links` was asked for, as many as fit in a bounded
+    /// answer. They do not make the set incomplete.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    resolved_elsewhere: Vec<Elsewhere>,
+    /// Linked bundles that were not read, or not read in full, when
+    /// `resolve_links` was asked for.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    linked_bundle_notes: Vec<String>,
     /// Ids more than one member has, each with the files that have it, as
     /// many of both as fit in a bounded answer.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -104,6 +143,9 @@ pub(crate) struct DocumentSetReport {
     /// Unresolved targets and unreadable files left out of their lists.
     #[serde(skip_serializing_if = "Option::is_none")]
     omitted: Option<usize>,
+    /// Targets resolved elsewhere and notes left out of their lists.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    elsewhere_omitted: Option<usize>,
     /// Duplicated ids left out of `duplicate_ids`, and files left out of
     /// the list of an id that is there.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -137,6 +179,16 @@ struct Member {
 /// Returns [`crate::McpError`] if `dir` cannot be walked. A member that
 /// cannot be read is listed in the report instead.
 pub(crate) fn check(params: &CheckDocumentSetParams) -> Result<DocumentSetReport, crate::McpError> {
+    let project = crate::project::current().map(|project| project.folder.as_path());
+    check_within(params, project)
+}
+
+/// [`check`], with the folder that `resolve_links` may read bundles in:
+/// the project folder, or no limit when there is none.
+fn check_within(
+    params: &CheckDocumentSetParams,
+    limit: Option<&Path>,
+) -> Result<DocumentSetReport, crate::McpError> {
     let mut files = params.files.clone();
     if let Some(dir) = &params.dir {
         let mut found = Vec::new();
@@ -176,34 +228,26 @@ pub(crate) fn check(params: &CheckDocumentSetParams) -> Result<DocumentSetReport
         }
     }
 
-    let mut relationships = 0;
-    let mut unresolved = Vec::new();
-    let mut links = Vec::new();
-    for member in &members {
-        for (relationship, target) in &member.relationships {
-            relationships += 1;
-            match resolves(target, member, &members) {
-                Some(to) if params.links => links.push(Link {
-                    from: member.file.display().to_string(),
-                    relationship: relationship.clone(),
-                    to: to.file.display().to_string(),
-                }),
-                Some(_) => {},
-                None => unresolved.push(Unresolved {
-                    file: member.file.display().to_string(),
-                    relationship: relationship.clone(),
-                    target: target.clone(),
-                }),
-            }
-        }
-    }
+    let Followed {
+        relationships,
+        mut unresolved,
+        mut links,
+        mut resolved_elsewhere,
+        mut bundles,
+    } = follow(&members, params, limit);
     ids.retain(|_, files| files.len() > 1);
+    unreadable.append(&mut bundles.unusable);
+    let mut linked_bundle_notes = bundles.notes();
 
     let complete = unresolved.is_empty() && unreadable.is_empty() && ids.is_empty();
     let omitted =
         unresolved.len().saturating_sub(LIST_LIMIT) + unreadable.len().saturating_sub(LIST_LIMIT);
+    let elsewhere_omitted = resolved_elsewhere.len().saturating_sub(LIST_LIMIT)
+        + linked_bundle_notes.len().saturating_sub(LIST_LIMIT);
     unresolved.truncate(LIST_LIMIT);
     unreadable.truncate(LIST_LIMIT);
+    resolved_elsewhere.truncate(LIST_LIMIT);
+    linked_bundle_notes.truncate(LIST_LIMIT);
     let duplicates_omitted = bound_duplicates(&mut ids);
     let in_graph = members.len() + links.len();
     links.truncate(GRAPH_LIMIT);
@@ -221,9 +265,12 @@ pub(crate) fn check(params: &CheckDocumentSetParams) -> Result<DocumentSetReport
         documents: members.len(),
         relationships,
         unresolved,
+        resolved_elsewhere,
+        linked_bundle_notes,
         duplicate_ids: ids,
         unreadable,
         omitted: (omitted > 0).then_some(omitted),
+        elsewhere_omitted: (elsewhere_omitted > 0).then_some(elsewhere_omitted),
         duplicates_omitted: (duplicates_omitted > 0).then_some(duplicates_omitted),
         members: None,
         links: None,
@@ -238,6 +285,60 @@ pub(crate) fn check(params: &CheckDocumentSetParams) -> Result<DocumentSetReport
         fit(&mut report, in_graph);
     }
     Ok(report)
+}
+
+/// What following every relationship of every member found.
+#[derive(Default)]
+struct Followed {
+    /// Relationships declared across the members.
+    relationships: usize,
+    unresolved: Vec<Unresolved>,
+    /// Filled when `links` was asked for.
+    links: Vec<Link>,
+    /// Filled when `resolve_links` was asked for.
+    resolved_elsewhere: Vec<Elsewhere>,
+    bundles: Bundles,
+}
+
+/// Follows each relationship of each member: to a member, to a concept of a
+/// linked bundle when `resolve_links` was asked for, or nowhere.
+fn follow(members: &[Member], params: &CheckDocumentSetParams, limit: Option<&Path>) -> Followed {
+    let mut found = Followed::default();
+    found.bundles.limit = limit.map(Path::to_path_buf);
+    for member in members {
+        for (relationship, target) in &member.relationships {
+            found.relationships += 1;
+            match resolves(target, member, members) {
+                Some(to) if params.links => found.links.push(Link {
+                    from: member.file.display().to_string(),
+                    relationship: relationship.clone(),
+                    to: to.file.display().to_string(),
+                }),
+                Some(_) => {},
+                None => {
+                    let elsewhere = params
+                        .resolve_links
+                        .then(|| found.bundles.linked(member, target))
+                        .flatten();
+                    match elsewhere {
+                        Some((bundle, to)) => found.resolved_elsewhere.push(Elsewhere {
+                            file: member.file.display().to_string(),
+                            relationship: relationship.clone(),
+                            target: target.clone(),
+                            bundle,
+                            to,
+                        }),
+                        None => found.unresolved.push(Unresolved {
+                            file: member.file.display().to_string(),
+                            relationship: relationship.clone(),
+                            target: target.clone(),
+                        }),
+                    }
+                },
+            }
+        }
+    }
+    found
 }
 
 /// Keeps at most [`LIST_LIMIT`] of the duplicated `ids` and at most
@@ -261,13 +362,20 @@ fn length(report: &DocumentSetReport) -> usize {
 }
 
 /// Shortens the check's own lists (`unresolved`, `unreadable` and
-/// `duplicate_ids`) until `report` is no longer than the longest answer a
+/// `duplicate_ids`, after the two lists of `resolve_links`, which give way
+/// first) until `report` is no longer than the longest answer a
 /// tool gives, and counts each entry left out in `omitted` or, for a
 /// duplicated id, `duplicates_omitted`. The count of entries bounds them
 /// already; this bounds their length, since a path, a target or an id may
 /// be as long as its author made it.
 fn fit_lists(report: &mut DocumentSetReport) {
     while length(report) > crate::batch::REPORT_LIMIT {
+        // What was found elsewhere is not a fault of the set, so it gives
+        // way before the lists that say what is wrong.
+        if report.resolved_elsewhere.pop().is_some() || report.linked_bundle_notes.pop().is_some() {
+            report.elsewhere_omitted = Some(report.elsewhere_omitted.unwrap_or(0) + 1);
+            continue;
+        }
         // The longest list gives up an entry, so no list is emptied while
         // another is still full.
         let sizes = [
@@ -312,6 +420,142 @@ fn fit(report: &mut DocumentSetReport, in_graph: usize) {
             members.truncate(members.len() * 3 / 4);
         }
     }
+}
+
+/// The bundles of the members, each read once, for `resolve_links`.
+#[derive(Default)]
+struct Bundles {
+    /// By bundle root. `None` for a bundle whose configuration cannot be
+    /// used.
+    read: BTreeMap<PathBuf, Option<mif_core::BundleLinks>>,
+    /// The configurations that cannot be used, for the `unreadable` list.
+    unusable: Vec<Unreadable>,
+    /// The members whose bundle is not read because its folder is outside
+    /// the project folder, for the note. The folder itself is not named:
+    /// that would tell what lies outside the project folder.
+    outside: std::collections::BTreeSet<PathBuf>,
+    /// The notes about members that lie in a linked bundle inside another
+    /// bundle.
+    nested: Vec<String>,
+    /// The folder bundles may be read in, when there is a limit.
+    limit: Option<PathBuf>,
+}
+
+impl Bundles {
+    /// The linked bundle, and the file in it, that `target` of `member`
+    /// names. `None` when it names no concept of a linked bundle: a concept
+    /// of the member's own bundle that is no member of the set is missing
+    /// from the set, and stays unresolved.
+    fn linked(&mut self, member: &Member, target: &str) -> Option<(String, String)> {
+        if !target.starts_with(mif_core::CONCEPT_URN_PREFIX) {
+            return None;
+        }
+        // The limit comes first: the nearest configuration above a member
+        // may be far above the project folder (a home folder), and nothing
+        // of it is read, not even which bundles it declares.
+        let nearest = mif_core::config_root(&member.resolved)?;
+        if self
+            .limit
+            .as_ref()
+            .is_some_and(|folder| !nearest.starts_with(folder))
+        {
+            self.outside.insert(member.resolved.clone());
+            return None;
+        }
+        let root = match mif_core::bundle_of(&member.resolved) {
+            mif_core::BundlePlace::Root(root) => root,
+            mif_core::BundlePlace::InLinkedBundle { declared_by, name } => {
+                // The member's own bundle has no configuration to read. Say
+                // so once, or the caller cannot tell why nothing was found.
+                let note = format!(
+                    "{}: the documents in its linked bundle '{name}' are in a folder with no \
+                     .mif/config.yaml of its own; their links are not resolved",
+                    declared_by.display()
+                );
+                if !self.nested.contains(&note) {
+                    self.nested.push(note);
+                }
+                return None;
+            },
+            // A member in no bundle declares no linked bundle.
+            _ => return None,
+        };
+        if !self.read.contains_key(&root) {
+            // A bundle that declares none is not read: nothing can be found.
+            let links = match mif_core::linked_bundles(&root) {
+                Ok(declared) if declared.is_empty() => None,
+                // A configuration is not written by whoever calls the tool,
+                // so a linked bundle outside the project folder is not read.
+                Ok(declared) => Some(mif_core::BundleLinks::with_declared(
+                    &root,
+                    declared,
+                    self.limit.as_deref(),
+                    &concept_id,
+                )),
+                Err(error) => {
+                    let problem = error.to_problem();
+                    self.unusable.push(Unreadable {
+                        file: root.join(mif_core::BUNDLE_CONFIG).display().to_string(),
+                        problem: problem.problem_type,
+                        detail: problem.detail.chars().take(300).collect(),
+                    });
+                    None
+                },
+            };
+            self.read.insert(root.clone(), links);
+        }
+        match self.read.get(&root)?.as_ref()?.resolve(target) {
+            mif_core::Resolution::Linked { bundle, file, .. } => {
+                Some((bundle.to_owned(), file.display().to_string()))
+            },
+            _ => None,
+        }
+    }
+
+    /// One line for each linked bundle that was not read, or not read in
+    /// full, with the bundle that declares it, and one for a bundle whose
+    /// own files could not all be read.
+    fn notes(&self) -> Vec<String> {
+        let mut notes = Vec::new();
+        if !self.outside.is_empty() {
+            notes.push(format!(
+                "a bundle whose folder is outside the project folder is not read, nor are its \
+                 linked bundles; documents of the set in such a bundle: {}",
+                self.outside.len()
+            ));
+        }
+        notes.extend(self.nested.iter().cloned());
+        for (root, links) in &self.read {
+            let Some(links) = links else { continue };
+            let root = root.display();
+            notes.extend(links.notes().iter().map(|note| format!("{root}: {note}")));
+            if links.unread() > 0 {
+                notes.push(format!(
+                    "{root}: {} file(s) or folder(s) of this bundle could not be read",
+                    links.unread()
+                ));
+            }
+        }
+        notes
+    }
+}
+
+/// The frontmatter `id` of the document at `path`, for
+/// [`mif_core::BundleLinks`]: `None` for a file that is no MIF document.
+fn concept_id(path: &Path) -> std::io::Result<Option<String>> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        // Not UTF-8 text: no MIF document, and not a file that was refused.
+        Err(error) if error.kind() == std::io::ErrorKind::InvalidData => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let Ok((frontmatter, _)) = mif_frontmatter::parse_markdown(&text) else {
+        return Ok(None);
+    };
+    Ok(["id", "@id"]
+        .iter()
+        .find_map(|key| frontmatter.get(*key)?.as_str())
+        .map(str::to_owned))
 }
 
 fn read(file: &Path, resolved: PathBuf) -> Result<Member, crate::McpError> {
@@ -426,6 +670,7 @@ mod tests {
             files: Vec::new(),
             dir: Some(dir.to_path_buf()),
             links: false,
+            resolve_links: false,
         })
         .unwrap();
         serde_json::to_value(report).unwrap()
@@ -478,6 +723,7 @@ mod tests {
             files: Vec::new(),
             dir: Some(dir.path().to_path_buf()),
             links: true,
+            resolve_links: false,
         })
         .unwrap();
         let full = serde_json::to_value(asked).unwrap();
@@ -510,6 +756,7 @@ mod tests {
             files: Vec::new(),
             dir: Some(dir.path().to_path_buf()),
             links: true,
+            resolve_links: false,
         })
         .unwrap();
         let text = serde_json::to_string(&asked).unwrap();
@@ -567,6 +814,7 @@ mod tests {
                 files: Vec::new(),
                 dir: Some(dir.path().to_path_buf()),
                 links,
+                resolve_links: false,
             })
             .unwrap();
             let text = serde_json::to_string(&asked).unwrap();
@@ -619,6 +867,7 @@ mod tests {
             files: Vec::new(),
             dir: Some(dir.path().to_path_buf()),
             links: false,
+            resolve_links: false,
         })
         .unwrap();
         let text = serde_json::to_string(&asked).unwrap();
@@ -665,6 +914,7 @@ mod tests {
             files: vec![file],
             dir: None,
             links: false,
+            resolve_links: false,
         })
         .unwrap();
         let report = serde_json::to_value(report).unwrap();
@@ -683,6 +933,7 @@ mod tests {
             files: vec![file],
             dir: Some(dir.path().join("docs").join("..").join("docs")),
             links: false,
+            resolve_links: false,
         })
         .unwrap();
         let report = serde_json::to_value(report).unwrap();
@@ -723,5 +974,190 @@ mod tests {
         std::fs::rename(&other, dir.path().join("api").join("overview.md")).unwrap();
         let report = report(dir.path());
         assert_eq!(report["complete"], true, "{report}");
+    }
+
+    const C: &str = "6d8b3e1a-4f5c-4a7b-8c9d-1e2f3a4b5c6d";
+    const D: &str = "7e9c4f2b-5a6d-4b8c-9d0e-2f3a4b5c6d7e";
+
+    /// A story bundle whose one document links to a concept of the linked
+    /// bundle `universe` (C), to a concept of its own bundle that is no
+    /// member of the set (B), and to a concept nobody holds (D).
+    fn story() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        let story = dir.path().join("story");
+        std::fs::create_dir_all(story.join(".mif")).unwrap();
+        std::fs::create_dir_all(story.join("set")).unwrap();
+        std::fs::create_dir_all(dir.path().join("universe")).unwrap();
+        std::fs::write(
+            story.join(".mif").join("config.yaml"),
+            "linked_bundles:\n  - name: universe\n    location: ../universe\n  - name: gone\n    \
+             location: ../gone\n",
+        )
+        .unwrap();
+        let targets = format!(
+            "relationships:\n  - type: relates-to\n    target: urn:mif:{C}\n  - type: \
+             relates-to\n    target: urn:mif:{B}\n  - type: relates-to\n    target: \
+             urn:mif:{D}\n"
+        );
+        std::fs::write(story.join("set").join("a.md"), document(A, &targets)).unwrap();
+        std::fs::write(story.join("b.md"), document(B, "")).unwrap();
+        std::fs::write(dir.path().join("universe").join("c.md"), document(C, "")).unwrap();
+        dir
+    }
+
+    fn resolved(dir: &std::path::Path, resolve_links: bool) -> serde_json::Value {
+        let report = check(&CheckDocumentSetParams {
+            files: Vec::new(),
+            dir: Some(dir.to_path_buf()),
+            links: false,
+            resolve_links,
+        })
+        .unwrap();
+        serde_json::to_value(report).unwrap()
+    }
+
+    #[test]
+    fn a_target_in_a_linked_bundle_is_listed_as_resolved_elsewhere_when_asked() {
+        let dir = story();
+        let set = dir.path().join("story").join("set");
+
+        // Not asked: all three targets are unresolved, as before.
+        let plain = resolved(&set, false);
+        assert_eq!(plain["unresolved"].as_array().unwrap().len(), 3, "{plain}");
+        assert!(plain.get("resolved_elsewhere").is_none(), "{plain}");
+        assert!(plain.get("linked_bundle_notes").is_none(), "{plain}");
+
+        let report = resolved(&set, true);
+        let elsewhere = report["resolved_elsewhere"].as_array().unwrap();
+        assert_eq!(elsewhere.len(), 1, "{report}");
+        assert_eq!(elsewhere[0]["target"], format!("urn:mif:{C}"));
+        assert_eq!(elsewhere[0]["bundle"], "universe");
+        assert!(elsewhere[0]["to"].as_str().unwrap().ends_with("c.md"));
+        // A concept of the member's own bundle that is no member is missing
+        // from the set, and a concept nobody holds is unresolved.
+        let unresolved: Vec<&str> = report["unresolved"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| entry["target"].as_str().unwrap())
+            .collect();
+        assert_eq!(unresolved, [format!("urn:mif:{B}"), format!("urn:mif:{D}")]);
+        assert_eq!(report["complete"], false);
+        // The declared bundle that is not there is named.
+        let notes = report["linked_bundle_notes"].as_array().unwrap();
+        assert_eq!(notes.len(), 1, "{report}");
+        assert!(
+            notes[0].as_str().unwrap().contains("linked bundle 'gone'"),
+            "{report}"
+        );
+    }
+
+    #[test]
+    fn a_set_whose_other_targets_are_all_in_a_linked_bundle_is_complete() {
+        let dir = story();
+        let set = dir.path().join("story").join("set");
+        let only = format!("relationships:\n  - type: relates-to\n    target: urn:mif:{C}\n");
+        std::fs::write(set.join("a.md"), document(A, &only)).unwrap();
+        assert_eq!(resolved(&set, false)["complete"], false);
+        let report = resolved(&set, true);
+        assert_eq!(report["complete"], true, "{report}");
+        assert_eq!(report["resolved_elsewhere"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_bundle_configuration_that_cannot_be_used_is_listed_once() {
+        let dir = story();
+        let story = dir.path().join("story");
+        std::fs::write(
+            story.join(".mif").join("config.yaml"),
+            "linked_bundles: nope\n",
+        )
+        .unwrap();
+        let report = resolved(&story.join("set"), true);
+        let unreadable = report["unreadable"].as_array().unwrap();
+        assert_eq!(unreadable.len(), 1, "{report}");
+        assert!(
+            unreadable[0]["file"]
+                .as_str()
+                .unwrap()
+                .ends_with("config.yaml")
+        );
+        assert!(
+            unreadable[0]["problem"]
+                .as_str()
+                .unwrap()
+                .contains("bundle-config-invalid"),
+            "{report}"
+        );
+        assert_eq!(report["unresolved"].as_array().unwrap().len(), 3);
+        assert_eq!(report["complete"], false);
+    }
+
+    #[test]
+    fn a_member_of_a_nested_linked_bundle_is_explained_once() {
+        let dir = story();
+        let story = dir.path().join("story");
+        std::fs::write(
+            story.join(".mif").join("config.yaml"),
+            "linked_bundles:\n  - name: set\n    location: ./set\n",
+        )
+        .unwrap();
+        let report = resolved(&story.join("set"), true);
+        let notes = report["linked_bundle_notes"].as_array().unwrap();
+        assert_eq!(notes.len(), 1, "{report}");
+        assert!(
+            notes[0].as_str().unwrap().contains("linked bundle 'set'"),
+            "{report}"
+        );
+        assert_eq!(report["unresolved"].as_array().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn a_configuration_above_the_limit_is_not_read() {
+        let dir = story();
+        let story = dir.path().join("story");
+        let set = std::fs::canonicalize(story.join("set")).unwrap();
+        // The configuration above the limit declares the set itself as a
+        // linked bundle, and is not valid YAML further down: reading it
+        // would give a note that names `inner`, or an unreadable entry.
+        std::fs::write(
+            story.join(".mif").join("config.yaml"),
+            "linked_bundles:\n  - name: inner\n    location: ./set\n  - [",
+        )
+        .unwrap();
+        let params = CheckDocumentSetParams {
+            files: Vec::new(),
+            dir: Some(set.clone()),
+            links: false,
+            resolve_links: true,
+        };
+        let report =
+            serde_json::to_value(super::check_within(&params, Some(&set)).unwrap()).unwrap();
+        assert!(report.get("unreadable").is_none(), "{report}");
+        let notes = report["linked_bundle_notes"].as_array().unwrap();
+        assert_eq!(notes.len(), 1, "{report}");
+        let note = notes[0].as_str().unwrap();
+        assert!(
+            note.ends_with("documents of the set in such a bundle: 1"),
+            "{note}"
+        );
+        assert!(!note.contains(&story.display().to_string()), "{note}");
+        assert!(!note.contains("inner"), "{note}");
+        assert_eq!(report["unresolved"].as_array().unwrap().len(), 3);
+
+        // With the limit at the folder that holds the bundles, it is read.
+        std::fs::write(
+            story.join(".mif").join("config.yaml"),
+            "linked_bundles:\n  - name: universe\n    location: ../universe\n",
+        )
+        .unwrap();
+        let around = std::fs::canonicalize(dir.path()).unwrap();
+        let report =
+            serde_json::to_value(super::check_within(&params, Some(&around)).unwrap()).unwrap();
+        assert_eq!(
+            report["resolved_elsewhere"].as_array().unwrap().len(),
+            1,
+            "{report}"
+        );
     }
 }

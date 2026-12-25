@@ -9,15 +9,23 @@
 //!
 //! [`Folders`] says where the tools keep a user's stores and models.
 //!
+//! [`BundleLinks`] resolves a `urn:mif:<uuid>` relationship target against a
+//! bundle and the bundles it declares in `linked_bundles` (MIF 1.6.0, §5.3.1).
+//!
 //! Validation of MIF documents against the schema itself lives in the
 //! `mif-schema` crate; `mif-core` only defines the shared data shapes.
 
+mod bundle;
 mod concept;
 mod entity;
 mod folders;
 mod ontology;
 mod urn;
 
+pub use bundle::{
+    BUNDLE_CONFIG, BundleError, BundleLinks, BundlePlace, LinkedBundle, LinkedBundleNote,
+    LinkedBundleProblem, Resolution, bundle_of, bundle_root, config_root, linked_bundles,
+};
 pub use concept::ConceptType;
 pub use entity::{EntityData, EntityId, EntityReference, EntityType, KnownEntityType};
 pub use folders::{

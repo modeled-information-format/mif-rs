@@ -37,6 +37,11 @@ export interface SetReport {
   duplicate_ids?: Record<string, string[]>;
   unreadable?: { file: string; problem: string; detail: string }[];
   omitted?: number;
+  /** Targets that are no member and name a concept of a linked bundle. */
+  resolved_elsewhere?: { file: string; type: string; target: string; bundle: string; to: string }[];
+  /** Linked bundles that were not read, or not read in full. */
+  linked_bundle_notes?: string[];
+  elsewhere_omitted?: number;
   duplicates_omitted?: number;
   members?: Member[];
   links?: Link[];
@@ -182,6 +187,8 @@ export function renderSet(root: HTMLElement, report: SetReport): void {
   const unresolved = report.unresolved ?? [];
   const unreadable = report.unreadable ?? [];
   const duplicates = Object.entries(report.duplicate_ids ?? {});
+  const elsewhere = report.resolved_elsewhere ?? [];
+  const notes = report.linked_bundle_notes ?? [];
 
   const counts = element(document, "ul", undefined, "counts");
   const tile = (value: number, label: string, className?: string): void => {
@@ -195,13 +202,18 @@ export function renderSet(root: HTMLElement, report: SetReport): void {
   const missing = unresolved.length + unreadable.length + (report.omitted ?? 0);
   tile(missing, "not resolved or not readable", missing > 0 ? "bad" : "ok");
   if (duplicates.length > 0) tile(duplicates.length, "ids used twice", "bad");
+  if (elsewhere.length > 0) tile(elsewhere.length, "resolved in a linked bundle", "ok");
 
   root.replaceChildren(
     element(document, "h1", "Document set"),
     element(
       document,
       "p",
-      report.complete ? "Complete: every target is a member." : "Not complete: see what is listed below.",
+      !report.complete
+        ? "Not complete: see what is listed below."
+        : elsewhere.length > 0
+          ? "Complete: every target is a member or a concept of a linked bundle."
+          : "Complete: every target is a member.",
       report.complete ? "note state-ok" : "note state-bad",
     ),
     counts,
@@ -211,7 +223,8 @@ export function renderSet(root: HTMLElement, report: SetReport): void {
   const links = report.links ?? [];
   if (members.length > 0) {
     const broken = new Set(unresolved.map((entry) => entry.file));
-    const partial = (report.graph_omitted ?? 0) > 0 || (report.omitted ?? 0) > 0;
+    const partial =
+      (report.graph_omitted ?? 0) > 0 || (report.omitted ?? 0) > 0 || (report.elsewhere_omitted ?? 0) > 0;
     const chosen = element(document, "div", undefined, "chosen");
     const say = (file: string | null): void => {
       if (file === null) {
@@ -221,6 +234,7 @@ export function renderSet(root: HTMLElement, report: SetReport): void {
       const member = members.find((entry) => entry.file === file);
       const own = links.filter((link) => link.from === file || link.to === file);
       const lost = unresolved.filter((entry) => entry.file === file);
+      const found = elsewhere.filter((entry) => entry.file === file);
       const clear = element(document, "button", "Show all");
       clear.type = "button";
       clear.addEventListener("click", () => choose(null));
@@ -244,7 +258,17 @@ export function renderSet(root: HTMLElement, report: SetReport): void {
           ),
         );
       }
-      if (own.length === 0 && lost.length === 0) {
+      if (found.length > 0) {
+        chosen.append(
+          element(document, "p", "Targets that are a concept of a linked bundle:", "note"),
+          table(
+            document,
+            ["Relationship", "Target", "Linked bundle", "File"],
+            found.map((entry) => [entry.type, entry.target, entry.bundle, entry.to]),
+          ),
+        );
+      }
+      if (own.length === 0 && lost.length === 0 && found.length === 0) {
         // A list that was cut short cannot say that there are none.
         const none = partial
           ? "None of the relationships listed are its own; not all of them are listed."
@@ -311,4 +335,23 @@ export function renderSet(root: HTMLElement, report: SetReport): void {
     );
   }
   if (report.omitted) root.append(element(document, "p", `${report.omitted} more entries are not listed.`, "note"));
+  if (elsewhere.length > 0) {
+    root.append(
+      element(document, "h2", "Targets that are a concept of a linked bundle"),
+      table(
+        document,
+        ["Document", "Relationship", "Target", "Bundle", "File"],
+        elsewhere.map((entry) => [entry.file, entry.type, entry.target, entry.bundle, entry.to]),
+      ),
+    );
+  }
+  if (notes.length > 0) {
+    root.append(element(document, "h2", "Linked bundles that were not read"));
+    for (const note of notes) root.append(element(document, "p", note, "note"));
+  }
+  if (report.elsewhere_omitted) {
+    root.append(
+      element(document, "p", `${report.elsewhere_omitted} more targets or linked bundles are not listed.`, "note"),
+    );
+  }
 }

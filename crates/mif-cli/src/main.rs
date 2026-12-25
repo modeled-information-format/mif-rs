@@ -58,6 +58,15 @@ enum Command {
         /// cover.
         #[arg(long, default_value_t = 1)]
         level: u8,
+        /// Also resolve each `urn:mif:<uuid>` relationship target (MIF
+        /// 1.6.0, section 5.3.1): in the document's bundle, then in each
+        /// bundle its `.mif/config.yaml` declares under `linked_bundles`,
+        /// in the order declared. The bundle is the nearest folder above
+        /// the document that has a `.mif/config.yaml`; a document in no
+        /// bundle is reported as such and nothing is resolved. A target that does not resolve is
+        /// reported and leaves the document valid.
+        #[arg(long)]
+        resolve: bool,
     },
     /// Ontology-related operations.
     Ontology {
@@ -357,6 +366,9 @@ enum CliError {
     /// The folder for vector stores could not be found.
     #[error(transparent)]
     Folders(#[from] mif_core::FoldersError),
+    /// A bundle's configuration cannot be used.
+    #[error(transparent)]
+    Bundle(#[from] mif_core::BundleError),
     /// Storing the embedding vector failed.
     #[error(transparent)]
     Store(#[from] mif_store::StoreError),
@@ -476,6 +488,7 @@ impl CliError {
             | Self::Frontmatter(_)
             | Self::Embed(_)
             | Self::Folders(_)
+            | Self::Bundle(_)
             | Self::Store(_) => ProblemMeta {
                 slug: "delegated",
                 version: "v1",
@@ -495,6 +508,7 @@ impl ToProblem for CliError {
             Self::Frontmatter(inner) => inner.to_problem(),
             Self::Embed(inner) => inner.to_problem(),
             Self::Folders(inner) => inner.to_problem(),
+            Self::Bundle(inner) => inner.to_problem(),
             Self::Store(inner) => inner.to_problem(),
             Self::Io { source, .. } => {
                 let (status, fix, action) = mif_problem::classify_io_error(source);
@@ -576,11 +590,28 @@ fn main() -> ExitCode {
     }
 }
 
+/// `corpus-stats`, with the note about an earlier release's store on stderr
+/// when the default store is the one read.
+fn corpus_stats_noted(
+    db_path: Option<&Path>,
+    extra_db_path: &[PathBuf],
+) -> Result<String, CliError> {
+    let stats = corpus_stats(db_path, extra_db_path)?;
+    if let Some(note) = earlier_store_note(extra_db_path).filter(|_| db_path.is_none()) {
+        eprintln!("{note}");
+    }
+    Ok(stats)
+}
+
 /// Runs one subcommand. `json` is whether `--format json` was given, which
 /// `search` and `get-passage` print their results by.
 fn run(command: &Command, json: bool) -> Result<String, CliError> {
     match command {
-        Command::Validate { file, level } => validate(file, *level),
+        Command::Validate {
+            file,
+            level,
+            resolve,
+        } => validate(file, *level, *resolve),
         Command::Ontology { command } => match command {
             OntologyCommand::Resolve { id, ontologies_dir } => resolve(id, ontologies_dir),
         },
@@ -656,13 +687,7 @@ fn run(command: &Command, json: bool) -> Result<String, CliError> {
         Command::CorpusStats {
             db_path,
             extra_db_path,
-        } => {
-            let stats = corpus_stats(db_path.as_deref(), extra_db_path)?;
-            if let Some(note) = earlier_store_note(extra_db_path).filter(|_| db_path.is_none()) {
-                eprintln!("{note}");
-            }
-            Ok(stats)
-        },
+        } => corpus_stats_noted(db_path.as_deref(), extra_db_path),
         Command::Roundtrip { file, shape } => roundtrip(
             file,
             mif_frontmatter::FrontmatterShape::try_from(shape.as_str())?,
@@ -881,7 +906,7 @@ fn to_json_text(value: &serde_json::Value) -> Result<String, CliError> {
 /// JSON-LD/frontmatter, does not round-trip losslessly, does not conform to
 /// the canonical MIF schema, does not satisfy the requested level floor, or
 /// `level` is not 1, 2, or 3.
-fn validate(file: &Path, level: u8) -> Result<String, CliError> {
+fn validate(file: &Path, level: u8, resolve: bool) -> Result<String, CliError> {
     let contents = std::fs::read_to_string(file).map_err(|source| CliError::Io {
         path: file.display().to_string(),
         source,
@@ -893,7 +918,126 @@ fn validate(file: &Path, level: u8) -> Result<String, CliError> {
     )?;
     let level = mif_schema::Level::try_from(level)?;
     mif_schema::validate_level(&jsonld, level)?;
-    Ok(format!("{}: valid", file.display()))
+    let mut report = format!("{}: valid", file.display());
+    if resolve {
+        for line in resolve_links(file, &jsonld)? {
+            report.push('\n');
+            report.push_str(&line);
+        }
+    }
+    Ok(report)
+}
+
+/// The frontmatter `id` of the document at `path`, for
+/// [`mif_core::BundleLinks`]: `None` for a file that is no MIF document.
+fn concept_id(path: &Path) -> std::io::Result<Option<String>> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        // Not UTF-8 text: no MIF document, and not a file that was refused.
+        Err(error) if error.kind() == std::io::ErrorKind::InvalidData => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let Ok((frontmatter, _)) = mif_frontmatter::parse_markdown(&text) else {
+        return Ok(None);
+    };
+    Ok(["id", "@id"]
+        .iter()
+        .find_map(|key| frontmatter.get(*key)?.as_str())
+        .map(str::to_owned))
+}
+
+/// Resolves the `urn:mif:<uuid>` relationship targets of the document at
+/// `file`, whose JSON-LD is `jsonld`, and returns the lines of the report:
+/// each linked bundle that was not read, each target that names no concept,
+/// and a summary.
+fn resolve_links(file: &Path, jsonld: &serde_json::Value) -> Result<Vec<String>, CliError> {
+    let name = file.display();
+    // A document in no bundle has nothing to resolve against. Reading the
+    // folder it happens to be in could read a whole home folder.
+    let root = match mif_core::bundle_of(file) {
+        mif_core::BundlePlace::Root(root) => root,
+        mif_core::BundlePlace::InLinkedBundle {
+            declared_by,
+            name: linked,
+        } => {
+            return Ok(vec![format!(
+                "{name}: warning: the document is in '{linked}', a linked bundle of the bundle \
+                 at {}, and that folder has no .mif/config.yaml of its own, so its links are \
+                 not resolved",
+                declared_by.display()
+            )]);
+        },
+        _ => {
+            return Ok(vec![format!(
+                "{name}: warning: the document is in no bundle (no folder above it has a \
+                 .mif/config.yaml), so its links are not resolved"
+            )]);
+        },
+    };
+    let links = mif_core::BundleLinks::read(&root, &concept_id)?;
+    let mut report: Vec<String> = links
+        .notes()
+        .iter()
+        .map(|note| format!("{name}: warning: {note}"))
+        .collect();
+    if links.unread() > 0 {
+        report.push(format!(
+            "{name}: warning: {} file(s) or folder(s) of this bundle could not be read; a link to \
+             a concept in one of them is reported as unresolved",
+            links.unread()
+        ));
+    }
+    let (mut own, mut linked, mut unresolved) = (0_usize, 0_usize, 0_usize);
+    let targets = jsonld
+        .get("relationships")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| entry.get("target")?.as_str());
+    for target in targets {
+        match links.resolve(target) {
+            mif_core::Resolution::Own(_) => own += 1,
+            mif_core::Resolution::Linked {
+                bundle, also_in, ..
+            } => {
+                linked += 1;
+                if !also_in.is_empty() {
+                    report.push(format!(
+                        "{name}: warning: {target} resolves to linked bundle '{bundle}', and is \
+                         also held by '{}'",
+                        also_in.join("', '")
+                    ));
+                }
+            },
+            mif_core::Resolution::Malformed => {
+                unresolved += 1;
+                report.push(format!(
+                    "{name}: warning: unresolved link -> {target} is not a concept identifier \
+                     (urn:mif:<uuid>) and names no concept"
+                ));
+            },
+            mif_core::Resolution::Unresolved => {
+                unresolved += 1;
+                let place = if links.declared() == 0 {
+                    "this bundle, which declares no linked bundles"
+                } else {
+                    "this bundle or its linked bundles"
+                };
+                report.push(format!(
+                    "{name}: warning: unresolved link -> {target} names no concept in {place}"
+                ));
+            },
+            // A path, another URN, or a reserved `urn:mif:` sub-namespace:
+            // the rule is about concept identifiers only.
+            _ => {},
+        }
+    }
+    report.push(format!(
+        "{name}: links to a concept by identifier: {own} in this bundle ({}), {linked} in linked \
+         bundles, {unresolved} unresolved",
+        root.display()
+    ));
+    Ok(report)
 }
 
 fn resolve(id: &str, ontologies_dir: &Path) -> Result<String, CliError> {
@@ -1816,7 +1960,7 @@ mod tests {
             }"#,
         );
         assert_eq!(
-            validate(file.path(), 1).unwrap(),
+            validate(file.path(), 1, false).unwrap(),
             format!("{}: valid", file.path().display())
         );
     }
@@ -1830,7 +1974,7 @@ mod tests {
         // one this test runs an assertion against.
         let file = write_temp_file(VALID_MARKDOWN_FIXTURE);
         assert_eq!(
-            validate(file.path(), 1).unwrap(),
+            validate(file.path(), 1, false).unwrap(),
             format!("{}: valid", file.path().display())
         );
     }
@@ -1842,7 +1986,7 @@ mod tests {
         // markdown-vs-JSON-LD dispatch.
         let file = write_temp_file(&format!("\u{feff}{VALID_MARKDOWN_FIXTURE}"));
         assert_eq!(
-            validate(file.path(), 1).unwrap(),
+            validate(file.path(), 1, false).unwrap(),
             format!("{}: valid", file.path().display())
         );
     }
@@ -1850,21 +1994,21 @@ mod tests {
     #[test]
     fn validate_rejects_a_non_conformant_document() {
         let file = write_temp_file(r#"{"content": "missing required fields"}"#);
-        let error = validate(file.path(), 1).unwrap_err();
+        let error = validate(file.path(), 1, false).unwrap_err();
         assert!(error.to_string().contains("failed schema validation"));
     }
 
     #[test]
     fn validate_reports_invalid_json() {
         let file = write_temp_file("not json");
-        let error = validate(file.path(), 1).unwrap_err();
+        let error = validate(file.path(), 1, false).unwrap_err();
         assert!(error.to_string().contains("failed to parse"));
     }
 
     #[test]
     fn validate_reports_missing_file() {
         let missing = std::path::Path::new("/nonexistent/mif-cli-test-fixture.json");
-        let error = validate(missing, 1).unwrap_err();
+        let error = validate(missing, 1, false).unwrap_err();
         assert!(error.to_string().contains("failed to read"));
     }
 
@@ -1880,7 +2024,7 @@ mod tests {
                 "created": "2026-07-02T00:00:00Z"
             }"#,
         );
-        let error = validate(file.path(), 2).unwrap_err();
+        let error = validate(file.path(), 2, false).unwrap_err();
         assert!(error.to_string().contains("L2 level floor"));
         assert!(error.to_string().contains("namespace"));
     }
@@ -1901,7 +2045,7 @@ mod tests {
             }"#,
         );
         assert_eq!(
-            validate(file.path(), 2).unwrap(),
+            validate(file.path(), 2, false).unwrap(),
             format!("{}: valid", file.path().display())
         );
     }
@@ -1909,7 +2053,7 @@ mod tests {
     #[test]
     fn validate_rejects_an_out_of_range_level() {
         let file = write_temp_file(VALID_MARKDOWN_FIXTURE);
-        let error = validate(file.path(), 9).unwrap_err();
+        let error = validate(file.path(), 9, false).unwrap_err();
         assert!(error.to_string().contains("unsupported MIF level"));
     }
 
@@ -1942,7 +2086,7 @@ mod tests {
     #[test]
     fn invalid_document_error_renders_as_problem_json() {
         let file = write_temp_file(r#"{"content": "missing required fields"}"#);
-        let error = validate(file.path(), 1).unwrap_err();
+        let error = validate(file.path(), 1, false).unwrap_err();
         let json = error.render(OutputFormat::Json);
         let value: serde_json::Value = serde_json::from_str(&json).unwrap();
         for member in [
@@ -1963,8 +2107,12 @@ mod tests {
 
     #[test]
     fn missing_file_io_error_classifies_as_a_404_maybe_incorrect_problem() {
-        let error =
-            validate(std::path::Path::new("/nonexistent/mif-cli-fixture.json"), 1).unwrap_err();
+        let error = validate(
+            std::path::Path::new("/nonexistent/mif-cli-fixture.json"),
+            1,
+            false,
+        )
+        .unwrap_err();
         let problem = error.to_problem();
         assert_eq!(problem.status, 404);
         assert_eq!(
@@ -1985,7 +2133,7 @@ mod tests {
         // `classify_io_error` cannot tell the two apart there and correctly
         // classifies it as the 403 "maybe incorrect" case instead.
         let dir = tempfile::tempdir().unwrap();
-        let error = validate(dir.path(), 1).unwrap_err();
+        let error = validate(dir.path(), 1, false).unwrap_err();
         let problem = error.to_problem();
         #[cfg(not(windows))]
         {
@@ -2019,8 +2167,12 @@ mod tests {
 
     #[test]
     fn pretty_render_matches_error_prefixed_display() {
-        let error =
-            validate(std::path::Path::new("/nonexistent/mif-cli-fixture.json"), 1).unwrap_err();
+        let error = validate(
+            std::path::Path::new("/nonexistent/mif-cli-fixture.json"),
+            1,
+            false,
+        )
+        .unwrap_err();
         assert_eq!(
             error.render(OutputFormat::Pretty),
             format!("Error: {error}")
@@ -2529,6 +2681,7 @@ No type field.
         let validate_result = run_text(&Command::Validate {
             file: missing_file,
             level: 1,
+            resolve: false,
         });
         assert!(validate_result.is_err());
 
