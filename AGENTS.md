@@ -21,7 +21,7 @@ crates/
   mif-core/src/         # Shared types: OntologyReference, EntityReference, EntityData, ConceptType
   mif-problem/src/      # RFC 9457 Problem Details error envelopes
   mif-schema/src/       # JSON Schema validation (vendored schemas under src/schemas/)
-  mif-ontology/src/     # Three-tier ontology extends-chain resolution + MIF-level classification model
+  mif-ontology/src/     # Ontology extends-chain resolution + MIF-level classification model
   mif-frontmatter/src/  # Markdown frontmatter <-> JSON-LD lossless round-trip
   mif-embed/src/        # Local sentence-embedding inference
   mif-store/src/        # SQLite vector store for document embeddings

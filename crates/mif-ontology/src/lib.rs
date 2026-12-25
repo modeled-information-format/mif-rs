@@ -1,10 +1,11 @@
 //! Ontology resolution and classification-confidence capabilities for the
 //! MIF (Modeled Information Format) ecosystem.
 //!
-//! Resolves the three-tier ontology inheritance chain (`mif-base` ->
-//! `shared-traits` -> domain ontologies), driven by each ontology
-//! definition's own `extends` list (see `schema/ontology/ontology.schema.json`
-//! and ADR-004, "Three-Tier Trait Inheritance"). Ontology content itself is
+//! Resolves the ontology inheritance chain driven by each ontology
+//! definition's own `extends` list, such as `mif-base` -> `shared-traits` ->
+//! a domain ontology (see `schema/ontology/ontology.schema.json`). A chain
+//! may be any depth: MIF 1.6.0, section 10.8.7, and ADR-004 as amended, which
+//! no longer limits it to three tiers. Ontology content itself is
 //! not vendored here — it is loaded from a corpus of ontology definition
 //! YAML files supplied by the caller (e.g. a local checkout of the
 //! `ontologies` repository), matching the convention already used by the
@@ -92,7 +93,7 @@ pub use entity_type::{EntityType, EntityViolation};
 pub use resolved::ResolvedOntology;
 
 /// Metadata for one ontology definition: identifier, version, and the
-/// `extends` chain used for three-tier resolution.
+/// `extends` list used for chain resolution.
 ///
 /// This deliberately covers only `ontology.schema.json`'s `ontology` block
 /// (id/version/description/extends) — not the richer namespace/trait/
@@ -111,7 +112,7 @@ pub struct OntologyMetadata {
     #[serde(default)]
     pub description: Option<String>,
     /// List of ontology IDs this ontology extends (inherits traits and
-    /// relationships from). Empty for a tier-1 base ontology.
+    /// relationships from). Empty for a base ontology.
     #[serde(default)]
     pub extends: Vec<String>,
 }
@@ -628,10 +629,11 @@ pub fn load_definitions_from_dir(
     })
 }
 
-/// Resolves the three-tier `extends` chain for `id` against `corpus`.
+/// Resolves the `extends` chain for `id` against `corpus`, whatever its
+/// depth.
 ///
-/// Returns the ontologies in base-to-specific order: a tier-1 ontology with
-/// no `extends` appears first, and `id`'s own metadata appears last.
+/// Returns the ontologies in base-to-specific order: an ontology with no
+/// `extends` appears first, and `id`'s own metadata appears last.
 ///
 /// # Errors
 ///
@@ -1069,6 +1071,21 @@ entity_types:
         let chain = resolve_chain("grazing-plan", &corpus).unwrap();
         let ids: Vec<&str> = chain.iter().map(|o| o.id.as_str()).collect();
         assert_eq!(ids, ["mif-base", "shared-traits", "grazing-plan"]);
+    }
+
+    #[test]
+    fn resolves_a_chain_deeper_than_three() {
+        // MIF 1.6.0, section 10.8.7: a chain of `extends` may be any depth.
+        let mut corpus = HashMap::new();
+        let ids = ["mif-base", "shared-traits", "land", "farm", "grazing-plan"];
+        corpus.insert(ids[0].to_string(), metadata(ids[0], &[]));
+        for pair in ids.windows(2) {
+            corpus.insert(pair[1].to_string(), metadata(pair[1], &[pair[0]]));
+        }
+
+        let chain = resolve_chain("grazing-plan", &corpus).unwrap();
+        let resolved: Vec<&str> = chain.iter().map(|o| o.id.as_str()).collect();
+        assert_eq!(resolved, ids);
     }
 
     #[test]

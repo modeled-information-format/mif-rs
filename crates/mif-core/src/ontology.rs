@@ -4,8 +4,9 @@ use serde::{Deserialize, Serialize};
 ///
 /// Corresponds to `$defs.OntologyReference` in `mif.schema.json`. `id` must
 /// match the `ontology.id` declared in the referenced ontology definition
-/// (see the three-tier resolution chain: `mif-base` -> `shared-traits` ->
-/// domain ontologies, driven by each ontology's own `extends` list).
+/// (see the resolution chain driven by each ontology's own `extends` list,
+/// such as `mif-base` -> `shared-traits` -> a domain ontology; a chain may
+/// be any depth).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OntologyReference {
     /// JSON-LD type marker. Always `"OntologyReference"` when present;

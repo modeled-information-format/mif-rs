@@ -129,7 +129,7 @@ pub enum Command {
 
 #[derive(Subcommand)]
 pub enum OntologyCommand {
-    /// Resolve an ontology's three-tier `extends` chain.
+    /// Resolve an ontology's `extends` chain.
     Resolve {
         /// The ontology ID to resolve.
         id: String,
