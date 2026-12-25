@@ -47,6 +47,7 @@ files against that release's immutable mirror at
 
 | mif-rs | MIF specification | Notes |
 |---|---|---|
+| 0.19.1 | 1.6.0 | `mif-schema` checks a field's `format` (`date-time`, `date`, `uri`) as well as its type, so `invalidatedAtTime: yesterday` is invalid; a date alone is accepted in a `date-time` field. The help and documentation no longer say an `extends` chain has three tiers. |
 | 0.19.0 | 1.6.0 | Links between bundles: `mif-core` resolves a `urn:mif:<uuid>` target in the bundles a bundle declares under `linked_bundles`, `mif-cli validate` adds `--resolve`, and `mif-mcp`'s `check_document_set` adds `resolve_links`; the vendored schemas carry the `provenance.wasRevisionOf` and `invalidatedAtTime` fields |
 | 0.18.1 | 1.5.0 | A markdown document saved with Windows (`\r\n`) line endings or a byte order mark is read as the same document saved with `\n`; `mif-frontmatter` adds `normalize_text` |
 | 0.18.0 | 1.5.0 | `mif-mcp` adds a document-set graph view and a search explorer view, marks problems as errors, refuses unknown arguments, names similar documents, and serves the mif-docs-plugin v0.12.0 skills |
