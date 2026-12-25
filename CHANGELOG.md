@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-24
+
+### Changed
+
+- **MIF 1.6.0.** The vendored schemas move from MIF 1.5.0 to 1.6.0, and
+  `mif_schema::MIF_SPEC_VERSION` is `1.6.0`. `mif.schema.json` gains the
+  optional `provenance.wasRevisionOf` and `provenance.invalidatedAtTime`
+  fields, and `ontology.schema.json` describes `extends` as inheriting entity
+  types (section 10.8.7). No code changes: `mif-ontology` already resolves an
+  entity type through the whole `extends` chain, of any length.
+
 ### Added
 
 - **Links between bundles (MIF 1.6.0, section 5.3.1).** A bundle may declare

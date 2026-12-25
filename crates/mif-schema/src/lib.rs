@@ -22,7 +22,7 @@ use serde_json::Value;
 /// The MIF specification release the vendored schemas are taken from.
 ///
 /// Matches `mifSpecVersion` in `src/schemas/VENDOR.json`.
-pub const MIF_SPEC_VERSION: &str = "1.5.0";
+pub const MIF_SPEC_VERSION: &str = "1.6.0";
 
 const MIF_SCHEMA: &str = include_str!("schemas/mif.schema.json");
 const CITATION_SCHEMA: &str = include_str!("schemas/citation.schema.json");
