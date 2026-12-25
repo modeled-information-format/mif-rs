@@ -954,11 +954,25 @@ fn resolve_links(file: &Path, jsonld: &serde_json::Value) -> Result<Vec<String>,
     let name = file.display();
     // A document in no bundle has nothing to resolve against. Reading the
     // folder it happens to be in could read a whole home folder.
-    let Some(root) = mif_core::bundle_root(file) else {
-        return Ok(vec![format!(
-            "{name}: warning: the document is in no bundle (no folder above it has a \
-             .mif/config.yaml), so its links are not resolved"
-        )]);
+    let root = match mif_core::bundle_of(file) {
+        mif_core::BundlePlace::Root(root) => root,
+        mif_core::BundlePlace::InLinkedBundle {
+            declared_by,
+            name: linked,
+        } => {
+            return Ok(vec![format!(
+                "{name}: warning: the document is in '{linked}', a linked bundle of the bundle \
+                 at {}, and that folder has no .mif/config.yaml of its own, so its links are \
+                 not resolved",
+                declared_by.display()
+            )]);
+        },
+        _ => {
+            return Ok(vec![format!(
+                "{name}: warning: the document is in no bundle (no folder above it has a \
+                 .mif/config.yaml), so its links are not resolved"
+            )]);
+        },
     };
     let links = mif_core::BundleLinks::read(&root, &concept_id)?;
     let mut report: Vec<String> = links

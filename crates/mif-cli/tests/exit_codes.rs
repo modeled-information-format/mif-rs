@@ -452,3 +452,29 @@ fn validate_resolve_on_a_document_in_no_bundle_reads_nothing_else() {
         "{stdout}"
     );
 }
+
+#[test]
+fn validate_resolve_on_a_document_of_a_nested_linked_bundle_names_it() {
+    let (dir, _scene) =
+        story_bundle("linked_bundles:\n  - name: inner\n    location: ./inner\n").unwrap();
+    let inner = dir.path().join("story").join("inner");
+    std::fs::create_dir_all(&inner).unwrap();
+    let file = inner.join("note.md");
+    std::fs::write(
+        &file,
+        "---\nid: 7e9c4f2b-5a6d-4b8c-9d0e-2f3a4b5c6d7e\ntype: semantic\ncreated: \
+         2026-01-01T00:00:00Z\n---\n\n# A Title\n\nBody text.\n",
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_mif-cli"))
+        .args(["validate", file.to_str().unwrap(), "--resolve"])
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{stdout}");
+    assert!(
+        stdout.contains("is in 'inner', a linked bundle of the bundle at"),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("is in no bundle"), "{stdout}");
+}

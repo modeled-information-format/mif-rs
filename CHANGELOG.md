@@ -35,7 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   so and resolves nothing. A folder inside the bundle that has a
   configuration of its own, or that the bundle declares as a linked bundle,
   is another bundle and keeps its own concepts. `mif-mcp` does not read a
-  linked bundle outside the project folder. Only folders are read: a `location` that is a URI is reported and holds
+  bundle or a linked bundle outside the project folder. A link to a file is
+  followed only when the file is inside the bundle being read. Only folders are read: a `location` that is a URI is reported and holds
   nothing. A `location` that is the bundle itself, or a folder that holds
   it, is not read. The bundles a linked bundle declares are not followed.
   The vendored schemas stay at MIF 1.5.0: the declaration is in the bundle

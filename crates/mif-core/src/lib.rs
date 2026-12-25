@@ -23,8 +23,8 @@ mod ontology;
 mod urn;
 
 pub use bundle::{
-    BUNDLE_CONFIG, BundleError, BundleLinks, LinkedBundle, LinkedBundleNote, LinkedBundleProblem,
-    Resolution, bundle_root, linked_bundles,
+    BUNDLE_CONFIG, BundleError, BundleLinks, BundlePlace, LinkedBundle, LinkedBundleNote,
+    LinkedBundleProblem, Resolution, bundle_of, bundle_root, linked_bundles,
 };
 pub use concept::ConceptType;
 pub use entity::{EntityData, EntityId, EntityReference, EntityType, KnownEntityType};

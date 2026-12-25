@@ -419,6 +419,9 @@ struct Bundles {
     read: BTreeMap<PathBuf, Option<mif_core::BundleLinks>>,
     /// The configurations that cannot be used, for the `unreadable` list.
     unusable: Vec<Unreadable>,
+    /// The bundles that are not read because they are outside the project
+    /// folder, for the notes.
+    outside: Vec<PathBuf>,
 }
 
 impl Bundles {
@@ -432,6 +435,15 @@ impl Bundles {
         }
         // A member in no bundle declares no linked bundle.
         let root = mif_core::bundle_root(&member.resolved)?;
+        let project = crate::project::current().map(|project| project.folder.as_path());
+        if !self.read.contains_key(&root) && project.is_some_and(|folder| !root.starts_with(folder))
+        {
+            // The nearest configuration above a member may be far above the
+            // project folder (a home folder). Reading that bundle would read
+            // what the caller did not ask about.
+            self.outside.push(root.clone());
+            self.read.insert(root.clone(), None);
+        }
         if !self.read.contains_key(&root) {
             // A bundle that declares none is not read: nothing can be found.
             let links = match mif_core::linked_bundles(&root) {
@@ -441,7 +453,7 @@ impl Bundles {
                 Ok(declared) => Some(mif_core::BundleLinks::with_declared(
                     &root,
                     declared,
-                    crate::project::current().map(|project| project.folder.as_path()),
+                    project,
                     &concept_id,
                 )),
                 Err(error) => {
@@ -468,7 +480,17 @@ impl Bundles {
     /// full, with the bundle that declares it, and one for a bundle whose
     /// own files could not all be read.
     fn notes(&self) -> Vec<String> {
-        let mut notes = Vec::new();
+        let mut notes: Vec<String> = self
+            .outside
+            .iter()
+            .map(|root| {
+                format!(
+                    "{}: this bundle is outside the project folder; its linked bundles are not \
+                     read",
+                    root.display()
+                )
+            })
+            .collect();
         for (root, links) in &self.read {
             let Some(links) = links else { continue };
             let root = root.display();
