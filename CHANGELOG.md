@@ -26,10 +26,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **`mif-mcp`**: `check_document_set` takes `resolve_links`. A target that
     is no member and is a concept of a linked bundle is then listed in
     `resolved_elsewhere` and does not make the set incomplete.
-    `linked_bundle_notes` names each declared bundle that was not read.
+    `linked_bundle_notes` names each declared bundle that was not read. The
+    document-set view shows both.
     Without the option the answer is as before.
 
-  Only folders are read: a `location` that is a URI is reported and holds
+  The bundle of a file is the nearest folder above it with a
+  `.mif/config.yaml`. A linked bundle that lies inside the bundle keeps its
+  own concepts. Only folders are read: a `location` that is a URI is reported and holds
   nothing. A `location` that is the bundle itself, or a folder that holds
   it, is not read. The bundles a linked bundle declares are not followed.
   The vendored schemas stay at MIF 1.5.0: the declaration is in the bundle

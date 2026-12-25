@@ -43,7 +43,7 @@ pub(crate) struct CheckDocumentSetParams {
     /// its `.mif/config.yaml` (MIF 1.6.0, section 5.3.1). A target found
     /// there is listed in `resolved_elsewhere` and does not make the set
     /// incomplete. The bundle of a member is the nearest folder above it
-    /// with a `.mif` folder. Off by default: it reads folders outside the
+    /// with a `.mif/config.yaml`. Off by default: it reads folders outside the
     /// set.
     #[serde(default)]
     pub(crate) resolve_links: bool,
@@ -139,10 +139,12 @@ pub(crate) struct DocumentSetReport {
     /// bounded answer.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     unreadable: Vec<Unreadable>,
-    /// Unresolved targets, unreadable files, targets resolved elsewhere and
-    /// notes left out of their lists.
+    /// Unresolved targets and unreadable files left out of their lists.
     #[serde(skip_serializing_if = "Option::is_none")]
     omitted: Option<usize>,
+    /// Targets resolved elsewhere and notes left out of their lists.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    elsewhere_omitted: Option<usize>,
     /// Duplicated ids left out of `duplicate_ids`, and files left out of
     /// the list of an id that is there.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -227,9 +229,9 @@ pub(crate) fn check(params: &CheckDocumentSetParams) -> Result<DocumentSetReport
     let mut linked_bundle_notes = bundles.notes();
 
     let complete = unresolved.is_empty() && unreadable.is_empty() && ids.is_empty();
-    let omitted = unresolved.len().saturating_sub(LIST_LIMIT)
-        + unreadable.len().saturating_sub(LIST_LIMIT)
-        + resolved_elsewhere.len().saturating_sub(LIST_LIMIT)
+    let omitted =
+        unresolved.len().saturating_sub(LIST_LIMIT) + unreadable.len().saturating_sub(LIST_LIMIT);
+    let elsewhere_omitted = resolved_elsewhere.len().saturating_sub(LIST_LIMIT)
         + linked_bundle_notes.len().saturating_sub(LIST_LIMIT);
     unresolved.truncate(LIST_LIMIT);
     unreadable.truncate(LIST_LIMIT);
@@ -257,6 +259,7 @@ pub(crate) fn check(params: &CheckDocumentSetParams) -> Result<DocumentSetReport
         duplicate_ids: ids,
         unreadable,
         omitted: (omitted > 0).then_some(omitted),
+        elsewhere_omitted: (elsewhere_omitted > 0).then_some(elsewhere_omitted),
         duplicates_omitted: (duplicates_omitted > 0).then_some(duplicates_omitted),
         members: None,
         links: None,
@@ -358,7 +361,7 @@ fn fit_lists(report: &mut DocumentSetReport) {
         // What was found elsewhere is not a fault of the set, so it gives
         // way before the lists that say what is wrong.
         if report.resolved_elsewhere.pop().is_some() || report.linked_bundle_notes.pop().is_some() {
-            report.omitted = Some(report.omitted.unwrap_or(0) + 1);
+            report.elsewhere_omitted = Some(report.elsewhere_omitted.unwrap_or(0) + 1);
             continue;
         }
         // The longest list gives up an entry, so no list is emptied while
@@ -426,11 +429,13 @@ impl Bundles {
         if !target.starts_with(mif_core::CONCEPT_URN_PREFIX) {
             return None;
         }
-        let root = mif_core::bundle_root(&member.resolved)
-            .or_else(|| member.resolved.parent().map(Path::to_path_buf))?;
+        // A member in no bundle declares no linked bundle.
+        let root = mif_core::bundle_root(&member.resolved)?;
         if !self.read.contains_key(&root) {
-            let links = match mif_core::BundleLinks::read(&root, &concept_id) {
-                Ok(links) => Some(links),
+            // A bundle that declares none is not read: nothing can be found.
+            let links = match mif_core::linked_bundles(&root) {
+                Ok(declared) if declared.is_empty() => None,
+                Ok(_) => mif_core::BundleLinks::read(&root, &concept_id).ok(),
                 Err(error) => {
                     let problem = error.to_problem();
                     self.unusable.push(Unreadable {
@@ -452,18 +457,22 @@ impl Bundles {
     }
 
     /// One line for each linked bundle that was not read, or not read in
-    /// full, with the bundle that declares it.
+    /// full, with the bundle that declares it, and one for a bundle whose
+    /// own files could not all be read.
     fn notes(&self) -> Vec<String> {
-        self.read
-            .iter()
-            .filter_map(|(root, links)| Some((root, links.as_ref()?)))
-            .flat_map(|(root, links)| {
-                links
-                    .notes()
-                    .iter()
-                    .map(move |note| format!("{}: {note}", root.display()))
-            })
-            .collect()
+        let mut notes = Vec::new();
+        for (root, links) in &self.read {
+            let Some(links) = links else { continue };
+            let root = root.display();
+            notes.extend(links.notes().iter().map(|note| format!("{root}: {note}")));
+            if links.unread() > 0 {
+                notes.push(format!(
+                    "{root}: {} file(s) or folder(s) of this bundle could not be read",
+                    links.unread()
+                ));
+            }
+        }
+        notes
     }
 }
 

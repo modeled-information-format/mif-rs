@@ -69,8 +69,7 @@ impl ToProblem for BundleError {
 }
 
 /// A bundle that another bundle declares in `linked_bundles`.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LinkedBundle {
     /// The name a tool reports the bundle by.
     pub name: String,
@@ -79,12 +78,40 @@ pub struct LinkedBundle {
     pub location: String,
 }
 
+/// An entry of `linked_bundles` as YAML gives it. A value written without
+/// quotes may read as a number or a boolean (`name: 2024`), which the
+/// configuration schema refuses; it is taken as it is here so that the
+/// error can say what to do.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Entry {
+    name: serde_norway::Value,
+    location: serde_norway::Value,
+}
+
+impl Entry {
+    /// The entry with both values as text, or what is wrong with it.
+    fn into_bundle(self) -> Result<LinkedBundle, String> {
+        let text = |key: &str, value: serde_norway::Value| match value {
+            serde_norway::Value::String(text) => Ok(text),
+            serde_norway::Value::Number(_) | serde_norway::Value::Bool(_) => Err(format!(
+                "the `{key}` of a linked bundle must be text; write the value in quotes"
+            )),
+            _ => Err(format!("the `{key}` of a linked bundle must be text")),
+        };
+        Ok(LinkedBundle {
+            name: text("name", self.name)?,
+            location: text("location", self.location)?,
+        })
+    }
+}
+
 /// The part of `.mif/config.yaml` this module reads. The file holds other
 /// keys (`relationship_types`, `namespaces`), which are not its concern.
 #[derive(Debug, Default, Deserialize)]
 struct Config {
     #[serde(default)]
-    linked_bundles: Option<Vec<LinkedBundle>>,
+    linked_bundles: Option<Vec<Entry>>,
 }
 
 /// The bundles that the bundle at `root` declares, in the order declared.
@@ -110,7 +137,11 @@ pub fn linked_bundles(root: &Path) -> Result<Vec<LinkedBundle>, BundleError> {
         serde_norway::from_str(&text).map_err(|error| invalid(error.to_string()))?;
     let declared = config
         .and_then(|config| config.linked_bundles)
-        .unwrap_or_default();
+        .unwrap_or_default()
+        .into_iter()
+        .map(Entry::into_bundle)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(&invalid)?;
     let mut seen = Vec::new();
     for bundle in &declared {
         if !is_bundle_name(&bundle.name) {
@@ -144,13 +175,18 @@ fn is_bundle_name(name: &str) -> bool {
 }
 
 /// The root of the bundle that holds `file`: the nearest folder above it
-/// that has a `.mif` folder. `None` when no folder above it has one.
+/// that has a bundle configuration ([`BUNDLE_CONFIG`]). `None` when no
+/// folder above it has one.
+///
+/// A `.mif` folder alone does not mark a bundle: releases of these tools
+/// before 0.16.0 kept a vector store at `.mif/vectors.db` in whatever folder
+/// they were run from.
 #[must_use]
 pub fn bundle_root(file: &Path) -> Option<PathBuf> {
     let file = std::fs::canonicalize(file).ok()?;
     file.ancestors()
         .skip(1)
-        .find(|folder| folder.join(".mif").is_dir())
+        .find(|folder| folder.join(BUNDLE_CONFIG).is_file())
         .map(Path::to_path_buf)
 }
 
@@ -203,10 +239,17 @@ impl Index {
     /// Reads every concept beneath `root`. `id_of` gives the frontmatter
     /// `id` of a file: `Ok(None)` for a file with none, or one that is no
     /// MIF document; an error for a file that cannot be read.
-    fn read(root: &Path, id_of: &dyn Fn(&Path) -> std::io::Result<Option<String>>) -> Self {
+    ///
+    /// The folders in `apart` are not entered: they are the linked bundles
+    /// that lie inside this one, whose concepts are theirs.
+    fn read(
+        root: &Path,
+        apart: &[PathBuf],
+        id_of: &dyn Fn(&Path) -> std::io::Result<Option<String>>,
+    ) -> Self {
         let mut index = Self::default();
         let mut files = Vec::new();
-        index.walk(root, &mut files);
+        index.walk(root, apart, &mut files);
         // In path order, and the first file with an id keeps it, so that the
         // answer does not depend on the order a folder is listed in.
         files.sort();
@@ -227,7 +270,7 @@ impl Index {
     /// names. Hidden folders other than `.mif`, and `node_modules`, are not
     /// entered, as for every other walk in these tools; a link to a folder
     /// is not followed.
-    fn walk(&mut self, folder: &Path, files: &mut Vec<PathBuf>) {
+    fn walk(&mut self, folder: &Path, apart: &[PathBuf], files: &mut Vec<PathBuf>) {
         let Ok(entries) = std::fs::read_dir(folder) else {
             self.refused += 1;
             return;
@@ -244,11 +287,12 @@ impl Index {
                 self.refused += 1;
                 continue;
             };
-            let entered = name == ".mif" || !(name.starts_with('.') || name == "node_modules");
+            let entered = (name == ".mif" || !(name.starts_with('.') || name == "node_modules"))
+                && !apart.iter().any(|other| same_folder(other, &path));
             if kind.is_dir() && entered {
-                self.walk(&path, files);
+                self.walk(&path, apart, files);
             } else if kind.is_dir() {
-                // A hidden folder, or `node_modules`.
+                // A hidden folder, `node_modules`, or a linked bundle.
             } else if is_concept_file(&path, &name) && (kind.is_file() || path.is_file()) {
                 files.push(path);
             }
@@ -375,13 +419,19 @@ impl BundleLinks {
     ) -> Result<Self, BundleError> {
         let declared = linked_bundles(root)?;
         let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
-        let own = Index::read(&root, id_of);
+        let folders: Vec<Result<PathBuf, LinkedBundleProblem>> = declared
+            .iter()
+            .map(|bundle| linked_folder(&root, &bundle.location))
+            .collect();
+        // A linked bundle may lie inside this one. Its concepts are its own.
+        let apart: Vec<PathBuf> = folders.iter().flatten().cloned().collect();
+        let own = Index::read(&root, &apart, id_of);
         let mut linked = Vec::new();
         let mut notes = Vec::new();
-        for LinkedBundle { name, location } in declared {
-            let (index, problem) = match linked_folder(&root, &location) {
+        for (LinkedBundle { name, location }, folder) in declared.into_iter().zip(folders) {
+            let (index, problem) = match folder {
                 Ok(folder) => {
-                    let index = Index::read(&folder, id_of);
+                    let index = Index::read(&folder, &[], id_of);
                     let refused = index.refused;
                     let problem = (refused > 0).then_some(LinkedBundleProblem::PartlyRead(refused));
                     (index, problem)
@@ -404,6 +454,13 @@ impl BundleLinks {
     #[must_use]
     pub fn notes(&self) -> &[LinkedBundleNote] {
         &self.notes
+    }
+
+    /// How many files and folders of the bundle itself could not be read. A
+    /// link to a concept in one of them is reported as unresolved.
+    #[must_use]
+    pub const fn unread(&self) -> usize {
+        self.own.refused
     }
 
     /// How many bundles the bundle declares.
@@ -774,6 +831,79 @@ mod tests {
         let outside = dir.path().join("universe").join("harbor.md");
         assert_eq!(bundle_root(&outside), None);
         assert_eq!(bundle_root(&dir.path().join("no-such-file.md")), None);
+    }
+
+    #[test]
+    fn a_mif_folder_without_a_configuration_marks_no_bundle() {
+        let dir = bundles();
+        // What releases before 0.16.0 left in the folder they were run from.
+        fs::create_dir_all(dir.path().join("universe").join(".mif")).unwrap();
+        fs::write(
+            dir.path().join("universe").join(".mif").join("vectors.db"),
+            "",
+        )
+        .unwrap();
+        assert_eq!(
+            bundle_root(&dir.path().join("universe").join("harbor.md")),
+            None
+        );
+    }
+
+    #[test]
+    fn a_linked_bundle_inside_the_bundle_keeps_its_concepts() {
+        let dir = tempfile::tempdir().unwrap();
+        concept(dir.path(), "scene.md", HERE);
+        concept(&dir.path().join("universe"), "harbor.md", THERE);
+        config(
+            dir.path(),
+            "linked_bundles:\n  - name: universe\n    location: ./universe\n",
+        );
+        let links = BundleLinks::read(dir.path(), &id_of).unwrap();
+        assert!(links.notes().is_empty(), "{:?}", links.notes());
+        assert!(matches!(links.resolve(&urn(HERE)), Resolution::Own(_)));
+        assert!(matches!(
+            links.resolve(&urn(THERE)),
+            Resolution::Linked {
+                bundle: "universe",
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn a_value_that_yaml_reads_as_a_number_says_to_quote_it() {
+        let dir = tempfile::tempdir().unwrap();
+        config(
+            dir.path(),
+            "linked_bundles:\n  - name: 2024\n    location: ../2024\n",
+        );
+        let message = linked_bundles(dir.path()).unwrap_err().to_string();
+        assert!(
+            message.contains("`name`") && message.contains("in quotes"),
+            "{message}"
+        );
+        config(
+            dir.path(),
+            "linked_bundles:\n  - name: '2024'\n    location: ../2024\n",
+        );
+        assert_eq!(linked_bundles(dir.path()).unwrap()[0].name, "2024");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn what_the_bundle_itself_could_not_read_is_counted() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = bundles();
+        let closed = dir.path().join("story").join("private");
+        concept(&closed, "secret.md", NOWHERE);
+        fs::set_permissions(&closed, fs::Permissions::from_mode(0o000)).unwrap();
+        let listable = fs::read_dir(&closed).is_ok(); // true for a superuser
+        let links = BundleLinks::read(&dir.path().join("story"), &id_of);
+        fs::set_permissions(&closed, fs::Permissions::from_mode(0o700)).unwrap();
+        if !listable {
+            assert_eq!(links.unwrap().unread(), 1);
+        }
     }
 
     #[test]

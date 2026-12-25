@@ -430,6 +430,39 @@ test("a set drawn in part says so, and long names are cut in the picture only", 
   await page.close();
 });
 
+test("targets found in a linked bundle are listed, and are not counted as lost", async () => {
+  const elsewhere = {
+    complete: true,
+    documents: 1,
+    relationships: 2,
+    resolved_elsewhere: [
+      { file: "story/a.md", type: "relates-to", target: "urn:mif:1", bundle: "universe", to: "universe/<b>c</b>.md" },
+    ],
+    linked_bundle_notes: ["story: linked bundle 'gone': location ../gone is not a folder"],
+    elsewhere_omitted: 30,
+  };
+  const { page, view } = await open(`{
+    tool: "check_document_set",
+    input: { dir: "story", resolve_links: true },
+    result: ${JSON.stringify(text(elsewhere))},
+    answer: () => (${JSON.stringify(text(elsewhere))}),
+  }`);
+  await view.getByRole("heading", { name: "Document set" }).waitFor();
+  await view.getByText("Complete: every target is a member or a concept of a linked bundle.").waitFor();
+  const tiles = await view.locator("ul.counts li").allInnerTexts();
+  assert.ok(tiles.some((tile) => /^0\s*not resolved or not readable$/.test(tile)), tiles.join(" | "));
+  assert.ok(tiles.some((tile) => /^1\s*resolved in a linked bundle$/.test(tile)), tiles.join(" | "));
+  await view.getByRole("heading", { name: "Targets that are a concept of a linked bundle" }).waitFor();
+  // The file name from the report is shown as text.
+  assert.match(await view.locator("table").last().innerText(), /universe\/<b>c<\/b>\.md/);
+  await view.getByText("linked bundle 'gone'").waitFor();
+  await view.getByText("30 more targets or linked bundles are not listed.").waitFor();
+  // The option is kept when the view asks for the links.
+  const calls = (await page.evaluate(() => window.calls)).map((call) => call.arguments);
+  assert.deepEqual(calls, [{ dir: "story", resolve_links: true, links: true }]);
+  await page.close();
+});
+
 test("similar documents are looked for from the store the match came from", async () => {
   // Two stores hold a document of the same id; the match is the second one's.
   const rooted = {

@@ -62,8 +62,8 @@ enum Command {
         /// 1.6.0, section 5.3.1): in the document's bundle, then in each
         /// bundle its `.mif/config.yaml` declares under `linked_bundles`,
         /// in the order declared. The bundle is the nearest folder above
-        /// the document that has a `.mif` folder, or the document's own
-        /// folder when none has. A target that does not resolve is
+        /// the document that has a `.mif/config.yaml`, or the document's
+        /// own folder when none has. A target that does not resolve is
         /// reported and leaves the document valid.
         #[arg(long)]
         resolve: bool,
@@ -963,6 +963,13 @@ fn resolve_links(file: &Path, jsonld: &serde_json::Value) -> Result<Vec<String>,
         .iter()
         .map(|note| format!("{name}: warning: {note}"))
         .collect();
+    if links.unread() > 0 {
+        report.push(format!(
+            "{name}: warning: {} file(s) or folder(s) of this bundle could not be read; a link to \
+             a concept in one of them is reported as unresolved",
+            links.unread()
+        ));
+    }
     let (mut own, mut linked, mut unresolved) = (0_usize, 0_usize, 0_usize);
     let targets = jsonld
         .get("relationships")
