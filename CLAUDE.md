@@ -135,7 +135,7 @@ cargo fmt --all -- --check && cargo clippy --workspace --all-targets --all-featu
 | Path | Purpose |
 |---|---|
 | `crates/mif-core/src/{concept,entity,ontology}.rs` | `ConceptType`; `EntityReference`/`EntityId`/`EntityType`/`KnownEntityType`; `OntologyReference` |
-| `crates/mif-core/src/bundle.rs` | Links between bundles (MIF 1.6.0, section 5.3.1): `linked_bundles` (the declaration in `.mif/config.yaml`), `bundle_root`, `bundle_of` (`BundlePlace`), `BundleLinks` (`read`, `with_declared`, `resolve`, `notes`, `unread`, `declared`), `Resolution`, `LinkedBundleNote`/`LinkedBundleProblem`, `BundleError` |
+| `crates/mif-core/src/bundle.rs` | Links between bundles (MIF 1.6.0, section 5.3.1): `linked_bundles` (the declaration in `.mif/config.yaml`), `bundle_root`, `config_root`, `bundle_of` (`BundlePlace`), `BundleLinks` (`read`, `with_declared`, `resolve`, `notes`, `unread`, `declared`), `Resolution`, `LinkedBundleNote`/`LinkedBundleProblem`, `BundleError` |
 | `crates/mif-core/src/folders.rs` | `Folders`: where the tools keep a user's vector stores and models (XDG defaults, then `config.toml`, then the command line) |
 | `crates/mif-schema/src/lib.rs` | Vendored-schema validators (`validate_document`, `validate_citation`, `validate_ontology_definition`) |
 | `crates/mif-schema/src/schemas/` | Vendored copies of `mif.schema.json`, `citation.schema.json`, `ontology.schema.json`, `definitions/entity-reference.schema.json`, taken from one MIF release's `https://mif-spec.dev/schema/<version>/` mirror; `VENDOR.json` pins the version (`mif_schema::MIF_SPEC_VERSION`) and each file's sha256 |

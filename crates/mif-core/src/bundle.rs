@@ -218,19 +218,30 @@ pub enum BundlePlace {
     NoBundle,
 }
 
+/// The nearest folder above `file` that has a bundle configuration.
+///
+/// The folder is resolved, and the configuration ([`BUNDLE_CONFIG`]) is not
+/// read: a caller that may read only some folders checks this folder before
+/// it calls [`bundle_of`] or [`linked_bundles`], which do read it.
+#[must_use]
+pub fn config_root(file: &Path) -> Option<PathBuf> {
+    let file = std::fs::canonicalize(file).ok()?;
+    file.ancestors()
+        .skip(1)
+        .find(|folder| folder.join(BUNDLE_CONFIG).is_file())
+        .map(Path::to_path_buf)
+}
+
 /// Where `file` stands among bundles: see [`bundle_root`] for the rule.
 #[must_use]
 pub fn bundle_of(file: &Path) -> BundlePlace {
     let Ok(file) = std::fs::canonicalize(file) else {
         return BundlePlace::NoBundle;
     };
-    let Some(root) = file
-        .ancestors()
-        .skip(1)
-        .find(|folder| folder.join(BUNDLE_CONFIG).is_file())
-    else {
+    let Some(root) = config_root(&file) else {
         return BundlePlace::NoBundle;
     };
+    let root = root.as_path();
     let holder = linked_bundles(root)
         .unwrap_or_default()
         .into_iter()
@@ -1240,6 +1251,22 @@ mod tests {
         assert_eq!(
             bundle_of(&dir.path().join("missing.md")),
             BundlePlace::NoBundle
+        );
+    }
+
+    #[test]
+    fn the_folder_with_the_nearest_configuration_is_found_without_reading_it() {
+        let dir = bundles();
+        let story = dir.path().join("story");
+        // Not valid YAML: finding the folder does not read the file.
+        config(&story, "linked_bundles: [");
+        assert_eq!(
+            config_root(&story.join("semantic").join("scene.md")),
+            Some(fs::canonicalize(&story).unwrap())
+        );
+        assert_eq!(
+            config_root(&dir.path().join("universe").join("harbor.md")),
+            None
         );
     }
 

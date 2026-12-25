@@ -179,6 +179,16 @@ struct Member {
 /// Returns [`crate::McpError`] if `dir` cannot be walked. A member that
 /// cannot be read is listed in the report instead.
 pub(crate) fn check(params: &CheckDocumentSetParams) -> Result<DocumentSetReport, crate::McpError> {
+    let project = crate::project::current().map(|project| project.folder.as_path());
+    check_within(params, project)
+}
+
+/// [`check`], with the folder that `resolve_links` may read bundles in:
+/// the project folder, or no limit when there is none.
+fn check_within(
+    params: &CheckDocumentSetParams,
+    limit: Option<&Path>,
+) -> Result<DocumentSetReport, crate::McpError> {
     let mut files = params.files.clone();
     if let Some(dir) = &params.dir {
         let mut found = Vec::new();
@@ -224,7 +234,7 @@ pub(crate) fn check(params: &CheckDocumentSetParams) -> Result<DocumentSetReport
         mut links,
         mut resolved_elsewhere,
         mut bundles,
-    } = follow(&members, params);
+    } = follow(&members, params, limit);
     ids.retain(|_, files| files.len() > 1);
     unreadable.append(&mut bundles.unusable);
     let mut linked_bundle_notes = bundles.notes();
@@ -292,8 +302,9 @@ struct Followed {
 
 /// Follows each relationship of each member: to a member, to a concept of a
 /// linked bundle when `resolve_links` was asked for, or nowhere.
-fn follow(members: &[Member], params: &CheckDocumentSetParams) -> Followed {
+fn follow(members: &[Member], params: &CheckDocumentSetParams, limit: Option<&Path>) -> Followed {
     let mut found = Followed::default();
+    found.bundles.limit = limit.map(Path::to_path_buf);
     for member in members {
         for (relationship, target) in &member.relationships {
             found.relationships += 1;
@@ -425,6 +436,8 @@ struct Bundles {
     /// The notes about members that lie in a linked bundle inside another
     /// bundle.
     nested: Vec<String>,
+    /// The folder bundles may be read in, when there is a limit.
+    limit: Option<PathBuf>,
 }
 
 impl Bundles {
@@ -434,6 +447,20 @@ impl Bundles {
     /// from the set, and stays unresolved.
     fn linked(&mut self, member: &Member, target: &str) -> Option<(String, String)> {
         if !target.starts_with(mif_core::CONCEPT_URN_PREFIX) {
+            return None;
+        }
+        // The limit comes first: the nearest configuration above a member
+        // may be far above the project folder (a home folder), and nothing
+        // of it is read, not even which bundles it declares.
+        let nearest = mif_core::config_root(&member.resolved)?;
+        if self
+            .limit
+            .as_ref()
+            .is_some_and(|folder| !nearest.starts_with(folder))
+        {
+            if !self.outside.contains(&nearest) {
+                self.outside.push(nearest);
+            }
             return None;
         }
         let root = match mif_core::bundle_of(&member.resolved) {
@@ -454,15 +481,6 @@ impl Bundles {
             // A member in no bundle declares no linked bundle.
             _ => return None,
         };
-        let project = crate::project::current().map(|project| project.folder.as_path());
-        if !self.read.contains_key(&root) && project.is_some_and(|folder| !root.starts_with(folder))
-        {
-            // The nearest configuration above a member may be far above the
-            // project folder (a home folder). Reading that bundle would read
-            // what the caller did not ask about.
-            self.outside.push(root.clone());
-            self.read.insert(root.clone(), None);
-        }
         if !self.read.contains_key(&root) {
             // A bundle that declares none is not read: nothing can be found.
             let links = match mif_core::linked_bundles(&root) {
@@ -472,7 +490,7 @@ impl Bundles {
                 Ok(declared) => Some(mif_core::BundleLinks::with_declared(
                     &root,
                     declared,
-                    project,
+                    self.limit.as_deref(),
                     &concept_id,
                 )),
                 Err(error) => {
@@ -1096,5 +1114,50 @@ mod tests {
             "{report}"
         );
         assert_eq!(report["unresolved"].as_array().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn a_configuration_above_the_limit_is_not_read() {
+        let dir = story();
+        let story = dir.path().join("story");
+        let set = std::fs::canonicalize(story.join("set")).unwrap();
+        // The configuration above the limit declares the set itself as a
+        // linked bundle, and is not valid YAML further down: reading it
+        // would give a note that names `inner`, or an unreadable entry.
+        std::fs::write(
+            story.join(".mif").join("config.yaml"),
+            "linked_bundles:\n  - name: inner\n    location: ./set\n  - [",
+        )
+        .unwrap();
+        let params = CheckDocumentSetParams {
+            files: Vec::new(),
+            dir: Some(set.clone()),
+            links: false,
+            resolve_links: true,
+        };
+        let report =
+            serde_json::to_value(super::check_within(&params, Some(&set)).unwrap()).unwrap();
+        assert!(report.get("unreadable").is_none(), "{report}");
+        let notes = report["linked_bundle_notes"].as_array().unwrap();
+        assert_eq!(notes.len(), 1, "{report}");
+        let note = notes[0].as_str().unwrap();
+        assert!(note.contains("outside the project folder"), "{note}");
+        assert!(!note.contains("inner"), "{note}");
+        assert_eq!(report["unresolved"].as_array().unwrap().len(), 3);
+
+        // With the limit at the folder that holds the bundles, it is read.
+        std::fs::write(
+            story.join(".mif").join("config.yaml"),
+            "linked_bundles:\n  - name: universe\n    location: ../universe\n",
+        )
+        .unwrap();
+        let around = std::fs::canonicalize(dir.path()).unwrap();
+        let report =
+            serde_json::to_value(super::check_within(&params, Some(&around)).unwrap()).unwrap();
+        assert_eq!(
+            report["resolved_elsewhere"].as_array().unwrap().len(),
+            1,
+            "{report}"
+        );
     }
 }
