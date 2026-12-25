@@ -62,8 +62,8 @@ enum Command {
         /// 1.6.0, section 5.3.1): in the document's bundle, then in each
         /// bundle its `.mif/config.yaml` declares under `linked_bundles`,
         /// in the order declared. The bundle is the nearest folder above
-        /// the document that has a `.mif/config.yaml`, or the document's
-        /// own folder when none has. A target that does not resolve is
+        /// the document that has a `.mif/config.yaml`; a document in no
+        /// bundle is reported as such and nothing is resolved. A target that does not resolve is
         /// reported and leaves the document valid.
         #[arg(long)]
         resolve: bool,
@@ -951,13 +951,16 @@ fn concept_id(path: &Path) -> std::io::Result<Option<String>> {
 /// each linked bundle that was not read, each target that names no concept,
 /// and a summary.
 fn resolve_links(file: &Path, jsonld: &serde_json::Value) -> Result<Vec<String>, CliError> {
-    let root = mif_core::bundle_root(file).unwrap_or_else(|| {
-        file.parent()
-            .filter(|folder| !folder.as_os_str().is_empty())
-            .map_or_else(|| PathBuf::from("."), Path::to_path_buf)
-    });
-    let links = mif_core::BundleLinks::read(&root, &concept_id)?;
     let name = file.display();
+    // A document in no bundle has nothing to resolve against. Reading the
+    // folder it happens to be in could read a whole home folder.
+    let Some(root) = mif_core::bundle_root(file) else {
+        return Ok(vec![format!(
+            "{name}: warning: the document is in no bundle (no folder above it has a \
+             .mif/config.yaml), so its links are not resolved"
+        )]);
+    };
+    let links = mif_core::BundleLinks::read(&root, &concept_id)?;
     let mut report: Vec<String> = links
         .notes()
         .iter()

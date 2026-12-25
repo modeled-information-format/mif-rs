@@ -420,3 +420,35 @@ fn validate_resolve_refuses_a_malformed_bundle_configuration() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("bundle-config-invalid"), "{stderr}");
 }
+
+#[test]
+fn validate_resolve_on_a_document_in_no_bundle_reads_nothing_else() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("note.md");
+    std::fs::write(
+        &file,
+        "---\nid: 4b6f1c9e-2d3a-4e5f-8a7b-9c0d1e2f3a4b\ntype: semantic\ncreated: \
+         2026-01-01T00:00:00Z\nrelationships:\n  - type: relates-to\n    target: \
+         urn:mif:5c7a2d0f-3e4b-4f6a-9b8c-0d1e2f3a4b5c\n---\n\n# A Title\n\nBody text.\n",
+    )
+    .unwrap();
+    // A sibling that holds the target: it must not be found, since the
+    // folder is no bundle.
+    std::fs::write(
+        dir.path().join("other.md"),
+        "---\nid: 5c7a2d0f-3e4b-4f6a-9b8c-0d1e2f3a4b5c\ntype: semantic\ncreated: \
+         2026-01-01T00:00:00Z\n---\n\n# A Title\n\nBody text.\n",
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_mif-cli"))
+        .args(["validate", file.to_str().unwrap(), "--resolve"])
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("is in no bundle"), "{stdout}");
+    assert!(
+        !stdout.contains("links to a concept by identifier"),
+        "{stdout}"
+    );
+}

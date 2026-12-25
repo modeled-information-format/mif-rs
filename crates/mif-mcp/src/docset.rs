@@ -43,8 +43,9 @@ pub(crate) struct CheckDocumentSetParams {
     /// its `.mif/config.yaml` (MIF 1.6.0, section 5.3.1). A target found
     /// there is listed in `resolved_elsewhere` and does not make the set
     /// incomplete. The bundle of a member is the nearest folder above it
-    /// with a `.mif/config.yaml`. Off by default: it reads folders outside the
-    /// set.
+    /// with a `.mif/config.yaml`. A linked bundle outside the project folder
+    /// is not read, and is named in `linked_bundle_notes`. Off by default:
+    /// it reads folders outside the set.
     #[serde(default)]
     pub(crate) resolve_links: bool,
 }
@@ -435,7 +436,14 @@ impl Bundles {
             // A bundle that declares none is not read: nothing can be found.
             let links = match mif_core::linked_bundles(&root) {
                 Ok(declared) if declared.is_empty() => None,
-                Ok(_) => mif_core::BundleLinks::read(&root, &concept_id).ok(),
+                // A configuration is not written by whoever calls the tool,
+                // so a linked bundle outside the project folder is not read.
+                Ok(declared) => Some(mif_core::BundleLinks::with_declared(
+                    &root,
+                    declared,
+                    crate::project::current().map(|project| project.folder.as_path()),
+                    &concept_id,
+                )),
                 Err(error) => {
                     let problem = error.to_problem();
                     self.unusable.push(Unreadable {

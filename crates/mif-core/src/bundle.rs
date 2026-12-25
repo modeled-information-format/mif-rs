@@ -181,13 +181,24 @@ fn is_bundle_name(name: &str) -> bool {
 /// A `.mif` folder alone does not mark a bundle: releases of these tools
 /// before 0.16.0 kept a vector store at `.mif/vectors.db` in whatever folder
 /// they were run from.
+///
+/// A file beneath a folder that the bundle found declares as a linked
+/// bundle is a file of that linked bundle, which has no configuration of
+/// its own: it is in no bundle that can be read from here, and the answer
+/// is `None`.
 #[must_use]
 pub fn bundle_root(file: &Path) -> Option<PathBuf> {
     let file = std::fs::canonicalize(file).ok()?;
-    file.ancestors()
+    let root = file
+        .ancestors()
         .skip(1)
-        .find(|folder| folder.join(BUNDLE_CONFIG).is_file())
-        .map(Path::to_path_buf)
+        .find(|folder| folder.join(BUNDLE_CONFIG).is_file())?;
+    let in_a_linked_bundle = linked_bundles(root)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|bundle| linked_folder(root, &bundle.location, None).ok())
+        .any(|folder| file.starts_with(folder));
+    (!in_a_linked_bundle).then(|| root.to_path_buf())
 }
 
 /// Whether `location` is a URI and not a path. A scheme has at least two
@@ -287,12 +298,15 @@ impl Index {
                 self.refused += 1;
                 continue;
             };
+            // A folder with a configuration of its own is another bundle,
+            // whether or not this one declares it.
             let entered = (name == ".mif" || !(name.starts_with('.') || name == "node_modules"))
-                && !apart.iter().any(|other| same_folder(other, &path));
+                && !apart.iter().any(|other| same_folder(other, &path))
+                && !path.join(BUNDLE_CONFIG).is_file();
             if kind.is_dir() && entered {
                 self.walk(&path, apart, files);
             } else if kind.is_dir() {
-                // A hidden folder, `node_modules`, or a linked bundle.
+                // A hidden folder, `node_modules`, or another bundle.
             } else if is_concept_file(&path, &name) && (kind.is_file() || path.is_file()) {
                 files.push(path);
             }
@@ -315,6 +329,9 @@ pub enum LinkedBundleProblem {
     NotAFolder,
     /// The location is the declaring bundle, or a folder that holds it.
     HoldsDeclaringBundle,
+    /// The location is outside the folder the caller allows a linked bundle
+    /// to be read from.
+    OutsideAllowedFolder,
     /// The location could not be examined.
     Unreadable(String),
     /// Some files or folders of the bundle could not be read. A link to a
@@ -351,6 +368,10 @@ impl std::fmt::Display for LinkedBundleNote {
                     "is this bundle or a folder that holds it; it is not read"
                 )
             },
+            LinkedBundleProblem::OutsideAllowedFolder => write!(
+                f,
+                "is outside the folder this tool may read; its concepts are not resolved"
+            ),
             LinkedBundleProblem::Unreadable(reason) => {
                 write!(
                     f,
@@ -417,11 +438,32 @@ impl BundleLinks {
         root: &Path,
         id_of: &dyn Fn(&Path) -> std::io::Result<Option<String>>,
     ) -> Result<Self, BundleError> {
-        let declared = linked_bundles(root)?;
+        Ok(Self::with_declared(
+            root,
+            linked_bundles(root)?,
+            None,
+            id_of,
+        ))
+    }
+
+    /// Reads the bundle at `root` and the bundles in `declared`, which the
+    /// caller has read from its configuration with [`linked_bundles`].
+    ///
+    /// With `within`, a linked bundle is read only when its folder is that
+    /// folder or beneath it; another is noted and holds nothing. A server
+    /// that reads a configuration it did not write uses this to stay inside
+    /// the folder it works on.
+    #[must_use]
+    pub fn with_declared(
+        root: &Path,
+        declared: Vec<LinkedBundle>,
+        within: Option<&Path>,
+        id_of: &dyn Fn(&Path) -> std::io::Result<Option<String>>,
+    ) -> Self {
         let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
         let folders: Vec<Result<PathBuf, LinkedBundleProblem>> = declared
             .iter()
-            .map(|bundle| linked_folder(&root, &bundle.location))
+            .map(|bundle| linked_folder(&root, &bundle.location, within))
             .collect();
         // A linked bundle may lie inside this one. Its concepts are its own.
         let apart: Vec<PathBuf> = folders.iter().flatten().cloned().collect();
@@ -447,7 +489,7 @@ impl BundleLinks {
             }
             linked.push((name, index));
         }
-        Ok(Self { own, linked, notes })
+        Self { own, linked, notes }
     }
 
     /// The declared bundles that were not read, or not read in full.
@@ -504,8 +546,13 @@ impl BundleLinks {
 }
 
 /// The folder a declared `location` names, for the bundle at `root`
-/// (already resolved), or why it is not read.
-fn linked_folder(root: &Path, location: &str) -> Result<PathBuf, LinkedBundleProblem> {
+/// (already resolved), or why it is not read. With `within`, a folder that
+/// is not that folder or beneath it is not read.
+fn linked_folder(
+    root: &Path,
+    location: &str,
+    within: Option<&Path>,
+) -> Result<PathBuf, LinkedBundleProblem> {
     if is_uri(location) {
         return Err(LinkedBundleProblem::Uri);
     }
@@ -528,6 +575,9 @@ fn linked_folder(root: &Path, location: &str) -> Result<PathBuf, LinkedBundlePro
     // surroundings, up to the whole disk.
     if root.ancestors().any(|above| same_folder(&folder, above)) {
         return Err(LinkedBundleProblem::HoldsDeclaringBundle);
+    }
+    if within.is_some_and(|allowed| !folder.starts_with(allowed)) {
+        return Err(LinkedBundleProblem::OutsideAllowedFolder);
     }
     Ok(folder)
 }
@@ -904,6 +954,60 @@ mod tests {
         if !listable {
             assert_eq!(links.unwrap().unread(), 1);
         }
+    }
+
+    #[test]
+    fn a_folder_with_a_configuration_of_its_own_is_another_bundle() {
+        let dir = bundles();
+        let story = dir.path().join("story");
+        // Not declared by `story`, and a bundle all the same.
+        concept(&story.join("drafts"), "x.md", NOWHERE);
+        config(&story.join("drafts"), "");
+        let links = BundleLinks::read(&story, &id_of).unwrap();
+        assert_eq!(links.resolve(&urn(NOWHERE)), Resolution::Unresolved);
+        // And a file in it has that folder as its bundle.
+        assert_eq!(
+            bundle_root(&story.join("drafts").join("x.md")),
+            Some(fs::canonicalize(story.join("drafts")).unwrap())
+        );
+    }
+
+    #[test]
+    fn a_file_of_a_linked_bundle_inside_the_bundle_is_not_a_file_of_the_bundle() {
+        let dir = tempfile::tempdir().unwrap();
+        concept(dir.path(), "scene.md", HERE);
+        concept(&dir.path().join("universe"), "harbor.md", THERE);
+        config(
+            dir.path(),
+            "linked_bundles:\n  - name: universe\n    location: ./universe\n",
+        );
+        assert_eq!(
+            bundle_root(&dir.path().join("universe").join("harbor.md")),
+            None
+        );
+        assert_eq!(
+            bundle_root(&dir.path().join("scene.md")),
+            Some(fs::canonicalize(dir.path()).unwrap())
+        );
+    }
+
+    #[test]
+    fn a_linked_bundle_outside_the_allowed_folder_is_not_read() {
+        let dir = bundles();
+        let story = dir.path().join("story");
+        let declared = linked_bundles(&story).unwrap();
+        // Allowed: the folder that holds all three bundles.
+        let allowed = fs::canonicalize(dir.path()).unwrap();
+        let links = BundleLinks::with_declared(&story, declared.clone(), Some(&allowed), &id_of);
+        assert!(links.notes().is_empty(), "{:?}", links.notes());
+        // Allowed: the story bundle alone. Both linked bundles are outside.
+        let allowed = fs::canonicalize(&story).unwrap();
+        let links = BundleLinks::with_declared(&story, declared, Some(&allowed), &id_of);
+        let problems: Vec<&LinkedBundleProblem> =
+            links.notes().iter().map(|note| &note.problem).collect();
+        assert_eq!(problems, [&LinkedBundleProblem::OutsideAllowedFolder; 2]);
+        assert_eq!(links.resolve(&urn(THERE)), Resolution::Unresolved);
+        assert!(links.notes()[0].to_string().contains("outside the folder"));
     }
 
     #[test]
