@@ -4,7 +4,8 @@
 //! A batch tool answers a client that declares the tasks extension with a
 //! task it polls with `tasks/get` and may stop with `tasks/cancel`. Every
 //! other client gets the same report from an ordinary, blocking tool call.
-//! Tasks are held in memory: they do not outlive the server.
+//! Tasks are held in memory: they do not outlive the server, and until then
+//! they do not expire.
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -339,10 +340,11 @@ impl ServerHandler for Server {
                 return Ok(CallToolResult::error(vec![ContentBlock::text(text)]).into());
             },
         };
-        let client = context.peer.peer_info().map_or_else(
-            || "unknown".to_owned(),
-            |info| info.client_info.name.clone(),
-        );
+        // From the request itself, or else from the handshake: a client of
+        // revision 2026-07-28 makes none.
+        let client = context
+            .client_info()
+            .map_or_else(|| "unknown".to_owned(), |info| info.name);
         let wants_task = context
             .client_capabilities()
             .is_some_and(|capabilities| capabilities.supports_tasks());
@@ -363,8 +365,13 @@ impl ServerHandler for Server {
             return Ok(text_result(text).into());
         }
 
+        // No lifetime: when one runs out, the client is told the job failed
+        // while its thread goes on writing. A job ends when it is done, when
+        // it is cancelled, or with the session.
         let task = self.tasks.spawn(
-            TaskOptions::new().with_status_message("starting"),
+            TaskOptions::new()
+                .with_status_message("starting")
+                .with_ttl_ms(None),
             move |task| {
                 let watch = Watch {
                     task: Some(task),

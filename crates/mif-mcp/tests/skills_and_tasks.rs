@@ -321,6 +321,12 @@ fn a_client_with_tasks_gets_a_task_that_completes_with_the_same_report() {
         &json!({"name": "validate_mif_corpus", "arguments": {"dir": "corpus"}}),
     );
     assert_eq!(created["result"]["resultType"], "task", "{created}");
+    // A job may take longer than any lifetime chosen for it.
+    assert_eq!(
+        created["result"].get("ttlMs"),
+        Some(&Value::Null),
+        "{created}"
+    );
     let task_id = created["result"]["taskId"].as_str().unwrap().to_owned();
 
     let settled = session.settle(&task_id);
@@ -527,6 +533,21 @@ fn a_client_of_revision_2026_07_28_is_served_the_skills_without_a_handshake() {
     );
 
     assert_eq!(answers[4]["error"]["code"], -32602, "{}", answers[4]);
+}
+
+#[test]
+fn the_audit_log_names_a_client_that_made_no_handshake() {
+    let dir = tempfile::tempdir().unwrap();
+    corpus(dir.path());
+    std::fs::remove_file(dir.path().join("corpus").join("good.md")).unwrap();
+    let call = json!({"name": "ingest_mif_corpus", "arguments": {"dir": "corpus"}});
+    let answers = modern(dir.path(), &[("tools/call", call)]);
+    assert_eq!(text_of(&answers[0]["result"])["failed"], 1, "{answers:?}");
+
+    let log = dir.path().join("data").join("mif").join("audit.log");
+    let line: Value = serde_json::from_str(std::fs::read_to_string(log).unwrap().trim()).unwrap();
+    assert_eq!(line["client"], "test-client", "{line}");
+    assert_eq!(line["outcome"], "failed", "{line}");
 }
 
 #[test]
