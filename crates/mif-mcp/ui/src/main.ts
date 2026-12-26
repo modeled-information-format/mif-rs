@@ -159,8 +159,8 @@ let drawing = 0;
 /** How often a running job is asked how far it has come. */
 const POLL_MS = 1000;
 
-/** How many times a job the server does not know yet is asked after. */
-const UNKNOWN_TRIES = 5;
+/** How many times a job that does not seem to have started is asked after. */
+const START_TRIES = 5;
 
 /** The timer that polls a running job; `undefined` when none is waiting. */
 let polling: ReturnType<typeof setTimeout> | undefined;
@@ -180,24 +180,23 @@ function stopPolling(): void {
  * the tool's own answer arrives. A host that will not make the call, or a
  * server without the tool, ends it quietly: the report still comes.
  */
-async function poll(tool: string, dir: string, call: number, unknown = 0): Promise<void> {
+async function poll(tool: string, dir: string, call: number, tried = 0, started = false): Promise<void> {
   try {
     const result = await app.callServerTool({ name: "get_job_progress", arguments: { tool, dir } });
     const progress = parse(textOf(result));
     if (call !== following || result.isError || !isJobProgress(progress)) return;
     // A job that has ended has nothing more to say: its report, or the
-    // host's word that it was cancelled, is what comes next. One the server
-    // does not know may not have started, so it is asked after a few times.
-    let tries = unknown;
-    if (progress.state === "working") {
+    // host's word that it was cancelled, is what comes next. Until it was
+    // seen working it may not have started, and an end is that of an earlier
+    // run over the same folder, so it is asked after a few times.
+    const working = progress.state === "working";
+    if (working) {
       renderProgress(root, dir, progress);
-      tries = 0;
-    } else if (progress.state === "unknown" && unknown < UNKNOWN_TRIES) {
-      tries = unknown + 1;
-    } else {
+    } else if (tried >= START_TRIES || (started && progress.state !== "unknown")) {
       return;
     }
-    polling = setTimeout(() => void poll(tool, dir, call, tries), POLL_MS);
+    const tries = working ? 0 : tried + 1;
+    polling = setTimeout(() => void poll(tool, dir, call, tries, started || working), POLL_MS);
   } catch {
     // No progress to show.
   }

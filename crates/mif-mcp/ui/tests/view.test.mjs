@@ -199,11 +199,14 @@ test("polling stops once the job has ended, and a second call is followed alone"
     hold: true,
     input: { dir: "docs" },
     result: ${JSON.stringify(text(REPORT))},
-    answer: () => (${JSON.stringify(text({ state: "failed", done: 1, total: 5 }))}),
+    answer: () => window.calls.length === 2
+      ? (${JSON.stringify(text({ state: "working", done: 1, total: 5 }))})
+      : (${JSON.stringify(text({ state: "failed", done: 1, total: 5 }))}),
   }`);
-  await ended.view.getByRole("heading", { name: "Working" }).waitFor();
-  await ended.page.waitForTimeout(2500);
-  assert.equal((await ended.page.evaluate(() => window.calls)).length, 1, "an ended job is asked after once");
+  // The first answer is the end of an earlier run over the same folder.
+  await ended.view.getByText("1 of 5 done").waitFor();
+  await ended.page.waitForTimeout(3000);
+  assert.equal((await ended.page.evaluate(() => window.calls)).length, 3, "a job that worked and ended is let go");
   await ended.page.close();
 
   const twice = await open(`{

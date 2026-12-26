@@ -141,12 +141,14 @@ struct Watch {
     /// Where a view reads the job's progress from, and under which key.
     jobs: Jobs,
     key: String,
+    run: u64,
 }
 
 impl Progress for Watch {
     fn step(&self, done: usize, total: usize, next: &Path) {
         self.jobs.set(
             &self.key,
+            self.run,
             JobProgress {
                 state: "working",
                 done,
@@ -165,6 +167,7 @@ impl Progress for Watch {
     fn finished(&self, total: usize) {
         self.jobs.set(
             &self.key,
+            self.run,
             JobProgress {
                 state: "finished",
                 done: total,
@@ -193,12 +196,12 @@ impl Progress for Watch {
 async fn run_job(job: Job, client: String, watch: Watch) -> Result<(String, bool), ErrorData> {
     // Kept for the job that ends without answering, so that it is not left
     // as working for a view to ask after for ever.
-    let (jobs, key) = (watch.jobs.clone(), watch.key.clone());
+    let (jobs, key, run) = (watch.jobs.clone(), watch.key.clone(), watch.run);
     tokio::task::spawn_blocking(move || match job.run(&client, &watch) {
         Ok(report) => {
             let cancelled = report.cancelled();
             if cancelled {
-                watch.jobs.settle(&watch.key, "cancelled");
+                watch.jobs.settle(&watch.key, watch.run, "cancelled");
             }
             if let (true, Some(task)) = (cancelled, &watch.task) {
                 task.set_status_message(report.summary());
@@ -206,13 +209,13 @@ async fn run_job(job: Job, client: String, watch: Watch) -> Result<(String, bool
             (report.render(), cancelled)
         },
         Err(error) => {
-            watch.jobs.settle(&watch.key, "failed");
+            watch.jobs.settle(&watch.key, watch.run, "failed");
             (error.to_problem().to_json(), false)
         },
     })
     .await
     .map_err(|error| {
-        jobs.settle(&key, "failed");
+        jobs.settle(&key, run, "failed");
         ErrorData::internal_error(format!("the job did not finish: {error}"), None)
     })
 }
@@ -351,7 +354,7 @@ impl ServerHandler for Server {
         let stopping = self.stopping();
         let jobs = self.jobs.clone();
         let key = Jobs::key(job.tool(), job.dir());
-        jobs.set(&key, JobProgress::in_state("working"));
+        let run = jobs.start(&key);
         if !wants_task {
             // Stops when the client cancels the request, or the session ends.
             let cancel = context.ct.clone();
@@ -360,6 +363,7 @@ impl ServerHandler for Server {
                 stop: Box::new(move || cancel.is_cancelled() || stopping.load(Ordering::Relaxed)),
                 jobs,
                 key,
+                run,
             };
             let (text, _) = run_job(job, client, watch).await?;
             return Ok(text_result(text).into());
@@ -378,6 +382,7 @@ impl ServerHandler for Server {
                     stop: Box::new(move || stopping.load(Ordering::Relaxed)),
                     jobs,
                     key,
+                    run,
                 };
                 Box::pin(run_task(job, client, watch))
             },
