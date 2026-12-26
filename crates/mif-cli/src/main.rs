@@ -1488,7 +1488,7 @@ fn document_id(file: &Path) -> Result<Option<String>, CliError> {
 /// Returns [`CliError`] if the vector store cannot be opened or written.
 fn remove(id: &str, db_path: Option<&Path>) -> Result<String, CliError> {
     let db_path = resolve_db_path(db_path)?;
-    let store = mif_store::VectorStore::open(&db_path)?;
+    let store = mif_store::VectorStore::open_existing_to_write(&db_path)?;
     let outcome = if store.remove(id)? {
         "removed"
     } else {
@@ -1524,7 +1524,11 @@ fn prune(
     }
 
     let db_path = resolve_db_path(db_path)?;
-    let store = mif_store::VectorStore::open(&db_path)?;
+    let store = if dry_run {
+        mif_store::VectorStore::open_existing(&db_path)?
+    } else {
+        mif_store::VectorStore::open_existing_to_write(&db_path)?
+    };
     let (removed, verb) = if dry_run {
         let stale = store.ids()?;
         let stale = stale.into_iter().filter(|id| !keep.contains(id)).collect();
@@ -1565,6 +1569,17 @@ fn search(
     extra_db_path: &[PathBuf],
     options: &SearchOptions,
 ) -> Result<String, CliError> {
+    // The stores first: with nothing stored, the answer is that, and not a
+    // model to download.
+    let roots = if extra_db_path.is_empty() {
+        vec![resolve_db_path(db_path)?]
+    } else {
+        resolve_db_paths(db_path, extra_db_path)?
+    };
+    let single = match roots.as_slice() {
+        [root] if extra_db_path.is_empty() => Some(mif_store::VectorStore::open_existing(root)?),
+        _ => None,
+    };
     let embedder = mif_embed::Embedder::load()?;
     let vector = embedder.embed(query)?;
     let search = mif_store::SearchQuery {
@@ -1575,9 +1590,7 @@ fn search(
         filter: &options.filter,
     };
 
-    if extra_db_path.is_empty() {
-        let db_path = resolve_db_path(db_path)?;
-        let store = mif_store::VectorStore::open(&db_path)?;
+    if let Some(store) = single {
         let matches = store.query(&search)?;
         if options.json {
             let matches: Vec<_> = matches.iter().map(|m| match_json(m, None)).collect();
@@ -1590,7 +1603,6 @@ fn search(
         ));
     }
 
-    let roots = resolve_db_paths(db_path, extra_db_path)?;
     let matches = mif_store::multi_root_query(&roots, &search)?;
     if options.json {
         let matches: Vec<_> = matches
@@ -1630,7 +1642,7 @@ fn get_passage(
     // multi-root one.
     let found = if extra_db_path.is_empty() {
         let root = resolve_db_path(db_path)?;
-        mif_store::VectorStore::open(&root)?
+        mif_store::VectorStore::open_existing(&root)?
             .sections(id, heading)?
             .map(|sections| (root, sections))
     } else {
@@ -1700,7 +1712,7 @@ fn find_similar(
     if extra_db_path.is_empty() {
         let over_fetch = limit.saturating_add(1);
         let db_path = resolve_db_path(db_path)?;
-        let store = mif_store::VectorStore::open(&db_path)?;
+        let store = mif_store::VectorStore::open_existing(&db_path)?;
         let anchor = store
             .get(id)?
             .ok_or_else(|| CliError::DocumentNotFound(id.to_string()))?;
@@ -1749,7 +1761,7 @@ fn find_similar(
 fn corpus_stats(db_path: Option<&Path>, extra_db_path: &[PathBuf]) -> Result<String, CliError> {
     if extra_db_path.is_empty() {
         let db_path = resolve_db_path(db_path)?;
-        let store = mif_store::VectorStore::open(&db_path)?;
+        let store = mif_store::VectorStore::open_existing(&db_path)?;
         let stats = store.stats()?;
         let passages = store.passage_stats()?;
         return Ok(stats.dim.map_or_else(
@@ -2809,9 +2821,34 @@ No type field.
     }
 
     #[test]
+    fn a_command_given_a_store_that_is_not_there_says_so_and_creates_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let typo = dir.path().join("typo.db");
+        let document = VALID_MARKDOWN_FIXTURE;
+        fs::write(dir.path().join("a.md"), document).unwrap();
+        for result in [
+            corpus_stats(Some(&typo), &[]),
+            search("anything", Some(&typo), &[], &top(10)),
+            crate::get_passage("urn:mif:a", None, Some(&typo), &[], false),
+            find_similar("urn:mif:a", Some(&typo), &[], 10),
+            remove("urn:mif:a", Some(&typo)),
+            prune(dir.path(), Some(&typo), true, &[]),
+            prune(dir.path(), Some(&typo), false, &[]),
+        ] {
+            let problem = result.unwrap_err().to_problem();
+            assert!(
+                problem.problem_type.ends_with("/store-not-found/v1"),
+                "{problem:?}"
+            );
+            assert!(!typo.exists());
+        }
+    }
+
+    #[test]
     fn corpus_stats_reports_count_and_dim() {
         let db_dir = tempfile::tempdir().unwrap();
         let db_path = db_dir.path().join("vectors.db");
+        mif_store::VectorStore::open(&db_path).unwrap();
         assert_eq!(
             corpus_stats(Some(&db_path), &[]).unwrap(),
             format!("count=0 db={}", db_path.display())

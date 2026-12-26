@@ -70,7 +70,7 @@ use std::path::{Path, PathBuf};
 use mif_problem::{
     Applicability, CodeAction, ProblemDetails, ProblemMeta, SuggestedFix, ToProblem,
 };
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 
 pub use crate::hybrid::{
     SearchMode, SearchQuery, StoredSection, multi_root_query, multi_root_sections,
@@ -86,6 +86,14 @@ pub enum StoreError {
     #[error("parent directory {path} of the database path does not exist")]
     MissingParentDir {
         /// The missing parent directory.
+        path: String,
+    },
+    /// There is no vector store at the path a caller asked to read: no file,
+    /// or a database that holds no `embeddings` table, such as one that
+    /// belongs to another program.
+    #[error("there is no vector store at {path}")]
+    StoreNotFound {
+        /// The path that holds no vector store.
         path: String,
     },
     /// Failed to open the `SQLite` database or initialize its schema.
@@ -167,6 +175,13 @@ impl StoreError {
                 status: 400,
                 exit_code: 2,
             },
+            Self::StoreNotFound { .. } => ProblemMeta {
+                slug: "store-not-found",
+                version: "v1",
+                title: "There is no vector store at the path",
+                status: 404,
+                exit_code: 2,
+            },
             Self::Open { .. } => ProblemMeta {
                 slug: "open-database-failure",
                 version: "v1",
@@ -225,6 +240,17 @@ impl ToProblem for StoreError {
                     "Create the missing parent directory",
                     "quickfix",
                     Applicability::MachineApplicable,
+                ),
+            ),
+            Self::StoreNotFound { .. } => (
+                SuggestedFix::new(
+                    "Check the database path for a typo, or ingest documents into it first.",
+                    Applicability::MaybeIncorrect,
+                ),
+                CodeAction::new(
+                    "Correct the database path",
+                    "quickfix",
+                    Applicability::MaybeIncorrect,
                 ),
             ),
             Self::DimensionTooLarge { .. } => (
@@ -677,15 +703,7 @@ impl VectorStore {
     /// directory that does not exist, or [`StoreError::Open`] if `SQLite`
     /// fails to open the database or initialize its schema.
     pub fn open(path: &Path) -> Result<Self, StoreError> {
-        if let Some(parent) = path.parent()
-            && !parent.as_os_str().is_empty()
-            && !parent.exists()
-        {
-            return Err(StoreError::MissingParentDir {
-                path: parent.display().to_string(),
-            });
-        }
-
+        check_parent(path)?;
         let open_error = |source| StoreError::Open {
             path: path.display().to_string(),
             source,
@@ -699,12 +717,91 @@ impl VectorStore {
             Err(error) if is_read_only(&error) => schema_version(&conn).map_err(open_error)?,
             Err(error) => return Err(open_error(error)),
         };
+        Ok(Self::at_version(conn, version))
+    }
 
-        Ok(Self {
+    /// Opens the vector store at `path` to read from it. Unlike
+    /// [`Self::open`], this creates nothing and changes nothing: a store on
+    /// an older schema is read as it is, as [`Self::open`] reads one it may
+    /// not write to.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError::StoreNotFound`] if there is no file at `path`,
+    /// or a database that is not a vector store;
+    /// [`StoreError::MissingParentDir`] if `path` has a parent directory
+    /// that does not exist; or [`StoreError::Open`] if `SQLite` fails to
+    /// open the database.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use mif_store::{StoreError, VectorStore};
+    ///
+    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// let dir = tempfile::tempdir()?;
+    /// let path = dir.path().join("vectors.db");
+    /// assert!(matches!(
+    ///     VectorStore::open_existing(&path),
+    ///     Err(StoreError::StoreNotFound { .. })
+    /// ));
+    /// assert!(!path.exists());
+    ///
+    /// VectorStore::open(&path)?.upsert("a-doc", &[1.0, 0.0], "h", "t")?;
+    /// assert_eq!(VectorStore::open_existing(&path)?.count()?, 1);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn open_existing(path: &Path) -> Result<Self, StoreError> {
+        check_parent(path)?;
+        let not_found = || StoreError::StoreNotFound {
+            path: path.display().to_string(),
+        };
+        if !path.exists() {
+            return Err(not_found());
+        }
+        let open_error = |source| StoreError::Open {
+            path: path.display().to_string(),
+            source,
+        };
+        // Not opened read-only: `SQLite` has to write to recover a database
+        // whose last writer was stopped halfway.
+        let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let conn = Connection::open_with_flags(path, flags).map_err(open_error)?;
+        let is_store: bool = conn
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM sqlite_master
+                 WHERE type = 'table' AND name = 'embeddings')",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(open_error)?;
+        if !is_store {
+            return Err(not_found());
+        }
+        let version = schema_version(&conn).map_err(open_error)?;
+        Ok(Self::at_version(conn, version))
+    }
+
+    /// Opens the vector store at `path` to change what it holds, as
+    /// [`Self::open`] does, but only if there is one: removing a document
+    /// from a store that is not there must not create it.
+    ///
+    /// # Errors
+    ///
+    /// Returns what [`Self::open_existing`] and [`Self::open`] do.
+    pub fn open_existing_to_write(path: &Path) -> Result<Self, StoreError> {
+        drop(Self::open_existing(path)?);
+        Self::open(path)
+    }
+
+    /// A store over a database whose schema is at `version`.
+    const fn at_version(conn: Connection, version: i64) -> Self {
+        Self {
             conn,
             has_passages: version >= 1,
             has_text: version >= 2,
-        })
+        }
     }
 
     /// Inserts a new embedding, or replaces the existing one for `id`.
@@ -1229,7 +1326,7 @@ impl VectorStore {
 /// against `query` by cosine similarity, returning the top `limit` matches
 /// in descending score order.
 ///
-/// Each root is opened via [`VectorStore::open`] and queried independently
+/// Each root is opened via [`VectorStore::open_existing`] and queried independently
 /// with [`VectorStore::top_k_similar`] (itself asked for the same `limit`,
 /// which is always enough: any row in the true top `limit` across every
 /// root must also be in its own root's top `limit`, so truncating per root
@@ -1238,16 +1335,12 @@ impl VectorStore {
 ///
 /// **Failure policy: fails closed.** The first root that fails to open or
 /// query aborts the whole call with that root's [`StoreError`] — the same
-/// behavior a single-root caller already gets from [`VectorStore::open`] or
+/// behavior a single-root caller gets from [`VectorStore::open_existing`] or
 /// [`VectorStore::top_k_similar`] directly, just applied per root instead of
-/// once. Roots are not silently skipped on error, including
-/// [`StoreError::MissingParentDir`]: a caller that wants a not-yet-used
-/// root (no artifacts ingested there yet) to be silently treated as empty
-/// gets that automatically and for free, with **no special-casing needed
-/// here** — [`VectorStore::open`] already creates an empty, schema-ready
-/// database file the first time it opens a path whose *parent* directory
-/// exists but whose database file does not yet exist (see its own doc
-/// comment). `MissingParentDir` only fires when the parent directory itself
+/// once. The one exception is a not-yet-used root (its parent directory
+/// exists, and nothing was ingested there yet): it counts as empty, and is
+/// not created. [`StoreError::MissingParentDir`] is not skipped: it only
+/// fires when the parent directory itself
 /// is missing, which signals a genuine misconfiguration (e.g. a central
 /// root's expected directory was never created at all) that a caller is
 /// better served seeing than having silently ignored.
@@ -1287,7 +1380,9 @@ pub fn multi_root_top_k_similar(
 ) -> Result<Vec<RootedMatch>, StoreError> {
     let mut matches = Vec::new();
     for root in roots {
-        let store = VectorStore::open(root)?;
+        let Some(store) = open_root(root)? else {
+            continue;
+        };
         matches.extend(
             wrap_root_error(root, store.top_k_similar(query, limit))?
                 .into_iter()
@@ -1363,8 +1458,8 @@ pub fn multi_root_search(
 ///
 /// Follows the same fail-closed policy as [`multi_root_top_k_similar`]: a
 /// root that fails to open or query aborts the call, and a not-yet-used
-/// root (missing database file but present parent directory) is opened as
-/// empty rather than erroring, with no special-casing needed here either.
+/// root (missing database file but present parent directory) counts as
+/// empty rather than erroring, and is not created.
 ///
 /// # Errors
 ///
@@ -1399,7 +1494,9 @@ pub fn multi_root_get(
     id: &str,
 ) -> Result<Option<(PathBuf, StoredVector)>, StoreError> {
     for root in roots {
-        let store = VectorStore::open(root)?;
+        let Some(store) = open_root(root)? else {
+            continue;
+        };
         if let Some(stored) = wrap_root_error(root, store.get(id))? {
             return Ok(Some((root.clone(), stored)));
         }
@@ -1443,8 +1540,13 @@ pub fn multi_root_stats(roots: &[PathBuf]) -> Result<MultiRootStats, StoreError>
     let mut per_root = Vec::with_capacity(roots.len());
     let mut total_count: u64 = 0;
     for root in roots {
-        let store = VectorStore::open(root)?;
-        let stats = wrap_root_error(root, store.stats())?;
+        let stats = match open_root(root)? {
+            Some(store) => wrap_root_error(root, store.stats())?,
+            None => CorpusStats {
+                count: 0,
+                dim: None,
+            },
+        };
         total_count = total_count.saturating_add(stats.count);
         per_root.push((root.clone(), stats));
     }
@@ -1452,6 +1554,28 @@ pub fn multi_root_stats(roots: &[PathBuf]) -> Result<MultiRootStats, StoreError>
         per_root,
         total_count,
     })
+}
+
+/// Opens one root of a multi-root read: `None` when nothing was ever stored
+/// there, which counts as empty.
+fn open_root(root: &Path) -> Result<Option<VectorStore>, StoreError> {
+    match VectorStore::open_existing(root) {
+        Ok(store) => Ok(Some(store)),
+        Err(StoreError::StoreNotFound { .. }) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// Refuses a database path whose parent directory does not exist.
+fn check_parent(path: &Path) -> Result<(), StoreError> {
+    match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() && !parent.exists() => {
+            Err(StoreError::MissingParentDir {
+                path: parent.display().to_string(),
+            })
+        },
+        _ => Ok(()),
+    }
 }
 
 /// Wraps a [`VectorStore`] query's error (e.g. [`StoreError::Query`], which
@@ -1911,6 +2035,71 @@ mod tests {
             error,
             StoreError::MissingParentDir { ref path } if path.ends_with("no-such-subdir")
         ));
+    }
+
+    #[test]
+    fn reading_a_store_that_is_not_there_creates_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("typo.db");
+        for opened in [
+            VectorStore::open_existing(&path),
+            VectorStore::open_existing_to_write(&path),
+        ] {
+            let error = opened.unwrap_err();
+            assert!(matches!(error, StoreError::StoreNotFound { .. }));
+            assert_eq!(error.to_problem().status, 404);
+        }
+
+        let roots = [path.clone()];
+        assert_eq!(multi_root_stats(&roots).unwrap().total_count, 0);
+        assert!(multi_root_get(&roots, "a").unwrap().is_none());
+        assert!(
+            multi_root_top_k_similar(&roots, &[1.0], 5)
+                .unwrap()
+                .is_empty()
+        );
+        let found = multi_root_search(&roots, &[1.0], 5, &SearchFilter::default()).unwrap();
+        assert!(found.is_empty());
+        assert!(multi_root_sections(&roots, "a", None).unwrap().is_none());
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn another_programs_database_is_no_store_and_is_left_as_it_was() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("other.db");
+        Connection::open(&path)
+            .unwrap()
+            .execute("CREATE TABLE notes (text TEXT)", [])
+            .unwrap();
+        let before = std::fs::read(&path).unwrap();
+
+        let error = VectorStore::open_existing_to_write(&path).unwrap_err();
+        assert!(matches!(error, StoreError::StoreNotFound { .. }));
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+    }
+
+    #[test]
+    fn reading_an_older_store_does_not_upgrade_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vectors.db");
+        let conn = Connection::open(&path).unwrap();
+        conn.execute(SCHEMA_SQL, []).unwrap();
+        conn.execute(
+            "INSERT INTO embeddings VALUES ('old', 2, ?1, 'h', 't')",
+            [encode_vector(&[1.0, 0.0])],
+        )
+        .unwrap();
+        drop(conn);
+
+        let store = VectorStore::open_existing(&path).unwrap();
+        assert_eq!(store.top_k_similar(&[1.0, 0.0], 5).unwrap()[0].id, "old");
+        assert_eq!(schema_version(&store.conn).unwrap(), 0);
+        drop(store);
+
+        let store = VectorStore::open_existing_to_write(&path).unwrap();
+        assert!(store.remove("old").unwrap());
+        assert_eq!(schema_version(&store.conn).unwrap(), SCHEMA_VERSION);
     }
 
     #[test]

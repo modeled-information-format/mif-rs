@@ -79,6 +79,7 @@ that exact problem type, one page per `{slug}/{version}` pair below.
 ## Vector store (`mif-store`)
 
 - [missing-parent-dir/v1](/mif-rs/references/errors/missing-parent-dir/v1/)
+- [store-not-found/v1](/mif-rs/references/errors/store-not-found/v1/)
 - [open-database-failure/v1](/mif-rs/references/errors/open-database-failure/v1/)
 - [sqlite-query-failure/v1](/mif-rs/references/errors/sqlite-query-failure/v1/)
 - [dimension-too-large/v1](/mif-rs/references/errors/dimension-too-large/v1/)

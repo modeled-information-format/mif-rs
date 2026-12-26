@@ -17,8 +17,8 @@ use rusqlite::{OptionalExtension, params};
 
 use crate::{
     PassageSpan, RootedSearchMatch, SEARCH_SQL, SEARCH_V0_SQL, SEARCH_V1_SQL, SearchFilter,
-    SearchMatch, StoreError, VectorStore, checked_vector, cosine_similarity, norm, query_error,
-    wrap_root_error,
+    SearchMatch, StoreError, VectorStore, checked_vector, cosine_similarity, norm, open_root,
+    query_error, wrap_root_error,
 };
 
 /// The constant of reciprocal rank fusion: how much a rank counts falls off
@@ -736,24 +736,26 @@ pub fn multi_root_query(
 ) -> Result<Vec<RootedSearchMatch>, StoreError> {
     let mut stores = Vec::with_capacity(roots.len());
     let mut candidates = Vec::new();
-    for (index, root) in roots.iter().enumerate() {
-        let store = VectorStore::open(root)?;
+    for root in roots {
+        let Some(store) = open_root(root)? else {
+            continue;
+        };
+        let index = stores.len();
         candidates.extend(
             wrap_root_error(root, store.candidates(query))?
                 .into_iter()
                 .map(|candidate| (index, candidate)),
         );
-        stores.push(store);
+        stores.push((root, store));
     }
     let mut matches = Vec::new();
     for ranked in fuse(candidates, query.mode, query.limit) {
-        let index = ranked.root;
-        let (Some(store), Some(root)) = (stores.get(index), roots.get(index)) else {
+        let Some((root, store)) = stores.get(ranked.root) else {
             continue;
         };
         matches.push(RootedSearchMatch {
             document: wrap_root_error(root, store.hydrate(ranked))?,
-            root: root.clone(),
+            root: (*root).clone(),
         });
     }
     Ok(matches)
@@ -774,7 +776,9 @@ pub fn multi_root_sections(
     heading: Option<&str>,
 ) -> Result<Option<(PathBuf, Vec<StoredSection>)>, StoreError> {
     for root in roots {
-        let store = VectorStore::open(root)?;
+        let Some(store) = open_root(root)? else {
+            continue;
+        };
         if let Some(sections) = wrap_root_error(root, store.sections(id, heading))? {
             return Ok(Some((root.clone(), sections)));
         }

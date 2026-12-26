@@ -47,7 +47,7 @@ fn a_store_of_an_earlier_release_is_pointed_out_and_used_only_when_named() {
     let dir = tempfile::tempdir().unwrap();
     let project = dir.path().join("project");
     std::fs::create_dir_all(project.join(".mif")).unwrap();
-    std::fs::write(project.join(".mif").join("vectors.db"), "").unwrap();
+    mif_store::VectorStore::open(&project.join(".mif").join("vectors.db")).unwrap();
 
     let problem = corpus_stats(&project, dir.path(), &json!({}));
     let uri = problem["type"].as_str().unwrap();
@@ -59,7 +59,7 @@ fn a_store_of_an_earlier_release_is_pointed_out_and_used_only_when_named() {
     let store = detail.split('\'').nth(1).unwrap();
     assert!(Path::new(store).starts_with(&stores), "{problem}");
     std::fs::create_dir_all(Path::new(store).parent().unwrap()).unwrap();
-    std::fs::write(store, "").unwrap();
+    mif_store::VectorStore::open(Path::new(store)).unwrap();
     let stats = corpus_stats(&project, dir.path(), &json!({}));
     assert!(stats["note"].is_string(), "{stats}");
 
