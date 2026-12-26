@@ -222,7 +222,7 @@ fn check_within(
     let mut ids: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for member in &members {
         if let Some(id) = &member.id {
-            ids.entry(id.clone())
+            ids.entry(same_concept(id))
                 .or_default()
                 .push(member.file.display().to_string());
         }
@@ -603,16 +603,27 @@ fn read(file: &Path, resolved: PathBuf) -> Result<Member, crate::McpError> {
 /// which would hide a missing file of the same name elsewhere.
 fn resolves<'a>(target: &str, from: &Member, members: &'a [Member]) -> Option<&'a Member> {
     if target.starts_with("urn:") {
-        return members
-            .iter()
-            .find(|member| member.id.as_deref() == Some(target));
+        let wanted = same_concept(target);
+        return members.iter().find(|member| {
+            member
+                .id
+                .as_deref()
+                .is_some_and(|id| same_concept(id) == wanted)
+        });
     }
     let path = Path::new(target);
     if path.is_relative()
         && let Some(folder) = from.resolved.parent()
     {
-        let beside = normalize(&folder.join(path));
-        if let Some(member) = members.iter().find(|member| member.resolved == beside) {
+        let beside = folder.join(path);
+        // A member is known by where its links lead, so a target that is a
+        // link is followed too.
+        let linked = std::fs::canonicalize(&beside).ok();
+        let beside = normalize(&beside);
+        if let Some(member) = members
+            .iter()
+            .find(|member| member.resolved == beside || Some(&member.resolved) == linked.as_ref())
+        {
             return Some(member);
         }
     }
@@ -630,9 +641,21 @@ fn resolves<'a>(target: &str, from: &Member, members: &'a [Member]) -> Option<&'
         .iter()
         .filter(|member| member.resolved != from.resolved)
         .find(|member| {
-            let have: Vec<Component<'_>> = member.resolved.components().collect();
-            have.ends_with(&wanted)
+            [&member.resolved, &member.file].into_iter().any(|path| {
+                let have: Vec<Component<'_>> = path.components().collect();
+                have.ends_with(&wanted)
+            })
         })
+}
+
+/// `id` in the one spelling this check compares: the hex digits of a
+/// concept URN's UUID may be in either case, and name the same concept.
+fn same_concept(id: &str) -> String {
+    if mif_core::is_concept_urn(id) {
+        id.to_ascii_lowercase()
+    } else {
+        id.to_owned()
+    }
 }
 
 /// `path` with `.` dropped and each `..` taking back the part before it,
@@ -706,6 +729,48 @@ mod tests {
         assert_eq!(report["complete"], true, "{report}");
         assert_eq!(report["documents"], 2);
         assert_eq!(report["relationships"], 2);
+    }
+
+    #[test]
+    fn an_id_is_the_same_in_upper_and_lower_case() {
+        let dir = tempfile::tempdir().unwrap();
+        let upper = A.to_ascii_uppercase();
+        let linked = format!("relationships:\n  - type: relates-to\n    target: urn:mif:{A}\n");
+        std::fs::write(dir.path().join("a.md"), document(&upper, "")).unwrap();
+        std::fs::write(dir.path().join("b.md"), document(B, &linked)).unwrap();
+        let whole = report(dir.path());
+        assert_eq!(whole["complete"], true, "{whole}");
+
+        std::fs::write(dir.path().join("copy.md"), document(A, "")).unwrap();
+        let shared = report(dir.path());
+        assert_eq!(shared["complete"], false, "{shared}");
+        assert_eq!(
+            shared["duplicate_ids"][format!("urn:mif:{A}")]
+                .as_array()
+                .unwrap()
+                .len(),
+            2,
+            "{shared}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_target_that_is_a_symbolic_link_to_a_member_is_that_member() {
+        let dir = tempfile::tempdir().unwrap();
+        for folder in ["docs", "shared"] {
+            std::fs::create_dir(dir.path().join(folder)).unwrap();
+        }
+        let docs = dir.path().join("docs");
+        let shared = dir.path().join("shared").join("c.md");
+        std::fs::write(&shared, document(B, "")).unwrap();
+        std::os::unix::fs::symlink(&shared, docs.join("b.md")).unwrap();
+        for target in ["b.md", "/docs/b.md"] {
+            let linked = format!("relationships:\n  - type: relates-to\n    target: {target}\n");
+            std::fs::write(docs.join("a.md"), document(A, &linked)).unwrap();
+            let report = report(&docs);
+            assert_eq!(report["complete"], true, "{target}: {report}");
+        }
     }
 
     #[test]
