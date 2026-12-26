@@ -71,6 +71,91 @@ pub(crate) fn load(source: &SkillSource) -> Result<Option<SkillCatalog>, SkillsE
     }
 }
 
+/// The most folders [`left_out`] names.
+const LEFT_OUT_LIMIT: usize = 10;
+
+/// What to say about the folders beneath `dir` that hold a `SKILL.md` and
+/// are not in `catalog`: the catalog passes over a skill it cannot serve and
+/// tells only a log that nobody reads. `None` when none was left out.
+pub(crate) fn left_out(dir: &Path, catalog: &SkillCatalog) -> Option<String> {
+    let served: Vec<String> = catalog.skills().into_iter().map(|s| s.uri).collect();
+    let mut missing = Vec::new();
+    find_skills(dir, "", &mut |folder| {
+        if !served.contains(&skill_uri(folder)) {
+            missing.push(if folder.is_empty() {
+                "the folder itself".to_owned()
+            } else {
+                folder.to_owned()
+            });
+        }
+    });
+    if missing.is_empty() {
+        return None;
+    }
+    let more = missing.len().saturating_sub(LEFT_OUT_LIMIT);
+    missing.truncate(LEFT_OUT_LIMIT);
+    let more = if more > 0 {
+        format!(", and {more} more")
+    } else {
+        String::new()
+    };
+    Some(format!(
+        "Some skills in {} are not being served: {}{more}. Each skill needs a folder of its own \
+         beneath that one, with a valid SKILL.md, no symbolic links, and only files that can be \
+         read.",
+        dir.display(),
+        missing.join(", ")
+    ))
+}
+
+/// Calls `found` with the path below the skills folder of each folder that
+/// holds a `SKILL.md`. As in the catalog, hidden folders are not entered; a
+/// linked folder is looked at, since the catalog leaves it out.
+fn find_skills(dir: &Path, relative: &str, found: &mut dyn FnMut(&str)) {
+    if dir.join("SKILL.md").symlink_metadata().is_ok() {
+        found(relative);
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut entries: Vec<_> = entries.flatten().collect();
+    entries.sort_by_key(std::fs::DirEntry::file_name);
+    for entry in entries {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') {
+            continue;
+        }
+        let below = if relative.is_empty() {
+            name
+        } else {
+            format!("{relative}/{name}")
+        };
+        match entry.file_type() {
+            Ok(kind) if kind.is_dir() => find_skills(&entry.path(), &below, found),
+            Ok(kind) if kind.is_symlink() && entry.path().join("SKILL.md").exists() => {
+                found(&below);
+            },
+            _ => {},
+        }
+    }
+}
+
+/// The address the catalog serves the skill in `folder` at.
+fn skill_uri(folder: &str) -> String {
+    use std::fmt::Write as _;
+
+    let mut uri = "skill://".to_owned();
+    for byte in folder.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-._~/".contains(&byte) {
+            uri.push(char::from(byte));
+        } else {
+            let _ = write!(uri, "%{byte:02X}");
+        }
+    }
+    uri.push_str("/SKILL.md");
+    uri
+}
+
 fn write(path: &Path, bytes: &[u8]) -> Result<(), SkillsError> {
     let unpack = |source| SkillsError::Unpack {
         path: path.display().to_string(),
@@ -88,7 +173,7 @@ mod tests {
 
     use sha2::{Digest, Sha256};
 
-    use super::{EMBEDDED, PLUGIN_VERSION, SkillSource, load};
+    use super::{EMBEDDED, PLUGIN_VERSION, SkillSource, left_out, load};
 
     fn lock() -> serde_json::Value {
         serde_json::from_str(include_str!("../skills/VENDOR.json")).unwrap()
@@ -168,5 +253,18 @@ mod tests {
             .unwrap();
         let uris: Vec<String> = catalog.skills().into_iter().map(|s| s.uri).collect();
         assert_eq!(uris, ["skill://only/SKILL.md"]);
+        assert_eq!(left_out(dir.path(), &catalog), None);
+
+        // The skill's own folder in place of the one that holds it.
+        let catalog = load(&SkillSource::Dir(skill.clone())).unwrap().unwrap();
+        let said = left_out(&skill, &catalog).unwrap();
+        assert!(said.contains("the folder itself"), "{said}");
+
+        std::fs::create_dir(dir.path().join("broken one")).unwrap();
+        std::fs::write(dir.path().join("broken one").join("SKILL.md"), "# No\n").unwrap();
+        let source = SkillSource::Dir(dir.path().to_path_buf());
+        let catalog = load(&source).unwrap().unwrap();
+        let said = left_out(dir.path(), &catalog).unwrap();
+        assert!(said.contains("served: broken one."), "{said}");
     }
 }

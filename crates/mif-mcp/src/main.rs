@@ -1937,13 +1937,24 @@ async fn main() -> anyhow::Result<()> {
     };
     // Loading reads every skill file with blocking I/O.
     let built_in = matches!(source, skills::SkillSource::Embedded);
-    let loaded = tokio::task::spawn_blocking(move || skills::load(&source)).await?;
+    let loaded = tokio::task::spawn_blocking(move || {
+        let catalog = skills::load(&source)?;
+        let left_out = match (&source, &catalog) {
+            (skills::SkillSource::Dir(dir), Some(catalog)) => skills::left_out(dir, catalog),
+            _ => None,
+        };
+        Ok::<_, skills::SkillsError>((catalog, left_out))
+    })
+    .await?;
     let (catalog, problem) = match loaded {
-        Ok(catalog) => (catalog, None),
+        Ok(loaded) => loaded,
         // No tool needs the skills, so a temporary folder that cannot be
         // written is not a reason to serve nothing. A folder the caller
         // named is: they asked for those skills.
-        Err(error) if built_in => (None, Some(error.to_string())),
+        Err(error) if built_in => (
+            None,
+            Some(format!("The built-in skills are not being served: {error}")),
+        ),
         Err(error) => return Err(error.into()),
     };
     let server = server::Server::new(catalog, problem, !arguments.no_apps);

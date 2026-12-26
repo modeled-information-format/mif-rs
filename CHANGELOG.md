@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`mif-store`**: `VectorStore::open_existing` opens a store to read it, and
   `VectorStore::open_existing_to_write` opens one to remove from it. Neither
   creates a store. `StoreError` gains the variant `StoreNotFound`.
+- **`mif-core`**: `comparable_id` gives the one spelling to compare ids in: a
+  concept URN's UUID may be written in either case.
 
 ### Fixed
 
@@ -38,6 +40,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`mif-mcp`**: `check_document_set` compares concept ids without regard to
   case, and follows a target that is a symbolic link. `validate_mif_corpus`
   refuses a level that does not exist.
+- **`mif-mcp`**: `check_document_set` no longer calls a set complete when a
+  relationship has no `type` or no `target`, or when its target is a file
+  outside the set whose name another member has. `duplicates_omitted` no
+  longer counts the files of an id that is itself left out.
+- **`mif-cli`, `mif-mcp`**: a `.md` symbolic link that leads nowhere is a
+  document that cannot be read. It was left out, and `prune` took the
+  document for gone. Two ids that differ only in case are one id to an ingest
+  of several documents.
+- **`mif-mcp`**: the note about the unused store of an earlier release is in
+  the report of `ingest_mif_corpus` too, and the server's instructions name
+  each skill of a `--skills-dir` folder that cannot be served.
+- **`mif-mcp`**: the view of a batch job follows the latest run over a folder.
+  The end of an earlier run stopped it, and two runs at once mixed their
+  counts.
 
 ## [0.19.1] - 2026-12-25
 

@@ -36,7 +36,7 @@ use crate::skills::PLUGIN_VERSION;
 #[derive(Clone)]
 pub(crate) struct Server {
     skills: Option<Arc<SkillCatalog>>,
-    /// Why the built-in skills are not served, when they were meant to be.
+    /// Which skills are not served although they were meant to be, and why.
     skills_problem: Option<String>,
     tasks: TaskManager,
     /// Set when the session has ended, so running jobs stop.
@@ -48,8 +48,8 @@ pub(crate) struct Server {
 }
 
 impl Server {
-    /// A server that serves `skills`, or none. `skills_problem` says why
-    /// there are none when the built-in ones could not be made ready.
+    /// A server that serves `skills`, or none. `skills_problem` says, in a
+    /// sentence, which skills were meant to be served and are not.
     pub(crate) fn new(
         skills: Option<SkillCatalog>,
         skills_problem: Option<String>,
@@ -119,13 +119,14 @@ impl Server {
                 text,
                 " The project folder is {}, from {}: a relative path resolves against it, \
                  its store is the default, and a tool that writes or ingests refuses a path \
-                 outside it. `corpus_stats` reports it.",
+                 outside it, except for a store named with `db_path` and what is ingested \
+                 into one. `corpus_stats` reports it.",
                 project.folder.display(),
                 project.source.describe()
             );
         }
         if let Some(problem) = &self.skills_problem {
-            text.push_str(" The built-in skills are not being served: ");
+            text.push(' ');
             text.push_str(problem);
         }
         text
