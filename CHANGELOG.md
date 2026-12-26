@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`mif-store`**: `VectorStore::open_existing` opens a store to read it, and
+  `VectorStore::open_existing_to_write` opens one to remove from it. Neither
+  creates a store. `StoreError` gains the variant `StoreNotFound`.
+
+### Fixed
+
+- **`mif-cli`, `mif-mcp`**: a command or tool that reads or removes never
+  creates a vector store. Given a mistyped database path, it created an empty
+  store there and answered as if nothing were stored, and it added tables to
+  another program's SQLite file. It now reports `store-not-found`. One of
+  several stores that is not there still counts as empty. A store on an older
+  schema is upgraded by the next ingest or removal, and no longer by a read.
+- **`mif-cli`, `mif-mcp`**: an ingest of several documents reports a second
+  document with an `id` it has already stored, and keeps the first. It
+  replaced the first and counted both as stored.
+- **`mif-cli`, `mif-mcp`**: a markdown file that cannot be read counts as a
+  failure of an ingest or validation of a folder, and makes a document set
+  incomplete. It was left out without a word.
+- **`mif-cli`, `mif-mcp`**: a file that cannot be written is reported as a
+  failed write, with the new problem types `mif-cli-write-failure` and
+  `mif-mcp-write-failure`, and no longer as a failed read.
+- **`mif-mcp`**: a batch job run as a task no longer expires after five
+  minutes. The client was told that the job had failed while it went on
+  writing the store.
+- **`mif-mcp`**: the audit log names a client of protocol revision
+  2026-07-28, which it called `unknown`.
+- **`mif-mcp`**: `check_document_set` compares concept ids without regard to
+  case, and follows a target that is a symbolic link. `validate_mif_corpus`
+  refuses a level that does not exist.
+
 ## [0.19.1] - 2026-12-25
 
 ### Fixed
