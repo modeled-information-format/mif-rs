@@ -96,10 +96,10 @@ struct Link {
 struct Unresolved {
     /// The document that declares the relationship.
     file: String,
-    /// The relationship type.
+    /// The relationship type; empty when the entry has none.
     #[serde(rename = "type")]
     relationship: String,
-    /// The target as written.
+    /// The target as written; empty when the entry has none.
     target: String,
 }
 
@@ -150,6 +150,9 @@ pub(crate) struct DocumentSetReport {
     /// the list of an id that is there.
     #[serde(skip_serializing_if = "Option::is_none")]
     duplicates_omitted: Option<usize>,
+    /// How many files were left out of the list of each id that is there.
+    #[serde(skip)]
+    files_left_out: BTreeMap<String, usize>,
     /// Every member, up to a bounded number, when `links` was asked for.
     #[serde(skip_serializing_if = "Option::is_none")]
     members: Option<Vec<MemberEntry>>,
@@ -222,7 +225,7 @@ fn check_within(
     let mut ids: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for member in &members {
         if let Some(id) = &member.id {
-            ids.entry(same_concept(id))
+            ids.entry(mif_core::comparable_id(id))
                 .or_default()
                 .push(member.file.display().to_string());
         }
@@ -248,7 +251,8 @@ fn check_within(
     unreadable.truncate(LIST_LIMIT);
     resolved_elsewhere.truncate(LIST_LIMIT);
     linked_bundle_notes.truncate(LIST_LIMIT);
-    let duplicates_omitted = bound_duplicates(&mut ids);
+    let (ids_left_out, files_left_out) = bound_duplicates(&mut ids);
+    let duplicates_omitted = ids_left_out + files_left_out.values().sum::<usize>();
     let in_graph = members.len() + links.len();
     links.truncate(GRAPH_LIMIT);
     let listed: Vec<MemberEntry> = members
@@ -272,6 +276,7 @@ fn check_within(
         omitted: (omitted > 0).then_some(omitted),
         elsewhere_omitted: (elsewhere_omitted > 0).then_some(elsewhere_omitted),
         duplicates_omitted: (duplicates_omitted > 0).then_some(duplicates_omitted),
+        files_left_out,
         members: None,
         links: None,
         graph_omitted: None,
@@ -342,18 +347,22 @@ fn follow(members: &[Member], params: &CheckDocumentSetParams, limit: Option<&Pa
 }
 
 /// Keeps at most [`LIST_LIMIT`] of the duplicated `ids` and at most
-/// [`DUPLICATE_FILES_LIMIT`] files of each, and returns how many ids and
-/// files were left out.
-fn bound_duplicates(ids: &mut BTreeMap<String, Vec<String>>) -> usize {
+/// [`DUPLICATE_FILES_LIMIT`] files of each, and returns how many ids were
+/// left out, and how many files of each id that is still there.
+fn bound_duplicates(ids: &mut BTreeMap<String, Vec<String>>) -> (usize, BTreeMap<String, usize>) {
     let mut left_out = 0;
     while ids.len() > LIST_LIMIT && ids.pop_last().is_some() {
         left_out += 1;
     }
-    for files in ids.values_mut() {
-        left_out += files.len().saturating_sub(DUPLICATE_FILES_LIMIT);
-        files.truncate(DUPLICATE_FILES_LIMIT);
+    let mut files_left_out = BTreeMap::new();
+    for (id, files) in ids {
+        let more = files.len().saturating_sub(DUPLICATE_FILES_LIMIT);
+        if more > 0 {
+            files.truncate(DUPLICATE_FILES_LIMIT);
+            files_left_out.insert(id.clone(), more);
+        }
     }
-    left_out
+    (left_out, files_left_out)
 }
 
 /// How long `report` is as the tool answers it.
@@ -388,10 +397,17 @@ fn fit_lists(report: &mut DocumentSetReport) {
         } else if sizes[1] >= sizes[2] {
             (report.unreadable.pop().is_some(), &mut report.omitted)
         } else {
-            (
-                report.duplicate_ids.pop_last().is_some(),
-                &mut report.duplicates_omitted,
-            )
+            let dropped = report.duplicate_ids.pop_last();
+            // An id that is no longer there counts once, whatever was left
+            // out of its files before.
+            let files = dropped
+                .as_ref()
+                .and_then(|(id, _)| report.files_left_out.remove(id))
+                .unwrap_or(0);
+            if let Some(count) = &mut report.duplicates_omitted {
+                *count = count.saturating_sub(files);
+            }
+            (dropped.is_some(), &mut report.duplicates_omitted)
         };
         if !dropped {
             return;
@@ -574,16 +590,17 @@ fn read(file: &Path, resolved: PathBuf) -> Result<Member, crate::McpError> {
             .and_then(serde_json::Value::as_str)
             .map(str::to_owned)
     };
-    let relationships = jsonld
-        .get("relationships")
-        .and_then(serde_json::Value::as_array)
-        .map(|entries| {
-            entries
-                .iter()
-                .filter_map(|entry| Some((text(entry, "type")?, text(entry, "target")?)))
-                .collect()
-        })
-        .unwrap_or_default();
+    // An entry with no usable type or target is kept, with that part empty:
+    // an empty target is no member, so the set is not called complete.
+    let part = |entry: &serde_json::Value, key: &str| text(entry, key).unwrap_or_default();
+    let relationships = match jsonld.get("relationships") {
+        None | Some(serde_json::Value::Null) => Vec::new(),
+        Some(serde_json::Value::Array(entries)) => entries
+            .iter()
+            .map(|entry| (part(entry, "type"), part(entry, "target")))
+            .collect(),
+        Some(other) => vec![(part(other, "type"), part(other, "target"))],
+    };
     Ok(Member {
         file: file.to_path_buf(),
         resolved,
@@ -597,18 +614,18 @@ fn read(file: &Path, resolved: PathBuf) -> Result<Member, crate::McpError> {
 ///
 /// A `urn:` target is a member's id. A path target is a member when it names
 /// one relative to the declaring document's folder, or, written without
-/// `..`, when another member's path ends with it: the set's root is not
+/// `..` and naming no file there, when another member's path ends with it: the set's root is not
 /// known, so a root-relative path such as `/spec/b.md` is matched from the
 /// end. The declaring document never satisfies its own target that way,
 /// which would hide a missing file of the same name elsewhere.
 fn resolves<'a>(target: &str, from: &Member, members: &'a [Member]) -> Option<&'a Member> {
     if target.starts_with("urn:") {
-        let wanted = same_concept(target);
+        let wanted = mif_core::comparable_id(target);
         return members.iter().find(|member| {
             member
                 .id
                 .as_deref()
-                .is_some_and(|id| same_concept(id) == wanted)
+                .is_some_and(|id| mif_core::comparable_id(id) == wanted)
         });
     }
     let path = Path::new(target);
@@ -625,6 +642,11 @@ fn resolves<'a>(target: &str, from: &Member, members: &'a [Member]) -> Option<&'
             .find(|member| member.resolved == beside || Some(&member.resolved) == linked.as_ref())
         {
             return Some(member);
+        }
+        // The target names a file that is there and is no member. Another
+        // member whose path happens to end the same way is not it.
+        if linked.is_some() {
+            return None;
         }
     }
     if path.components().any(|part| part == Component::ParentDir) {
@@ -646,16 +668,6 @@ fn resolves<'a>(target: &str, from: &Member, members: &'a [Member]) -> Option<&'
                 have.ends_with(&wanted)
             })
         })
-}
-
-/// `id` in the one spelling this check compares: the hex digits of a
-/// concept URN's UUID may be in either case, and name the same concept.
-fn same_concept(id: &str) -> String {
-    if mif_core::is_concept_urn(id) {
-        id.to_ascii_lowercase()
-    } else {
-        id.to_owned()
-    }
 }
 
 /// `path` with `.` dropped and each `..` taking back the part before it,
@@ -729,6 +741,71 @@ mod tests {
         assert_eq!(report["complete"], true, "{report}");
         assert_eq!(report["documents"], 2);
         assert_eq!(report["relationships"], 2);
+    }
+
+    #[test]
+    fn a_relationship_with_no_type_or_no_target_is_not_passed_over() {
+        let dir = tempfile::tempdir().unwrap();
+        for (entries, count) in [
+            ("  - target: /spec/missing.md\n", 1),
+            ("  - type: relates-to\n", 1),
+            ("  - /spec/missing.md\n", 1),
+            ("  target: /spec/missing.md\n", 1),
+            ("  - target: /spec/missing.md\n  - type: relates-to\n", 2),
+        ] {
+            let text = document(A, &format!("relationships:\n{entries}"));
+            std::fs::write(dir.path().join("a.md"), text).unwrap();
+            let report = report(dir.path());
+            assert_eq!(report["complete"], false, "{entries}: {report}");
+            assert_eq!(report["relationships"], count, "{entries}: {report}");
+        }
+    }
+
+    #[test]
+    fn a_target_that_is_a_file_outside_the_set_is_not_another_member_of_that_name() {
+        let dir = tempfile::tempdir().unwrap();
+        for folder in ["docs", "other"] {
+            std::fs::create_dir(dir.path().join(folder)).unwrap();
+        }
+        let linked = "relationships:\n  - type: relates-to\n    target: b.md\n";
+        let a = dir.path().join("docs").join("a.md");
+        let other = dir.path().join("other").join("b.md");
+        std::fs::write(&a, document(A, linked)).unwrap();
+        std::fs::write(&other, document(B, "")).unwrap();
+        let params = CheckDocumentSetParams {
+            files: vec![a, other],
+            dir: None,
+            links: false,
+            resolve_links: false,
+        };
+        // Nothing beside a.md has that name, so the member that does is meant.
+        assert!(check(&params).unwrap().complete);
+        std::fs::write(dir.path().join("docs").join("b.md"), document(B, "")).unwrap();
+        assert!(!check(&params).unwrap().complete);
+    }
+
+    #[test]
+    fn an_id_dropped_from_a_long_answer_counts_once() {
+        let mut ids: std::collections::BTreeMap<String, Vec<String>> = (0..20)
+            .map(|n| (format!("{n:02}"), vec!["x".repeat(400); 30]))
+            .collect();
+        let (left_out, files_left_out) = super::bound_duplicates(&mut ids);
+        assert_eq!(left_out, 0);
+        let mut report = check(&CheckDocumentSetParams {
+            files: Vec::new(),
+            dir: None,
+            links: false,
+            resolve_links: false,
+        })
+        .unwrap();
+        report.duplicates_omitted = Some(files_left_out.values().sum());
+        report.duplicate_ids = ids;
+        report.files_left_out = files_left_out;
+        super::fit_lists(&mut report);
+
+        let there = report.duplicate_ids.len();
+        assert!(there > 0 && there < 20, "{there}");
+        assert_eq!(report.duplicates_omitted, Some((20 - there) + there * 20));
     }
 
     #[test]

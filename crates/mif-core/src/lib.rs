@@ -33,4 +33,6 @@ pub use folders::{
     unused_earlier_store,
 };
 pub use ontology::OntologyReference;
-pub use urn::{CONCEPT_URN_PREFIX, concept_urn, concept_uuid, is_concept_urn, mif_namespace};
+pub use urn::{
+    CONCEPT_URN_PREFIX, comparable_id, concept_urn, concept_uuid, is_concept_urn, mif_namespace,
+};
