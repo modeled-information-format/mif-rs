@@ -342,6 +342,15 @@ enum CliError {
         #[source]
         source: std::io::Error,
     },
+    /// Failed to write a file, or to create the folder of a new store.
+    #[error("failed to write {path}: {source}")]
+    Write {
+        /// The path that could not be written.
+        path: String,
+        /// The underlying I/O error.
+        #[source]
+        source: std::io::Error,
+    },
     /// The input file was not valid JSON.
     #[error("failed to parse {path} as JSON: {source}")]
     Json {
@@ -442,6 +451,13 @@ impl CliError {
                 status: 500,
                 exit_code: 1,
             },
+            Self::Write { .. } => ProblemMeta {
+                slug: "mif-cli-write-failure",
+                version: "v1",
+                title: "Failed to write a file",
+                status: 500,
+                exit_code: 1,
+            },
             Self::Json { .. } => ProblemMeta {
                 slug: "mif-cli-invalid-json",
                 version: "v1",
@@ -529,6 +545,18 @@ impl ToProblem for CliError {
             Self::Folders(inner) => inner.to_problem(),
             Self::Bundle(inner) => inner.to_problem(),
             Self::Store(inner) => inner.to_problem(),
+            Self::Write { source, .. } => {
+                let (status, _, _) = mif_problem::classify_io_error(source);
+                let mut problem = self
+                    .meta()
+                    .into_details(env!("CARGO_PKG_NAME"), self.to_string());
+                problem.status = status;
+                problem.with_suggested_fix(mif_problem::SuggestedFix::new(
+                    "Check that the folder exists and can be written to, and that the disk is \
+                     not full, then retry.",
+                    mif_problem::Applicability::MaybeIncorrect,
+                ))
+            },
             Self::Io { source, .. } => {
                 let (status, fix, action) = mif_problem::classify_io_error(source);
                 let mut problem = self
@@ -1175,7 +1203,8 @@ impl IngestContext {
             if let Some(parent) = self.db_path.parent()
                 && !parent.as_os_str().is_empty()
             {
-                mif_core::create_folder(parent, self.private).map_err(|source| CliError::Io {
+                let made = mif_core::create_folder(parent, self.private);
+                made.map_err(|source| CliError::Write {
                     path: parent.display().to_string(),
                     source,
                 })?;
@@ -1893,7 +1922,7 @@ fn emit_jsonld(
     let pretty = serde_json::to_string_pretty(&jsonld)
         .map_err(|source| CliError::JsonSerialize { source })?;
     if let Some(out) = out {
-        std::fs::write(out, format!("{pretty}\n")).map_err(|source| CliError::Io {
+        std::fs::write(out, format!("{pretty}\n")).map_err(|source| CliError::Write {
             path: out.display().to_string(),
             source,
         })?;
@@ -1936,7 +1965,7 @@ fn emit_markdown(
     let (frontmatter, body) = mif_frontmatter::jsonld_roundtrip_lossless(&jsonld, shape)?;
     let markdown = mif_frontmatter::serialize_markdown(&frontmatter, &body)?;
     if let Some(out) = out {
-        std::fs::write(out, &markdown).map_err(|source| CliError::Io {
+        std::fs::write(out, &markdown).map_err(|source| CliError::Write {
             path: out.display().to_string(),
             source,
         })?;
@@ -2666,6 +2695,7 @@ No type field.
 
         let error = ingest(file.path(), Some(&db_path)).unwrap_err();
         assert_eq!(error.to_problem().status, 500);
+        assert!(error.to_string().starts_with("failed to write"), "{error}");
     }
 
     #[test]

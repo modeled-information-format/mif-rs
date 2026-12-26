@@ -492,6 +492,15 @@ enum McpError {
         #[source]
         source: std::io::Error,
     },
+    /// Failed to write a file, or to create the folder of a new store.
+    #[error("failed to write {path}: {source}")]
+    Write {
+        /// The path that could not be written.
+        path: String,
+        /// The underlying I/O error.
+        #[source]
+        source: std::io::Error,
+    },
     /// The input file was not valid JSON.
     #[error("failed to parse {path} as JSON: {source}{hint}")]
     Json {
@@ -577,6 +586,13 @@ impl McpError {
                 status: 500,
                 exit_code: 1,
             },
+            Self::Write { .. } => ProblemMeta {
+                slug: "mif-mcp-write-failure",
+                version: "v1",
+                title: "Failed to write a file",
+                status: 500,
+                exit_code: 1,
+            },
             Self::Json { .. } => ProblemMeta {
                 slug: "mif-mcp-invalid-json",
                 version: "v1",
@@ -647,6 +663,18 @@ impl ToProblem for McpError {
             Self::Embed(inner) => inner.to_problem(),
             Self::Folders(inner) => inner.to_problem(),
             Self::Store(inner) => inner.to_problem(),
+            Self::Write { source, .. } => {
+                let (status, _, _) = mif_problem::classify_io_error(source);
+                let mut problem = self
+                    .meta()
+                    .into_details(env!("CARGO_PKG_NAME"), self.to_string());
+                problem.status = status;
+                problem.with_suggested_fix(mif_problem::SuggestedFix::new(
+                    "Check that the folder exists and can be written to, and that the disk is \
+                     not full, then retry.",
+                    mif_problem::Applicability::MaybeIncorrect,
+                ))
+            },
             Self::Io { source, .. } => {
                 let (status, fix, action) = mif_problem::classify_io_error(source);
                 let mut problem = self
@@ -903,7 +931,7 @@ fn ingest_with(
     if let Some(parent) = db_path.parent()
         && !parent.as_os_str().is_empty()
     {
-        mif_core::create_folder(parent, private).map_err(|source| McpError::Io {
+        mif_core::create_folder(parent, private).map_err(|source| McpError::Write {
             path: parent.display().to_string(),
             source,
         })?;
@@ -972,8 +1000,6 @@ fn remove_document_inner(id: &str, db_path: Option<&Path>) -> Result<RemoveRepor
     })
 }
 
-/// The vector store to read or remove from: `db_path`, or else the one kept
-/// for the project in the current directory ([`mif_core::Folders::store`]).
 /// Refuses a path a tool would write to, or ingest, that is outside the
 /// project folder.
 fn in_project(path: &Path) -> Result<(), McpError> {
@@ -983,6 +1009,8 @@ fn in_project(path: &Path) -> Result<(), McpError> {
     })
 }
 
+/// The vector store to read or remove from: `db_path`, or else the one kept
+/// for the project in the current directory ([`mif_core::Folders::store`]).
 fn resolve_db_path(db_path: Option<&Path>) -> Result<PathBuf, McpError> {
     match db_path {
         Some(path) => Ok(path.to_path_buf()),
@@ -1413,7 +1441,7 @@ fn emit_jsonld_document_inner(
         .map_err(|source| McpError::JsonSerialize { source })?;
     if let Some(out) = out {
         in_project(out)?;
-        std::fs::write(out, format!("{pretty}\n")).map_err(|source| McpError::Io {
+        std::fs::write(out, format!("{pretty}\n")).map_err(|source| McpError::Write {
             path: out.display().to_string(),
             source,
         })?;
@@ -1458,7 +1486,7 @@ fn emit_markdown_document_inner(
     let markdown = mif_frontmatter::serialize_markdown(&frontmatter, &body)?;
     if let Some(out) = out {
         in_project(out)?;
-        std::fs::write(out, &markdown).map_err(|source| McpError::Io {
+        std::fs::write(out, &markdown).map_err(|source| McpError::Write {
             path: out.display().to_string(),
             source,
         })?;
@@ -2525,6 +2553,23 @@ No type field.
         let id = mif_core::concept_urn("shared");
         let kept = crate::get_passage_inner(&id, Some("Scope"), Some(&db_path), &[]).unwrap();
         assert!(kept.sections[0].text.contains("first"));
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_written_is_not_reported_as_one_that_cannot_be_read() {
+        let file = write_temp_file(&sectioned_document("written", "Text.", "Nobody."));
+        let out = std::env::current_dir()
+            .unwrap()
+            .join("no-such-folder/out.json");
+        let shape = mif_frontmatter::FrontmatterShape::V1Canonical;
+        let error = crate::emit_jsonld_document_inner(file.path(), Some(&out), shape).unwrap_err();
+        let problem = error.to_problem();
+        assert!(
+            problem.problem_type.ends_with("/mif-mcp-write-failure/v1"),
+            "{problem:?}"
+        );
+        assert_eq!(problem.status, 404);
+        assert!(problem.detail.starts_with("failed to write"));
     }
 
     #[test]

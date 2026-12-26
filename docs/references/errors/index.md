@@ -103,6 +103,8 @@ library crate's own problem type.
 - [mif-mcp-document-not-found/v1](/mif-rs/references/errors/mif-mcp-document-not-found/v1/)
 - [mif-cli-io/v1](/mif-rs/references/errors/mif-cli-io/v1/)
 - [mif-mcp-io/v1](/mif-rs/references/errors/mif-mcp-io/v1/)
+- [mif-cli-write-failure/v1](/mif-rs/references/errors/mif-cli-write-failure/v1/)
+- [mif-mcp-write-failure/v1](/mif-rs/references/errors/mif-mcp-write-failure/v1/)
 - [mif-cli-json-serialize-failure/v1](/mif-rs/references/errors/mif-cli-json-serialize-failure/v1/)
 - [mif-mcp-json-serialize-failure/v1](/mif-rs/references/errors/mif-mcp-json-serialize-failure/v1/)
 - [mif-cli-duplicate-id/v1](/mif-rs/references/errors/mif-cli-duplicate-id/v1/)
