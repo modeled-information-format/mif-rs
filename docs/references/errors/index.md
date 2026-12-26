@@ -105,6 +105,8 @@ library crate's own problem type.
 - [mif-mcp-io/v1](/mif-rs/references/errors/mif-mcp-io/v1/)
 - [mif-cli-json-serialize-failure/v1](/mif-rs/references/errors/mif-cli-json-serialize-failure/v1/)
 - [mif-mcp-json-serialize-failure/v1](/mif-rs/references/errors/mif-mcp-json-serialize-failure/v1/)
+- [mif-cli-duplicate-id/v1](/mif-rs/references/errors/mif-cli-duplicate-id/v1/)
+- [mif-mcp-duplicate-id/v1](/mif-rs/references/errors/mif-mcp-duplicate-id/v1/)
 - [mif-cli-ingest-batch-failed/v1](/mif-rs/references/errors/mif-cli-ingest-batch-failed/v1/)
 - [mif-cli-prune-empty-root/v1](/mif-rs/references/errors/mif-cli-prune-empty-root/v1/)
 - [mif-cli-section-not-found/v1](/mif-rs/references/errors/mif-cli-section-not-found/v1/)

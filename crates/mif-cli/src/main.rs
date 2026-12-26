@@ -10,7 +10,7 @@
 //! [`mif_problem::OutputFormat::select`]).
 #![allow(clippy::print_stdout, clippy::print_stderr)]
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -372,6 +372,18 @@ enum CliError {
     /// Storing the embedding vector failed.
     #[error(transparent)]
     Store(#[from] mif_store::StoreError),
+    /// A batch came to a document whose id an earlier file of the same run
+    /// was stored under. A store holds one document per id, so storing it
+    /// would replace the first.
+    #[error("{path} has the id '{id}' of {first}, which was stored in this run")]
+    DuplicateId {
+        /// The id both files have.
+        id: String,
+        /// The file that was not stored.
+        path: String,
+        /// The file that was.
+        first: String,
+    },
     /// A `find-similar` query named an id that has never been ingested.
     #[error("no document with id '{0}' has been ingested into this vector store")]
     DocumentNotFound(String),
@@ -435,6 +447,13 @@ impl CliError {
                 version: "v1",
                 title: "Input file is not valid JSON",
                 status: 400,
+                exit_code: 2,
+            },
+            Self::DuplicateId { .. } => ProblemMeta {
+                slug: "mif-cli-duplicate-id",
+                version: "v1",
+                title: "Two documents of one run have the same id",
+                status: 409,
                 exit_code: 2,
             },
             Self::DocumentNotFound(_) => ProblemMeta {
@@ -518,6 +537,14 @@ impl ToProblem for CliError {
                 problem.status = status;
                 problem.with_suggested_fix(fix).with_code_action(action)
             },
+            Self::DuplicateId { .. } => self
+                .meta()
+                .into_details(env!("CARGO_PKG_NAME"), self.to_string())
+                .with_suggested_fix(mif_problem::SuggestedFix::new(
+                    "Give one of the two documents an id of its own, or leave the copy out, \
+                     then ingest again.",
+                    mif_problem::Applicability::MaybeIncorrect,
+                )),
             Self::DocumentNotFound(_) => self
                 .meta()
                 .into_details(env!("CARGO_PKG_NAME"), self.to_string())
@@ -1115,6 +1142,8 @@ struct IngestContext {
     note: Option<String>,
     embedder: Option<mif_embed::Embedder>,
     store: Option<mif_store::VectorStore>,
+    /// The file each id of this run was stored from, or found unchanged in.
+    stored: HashMap<String, PathBuf>,
 }
 
 impl IngestContext {
@@ -1127,6 +1156,7 @@ impl IngestContext {
             note,
             embedder: None,
             store: None,
+            stored: HashMap::new(),
         })
     }
 
@@ -1220,6 +1250,28 @@ fn ingest_paths(
     ))
 }
 
+/// Refuses to store `file` under `id` when another file of the same run was
+/// stored under it. One file reached twice, by a link or by being named
+/// twice, is not two documents.
+fn check_id_is_free(
+    id: &str,
+    file: &Path,
+    stored: &HashMap<String, PathBuf>,
+) -> Result<(), CliError> {
+    let same = |first: &Path| {
+        let first = first.canonicalize().ok();
+        first.is_some() && first == file.canonicalize().ok()
+    };
+    match stored.get(id) {
+        Some(first) if !same(first) => Err(CliError::DuplicateId {
+            id: id.to_owned(),
+            path: file.display().to_string(),
+            first: first.display().to_string(),
+        }),
+        _ => Ok(()),
+    }
+}
+
 /// Runs the full ingestion pipeline for one MIF document: validate (lint),
 /// prove a lossless round trip, embed its passages, and store them, with
 /// the model and store taken from `context`. With `changed_only`, a
@@ -1252,6 +1304,7 @@ fn ingest_one(
         .get("@id")
         .and_then(serde_json::Value::as_str)
         .map_or_else(|| file.display().to_string(), ToString::to_string);
+    check_id_is_free(&id, file, &context.stored)?;
     let hash = content_hash(&contents);
     let db = context.db_path.display().to_string();
     let source = mif_store::document_source(&context.db_path, file);
@@ -1259,6 +1312,7 @@ fn ingest_one(
         && context.db_path.exists()
         && context.store()?.is_current(&id, &hash, Some(&source))?
     {
+        context.stored.insert(id.clone(), file.to_path_buf());
         return Ok(format!(
             "{}: unchanged stored=false (id={id}, db={db})",
             file.display()
@@ -1312,6 +1366,7 @@ fn ingest_one(
                 .or_else(|| text_at(&jsonld, "memoryType")),
             sections: &sections,
         })?;
+    context.stored.insert(id.clone(), file.to_path_buf());
 
     Ok(format!(
         "{}: lint=ok validate=ok roundtrip=lossless embedding_dim={} passages={} model={model}{model_version} normalized={} stored=true (id={id}, db={db})",
@@ -1426,15 +1481,16 @@ fn walk(dir: &Path, root: &Path, ignore: &Ignore, out: &mut Vec<PathBuf>) -> Res
     Ok(())
 }
 
-/// Whether `file` is a `.md` file that opens with frontmatter. A file that
-/// cannot be read is not one.
+/// Whether `file` is a `.md` file that opens with frontmatter. One that
+/// cannot be read counts as well: it may be a document, and leaving it out
+/// would hide that it was never looked at.
 fn is_markdown_document(file: &Path) -> bool {
     file.extension().is_some_and(|ext| ext == "md")
-        && std::fs::read_to_string(file).is_ok_and(|contents| {
+        && std::fs::read(file).map_or(true, |contents| {
             contents
-                .strip_prefix('\u{feff}')
+                .strip_prefix("\u{feff}".as_bytes())
                 .unwrap_or(&contents)
-                .starts_with("---")
+                .starts_with(b"---")
         })
 }
 
@@ -3183,6 +3239,39 @@ No type field.
         assert_eq!(error.to_problem().exit_code, Some(2));
         let store = mif_store::VectorStore::open(&db_path).unwrap();
         assert_eq!(store.count().unwrap(), 2);
+    }
+
+    #[test]
+    fn a_batch_reports_a_shared_id_and_a_file_it_cannot_read() {
+        warm_embedding_model_cache();
+        let dir = tempfile::tempdir().unwrap();
+        let docs = dir.path().join("docs");
+        fs::create_dir(&docs).unwrap();
+        let db_path = dir.path().join("vectors.db");
+        fs::write(docs.join("a.md"), VALID_MARKDOWN_FIXTURE).unwrap();
+        fs::write(docs.join("b.md"), VALID_MARKDOWN_FIXTURE).unwrap();
+        fs::write(docs.join("c.md"), b"---\ntitle: caf\xe9\n---\n").unwrap();
+
+        // The second run finds a.md unchanged, and b.md still shares its id.
+        for changed_only in [false, true] {
+            let error = ingest_paths(
+                std::slice::from_ref(&docs),
+                Some(&db_path),
+                changed_only,
+                &[],
+            );
+            let error = error.unwrap_err();
+            assert!(
+                matches!(
+                    error,
+                    CliError::IngestBatch {
+                        failed: 2,
+                        total: 3
+                    }
+                ),
+                "{error}"
+            );
+        }
     }
 
     #[test]

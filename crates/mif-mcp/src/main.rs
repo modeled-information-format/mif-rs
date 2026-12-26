@@ -15,6 +15,7 @@
 //! `application/problem+json` envelope via [`mif_problem`] rather than plain
 //! text — see [`McpError::to_problem`].
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use mif_problem::{ProblemMeta, ToProblem};
@@ -529,6 +530,18 @@ enum McpError {
         /// The project folder.
         project: String,
     },
+    /// A batch came to a document whose id an earlier file of the same run
+    /// was stored under. A store holds one document per id, so storing it
+    /// would replace the first.
+    #[error("{path} has the id '{id}' of {first}, which was stored in this run")]
+    DuplicateId {
+        /// The id both files have.
+        id: String,
+        /// The file that was not stored.
+        path: String,
+        /// The file that was.
+        first: String,
+    },
     /// A `find_similar_documents` query named an id that has never been
     /// ingested.
     #[error("no document with id '{0}' has been ingested into this vector store")]
@@ -576,6 +589,13 @@ impl McpError {
                 version: "v1",
                 title: "The path is outside the project folder",
                 status: 403,
+                exit_code: 2,
+            },
+            Self::DuplicateId { .. } => ProblemMeta {
+                slug: "mif-mcp-duplicate-id",
+                version: "v1",
+                title: "Two documents of one run have the same id",
+                status: 409,
                 exit_code: 2,
             },
             Self::DocumentNotFound(_) => ProblemMeta {
@@ -646,6 +666,14 @@ impl ToProblem for McpError {
                 .with_code_action(mif_problem::CodeAction::new(
                     "Ingest the document before searching for similar ones",
                     "quickfix",
+                    mif_problem::Applicability::MaybeIncorrect,
+                )),
+            Self::DuplicateId { .. } => self
+                .meta()
+                .into_details(env!("CARGO_PKG_NAME"), self.to_string())
+                .with_suggested_fix(mif_problem::SuggestedFix::new(
+                    "Give one of the two documents an id of its own, or leave the copy out, \
+                     then ingest again.",
                     mif_problem::Applicability::MaybeIncorrect,
                 )),
             Self::OutsideProject { .. } => self
@@ -780,16 +808,47 @@ fn ingest_mif_document_inner(
     file: &Path,
     db_path: Option<&Path>,
 ) -> Result<IngestReport, McpError> {
-    ingest_with(file, db_path, &mut None)
+    ingest_with(file, db_path, &mut IngestRun::default())
 }
 
-/// [`ingest_mif_document_inner`] with the embedding model kept in
-/// `embedder` between calls, so a batch loads it once. It is loaded only
-/// when the first document that validates needs it.
+/// What the documents of one ingest share.
+#[derive(Default)]
+struct IngestRun {
+    /// The embedding model, loaded when the first document needs it.
+    embedder: Option<mif_embed::Embedder>,
+    /// The file each id of this run was stored from.
+    stored: HashMap<String, PathBuf>,
+}
+
+/// Refuses to store `file` under `id` when another file of the same run was
+/// stored under it. One file reached twice, by a link or by being named
+/// twice, is not two documents.
+fn check_id_is_free(
+    id: &str,
+    file: &Path,
+    stored: &HashMap<String, PathBuf>,
+) -> Result<(), McpError> {
+    let same = |first: &Path| {
+        let first = first.canonicalize().ok();
+        first.is_some() && first == file.canonicalize().ok()
+    };
+    match stored.get(id) {
+        Some(first) if !same(first) => Err(McpError::DuplicateId {
+            id: id.to_owned(),
+            path: file.display().to_string(),
+            first: first.display().to_string(),
+        }),
+        _ => Ok(()),
+    }
+}
+
+/// [`ingest_mif_document_inner`] as part of `run`, so a batch loads the
+/// embedding model once, and stores one document per id. The model is
+/// loaded only when the first document that validates needs it.
 fn ingest_with(
     file: &Path,
     db_path: Option<&Path>,
-    embedder: &mut Option<mif_embed::Embedder>,
+    run: &mut IngestRun,
 ) -> Result<IngestReport, McpError> {
     // A store the caller named is their say on where the documents go, so
     // only the project's own store is kept to the project's documents.
@@ -812,9 +871,10 @@ fn ingest_with(
         .get("@id")
         .and_then(serde_json::Value::as_str)
         .map_or_else(|| file.display().to_string(), ToString::to_string);
-    let embedder = match embedder {
+    check_id_is_free(&id, file, &run.stored)?;
+    let embedder = match &mut run.embedder {
         Some(loaded) => loaded,
-        None => embedder.insert(mif_embed::Embedder::load()?),
+        None => run.embedder.insert(mif_embed::Embedder::load()?),
     };
     let stored = embedder.embed_document(&jsonld)?;
     let summary = stored.first().map_or(&[][..], |p| p.vector.as_slice());
@@ -868,6 +928,7 @@ fn ingest_with(
         concept_type: text_at(&jsonld, "conceptType").or_else(|| text_at(&jsonld, "memoryType")),
         sections: &sections,
     })?;
+    run.stored.insert(id.clone(), file.to_path_buf());
 
     Ok(IngestReport {
         lint: "ok",
@@ -1873,8 +1934,9 @@ mod tests {
 
     use super::{
         CorpusStatsParams, EmitJsonldParams, EmitMarkdownParams, FindSimilarParams,
-        GetPassageParams, IngestParams, McpError, Mif, Parameters, RemoveParams, ResolveParams,
-        RoundtripParams, SearchParams, ValidateParams, ingest_mif_document_inner, to_search_result,
+        GetPassageParams, IngestParams, IngestRun, McpError, Mif, Parameters, RemoveParams,
+        ResolveParams, RoundtripParams, SearchParams, ValidateParams, ingest_mif_document_inner,
+        ingest_with, to_search_result,
     };
 
     fn write_temp_file(contents: &str) -> tempfile::NamedTempFile {
@@ -2437,6 +2499,32 @@ No type field.
 
         let store = mif_store::VectorStore::open(&db_path).unwrap();
         assert_eq!(store.count().unwrap(), 0);
+    }
+
+    #[test]
+    fn a_batch_does_not_replace_a_document_with_another_of_the_same_id() {
+        warm_embedding_model_cache();
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("vectors.db");
+        let first = dir.path().join("a.md");
+        let copy = dir.path().join("b.md");
+        let text = sectioned_document("shared", "The first text.", "Nobody.");
+        std::fs::write(&first, &text).unwrap();
+        std::fs::write(&copy, text.replace("first", "second")).unwrap();
+
+        let mut run = IngestRun::default();
+        ingest_with(&first, Some(&db_path), &mut run).unwrap();
+        let error = ingest_with(&copy, Some(&db_path), &mut run).unwrap_err();
+        let problem = error.to_problem();
+        assert_eq!(problem.status, 409);
+        assert!(problem.detail.contains("a.md"), "{}", problem.detail);
+        assert!(problem.detail.contains("b.md"), "{}", problem.detail);
+        // The same file again is the same document.
+        ingest_with(&first, Some(&db_path), &mut run).unwrap();
+
+        let id = mif_core::concept_urn("shared");
+        let kept = crate::get_passage_inner(&id, Some("Scope"), Some(&db_path), &[]).unwrap();
+        assert!(kept.sections[0].text.contains("first"));
     }
 
     #[test]

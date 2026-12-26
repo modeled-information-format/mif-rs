@@ -33,7 +33,7 @@ const DETAIL_LIMIT: usize = 300;
 pub(crate) struct ValidateCorpusParams {
     /// The directory to walk. Every `.md` file beneath it that opens with
     /// frontmatter is a document; hidden directories and `node_modules` are
-    /// not entered.
+    /// not entered. A `.md` file that cannot be read counts as a failure.
     pub(crate) dir: PathBuf,
     /// MIF level floor to require of every document (1, 2, or 3). Defaults
     /// to 1.
@@ -49,7 +49,7 @@ pub(crate) struct ValidateCorpusParams {
 pub(crate) struct IngestCorpusParams {
     /// The directory to walk. Every `.md` file beneath it that opens with
     /// frontmatter is a document; hidden directories and `node_modules` are
-    /// not entered.
+    /// not entered. A `.md` file that cannot be read counts as a failure.
     pub(crate) dir: PathBuf,
     /// Path to the `SQLite` vector store database. Defaults to the store
     /// kept for the project in the current directory, as
@@ -240,6 +240,9 @@ fn validate(
     params: &ValidateCorpusParams,
     progress: &dyn Progress,
 ) -> Result<BatchReport, McpError> {
+    // A level that does not exist is the call's mistake, and not a fault of
+    // every document.
+    mif_schema::Level::try_from(params.level.unwrap_or(1))?;
     let files = documents(&params.dir)?;
     let mut report = start("validate", &params.dir, files.len());
     let limit = failure_limit(params.max_failures);
@@ -270,11 +273,10 @@ fn ingest(
     // Loaded once, before the first document: a model that cannot be loaded
     // stops the job with that one problem, where loading per document would
     // try, and wait, once for every file.
-    let mut embedder = if files.is_empty() {
-        None
-    } else {
-        Some(mif_embed::Embedder::load()?)
-    };
+    let mut run = crate::IngestRun::default();
+    if !files.is_empty() {
+        run.embedder = Some(mif_embed::Embedder::load()?);
+    }
 
     let mut audit = match AuditLog::open(client) {
         Ok(log) => Some(log),
@@ -287,7 +289,7 @@ fn ingest(
         if stop(&mut report, progress, done, file) {
             break;
         }
-        let outcome = crate::ingest_with(file, params.db_path.as_deref(), &mut embedder).map(drop);
+        let outcome = crate::ingest_with(file, params.db_path.as_deref(), &mut run).map(drop);
         let logged = audit.as_mut().map(|log| {
             let result = if outcome.is_ok() { "stored" } else { "failed" };
             log.record("ingest", &file.display().to_string(), result)
@@ -364,8 +366,8 @@ fn documents(dir: &Path) -> Result<Vec<PathBuf>, McpError> {
     Ok(found)
 }
 
-/// Collects every `.md` file beneath `dir` that opens with frontmatter, in
-/// path order. `node_modules` and any directory whose name starts with a
+/// Collects every `.md` file beneath `dir` that opens with frontmatter, or
+/// cannot be read, in path order. `node_modules` and any directory whose name starts with a
 /// dot are not entered, and symbolic links to directories are not followed,
 /// as `mif-cli ingest` does.
 pub(crate) fn walk_documents(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), McpError> {
@@ -394,15 +396,16 @@ pub(crate) fn walk_documents(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), M
     Ok(())
 }
 
-/// Whether `file` is a `.md` file that opens with frontmatter. A file that
-/// cannot be read is not one.
+/// Whether `file` is a `.md` file that opens with frontmatter. One that
+/// cannot be read counts as well: it may be a document, and leaving it out
+/// would hide that it was never looked at.
 fn is_markdown_document(file: &Path) -> bool {
     file.extension().is_some_and(|ext| ext == "md")
-        && std::fs::read_to_string(file).is_ok_and(|contents| {
+        && std::fs::read(file).map_or(true, |contents| {
             contents
-                .strip_prefix('\u{feff}')
+                .strip_prefix("\u{feff}".as_bytes())
                 .unwrap_or(&contents)
-                .starts_with("---")
+                .starts_with(b"---")
         })
 }
 
@@ -451,6 +454,34 @@ mod tests {
         let failure = &report["failures"][0];
         assert!(failure["file"].as_str().unwrap().ends_with("bad-000.md"));
         assert!(failure["problem"].as_str().unwrap().starts_with("https://"));
+    }
+
+    #[test]
+    fn a_markdown_file_that_cannot_be_read_is_a_failure_and_not_left_out() {
+        let dir = corpus(1, 0);
+        let mut latin1 = VALID.as_bytes().to_vec();
+        latin1.extend(b"caf\xe9\n");
+        std::fs::write(dir.path().join("latin1.md"), latin1).unwrap();
+        // Not UTF-8 either, but no document: it has no frontmatter.
+        std::fs::write(dir.path().join("notes.md"), b"caf\xe9\n").unwrap();
+
+        let report = validate(dir.path(), None);
+        assert_eq!(report["total"], 2, "{report}");
+        assert_eq!(report["failed"], 1, "{report}");
+        let failure = &report["failures"][0];
+        assert!(failure["file"].as_str().unwrap().ends_with("latin1.md"));
+    }
+
+    #[test]
+    fn a_level_that_does_not_exist_is_a_problem_with_the_call() {
+        for dir in [corpus(1, 0), corpus(0, 0)] {
+            let job = Job::Validate(ValidateCorpusParams {
+                dir: dir.path().to_path_buf(),
+                level: Some(4),
+                max_failures: None,
+            });
+            assert!(job.run("test", &Unwatched).is_err());
+        }
     }
 
     #[test]
