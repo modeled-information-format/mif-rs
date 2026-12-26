@@ -1291,7 +1291,7 @@ fn check_id_is_free(
         let first = first.canonicalize().ok();
         first.is_some() && first == file.canonicalize().ok()
     };
-    match stored.get(id) {
+    match stored.get(&mif_core::comparable_id(id)) {
         Some(first) if !same(first) => Err(CliError::DuplicateId {
             id: id.to_owned(),
             path: file.display().to_string(),
@@ -1341,7 +1341,9 @@ fn ingest_one(
         && context.db_path.exists()
         && context.store()?.is_current(&id, &hash, Some(&source))?
     {
-        context.stored.insert(id.clone(), file.to_path_buf());
+        context
+            .stored
+            .insert(mif_core::comparable_id(&id), file.to_path_buf());
         return Ok(format!(
             "{}: unchanged stored=false (id={id}, db={db})",
             file.display()
@@ -1395,7 +1397,9 @@ fn ingest_one(
                 .or_else(|| text_at(&jsonld, "memoryType")),
             sections: &sections,
         })?;
-    context.stored.insert(id.clone(), file.to_path_buf());
+    context
+        .stored
+        .insert(mif_core::comparable_id(&id), file.to_path_buf());
 
     Ok(format!(
         "{}: lint=ok validate=ok roundtrip=lossless embedding_dim={} passages={} model={model}{model_version} normalized={} stored=true (id={id}, db={db})",
@@ -1501,13 +1505,22 @@ fn walk(dir: &Path, root: &Path, ignore: &Ignore, out: &mut Vec<PathBuf>) -> Res
         let file_type = entry.file_type().map_err(io_error)?;
         // A link to a file is that file; a link to a directory is not
         // entered, since it may lead back into the tree being walked.
-        if file_type.is_file() || (file_type.is_symlink() && path.is_file()) {
+        if file_type.is_file()
+            || (file_type.is_symlink() && (path.is_file() || is_broken_document(&path)))
+        {
             out.push(path);
         } else if file_type.is_dir() && name != "node_modules" && !name.starts_with('.') {
             walk(&path, root, ignore, out)?;
         }
     }
     Ok(())
+}
+
+/// Whether the symbolic link `link` is a `.md` file whose target cannot be
+/// reached. It stands for a document that cannot be read now, which is not
+/// the same as there being none.
+fn is_broken_document(link: &Path) -> bool {
+    link.extension().is_some_and(|ext| ext == "md") && std::fs::metadata(link).is_err()
 }
 
 /// Whether `file` is a `.md` file that opens with frontmatter. One that
@@ -3269,6 +3282,32 @@ No type field.
         assert_eq!(error.to_problem().exit_code, Some(2));
         let store = mif_store::VectorStore::open(&db_path).unwrap();
         assert_eq!(store.count().unwrap(), 2);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_document_behind_a_broken_link_is_reported_and_not_taken_for_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let docs = dir.path().join("docs");
+        fs::create_dir(&docs).unwrap();
+        let db_path = dir.path().join("vectors.db");
+        mif_store::VectorStore::open(&db_path).unwrap();
+        std::os::unix::fs::symlink("nowhere.md", docs.join("link.md")).unwrap();
+
+        let error = ingest_paths(std::slice::from_ref(&docs), Some(&db_path), false, &[]);
+        let error = error.unwrap_err();
+        assert!(
+            matches!(
+                error,
+                CliError::IngestBatch {
+                    failed: 1,
+                    total: 1
+                }
+            ),
+            "{error}"
+        );
+        let error = prune(&docs, Some(&db_path), true, &[]).unwrap_err();
+        assert!(matches!(error, CliError::Io { .. }), "{error}");
     }
 
     #[test]

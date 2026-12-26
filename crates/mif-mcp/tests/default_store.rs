@@ -11,6 +11,11 @@ use serde_json::{Value, json};
 
 /// What `corpus_stats` answers in the project `project`.
 fn corpus_stats(project: &Path, base: &Path, arguments: &Value) -> Value {
+    call(project, base, "corpus_stats", arguments)
+}
+
+/// What the tool `tool` answers in the project `project`.
+fn call(project: &Path, base: &Path, tool: &str, arguments: &Value) -> Value {
     let mut server = Command::new(env!("CARGO_BIN_EXE_mif-mcp"))
         .current_dir(project)
         .env_remove("MIF_PROJECT_DIR")
@@ -27,7 +32,7 @@ fn corpus_stats(project: &Path, base: &Path, arguments: &Value) -> Value {
         json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": client}),
         json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
         json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
-            "params": {"name": "corpus_stats", "arguments": arguments}}),
+            "params": {"name": tool, "arguments": arguments}}),
     ] {
         writeln!(requests, "{request}").unwrap();
     }
@@ -40,6 +45,23 @@ fn corpus_stats(project: &Path, base: &Path, arguments: &Value) -> Value {
     server.wait().unwrap();
     let text = answer["result"]["content"][0]["text"].as_str().unwrap();
     serde_json::from_str(text).unwrap()
+}
+
+#[test]
+fn a_batch_ingest_points_out_the_store_of_an_earlier_release() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("project");
+    std::fs::create_dir_all(project.join(".mif")).unwrap();
+    std::fs::create_dir(project.join("empty")).unwrap();
+    mif_store::VectorStore::open(&project.join(".mif").join("vectors.db")).unwrap();
+    let report = call(
+        &project,
+        dir.path(),
+        "ingest_mif_corpus",
+        &json!({"dir": "empty"}),
+    );
+    let note = report["note"].as_str().unwrap();
+    assert!(note.contains("vectors.db"), "{report}");
 }
 
 #[test]

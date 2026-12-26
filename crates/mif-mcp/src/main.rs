@@ -860,7 +860,7 @@ fn check_id_is_free(
         let first = first.canonicalize().ok();
         first.is_some() && first == file.canonicalize().ok()
     };
-    match stored.get(id) {
+    match stored.get(&mif_core::comparable_id(id)) {
         Some(first) if !same(first) => Err(McpError::DuplicateId {
             id: id.to_owned(),
             path: file.display().to_string(),
@@ -956,7 +956,8 @@ fn ingest_with(
         concept_type: text_at(&jsonld, "conceptType").or_else(|| text_at(&jsonld, "memoryType")),
         sections: &sections,
     })?;
-    run.stored.insert(id.clone(), file.to_path_buf());
+    run.stored
+        .insert(mif_core::comparable_id(&id), file.to_path_buf());
 
     Ok(IngestReport {
         lint: "ok",

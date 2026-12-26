@@ -120,11 +120,15 @@ pub(crate) struct BatchReport {
     /// Failures counted in `failed` and not listed in `failures`.
     #[serde(skip_serializing_if = "is_zero")]
     failures_omitted: usize,
-    /// What to do about what was left out, or about the audit log.
+    /// What to do about what was left out, about the audit log, or about the
+    /// store of an earlier release.
     #[serde(skip_serializing_if = "Option::is_none")]
     note: Option<String>,
     #[serde(skip)]
     cancelled: bool,
+    /// Whether `note` says that failures are left out.
+    #[serde(skip)]
+    said_omitted: bool,
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)] // serde's `skip_serializing_if` passes a reference
@@ -133,6 +137,15 @@ const fn is_zero(count: &usize) -> bool {
 }
 
 impl BatchReport {
+    /// Adds `text` to the note.
+    fn remark(&mut self, text: &str) {
+        let note = self.note.get_or_insert_default();
+        if !note.is_empty() {
+            note.push(' ');
+        }
+        note.push_str(text);
+    }
+
     /// Whether the job stopped because it was asked to.
     pub(crate) const fn cancelled(&self) -> bool {
         self.cancelled
@@ -156,11 +169,11 @@ impl BatchReport {
     /// `failures_omitted`, until it fits.
     pub(crate) fn render(mut self) -> String {
         loop {
-            if self.failures_omitted > 0 && self.note.is_none() {
-                self.note = Some(
+            if self.failures_omitted > 0 && !self.said_omitted {
+                self.said_omitted = true;
+                self.remark(
                     "Some failures are not listed. Run the single-document tool on a file, \
-                     or call again with a narrower `dir`, to see the rest."
-                        .to_owned(),
+                     or call again with a narrower `dir`, to see the rest.",
                 );
             }
             let text = serde_json::to_string(&self).unwrap_or_else(|_| "{}".to_owned());
@@ -267,8 +280,11 @@ fn ingest(
     }
     let files = documents(&params.dir)?;
     let mut report = start("ingest", &params.dir, files.len());
-    let (db, _) = crate::resolve_ingest_path(params.db_path.as_deref())?;
+    let (db, earlier_store) = crate::resolve_ingest_path(params.db_path.as_deref())?;
     report.db = Some(db.display().to_string());
+    if let Some(note) = earlier_store {
+        report.remark(&note);
+    }
     let limit = failure_limit(params.max_failures);
     // Loaded once, before the first document: a model that cannot be loaded
     // stops the job with that one problem, where loading per document would
@@ -281,7 +297,7 @@ fn ingest(
     let mut audit = match AuditLog::open(client) {
         Ok(log) => Some(log),
         Err(error) => {
-            report.note = Some(format!("The audit log could not be opened: {error}"));
+            report.remark(&format!("The audit log could not be opened: {error}."));
             None
         },
     };
@@ -295,7 +311,7 @@ fn ingest(
             log.record("ingest", &file.display().to_string(), result)
         });
         if let Some(Err(error)) = logged {
-            report.note = Some(format!("The audit log could not be written: {error}"));
+            report.remark(&format!("The audit log could not be written: {error}."));
             audit = None;
         }
         tally(&mut report, file, outcome, limit);
@@ -321,6 +337,7 @@ fn start(action: &'static str, dir: &Path, total: usize) -> BatchReport {
         failures_omitted: 0,
         note: None,
         cancelled: false,
+        said_omitted: false,
     }
 }
 
@@ -385,7 +402,11 @@ pub(crate) fn walk_documents(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), M
         let name = entry.file_name();
         let name = name.to_string_lossy();
         let file_type = entry.file_type().map_err(io_error)?;
-        if file_type.is_file() || (file_type.is_symlink() && path.is_file()) {
+        // A `.md` link that leads nowhere is a document that cannot be read.
+        let broken = path.extension().is_some_and(|ext| ext == "md")
+            && file_type.is_symlink()
+            && std::fs::metadata(&path).is_err();
+        if broken || file_type.is_file() || (file_type.is_symlink() && path.is_file()) {
             if is_markdown_document(&path) {
                 out.push(path);
             }
@@ -470,6 +491,30 @@ mod tests {
         assert_eq!(report["failed"], 1, "{report}");
         let failure = &report["failures"][0];
         assert!(failure["file"].as_str().unwrap().ends_with("latin1.md"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_document_behind_a_broken_link_is_a_failure() {
+        let dir = corpus(1, 0);
+        std::os::unix::fs::symlink("nowhere.md", dir.path().join("link.md")).unwrap();
+        std::os::unix::fs::symlink("nowhere.txt", dir.path().join("link.txt")).unwrap();
+        let report = validate(dir.path(), None);
+        assert_eq!(report["total"], 2, "{report}");
+        assert_eq!(report["failed"], 1, "{report}");
+    }
+
+    #[test]
+    fn a_report_keeps_every_note() {
+        let mut report = super::start("ingest", Path::new("docs"), 1);
+        report.remark("The first.");
+        report.remark("The second.");
+        report.failures_omitted = 1;
+        let text = report.render();
+        assert!(
+            text.contains("The first. The second. Some failures"),
+            "{text}"
+        );
     }
 
     #[test]
