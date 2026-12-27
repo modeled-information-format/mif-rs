@@ -2,7 +2,7 @@
 id: 22da2271-7e9c-5675-aa5c-ccefd15a8161
 type: procedural
 created: '2026-07-02T00:00:00Z'
-modified: '2026-07-17T12:48:45.845Z'
+modified: '2026-12-27T00:00:00Z'
 namespace: how-to/release
 title: How to Release mif-rs
 tags:
@@ -61,7 +61,8 @@ follows [Semantic Versioning 2.0.0](https://semver.org/):
 
 | Change type | Version bump | Example | When to use |
 |---|---|---|---|
-| Breaking API change in any published crate | **MAJOR** | `1.0.0` -> `2.0.0` | Removed public types, changed function signatures |
+| Breaking API change in any published crate, from 1.0.0 on | **MAJOR** | `1.0.0` -> `2.0.0` | Removed public types, changed function signatures |
+| Breaking API change before 1.0.0 | **MINOR** | `0.19.1` -> `0.20.0` | The same changes, while the version starts with `0.` |
 | New feature (backward-compatible) | **MINOR** | `0.1.0` -> `0.2.0` | New public functions, new optional fields |
 | Bug fix (backward-compatible) | **PATCH** | `0.1.0` -> `0.1.1` | Fix incorrect behavior, performance improvement |
 
@@ -102,7 +103,7 @@ cargo metadata --no-deps --locked --format-version 1 \
   | jq -r '.packages[] | select(.publish != []) | "\(.name) \(.version)"'
 ```
 
-### Required Secrets and Setup
+### Secrets and Setup for Publishing
 
 Configure on crates.io and in GitHub repository settings (**Settings >
 Secrets and variables > Actions**):
@@ -110,27 +111,48 @@ Secrets and variables > Actions**):
 | Item | Purpose | How to set up |
 |---|---|---|
 | crates.io Trusted Publishing (one-time, **per crate**) | Publish via OIDC — no long-lived token | On crates.io, for each of the 9 published crates: crate **Settings > Trusted Publishing** > add repo `modeled-information-format/mif-rs`, workflow `publish.yml`, environment `release`. This should be configured for all 9 — verify per-crate configuration on crates.io rather than inferring it from publication status alone. A brand-new crate not yet on crates.io still needs its first publish done manually (`cargo login` + `cargo publish -p <crate>`, in dependency order) before Trusted Publishing can be added for it |
-| `HOMEBREW_TAP_TOKEN` (secret, optional) | Push formula updates to the Homebrew tap | Fine-grained PAT with write access to `{owner}/homebrew-tap` |
+| `HOMEBREW_TAP_TOKEN` (secret, optional) | Push formula updates to the Homebrew tap. Only `package-homebrew.yml` reads it, and that workflow is turned off today | Fine-grained PAT with write access to `{owner}/homebrew-tap` |
 | `HOMEBREW_TAP_REPO` (variable, optional) | Override the tap repo name (default `homebrew-tap`) | **Settings > Secrets and variables > Actions > Variables** |
 | `GITHUB_TOKEN` | Provided automatically | No setup needed |
 
-### Environment protection
+### No approval step
 
-`publish.yml`, `release.yml`, and `package-homebrew.yml` all gate on the
-`release` GitHub Environment. Configure real protection rules (at minimum a
-required reviewer) on it in **Settings > Environments** before arming
-external publish channels.
+**Pushing a `v*.*.*` tag publishes at once.** `publish.yml`, `release.yml`,
+and `package-homebrew.yml` run their publishing jobs in the `release` GitHub
+Environment, but that environment has no protection rules, so nobody is asked
+to approve. A version on crates.io can never be replaced.
+
+To add an approval step, add a required reviewer to `release` in
+**Settings > Environments**. Each of those jobs then waits for that person.
+`pipeline.yml` does not use the environment, so container images are pushed
+without waiting.
 
 ### Permissions
 
-- **GitHub Packages (Docker):** Settings > Actions > General > Workflow
-  permissions > "Read and write permissions"
+Keep the repository's default workflow permission at read-only (**Settings >
+Actions > General > Workflow permissions**). Each job asks for the access that
+it needs: the `docker` job in `pipeline.yml`, for example, declares
+`packages: write` itself.
+
+### A new binary crate
+
+The first push of a new binary's image creates a new GHCR package. Make it
+public by hand, because GitHub's API has no operation for that
+([ADR-014](https://modeled-information-format.github.io/mif-rs/adr/adr-014-ghcr-package-visibility-manual-process/)):
+open the package's page, then **Package settings > Danger Zone > Change
+visibility > Public**.
 
 ---
 
 ## Pre-Release Checklist
 
-Run through this checklist before every release.
+Run through this checklist before every release. `main` accepts changes only
+through a pull request, so make the edits on a branch:
+
+```bash
+git fetch origin
+git switch -c release/vX.Y.Z origin/main
+```
 
 - [ ] All CI checks pass on `main` (check
       [Actions](https://github.com/modeled-information-format/mif-rs/actions))
@@ -149,29 +171,50 @@ Run through this checklist before every release.
   path = "crates/mif-core"
   version = "X.Y.Z"
   ```
+  Check that all 8 changed. This prints `8`:
+  ```bash
+  grep -c 'version = "X.Y.Z"' Cargo.toml
+  ```
+- [ ] In `CHANGELOG.md`, move the entries under `## [Unreleased]` to a new
+      `## [X.Y.Z] - <date>` heading, with breaking changes first
+- [ ] In `README.md`, add a row for the version to the table under "MIF
+      specification compatibility"
 - [ ] Run the full local check suite:
   ```bash
   just check    # fmt-check + lint + test + doc-build + deny
   just msrv     # cargo +1.95 check --all-features
   ```
+  CI checks more than this: see
+  [CI-TROUBLESHOOTING.md](https://modeled-information-format.github.io/mif-rs/runbooks/ci-troubleshooting/#quick-reference-ci-jobs-and-local-equivalents)
 - [ ] Build both release binaries locally to verify:
   ```bash
   cargo build --release -p mif-cli -p mif-mcp
   ```
-- [ ] Review `CHANGELOG.md` and recent commits since the last tag:
+- [ ] Compare `CHANGELOG.md` with the commits since the last tag. It is written
+      by hand, so add what is missing:
   ```bash
   git log $(git describe --tags --abbrev=0)..HEAD --oneline
   ```
-- [ ] Verify conventional commit messages are correct (they drive changelog
-      generation)
-- [ ] If breaking changes exist, confirm a MAJOR version bump and
-      `BREAKING CHANGE:` in commit bodies
-- [ ] Commit the version bump separately:
+- [ ] If there are breaking changes, confirm the version bump: MINOR while the
+      version starts with `0.`, MAJOR from 1.0.0 on
+- [ ] Commit, push the branch, and open the pull request:
   ```bash
-  cargo check   # regenerates Cargo.lock for the new version — never hand-edit it
-  git add Cargo.toml Cargo.lock
-  git commit -m "chore: bump version to X.Y.Z"
-  git push
+  cargo check --workspace   # updates Cargo.lock for the new version — never hand-edit it
+  git add Cargo.toml Cargo.lock CHANGELOG.md README.md
+  git commit -m "chore(release): vX.Y.Z"
+  git push -u origin release/vX.Y.Z
+  gh pr create --title "chore(release): vX.Y.Z" --body "<what the release contains>"
+  ```
+- [ ] Rehearse the release build on the branch. This builds, tests, and scans,
+      but signs and publishes nothing:
+  ```bash
+  gh workflow run release.yml --ref release/vX.Y.Z
+  ```
+- [ ] When the checks and the rehearsal pass, merge the pull request. `main`
+      requires one approving review and the checks `CI Checks / All Checks Pass`
+      and `pin-check / pin-check`:
+  ```bash
+  gh pr merge <number> --squash
   ```
 
 ---
@@ -180,9 +223,20 @@ Run through this checklist before every release.
 
 ### 1. Create an Annotated Tag
 
+Tag the merged release commit on `main`, not the branch:
+
 ```bash
+git switch main
+git pull --ff-only
+git log -1 --oneline   # must show the release commit
+cargo deny check       # stop here if it fails
 git tag -a vX.Y.Z -m "Release vX.Y.Z"
 ```
+
+Run `cargo deny check` again here, even if CI passed. A crate can be yanked at any
+time, and `publish.yml` refuses a yanked one, while `release.yml` and
+`pipeline.yml` do not. The tag would then have a GitHub Release and images, but no
+crates.
 
 ### 2. Push the Tag
 
@@ -190,7 +244,8 @@ git tag -a vX.Y.Z -m "Release vX.Y.Z"
 git push origin vX.Y.Z
 ```
 
-This single push triggers all release automation.
+This single push triggers all release automation, and publishes without
+asking anyone (see [No approval step](#no-approval-step)).
 
 ### 3. Triggered Workflows
 
@@ -200,7 +255,7 @@ Pushing a `v*.*.*` tag triggers these workflows in parallel:
 |---|---|---|
 | **Release** | `release.yml` | Builds every binary crate (`mif-cli`, `mif-mcp`) across 5 platforms each (`{bin}-{version}-{platform}`), resolved dynamically from `cargo metadata` — with SLSA build provenance, generates + attests a CycloneDX SBOM, verifies every attestation **fail-closed**, then creates the GitHub Release with auto-generated notes |
 | **Publish** | `publish.yml` | Publishes every publishable workspace member (all 9 crates: `mif-core`, `mif-problem`, `mif-schema`, `mif-frontmatter`, `mif-ontology`, `mif-embed`, `mif-store`, `mif-cli`, `mif-mcp`) to crates.io independently, in dependency order, each via its own crates.io Trusted Publishing (OIDC) config — then downloads each registry-served `.crate`, byte-compares it, and attests it. All 9 crates are expected to have Trusted Publishing configured and publish cleanly — verify per-crate configuration (see Prerequisites) rather than assuming it from publication status alone |
-| **Pipeline (container)** | `pipeline.yml` | Builds and pushes one multi-platform container image (linux/amd64, linux/arm64) **per binary crate** to `ghcr.io/modeled-information-format/mif-rs/{bin}` (`mif-cli`, `mif-mcp`) — the bin matrix is resolved dynamically from `cargo metadata` — each signed/attested by the central signer workflow and verified fail-closed |
+| **Pipeline (container)** | `pipeline.yml` | Builds and pushes one multi-platform container image (linux/amd64, linux/arm64) **per binary crate** to `ghcr.io/modeled-information-format/mif-rs/{bin}` (`mif-cli`, `mif-mcp`) — the bin matrix is resolved dynamically from `cargo metadata` — each pushed first, then signed/attested by the central signer workflow and verified |
 
 After the Release workflow completes, `package-homebrew.yml` fires via
 `workflow_run` and regenerates the tap formula(e) in `{owner}/homebrew-tap`
@@ -208,9 +263,19 @@ After the Release workflow completes, `package-homebrew.yml` fires via
 this writing it is `disabled_manually` and no tap repo exists, so no
 Homebrew run is expected (see Post-Release Verification).
 
-**Never re-run `release.yml` against an existing tag.** Builds are not
-reproducible; a re-run would overwrite published assets with different
-bytes, violating the immutability the attestations protect.
+### 4. If a Workflow Fails
+
+Nothing checks that two builds of the same commit give identical binaries, so
+treat them as different. Whether you may run a workflow again depends on what
+it has already published:
+
+| Workflow | Run it again? |
+|---|---|
+| `release.yml`, and `gh release view vX.Y.Z` finds no release | Yes: `gh run rerun <run-id> --failed`. Nothing has been published on GitHub yet |
+| `release.yml`, and the release exists | **Never.** It would replace published files with different ones |
+| `publish.yml` | Yes. It skips every crate that is already on crates.io at this version |
+
+If the code has to change, do not move the tag. Release a new version.
 
 ---
 
@@ -231,16 +296,19 @@ gh run view <run-id> --log-failed
 
 ### What to Watch For
 
+The times are from the v0.20.0 release on 2026-12-27. The whole release took
+under two hours, nearly all of it for the container images.
+
 | Stage | Expected duration | Common failure point |
 |---|---|---|
-| Build Binaries (2 bins x 5 platforms) | ~15-25 min | The macos-amd64 leg (cross-target on `macos-latest`), for any binary |
-| Test + Cargo Audit gates | ~3 min | New advisory in `Cargo.lock` (audit scans the raw lockfile; deny may not have flagged it) |
+| Build Binaries (2 bins x 5 platforms) | 3-7 min each, in parallel, plus any wait for a macOS machine | The macos-amd64 leg (cross-target on `macos-latest`), for any binary |
+| Test + Cargo Audit gates | 15 min | New advisory in `Cargo.lock` (audit scans the raw lockfile; deny may not have flagged it) |
 | SBOM (generate + attest) | ~1 min | Attestation permissions (`id-token`, `attestations`) |
-| Verify Attestations | &lt;1 min | Fail-closed gate: any missing/unverifiable attestation blocks the release |
+| Verify Attestations | 1-2 min | Fail-closed gate: any missing/unverifiable attestation blocks the release |
 | Create Release | ~1 min | Only runs on tags, after verify passes |
-| Publish (crates.io, 9 crates) | ~5 min | Trusted Publishing misconfigured or revoked for one of the crates (see Prerequisites); dependency-order failure blocking a downstream crate |
-| Docker chain (pipeline) | ~5-10 min | Buildx multi-platform, central signer/verify |
-| Homebrew (after Release) | ~2 min | `workflow_run` trigger, tap token |
+| Publish (crates.io, 9 crates) | 18 min | Trusted Publishing misconfigured or revoked for one of the crates (see Prerequisites); dependency-order failure blocking a downstream crate |
+| Docker chain (pipeline) | 90 min after CI passes. The arm64 image is built by emulation, which is slow | Buildx multi-platform, central signer/verify |
+| Homebrew (after Release) | Does not run today: the workflow is turned off | `workflow_run` trigger, tap token |
 
 ---
 
@@ -274,10 +342,11 @@ Run through this after all workflows complete.
   shasum -a 256 -c *-X.Y.Z-checksums.txt
   ```
 - [ ] **Release notes** are generated correctly
-- [ ] **Container images** are pushed — one per binary crate:
+- [ ] **Container images** are pushed — one per binary crate. Image tags have
+      no `v`:
   ```bash
   for BIN in mif-cli mif-mcp; do
-    docker pull ghcr.io/modeled-information-format/mif-rs/${BIN}:vX.Y.Z
+    docker pull ghcr.io/modeled-information-format/mif-rs/${BIN}:X.Y.Z
     docker pull ghcr.io/modeled-information-format/mif-rs/${BIN}:latest
   done
   ```
@@ -320,32 +389,48 @@ git push --delete origin vX.Y.Z
 git tag -d vX.Y.Z
 ```
 
+This does not affect crates.io or the container images. Do not use the version
+number again.
+
 ### Roll Back a crates.io Publish
 
 **You cannot unpublish from crates.io.** Your options, per affected crate:
 
-1. **Yank the version** (prevents new projects from depending on it — this
-   is a workspace with multiple published crates, so `-p` is required):
+1. **Yank the version** (prevents new projects from depending on it). Run it
+   once for each affected crate:
    ```bash
-   cargo yank --version X.Y.Z -p <crate-name>
+   cargo yank --version X.Y.Z <crate-name>
    ```
 2. **Publish a fix** as a patch release, bumping the shared workspace
    version (see [Hotfix Release Process](#hotfix-release-process) below).
 
 ### Roll Back the Container Image
 
-GHCR images are immutable by tag. To mitigate:
+A release moves the image tags `latest`, `X.Y`, and `X` to the new image, so
+they all point at the bad one now. **Do not push a git tag again to move them:**
+that starts the release and publishing workflows.
 
-1. **Point users to a previous version** (per binary crate):
+1. **Point the moving tags at the last good version**, for each binary. This
+   copies nothing and builds nothing. It needs `docker login ghcr.io` with a
+   token that has the `write:packages` scope:
    ```bash
    for BIN in mif-cli mif-mcp; do
-     docker pull ghcr.io/modeled-information-format/mif-rs/${BIN}:vPREVIOUS
+     IMAGE=ghcr.io/modeled-information-format/mif-rs/${BIN}
+     docker buildx imagetools create --tag "${IMAGE}:latest" "${IMAGE}:<good-version>"
    done
    ```
-2. **Delete the package version** via GitHub UI, for each affected package
-   (`mif-rs/mif-cli`, `mif-rs/mif-mcp`): Packages > `<package>` > Package versions > Delete.
-3. **Re-tag `latest`** to the previous good version by re-pushing a
-   known-good tag.
+   Repeat it for `X.Y` and `X` where the good version belongs to the same
+   series. Delete such a tag in step 3 where it does not.
+2. **Check it**: both commands print the same digest.
+   ```bash
+   docker buildx imagetools inspect ghcr.io/modeled-information-format/mif-rs/mif-cli:latest
+   docker buildx imagetools inspect ghcr.io/modeled-information-format/mif-rs/mif-cli:<good-version>
+   ```
+3. **Delete the bad version** on GitHub, for each affected package
+   (`mif-rs/mif-cli`, `mif-rs/mif-mcp`): Packages > `<package>` > Package
+   versions > Delete. Do this last: it removes every tag that still points at
+   that image.
+4. **Tell users** which version to use, by its full number.
 
 ---
 
@@ -356,8 +441,11 @@ When a critical bug or security issue is found in the latest release:
 ### 1. Create a Hotfix Branch
 
 ```bash
-git checkout -b hotfix/vX.Y.(Z+1) vX.Y.Z
+git fetch origin
+git switch -c "hotfix/vX.Y.(Z+1)" origin/main
 ```
+
+The release will contain everything that is on `main`, not only the fix.
 
 ### 2. Apply the Fix
 
@@ -366,36 +454,42 @@ just check
 just msrv
 ```
 
-### 3. Bump Version and Tag
+### 3. Bump the Version
 
-The workspace version lives in one place, so a hotfix touches
+A hotfix changes the same version fields as any release:
 `[workspace.package].version` and the 7 `[workspace.dependencies.mif-*]`
 version pins, all in the root `Cargo.toml` (see
 [Pre-Release Checklist](#pre-release-checklist) above for why both matter):
 
 ```bash
-# Edit Cargo.toml: version = "X.Y.(Z+1)"
-cargo check   # regenerates Cargo.lock
-git add -A
+# Edit all 8 version fields in Cargo.toml, CHANGELOG.md, and the README table
+cargo check --workspace   # updates Cargo.lock
+git add <the files of the fix> Cargo.toml Cargo.lock CHANGELOG.md README.md
 git commit -m "fix: <description of the critical fix>"
 ```
 
 ### 4. Merge and Release
 
-```bash
-git checkout main
-git merge hotfix/vX.Y.(Z+1)
-git push origin main
+Open a pull request, and merge it when it is approved and the checks pass. Then
+tag the merged commit:
 
-git tag -a vX.Y.(Z+1) -m "Release vX.Y.(Z+1)"
-git push origin vX.Y.(Z+1)
+```bash
+git push -u origin "hotfix/vX.Y.(Z+1)"
+gh pr create --title "fix: <description of the critical fix>" --body "<details>"
+gh pr merge <number> --squash
+
+git switch main
+git pull --ff-only
+cargo deny check       # stop here if it fails
+git tag -a "vX.Y.(Z+1)" -m "Release vX.Y.(Z+1)"
+git push origin "vX.Y.(Z+1)"
 ```
 
 ### 5. If the Bad Version Was on crates.io
 
 ```bash
 # Yank the bad version from each affected crate
-cargo yank --version X.Y.Z -p <crate-name>
+cargo yank --version X.Y.Z <crate-name>
 # The hotfix tag push triggers an automatic re-publish of X.Y.(Z+1) for
 # every crate, not just the one that changed — all 9 share one version.
 ```
@@ -407,11 +501,11 @@ cargo yank --version X.Y.Z -p <crate-name>
 `CHANGELOG.md` (workspace root, covering all 9 crates under the shared
 version) is maintained by hand (Keep a Changelog format) and updated
 **before** tagging: the release-prep step moves the `## [Unreleased]`
-entries under a new `## [X.Y.Z] - <date>` heading and updates the compare
-links (the `/release` skill does this in the prep PR). GitHub Release notes
+entries under a new `## [X.Y.Z] - <date>` heading (the `/release` skill does
+this in the prep PR). GitHub Release notes
 are auto-generated by the Release workflow (`generate_release_notes: true`).
 
-Conventional commit prefixes map onto changelog sections:
+Use the section that matches the kind of change:
 
 | Commit prefix | Changelog section |
 |---|---|
@@ -426,6 +520,8 @@ Conventional commit prefixes map onto changelog sections:
 **Best practices:**
 - Use scoped prefixes for clarity: `feat(mif-schema): add citation validator`
 - Include `BREAKING CHANGE:` in the commit body for breaking changes
+- List breaking changes first in their version, each starting with
+  `**Breaking**`, so that people who upgrade find them all in one place
 - A release with an empty `[Unreleased]` section is a red flag — stop and
   confirm what the release contains
 
@@ -446,10 +542,11 @@ Conventional commit prefixes map onto changelog sections:
 
 - **Registry:** `ghcr.io/modeled-information-format/mif-rs/{bin}` — one image
   per binary crate (`mif-cli`, `mif-mcp`)
-- **Platforms:** linux/amd64, linux/arm64
+- **Platforms:** linux/amd64 and linux/arm64 for a release; linux/amd64 only
+  for a build from `main`
 - **Base image:** `chainguard/glibc-dynamic` (minimal attack surface, rebuilt from source continuously)
 - **User:** `nonroot:nonroot` (unprivileged)
-- **Tags:** `vX.Y.Z`, `X.Y`, `X`, `latest`, `sha-<commit>`
+- **Tags:** `X.Y.Z`, `X.Y`, `X`, `latest`, `sha-<commit>`. There is no `v`
 
 ### crates.io
 
@@ -460,6 +557,9 @@ Conventional commit prefixes map onto changelog sections:
   anything published after it in the dependency order.
 
 ### Homebrew Tap
+
+Not available today: there is no tap, and the workflow is turned off. When
+both exist:
 
 - **Tap:** `{owner}/homebrew-tap` (override with the `HOMEBREW_TAP_REPO`
   variable)

@@ -2,7 +2,7 @@
 id: d0b79f2d-ebc0-53bf-9b9d-8cb2522dfa26
 type: procedural
 created: '2026-07-02T00:00:00Z'
-modified: '2026-07-02T00:00:00Z'
+modified: '2026-12-27T00:00:00Z'
 namespace: how-to/deployment
 title: How to Deploy a mif-rs Release
 tags:
@@ -33,7 +33,7 @@ entity:
 
 # How to Deploy a mif-rs Release
 
-Cut a tagged release of `mif-rs` and confirm it landed on every armed
+Cut a tagged release of `mif-rs` and confirm it landed on every
 distribution channel: GitHub Releases (multi-platform binaries for
 `mif-cli`/`mif-mcp`), crates.io (every workspace crate — none carries
 `publish = false`), and the container image on GHCR. For the full
@@ -43,30 +43,49 @@ path from a version bump to a verified, live release.
 
 ## Prerequisites
 
-- Push access to `main` and permission to push tags.
+- Permission to push branches and tags, and to merge pull requests into `main`.
+  `main` requires one approving review and two passing checks.
 - `gh` CLI, authenticated.
 - crates.io Trusted Publishing configured once, per crate you intend to
   publish: on crates.io, crate **Settings → Trusted Publishing → Add**,
   repository `modeled-information-format/mif-rs`, workflow `publish.yml`,
   environment `release`. Publishing uses OIDC — no `CARGO_REGISTRY_TOKEN`
   secret exists.
-- If you intend to push a container image: **Settings → Actions → General
-  → Workflow permissions → "Read and write permissions"**, so
-  `pipeline.yml` can push to GHCR.
-- If you intend to update a Homebrew tap: secret `HOMEBREW_TAP_TOKEN` (a
-  PAT with write access to `{owner}/homebrew-tap`) and, optionally, the
-  `HOMEBREW_TAP_REPO` variable to override the tap repo name.
 
 ## Step 1 — Bump the version
 
-Edit the single version field in the workspace root — every crate inherits
-it via `version.workspace = true`:
+Start a branch, because `main` accepts changes only through a pull request:
+
+```bash
+git fetch origin
+git switch -c release/vX.Y.Z origin/main
+```
+
+Edit all 8 version fields in the root `Cargo.toml`: the workspace version, and
+the pin on each of the 7 library crates. If a pin keeps the old number, a new
+minor version does not build, and a patch version ships crates that accept the
+older ones.
 
 ```toml
-# Cargo.toml
 [workspace.package]
-version = "0.1.1"  # Update this
+version = "X.Y.Z"
+
+# And the same in mif-schema, mif-ontology, mif-problem, mif-frontmatter,
+# mif-embed, and mif-store:
+[workspace.dependencies.mif-core]
+path = "crates/mif-core"
+version = "X.Y.Z"
 ```
+
+Check that this prints `8`:
+
+```bash
+grep -c 'version = "X.Y.Z"' Cargo.toml
+```
+
+In `CHANGELOG.md`, move the `## [Unreleased]` entries under a new
+`## [X.Y.Z] - <date>` heading. In `README.md`, add the version to the table
+under "MIF specification compatibility".
 
 ## Step 2 — Run the local check suite
 
@@ -81,27 +100,37 @@ just check
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --all-features
+cargo doc --workspace --no-deps --all-features
 cargo deny check
 ```
 
 </details>
 
-## Step 3 — Commit the version bump and tag
+## Step 3 — Merge the version bump, then tag
 
 ```bash
-git add Cargo.toml Cargo.lock
-git commit -m "chore: bump version to 0.1.1"
-git push
+git add Cargo.toml Cargo.lock CHANGELOG.md README.md
+git commit -m "chore(release): vX.Y.Z"
+git push -u origin release/vX.Y.Z
+gh pr create --title "chore(release): vX.Y.Z" --body "<what the release contains>"
+```
 
-git tag -a v0.1.1 -m "Release v0.1.1"
-git push origin v0.1.1
+When the pull request is approved and its checks pass, merge it and tag the
+merged commit. **Pushing the tag publishes at once, and nobody is asked to
+approve.** A version on crates.io can never be replaced.
+
+```bash
+gh pr merge <number> --squash
+git switch main
+git pull --ff-only
+git tag -a vX.Y.Z -m "Release vX.Y.Z"
+git push origin vX.Y.Z
 ```
 
 The tag push triggers `release.yml` (binaries + SBOM + attestations + the
 GitHub Release), `publish.yml` (crates.io, for all 9 publishable workspace
 members), and — on a non-PR push — `pipeline.yml`'s container chain.
-`package-homebrew.yml` follows automatically once
-`release.yml` completes. See
+There is no Homebrew release today: that workflow is turned off. See
 [`ATTESTED-DELIVERY.md`](https://modeled-information-format.github.io/mif-rs/security/attested-delivery/) for why the pipeline
 is shaped this way, and [`SIGNED-RELEASES.md`](https://modeled-information-format.github.io/mif-rs/security/signed-releases/)
 for what each attestation proves.
@@ -113,16 +142,23 @@ gh run watch "$(gh run list --workflow=release.yml --limit=1 --json databaseId -
 ```
 
 A green `Verify Attestations` job is the signal the release will actually be
-created — that job runs fail-closed, before the GitHub Release exists.
+created — that job runs fail-closed, before the GitHub Release exists. It does
+not cover crates.io or the container images, which have their own runs:
+
+```bash
+gh run list --branch vX.Y.Z
+```
+
+The container images take the longest: about 90 minutes.
 
 ## Step 5 — Verify each channel
 
 **GitHub Release** — download and verify a binary:
 
 ```bash
-gh release download v0.1.1 --repo modeled-information-format/mif-rs \
-  --pattern 'mif-cli-0.1.1-linux-amd64'
-gh attestation verify mif-cli-0.1.1-linux-amd64 \
+gh release download vX.Y.Z --repo modeled-information-format/mif-rs \
+  --pattern 'mif-cli-X.Y.Z-linux-amd64'
+gh attestation verify mif-cli-X.Y.Z-linux-amd64 \
   --repo modeled-information-format/mif-rs
 ```
 
@@ -135,9 +171,11 @@ cargo search mif-cli
 **Docker/GHCR**:
 
 ```bash
-docker pull ghcr.io/modeled-information-format/mif-rs:v0.1.1
-docker run --rm ghcr.io/modeled-information-format/mif-rs:v0.1.1 --version
+docker run --rm ghcr.io/modeled-information-format/mif-rs/mif-cli:X.Y.Z --version
+docker run --rm ghcr.io/modeled-information-format/mif-rs/mif-mcp:X.Y.Z --version
 ```
+
+Image tags have no `v`.
 
 Full verification commands for every artifact type (provenance, SBOM,
 checksums, container images, the published crate) are in
@@ -145,7 +183,7 @@ checksums, container images, the published crate) are in
 
 ## Done
 
-The tag is pushed, the fail-closed verify gate passed, and the release is
+The tag is pushed, its workflows passed, and the release is
 live on every channel you checked in Step 5. For rollback, hotfixes, and the
 full post-release checklist, continue with
 [`RELEASING.md`](https://modeled-information-format.github.io/mif-rs/runbooks/releasing/).
