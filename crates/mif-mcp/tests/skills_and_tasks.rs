@@ -550,6 +550,21 @@ fn the_audit_log_names_a_client_that_made_no_handshake() {
     assert_eq!(line["outcome"], "failed", "{line}");
 }
 
+#[cfg(unix)]
+#[test]
+fn nothing_is_written_while_the_project_folder_is_the_root() {
+    let dir = tempfile::tempdir().unwrap();
+    corpus(dir.path());
+    let mut session = Session::start(dir.path(), &["--project", "/"], &json!({}));
+    let file = dir.path().join("corpus").join("good.md");
+    let out = dir.path().join("out.json");
+    let call = json!({"name": "emit_jsonld_document", "arguments": {"file": file, "out": out}});
+    let answer = text_of(&session.call("tools/call", &call)["result"]);
+    let uri = answer["type"].as_str().unwrap();
+    assert!(uri.ends_with("/mif-mcp-no-project/v1"), "{answer}");
+    assert!(!out.exists());
+}
+
 #[test]
 fn a_revision_the_server_does_not_know_is_refused_with_those_it_does() {
     let dir = tempfile::tempdir().unwrap();

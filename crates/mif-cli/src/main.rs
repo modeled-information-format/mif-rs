@@ -1940,9 +1940,11 @@ fn emit_jsonld(
     let pretty = serde_json::to_string_pretty(&jsonld)
         .map_err(|source| CliError::JsonSerialize { source })?;
     if let Some(out) = out {
-        std::fs::write(out, format!("{pretty}\n")).map_err(|source| CliError::Write {
-            path: out.display().to_string(),
-            source,
+        mif_core::replace_file(out, format!("{pretty}\n").as_bytes()).map_err(|source| {
+            CliError::Write {
+                path: out.display().to_string(),
+                source,
+            }
         })?;
         Ok(format!(
             "{}: wrote JSON-LD to {}",
@@ -1983,7 +1985,7 @@ fn emit_markdown(
     let (frontmatter, body) = mif_frontmatter::jsonld_roundtrip_lossless(&jsonld, shape)?;
     let markdown = mif_frontmatter::serialize_markdown(&frontmatter, &body)?;
     if let Some(out) = out {
-        std::fs::write(out, &markdown).map_err(|source| CliError::Write {
+        mif_core::replace_file(out, markdown.as_bytes()).map_err(|source| CliError::Write {
             path: out.display().to_string(),
             source,
         })?;

@@ -44,6 +44,14 @@ pub struct Project {
     pub source: Source,
 }
 
+impl Project {
+    /// Whether the folder is the root of a file system. A desktop often
+    /// starts a program there; every path is inside it.
+    pub fn is_root(&self) -> bool {
+        self.folder.parent().is_none()
+    }
+}
+
 static PROJECT: OnceLock<Project> = OnceLock::new();
 
 /// Chooses between the argument, the variable and the working directory.

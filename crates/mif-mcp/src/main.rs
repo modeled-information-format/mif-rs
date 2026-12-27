@@ -539,6 +539,15 @@ enum McpError {
         /// The project folder.
         project: String,
     },
+    /// The project folder is the root of the file system, so every path is
+    /// inside it and none can be told to be the project's.
+    #[error("{path} is refused: the project folder, {project}, is the root of the file system")]
+    NoProject {
+        /// The path that was refused.
+        path: String,
+        /// The project folder.
+        project: String,
+    },
     /// A batch came to a document whose id an earlier file of the same run
     /// was stored under. A store holds one document per id, so storing it
     /// would replace the first.
@@ -604,6 +613,13 @@ impl McpError {
                 slug: "mif-mcp-outside-project",
                 version: "v1",
                 title: "The path is outside the project folder",
+                status: 403,
+                exit_code: 2,
+            },
+            Self::NoProject { .. } => ProblemMeta {
+                slug: "mif-mcp-no-project",
+                version: "v1",
+                title: "The project folder is the root of the file system",
                 status: 403,
                 exit_code: 2,
             },
@@ -712,6 +728,15 @@ impl ToProblem for McpError {
                      name the store to put them in with `db_path`. To work on another folder, \
                      start the server with `--project <folder>` or `MIF_PROJECT_DIR` naming \
                      it. Tools that only read, such as `validate_mif_document`, take any path.",
+                    mif_problem::Applicability::MaybeIncorrect,
+                )),
+            Self::NoProject { .. } => self
+                .meta()
+                .into_details(env!("CARGO_PKG_NAME"), self.to_string())
+                .with_suggested_fix(mif_problem::SuggestedFix::new(
+                    "Start the server with `--project <folder>` or `MIF_PROJECT_DIR` naming the \
+                     folder to work on. To ingest documents without one, name the store to put \
+                     them in with `db_path`.",
                     mif_problem::Applicability::MaybeIncorrect,
                 )),
             Self::SectionNotFound { .. } => self
@@ -1004,6 +1029,12 @@ fn remove_document_inner(id: &str, db_path: Option<&Path>) -> Result<RemoveRepor
 /// Refuses a path a tool would write to, or ingest, that is outside the
 /// project folder.
 fn in_project(path: &Path) -> Result<(), McpError> {
+    if let Some(project) = project::current().filter(|project| project.is_root()) {
+        return Err(McpError::NoProject {
+            path: path.display().to_string(),
+            project: project.folder.display().to_string(),
+        });
+    }
     project::allows(path).map_err(|project| McpError::OutsideProject {
         path: path.display().to_string(),
         project: project.display().to_string(),
@@ -1443,9 +1474,11 @@ fn emit_jsonld_document_inner(
         .map_err(|source| McpError::JsonSerialize { source })?;
     if let Some(out) = out {
         in_project(out)?;
-        std::fs::write(out, format!("{pretty}\n")).map_err(|source| McpError::Write {
-            path: out.display().to_string(),
-            source,
+        mif_core::replace_file(out, format!("{pretty}\n").as_bytes()).map_err(|source| {
+            McpError::Write {
+                path: out.display().to_string(),
+                source,
+            }
         })?;
         Ok(format!(
             "{}: wrote JSON-LD to {}",
@@ -1488,7 +1521,7 @@ fn emit_markdown_document_inner(
     let markdown = mif_frontmatter::serialize_markdown(&frontmatter, &body)?;
     if let Some(out) = out {
         in_project(out)?;
-        std::fs::write(out, &markdown).map_err(|source| McpError::Write {
+        mif_core::replace_file(out, markdown.as_bytes()).map_err(|source| McpError::Write {
             path: out.display().to_string(),
             source,
         })?;
