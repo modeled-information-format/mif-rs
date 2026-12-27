@@ -48,8 +48,7 @@ pub(crate) struct CheckDocumentSetParams {
     /// it reads folders outside the set.
     #[serde(default)]
     pub(crate) resolve_links: bool,
-    /// Frontmatter shape to use for a JSON-LD member whose identity fields
-    /// don't already unambiguously indicate one. Ignored for markdown, whose
+    /// The shape a JSON-LD document is read in. Ignored for markdown, whose
     /// shape is auto-detected. `"v1-canonical"` (default, the MIF v1.0
     /// authoring convention) or `"pre-projected"`.
     #[serde(default)]
@@ -298,7 +297,9 @@ fn check_within(
             return Ok(None);
         }
         let file = names.remove(0);
-        match read(&file, resolved, shape) {
+        let unread = found.unread.remove(&file);
+        let member = unread.map_or_else(|| read(&file, resolved, shape), Err);
+        match member {
             Ok(member) => members.push(Member {
                 others: names,
                 ..member
@@ -362,7 +363,7 @@ fn check_within(
     let mut report = DocumentSetReport {
         complete,
         documents: members.len(),
-        skipped: found.skipped,
+        skipped: mif_core::distinct_files(found.skipped).len(),
         relationships,
         unresolved,
         resolved_elsewhere,
@@ -721,9 +722,10 @@ fn concept_id(path: &Path) -> std::io::Result<Option<String>> {
     let Ok((frontmatter, _)) = mif_frontmatter::parse_markdown(&text) else {
         return Ok(None);
     };
-    Ok(["id", "@id"]
+    Ok(["@id", "id"]
         .iter()
-        .find_map(|key| frontmatter.get(*key)?.as_str())
+        .find_map(|key| frontmatter.get(*key))
+        .and_then(|id| id.as_str())
         .map(str::to_owned))
 }
 
@@ -1631,7 +1633,7 @@ mod tests {
     #[test]
     fn a_set_with_nothing_in_it_is_not_complete_and_says_what_was_skipped() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("a.md"), "\n---\nid: a\n---\n").unwrap();
+        std::fs::write(dir.path().join("a.md"), "No document.\n").unwrap();
         let empty = report(dir.path());
         assert_eq!(empty["complete"], false, "{empty}");
         assert_eq!(empty["skipped"], 1, "{empty}");

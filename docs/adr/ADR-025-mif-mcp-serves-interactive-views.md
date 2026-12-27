@@ -115,7 +115,7 @@ depend on the machine that built it.
   the model was given: it reads the set again to get the links.
 - **Progress through a tool of the view's own.** A view can call tools and
   nothing else, so it cannot poll a task. The server keeps each batch job's
-  latest progress in memory, by tool and directory, and `get_job_progress`
+  latest progress in memory, by tool, directory and store, and `get_job_progress`
   reads it. The tool carries `_meta.ui.visibility: ["app"]` and is listed
   only for a client that declares the extension: no model is offered it,
   and a client without Apps still sees fourteen tools.

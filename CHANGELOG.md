@@ -11,25 +11,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`mif-store`**: `VectorStore::open_existing` opens a store to read it, and
   `VectorStore::open_existing_to_write` opens one to remove from it. Neither
-  creates a store. `StoreError` gains the variant `StoreNotFound`.
+  creates a store.
 - **`mif-frontmatter`**: `opens_with_frontmatter` says whether a file is meant
-  to be a markdown document.
+  to be a markdown document, from the start of it that `opening_of` reads, of
+  `OPENING_BYTES` at most.
+- **`mif-store`**: `VectorStore::remove_listed` removes the documents of a
+  `VectorStore::listing`, except those stored again since.
 - **`mif-store`**: `VectorStore::replaces` names the other file whose document
   an ingest replaces.
 - **`mif-store`**: `VectorStore::require_writable` refuses a store that may
   only be read.
+- **`mif-store`**: `check_roots` says whether several stores can be read. A
+  search opens each before it loads the model.
+- **`mif-problem`**: `classify_write_error` gives the status and the advice for
+  a write that failed.
+- **`mif-store`**: `source_bases` gives the folders a recorded path may be
+  relative to, and `own_store_first` puts a project's own store first in the
+  statistics of several.
+- **`mif-frontmatter`**: `named_id` reads the id of a document that may have
+  mistakes. `no_frontmatter_hint` tells who reads a page without frontmatter
+  what is missing, and `mif-cli` says it too.
 - **`mif-core`**: `comparable_id` gives the one spelling to compare ids in: a
   concept URN's UUID may be written in either case. `id_spellings` gives the
   spellings an id may have been stored under, and `replace_file` writes a file
-  without losing the one that was there. `bundle_of_folder` and
+  without losing the one that was there. `can_create` says whether a file
+  can be created. `bundle_of_folder` and
   `config_root_of_folder` answer for a folder what `bundle_of` and
-  `config_root` answer for a file.
+  `config_root` answer for a file, and `distinct_files` leaves out a path that
+  leads to the same file as an earlier one.
 - **`mif-cli`, `mif-mcp`**: `validate` and `ingest`, and the tools
   `validate_mif_document`, `ingest_mif_document` and `check_document_set`, take
   a `shape`, as the round-trip and emit ones do. A JSON-LD document that is
   lossless only in the `pre-projected` shape could not be validated or stored.
 - **`mif-mcp`**: `ingest_mif_corpus` takes `changed_only`, which leaves alone
   the documents that did not change and counts them in `unchanged`.
+
+### Changed
+
+- **`mif-store`**: **Breaking** — `StoreError` gains the variant
+  `StoreNotFound` and is now `non_exhaustive`: a `match` on it needs an arm
+  for any other error.
+- **`mif-store`**: the advice of `missing-parent-dir` is to check the path
+  first, and is no longer marked as safe to apply without a person.
 
 ### Removed
 
@@ -40,7 +63,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
-- **`mif-mcp`**: a tool that writes a file, or ingests without a named store,
+- **`mif-mcp`**: **Breaking** — a tool that writes a file, or ingests without a named store,
   is refused while the project folder is the root of the file system, with the
   new problem type `mif-mcp-no-project`. Every path is inside the root, so the
   tools could write anywhere. A desktop often starts programs there; name a
@@ -70,7 +93,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`mif-cli`, `mif-mcp`**: a project with nothing stored yet can read the
   stores named with `--extra-db-path` or `extra_db_paths`. It was refused with
   `nothing-stored`, though a shared store was there.
-- **`mif-cli`, `mif-mcp`**: a file that is not UTF-8 text is reported as such,
+- **`mif-cli`, `mif-mcp`, `mif-ontology`, `mif-problem`**: a file that is not
+  UTF-8 text is reported as such,
   with status 422. The advice was to check the disk and retry.
 - **`mif-mcp`**: `check_document_set` no longer calls a set with no members
   complete, or a document that links only to itself. It and the batch jobs
@@ -78,14 +102,87 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `skipped`, and a `.mif/config.yaml` that a path depends on and that cannot
   be used is listed as unreadable.
 - **`mif-cli`, `mif-mcp`**: an ingest that is cut off or fails before its
-  first document is written leaves no empty store behind, one into a store
+  first document is written leaves no empty store behind (unless the disk
+  fills up at that document), one into a store
   that may only be read stops at once, and the mark Emacs keeps for an unsaved
   file is no longer a failed document.
 - **`mif-mcp`**: `check_document_set` does not take a path in another letter
   case for the member on a file system that ignores case.
 - **`mif-mcp`**: no more tool calls run at once than there are processor cores,
-  and no more than two corpus ingests, since each may load the model. `skills/list` and `resources/list` refuse a
+  and no more than two corpus ingests, since each may load the model. Corpus validations are not limited. `skills/list` and `resources/list` refuse a
   cursor, as `tools/list` does.
+- **`mif-cli`**: `prune` no longer takes a document for gone while the file it
+  was stored from is there, whatever mistake the file has. The page of the new
+  error lists the few cases in which it is not recognized. It removed what was
+  stored for it. It now stops with the new problem type
+  `mif-cli-unclear-document`, which names the file. A markdown file that is no
+  document, and not UTF-8 text, no longer stops it.
+- **`mif-cli`, `mif-mcp`**: a document with a blank line above its frontmatter
+  is a failure of an ingest or validation of a folder. It was left out without
+  a word.
+- **`mif-cli`, `mif-mcp`**: a store that cannot be created is found out before
+  the documents are embedded.
+- **`mif-cli`**: `prune` refuses to empty a store, with `mif-cli-prune-empty-root`. It did so if the root held a
+  page with some `id` and none of the stored documents.
+- **`mif-mcp`** views: the progress shown for a corpus ingest is that of its own
+  store when two ingests of one folder run at once.
+- **`mif-mcp`**: a folder that cannot be read is reported with its own error, and
+  a batch job that was stopped also gives the unchanged documents and the note.
+- **`mif-mcp`**: a store that cannot be written to ends a corpus ingest with
+  that one error. Each document failed with it. A file and a link to it are one
+  document of a corpus.
+- **`mif-store`**: an empty store path is refused, and `:memory:` is the name of
+  a file. An ingest into either reported success and kept nothing. A store
+  named through `..` gives documents the same recorded path as by its own.
+- **`mif-cli`**: `corpus-stats` with extra stores lists the project's own as
+  empty if nothing is stored for it, as `mif-mcp` does.
+- **`mif-store`**: a store path that starts with `file:` is the name of a file.
+  An ingest took it for an address, and a search then did not find the store.
+- **`mif-cli`**: a reader of the output that ends early, such as `head`, no
+  longer ends an ingest in the middle.
+- **`mif-cli`**: an ingest of a folder says how many `.md` files it passed over.
+- **`mif-cli`, `mif-mcp`**: a document in UTF-16, or one whose first line is
+  `--- # comment` or `----` above a key such as `id`, is a failure of an ingest
+  of a folder.
+- **`mif-cli`, `mif-mcp`, `mif-ontology`, `mif-problem`**: a folder given for a
+  file, or a file for a folder, is reported as a mistaken path, with status 400.
+- **`mif-cli`**: `prune` no longer removes a document that another program
+  stores while it runs.
+- **`mif-cli`**: the last line of an ingest with `--changed-only` counts the
+  documents it left alone by themselves. It counted them as ingested.
+- **`mif-frontmatter`**: `serialize_markdown` keeps the line breaks at the end
+  of the last value, and `jsonld_roundtrip_lossless` compares what is read back
+  from the text.
+- **`mif-frontmatter`**: a body that opens with an indented line, and JSON-LD
+  whose `content` has white space around it, are no longer refused with
+  `roundtrip-drift`.
+- **`mif-cli`**: a store that cannot be used, or a model that cannot be loaded,
+  ends an ingest of several files with that one error. Each document failed with
+  it. A folder that cannot be read, named beside others, no longer ends it.
+- **`mif-cli`, `mif-mcp`**: `--resolve` and `resolve_links` know a document
+  with both an `@id` and an `id` by its `@id`, as an ingest does.
+- **`mif-cli`**: an ingest of several files counts the folders that cannot be
+  read by themselves, and a file that is named twice once.
+- **`mif-embed`**: the advice on a cached `config.json` that is not text is to
+  delete it, so that it is downloaded again.
+- **`mif-cli`, `mif-mcp`**: a store that is named twice, or is the project's
+  own, is read once. Each of its documents was found and counted twice.
+- **`mif-store`**: the advice on one failed store of several is that for its
+  own failure. It was the same for all.
+- **`mif-store`**: `sections` reads one state of a document, and gives no
+  passage with a heading as the summary.
+- **`mif-store`**: the advice on a failed store is to delete the file only when
+  it is damaged or no database. It was so for one that was in use, too.
+- **`mif-store`**: a search reads one state of the store, also while another
+  process writes to it. A match could be given the text of a newer version.
+- **`mif-store`**: `upsert` clears the source and namespace of the document it
+  replaces.
+- **`mif-core`**: `bundle_of` names the innermost of the linked bundles that
+  hold a file. It named the first one declared.
+- **`mif-store`**: `prune` waits for another process that is writing to the
+  store, as the other writes do. It failed at once.
+- **`mif-core`**, **`mif-store`**: a store that may not be looked at, among
+  several to read, is an error. It counted as empty.
 - **`mif-mcp`**: a call that is cancelled while it waits for its turn does not
   run.
 - **`mif-mcp`**: `ingest_mif_document` and `ingest_mif_corpus` are marked as
@@ -138,18 +235,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The end of an earlier run stopped it, and two runs at once mixed their
   counts.
 - **`mif-store`**, **`mif-cli`**, **`mif-mcp`**: a concept is one document
-  whichever case its id is written in: it is found, removed, kept by `prune`,
+  whichever case its id is written in, or any mix: it is found, removed, kept by `prune`,
   and replaced under either. One concept could be stored twice.
 - **`mif-cli`, `mif-mcp`**: `emit-jsonld`, `emit-markdown` and the tools of
-  those names keep the file that was there when the new one cannot be written
-  in full. They emptied it first.
+  those names put back the text that was there when the new one cannot be
+  written in full, and say so if they cannot. It was lost. A new file that is
+  cut short is removed.
 - **`mif-cli`, `mif-mcp`**: a subfolder that cannot be read is one failure of
   an ingest, a validation or a document set, and the rest is reached. It
   stopped the whole run. `prune` still refuses, since the documents in it are
   not gone.
 - **`mif-cli`, `mif-mcp`**: a `.md` file is a document only if its first line
-  is `---`, with or without spaces after it. One that opens with a longer rule
-  was a failure.
+  that is not blank is `---`, with or without spaces after it. One that opens with a longer rule
+  was a failure, and still is if a key such as `id` follows.
 - **`mif-mcp`**: the server answers other requests, and pings, while a tool
   loads the model or queries a store. A job that was cancelled before the
   model is loaded does not load it, and the server ends at most ten seconds
@@ -159,11 +257,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`mif-mcp`**: with `--skills-dir`, the server no longer says that it serves
   the mif-docs skills. It says so when the folder holds no skill, and names a
   folder in it that cannot be opened.
-- **`mif-mcp`**: `check_document_set` takes a path target from the root of the
+- **`mif-mcp`**: **Breaking** — `check_document_set` takes a path target from the root of the
   bundle, as the MIF specification says, or from the folder that holds the set
   when no `.mif/config.yaml` says where the bundle starts. It took any member
   whose path ended the same way, so an archived copy could stand for a missing
   document. It also looks beside a link that leads to the declaring document.
+  A set that was complete by such a match is so no longer: correct the path.
 - **`mif-cli`, `mif-mcp`**: a store that cannot be opened is reported before
   any document is embedded. A batch tool answers with that one problem.
 - **`mif-mcp`**: each line of the audit log is written in one piece, so two
@@ -245,8 +344,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   folder (specification section 3.3). Only folders are read: a `location` that is a URI is reported and holds
   nothing. A `location` that is the bundle itself, or a folder that holds
   it, is not read. The bundles a linked bundle declares are not followed.
-  The vendored schemas stay at MIF 1.5.0: the declaration is in the bundle
-  configuration, which no vendored schema describes.
+  The declaration is in the bundle configuration, which no vendored schema
+  describes.
 - **`mif-frontmatter`**: `FrontmatterShape` implements `FromStr`, so
   `"v1-canonical".parse()` works. `TryFrom<&str>` stays and gives the same
   result. Clippy on Rust 1.101 requires `FromStr` here.

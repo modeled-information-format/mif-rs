@@ -6,7 +6,7 @@
 //! and can cancel (see [`crate::server`]); every other client gets the same
 //! report from an ordinary tool call.
 
-use std::io::Read as _;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use mif_problem::ToProblem;
@@ -56,8 +56,8 @@ pub(crate) struct IngestCorpusParams {
     /// kept for the project in the current directory, as
     /// `ingest_mif_document` does.
     pub(crate) db_path: Option<PathBuf>,
-    /// Leave alone a document the store already holds with the same content
-    /// and current passages. Off by default: every document is embedded and
+    /// Leave alone a document the store already holds with the same content,
+    /// the same recorded path and current passages. Off by default: every document is embedded and
     /// stored again.
     #[serde(default)]
     pub(crate) changed_only: bool,
@@ -181,14 +181,52 @@ impl BatchReport {
                 self.total
             );
         }
+        let unchanged = self
+            .unchanged
+            .map(|count| format!(" with {count} unchanged"))
+            .unwrap_or_default();
+        let note = self.note.as_ref().map(|note| format!(". {note}"));
         format!(
-            "cancelled: {} of {} reached ({} succeeded, {} failed), {} not reached",
+            "cancelled: {} of {} reached ({} succeeded{unchanged}, {} failed), {} not reached{}",
             self.succeeded + self.failed,
             self.total,
             self.succeeded,
             self.failed,
-            self.not_reached
+            self.not_reached,
+            note.unwrap_or_default()
         )
+    }
+
+    /// What had become of the documents, for a job that an error ended: the
+    /// counts, the failures as far as half of [`REPORT_LIMIT`] holds them, and
+    /// the note.
+    #[must_use]
+    fn so_far(&self) -> String {
+        use std::fmt::Write as _;
+
+        let unchanged = self.unchanged.unwrap_or_default();
+        let mut text = format!(
+            "Before that, {} of {} documents were stored, {unchanged} were unchanged and {} failed.",
+            self.succeeded - unchanged,
+            self.total,
+            self.failed
+        );
+        let mut listed = 0;
+        for failure in &self.failures {
+            if text.len() > REPORT_LIMIT / 2 {
+                break;
+            }
+            // Writing to a `String` does not fail.
+            let _ = write!(text, " {}: {}.", failure.file, failure.detail);
+            listed += 1;
+        }
+        if self.failed > listed {
+            let _ = write!(text, " {} more failed.", self.failed - listed);
+        }
+        if let Some(note) = &self.note {
+            let _ = write!(text, " {note}");
+        }
+        text
     }
 
     /// The report as JSON text of at most [`REPORT_LIMIT`] characters:
@@ -261,13 +299,24 @@ impl Job {
         }
     }
 
+    /// The store the call named, if any.
+    #[must_use]
+    pub(crate) fn store(&self) -> Option<&Path> {
+        match self {
+            Self::Validate(_) => None,
+            Self::Ingest(params) => params.db_path.as_deref(),
+        }
+    }
+
     /// Runs the job for `client`, reporting to `progress`.
     ///
     /// # Errors
     ///
-    /// Returns [`McpError`] if the directory cannot be walked, or the vector
-    /// store's path cannot be worked out. One document failing is not an
-    /// error: it is counted and listed in the report.
+    /// Returns [`McpError`] if the level does not exist, the directory cannot
+    /// be walked, or, for an ingest, the directory is outside the project,
+    /// the vector store cannot be found or used, or the model cannot be
+    /// loaded. One document failing is not an error: it is counted and listed
+    /// in the report.
     pub(crate) fn run(
         &self,
         client: &str,
@@ -290,15 +339,18 @@ fn validate(
     // A level that does not exist is the call's mistake, and not a fault of
     // every document.
     mif_schema::Level::try_from(params.level.unwrap_or(1))?;
-    let found = documents(&params.dir, progress)?;
-    let mut report = start("validate", &params.dir, &found, progress);
+    let mut found = documents(&params.dir, progress)?;
+    let mut report = start("validate", &params.dir, &found);
     let limit = failure_limit(params.max_failures);
     for (done, file) in found.documents.iter().enumerate() {
         if stop(&mut report, progress, done, file) {
             break;
         }
-        let outcome = crate::validate_mif_document_inner(file, params.level, SHAPE);
-        tally(&mut report, file, outcome.map(drop), limit);
+        let outcome = found.unread.remove(file).map_or_else(
+            || crate::validate_mif_document_inner(file, params.level, SHAPE).map(drop),
+            Err,
+        );
+        tally(&mut report, file, outcome, limit);
     }
     finish(&report, progress);
     Ok(report)
@@ -312,8 +364,8 @@ fn ingest(
     if params.db_path.is_none() {
         crate::in_project(&params.dir)?;
     }
-    let found = documents(&params.dir, progress)?;
-    let mut report = start("ingest", &params.dir, &found, progress);
+    let mut found = documents(&params.dir, progress)?;
+    let mut report = start("ingest", &params.dir, &found);
     let (db, earlier_store) = crate::resolve_ingest_path(params.db_path.as_deref())?;
     report.db = Some(db.display().to_string());
     if let Some(note) = earlier_store {
@@ -333,6 +385,10 @@ fn ingest(
         if stop(&mut report, progress, done, file) {
             break;
         }
+        if let Some(error) = found.unread.remove(file) {
+            tally(&mut report, file, Err(error), limit);
+            continue;
+        }
         let outcome = match crate::prepare(file, params.db_path.as_deref(), SHAPE, &run) {
             Ok(document) => ingest_one(document, params, &mut run),
             Err(error) => Ok(Err(error)),
@@ -342,7 +398,15 @@ fn ingest(
             Err(error) => {
                 // What ends the job is why this one is not stored.
                 drop(audit.map(|mut log| log.record("ingest", file, &db, "failed")));
-                return Err(error);
+                remark_replaced(&mut report, &run.replaced);
+                return Err(if done == 0 {
+                    error
+                } else {
+                    McpError::Ended {
+                        source: Box::new(error),
+                        so_far: report.so_far(),
+                    }
+                });
             },
         };
         if let (Ok(Outcome::Unchanged), Some(count)) = (&outcome, &mut report.unchanged) {
@@ -360,17 +424,24 @@ fn ingest(
         }
         tally(&mut report, file, outcome.map(drop), limit);
     }
-    if let Some(first) = run.replaced.first() {
-        report.remark(first);
-        if run.replaced.len() > 1 {
-            report.remark(&format!(
-                "So did {} more documents: give each file an id of its own.",
-                run.replaced.len() - 1
-            ));
-        }
-    }
+    remark_replaced(&mut report, &run.replaced);
     finish(&report, progress);
     Ok(report)
+}
+
+/// Adds to the note which documents replaced those of other files.
+fn remark_replaced(report: &mut BatchReport, replaced: &[String]) {
+    let Some(first) = replaced.first() else {
+        return;
+    };
+    report.remark(first);
+    if replaced.len() > 1 {
+        let more = match replaced.len() - 1 {
+            1 => "1 more document".to_owned(),
+            count => format!("{count} more documents"),
+        };
+        report.remark(&format!("So did {more}: give each file an id of its own."));
+    }
 }
 
 /// What became of a document that was not refused.
@@ -385,7 +456,7 @@ enum Outcome {
 ///
 /// # Errors
 ///
-/// The outer error ends the job: the store cannot be opened, or the model
+/// The outer error ends the job: the store cannot be used, or the model
 /// cannot be loaded, so every document would fail in the same way, one after
 /// another. The inner one is of this document alone.
 fn ingest_one(
@@ -398,7 +469,7 @@ fn ingest_one(
         match run.is_current(&document) {
             Ok(true) => return Ok(Ok(Outcome::Unchanged)),
             Ok(false) => {},
-            Err(error) => return Ok(Err(error)),
+            Err(error) => return alone(error).map(Err),
         }
     }
     run.ready(db_path)?;
@@ -407,9 +478,24 @@ fn ingest_one(
         Err(error) => return Ok(Err(error)),
     };
     run.create(db_path)?;
-    Ok(run
-        .write(document, &embedded, db_path)
-        .map(|_| Outcome::Stored))
+    match run.write(document, &embedded, db_path) {
+        Ok(_) => Ok(Ok(Outcome::Stored)),
+        Err(error) => alone(error).map(Err),
+    }
+}
+
+/// `error`, if it is of one document alone.
+///
+/// # Errors
+///
+/// Returns it as the outer error if it is of the store, as the next document
+/// would meet it too.
+const fn alone(error: McpError) -> Result<McpError, McpError> {
+    if matches!(error, McpError::Store(_) | McpError::Write { .. }) {
+        Err(error)
+    } else {
+        Ok(error)
+    }
 }
 
 #[must_use]
@@ -417,15 +503,16 @@ fn failure_limit(asked: Option<usize>) -> usize {
     asked.unwrap_or(DEFAULT_MAX_FAILURES).min(MAX_FAILURES)
 }
 
-fn start(action: &'static str, dir: &Path, found: &Found, progress: &dyn Progress) -> BatchReport {
+#[must_use]
+fn start(action: &'static str, dir: &Path, found: &Found) -> BatchReport {
     let total = found.documents.len();
-    let cut_short = progress.cancelled();
+    let cut_short = found.cut_short;
     let mut report = BatchReport {
         action,
         dir: dir.display().to_string(),
         db: None,
         total,
-        skipped: found.skipped,
+        skipped: found.skipped.len(),
         succeeded: 0,
         unchanged: None,
         failed: 0,
@@ -480,10 +567,13 @@ fn tally(report: &mut BatchReport, file: &Path, outcome: Result<(), McpError>, l
     });
 }
 
-/// Every MIF markdown document beneath `dir`, in path order.
+/// Every MIF markdown document beneath `dir`, in path order. A file and a link
+/// to it are one.
 fn documents(dir: &Path, progress: &dyn Progress) -> Result<Found, McpError> {
     let mut found = Found::default();
     walk_documents(dir, &mut found, &|| progress.cancelled())?;
+    found.documents = mif_core::distinct_files(found.documents);
+    found.skipped = mif_core::distinct_files(found.skipped);
     Ok(found)
 }
 
@@ -491,9 +581,14 @@ fn documents(dir: &Path, progress: &dyn Progress) -> Result<Found, McpError> {
 #[derive(Debug, Default)]
 pub(crate) struct Found {
     pub(crate) documents: Vec<PathBuf>,
-    /// How many `.md` files are no documents: they do not open with
+    /// The `.md` files that are no documents: they do not open with
     /// frontmatter.
-    pub(crate) skipped: usize,
+    pub(crate) skipped: Vec<PathBuf>,
+    /// Why each folder among the documents, which stands for what it holds,
+    /// could not be read.
+    pub(crate) unread: HashMap<PathBuf, McpError>,
+    /// Whether the walk was stopped before its end.
+    pub(crate) cut_short: bool,
 }
 
 /// Collects every `.md` file beneath `dir` that opens with frontmatter, or
@@ -521,14 +616,18 @@ pub(crate) fn walk_documents(
     entries.sort_by_key(std::fs::DirEntry::file_name);
     for entry in entries {
         if stop() {
+            out.cut_short = true;
             return Ok(());
         }
         let path = entry.path();
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        // An entry that cannot be examined fails by itself, when it is read.
+        // A `.md` entry that cannot be examined fails by itself, when it is
+        // read.
         let Ok(file_type) = entry.file_type() else {
-            out.documents.push(path);
+            if path.extension().is_some_and(|ext| ext == "md") {
+                out.documents.push(path);
+            }
             continue;
         };
         // A `.md` link that leads nowhere is a document that cannot be read.
@@ -541,12 +640,13 @@ pub(crate) fn walk_documents(
             if is_markdown_document(&path) {
                 out.documents.push(path);
             } else if path.extension().is_some_and(|ext| ext == "md") {
-                out.skipped += 1;
+                out.skipped.push(path);
             }
         } else if file_type.is_dir() && name != "node_modules" && !name.starts_with('.') {
             // One folder that cannot be read does not end the walk. It
-            // stands in the list for what it holds, and fails to be read.
-            if walk_documents(&path, out, stop).is_err() {
+            // stands in the list for what it holds, and fails with its error.
+            if let Err(error) = walk_documents(&path, out, stop) {
+                out.unread.insert(path.clone(), error);
                 out.documents.push(path);
             }
         }
@@ -567,11 +667,7 @@ fn is_markdown_document(file: &Path) -> bool {
 
 /// As much of `file` as tells whether it opens with frontmatter.
 fn first_bytes(file: &Path) -> std::io::Result<Vec<u8>> {
-    let mut start = Vec::new();
-    std::fs::File::open(file)?
-        .take(mif_frontmatter::OPENING_BYTES as u64)
-        .read_to_end(&mut start)?;
-    Ok(start)
+    mif_frontmatter::opening_of(std::fs::File::open(file)?)
 }
 
 #[cfg(test)]
@@ -664,6 +760,9 @@ mod tests {
         if refused {
             assert_eq!(report["succeeded"], 2, "{report}");
             assert_eq!(report["failed"], 1, "{report}");
+            // Its own error, and not that it is a folder.
+            let detail = report["failures"][0]["detail"].as_str().unwrap();
+            assert!(detail.contains("denied"), "{report}");
         }
     }
 
@@ -806,7 +905,65 @@ mod tests {
             max_failures: None,
         });
         let error = job.run("test", &Unwatched).unwrap_err();
-        assert!(matches!(error, crate::McpError::Store(_)), "{error}");
+        let crate::McpError::Ended { source, so_far } = &error else {
+            unreachable!("{error}");
+        };
+        let counts = "Before that, 0 of 4 documents were stored, 0 were unchanged and 1 failed.";
+        assert!(so_far.starts_with(counts), "{so_far}");
+        assert!(so_far.contains("bad-000.md: "), "{so_far}");
+        assert!(matches!(**source, crate::McpError::Store(_)), "{error}");
+    }
+
+    #[test]
+    fn a_problem_that_ends_a_job_says_how_far_it_came() {
+        use mif_problem::ToProblem as _;
+
+        let store = mif_store::StoreError::StoreNotFound {
+            path: "vectors.db".to_owned(),
+        };
+        let alone = crate::McpError::Store(store);
+        let kind = alone.to_problem().problem_type;
+        let found = super::Found {
+            documents: vec!["a.md".into(); 9],
+            ..Default::default()
+        };
+        let mut report = super::start("ingest", Path::new("docs"), &found);
+        (report.succeeded, report.unchanged, report.failed) = (3, Some(2), 1);
+        super::remark_replaced(&mut report, &["b.md replaced a.md.".to_owned()]);
+        let ended = crate::McpError::Ended {
+            source: Box::new(alone),
+            so_far: report.so_far(),
+        };
+        let problem = ended.to_problem();
+        assert_eq!(problem.problem_type, kind);
+        let so_far = "1 of 9 documents were stored, 2 were unchanged and 1 failed. 1 more failed. \
+                      b.md replaced a.md.";
+        assert!(problem.detail.ends_with(so_far), "{}", problem.detail);
+    }
+
+    #[test]
+    fn an_error_of_the_store_is_not_of_one_document() {
+        let store = mif_store::StoreError::StoreNotFound {
+            path: "vectors.db".to_owned(),
+        };
+        assert!(super::alone(crate::McpError::Store(store)).is_err());
+        let source = std::io::Error::from(std::io::ErrorKind::InvalidData);
+        let path = "a.md".to_owned();
+        assert!(super::alone(crate::McpError::Io { path, source }).is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_and_a_link_to_it_are_one_document() {
+        let dir = corpus(1, 0);
+        let file = super::documents(dir.path(), &Unwatched).unwrap().documents;
+        std::os::unix::fs::symlink(&file[0], dir.path().join("z-link.md")).unwrap();
+        let page = dir.path().join("page.md");
+        std::fs::write(&page, "No document.").unwrap();
+        std::os::unix::fs::symlink(&page, dir.path().join("z-page.md")).unwrap();
+        let found = super::documents(dir.path(), &Unwatched).unwrap();
+        assert_eq!(found.documents, file);
+        assert_eq!(found.skipped, [page]);
     }
 
     #[test]
@@ -832,12 +989,38 @@ mod tests {
     }
 
     #[test]
+    fn what_a_stopped_job_says_has_the_unchanged_documents_and_the_note() {
+        let found = super::Found {
+            documents: vec!["a.md".into(); 9],
+            ..Default::default()
+        };
+        let mut report = super::start("ingest", Path::new("docs"), &found);
+        (report.succeeded, report.unchanged, report.not_reached) = (5, Some(4), 4);
+        report.remark("A note.");
+        assert_eq!(
+            report.summary(),
+            "cancelled: 5 of 9 reached (5 succeeded with 4 unchanged, 0 failed), 4 not reached. \
+             A note."
+        );
+    }
+
+    #[test]
+    fn a_job_stopped_after_the_walk_does_not_say_that_it_was_still_looking() {
+        let dir = corpus(2, 0);
+        let found = super::documents(dir.path(), &Unwatched).unwrap();
+        assert!(!super::start("ingest", dir.path(), &found).cut_short);
+        let mut found = super::Found::default();
+        super::walk_documents(dir.path(), &mut found, &|| true).unwrap();
+        assert!(super::start("ingest", dir.path(), &found).cut_short);
+    }
+
+    #[test]
     fn a_report_keeps_every_note() {
         let found = super::Found {
             documents: vec!["a.md".into()],
-            skipped: 0,
+            ..Default::default()
         };
-        let mut report = super::start("ingest", Path::new("docs"), &found, &Unwatched);
+        let mut report = super::start("ingest", Path::new("docs"), &found);
         report.remark("The first.");
         report.remark("The second.");
         report.failures_omitted = 1;

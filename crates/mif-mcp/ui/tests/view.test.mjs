@@ -154,6 +154,20 @@ test("a running job shows its progress until the report arrives", async () => {
   await page.close();
 });
 
+test("the progress asked for is that of the store the call names", async () => {
+  const { page, view } = await open(`{
+    hold: true,
+    tool: "ingest_mif_corpus",
+    input: { dir: "docs", db_path: "b.db" },
+    result: ${JSON.stringify(text(REPORT))},
+    answer: () => (${JSON.stringify(text({ state: "working", done: 1, total: 5 }))}),
+  }`);
+  await view.getByText("1 of 5 done").waitFor();
+  const [call] = await page.evaluate(() => window.calls);
+  assert.deepEqual(call.arguments, { tool: "ingest_mif_corpus", dir: "docs", db_path: "b.db" });
+  await page.close();
+});
+
 test("a host that will not answer for progress still gets the report", async () => {
   const { page, view } = await open(`{
     hold: true,

@@ -291,7 +291,12 @@ async fn turn(watch: &Watch) -> Option<OwnedSemaphorePermit> {
     tokio::pin!(permit);
     loop {
         tokio::select! {
-            permit = &mut permit => return permit.ok(),
+            permit = &mut permit => {
+                if let Some(task) = &watch.task {
+                    task.set_status_message("looking for documents");
+                }
+                return permit.ok();
+            },
             () = tokio::time::sleep(Duration::from_millis(100)) => {
                 if watch.cancelled() {
                     return None;
@@ -331,6 +336,9 @@ async fn run_job(job: Job, client: String, watch: Watch) -> Result<(String, bool
             },
             Err(error) => {
                 watch.jobs.settle(&watch.key, watch.run, "failed");
+                if let Some(task) = &watch.task {
+                    task.set_status_message("ended by an error, which the result holds");
+                }
                 (error.to_problem().to_json(), false)
             },
         }
@@ -509,7 +517,7 @@ impl ServerHandler for Server {
         let stopping = self.stopping();
         let turns = Arc::clone(&self.ingests);
         let jobs = self.jobs.clone();
-        let key = Jobs::key(job.tool(), job.dir());
+        let key = Jobs::key(job.tool(), job.dir(), job.store());
         let run = jobs.start(&key);
         if !wants_task {
             // Stops when the client cancels the request, or the session ends.

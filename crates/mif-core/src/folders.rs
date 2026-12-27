@@ -64,42 +64,51 @@ pub enum FoldersError {
 
 impl ToProblem for FoldersError {
     fn to_problem(&self) -> ProblemDetails {
-        let (slug, title, status, exit_code) = match self {
-            Self::NoHome { .. } => ("no-home-folder", "No home folder is known", 500, 1),
-            Self::Config { .. } => ("user-config-invalid", "Invalid configuration file", 400, 2),
-            Self::CurrentDir(_) => (
-                "current-dir-unavailable",
-                "The current directory is not available",
-                500,
-                1,
-            ),
-            Self::NoProject { .. } => (
-                "no-project-folder",
-                "The current directory is no project",
-                400,
-                2,
-            ),
-            Self::EarlierStore { .. } => (
-                "earlier-store-unused",
-                "The documents are in the store of an earlier release",
-                400,
-                2,
-            ),
-            Self::NothingStored { .. } => (
-                "nothing-stored",
-                "Nothing is stored for this project yet",
-                400,
-                2,
-            ),
+        let meta = match self {
+            Self::NoHome { .. } => ProblemMeta {
+                slug: "no-home-folder",
+                version: "v1",
+                title: "No home folder is known",
+                status: 500,
+                exit_code: 1,
+            },
+            Self::Config { .. } => ProblemMeta {
+                slug: "user-config-invalid",
+                version: "v1",
+                title: "Invalid configuration file",
+                status: 400,
+                exit_code: 2,
+            },
+            Self::CurrentDir(_) => ProblemMeta {
+                slug: "current-dir-unavailable",
+                version: "v1",
+                title: "The current directory is not available",
+                status: 500,
+                exit_code: 1,
+            },
+            Self::NoProject { .. } => ProblemMeta {
+                slug: "no-project-folder",
+                version: "v1",
+                title: "The current directory is no project",
+                status: 400,
+                exit_code: 2,
+            },
+            Self::EarlierStore { .. } => ProblemMeta {
+                slug: "earlier-store-unused",
+                version: "v1",
+                title: "The documents are in the store of an earlier release",
+                status: 400,
+                exit_code: 2,
+            },
+            Self::NothingStored { .. } => ProblemMeta {
+                slug: "nothing-stored",
+                version: "v1",
+                title: "Nothing is stored for this project yet",
+                status: 400,
+                exit_code: 2,
+            },
         };
-        let problem = ProblemMeta {
-            slug,
-            version: "v1",
-            title,
-            status,
-            exit_code,
-        }
-        .into_details(env!("CARGO_PKG_NAME"), self.to_string());
+        let problem = meta.into_details(env!("CARGO_PKG_NAME"), self.to_string());
         let fix = match self {
             Self::EarlierStore { earlier, .. } => format!(
                 "Ingest the documents again, or name the earlier store: `--db-path {earlier}` for \
@@ -270,7 +279,8 @@ impl Folders {
     /// [`Self::store_here`].
     pub fn filled_store_here(&self) -> Result<PathBuf, FoldersError> {
         let store = self.store_here()?;
-        if store.exists() {
+        // One that may not be looked at is there: opening it says why not.
+        if !matches!(store.try_exists(), Ok(false)) {
             return Ok(store);
         }
         let store = store.display().to_string();
@@ -294,7 +304,11 @@ impl Folders {
     /// The store of an earlier release may be one of them. It then stands in
     /// for the one used now, which is left out because it is not there. So is
     /// that of a project with nothing stored, if a store of `extra` is there:
-    /// a new project can read a store it shares with others.
+    /// a new project can read a store it shares with others. One in which only
+    /// an earlier release stored documents cannot, unless that store is named:
+    /// its own documents would be missing from the answer.
+    ///
+    /// A store named twice is given once (see [`distinct_files`]).
     ///
     /// # Errors
     ///
@@ -307,17 +321,46 @@ impl Folders {
             {
                 Vec::new()
             },
-            Err(FoldersError::NothingStored { .. }) if extra.iter().any(|path| path.is_file()) => {
+            Err(FoldersError::NothingStored { .. })
+                if extra
+                    .iter()
+                    .any(|path| !matches!(path.try_exists(), Ok(false))) =>
+            {
                 Vec::new()
             },
             Err(error) => return Err(error),
         };
         stores.extend_from_slice(extra);
-        Ok(stores)
+        Ok(distinct_files(stores))
     }
 }
 
+/// `paths` without those that lead to the same file as an earlier one. A store
+/// that is read twice gives each of its documents twice.
+///
+/// # Examples
+///
+/// ```rust
+/// # fn main() -> std::io::Result<()> {
+/// let dir = tempfile::tempdir()?;
+/// let store = dir.path().join("vectors.db");
+/// std::fs::write(&store, "")?;
+/// let again = dir.path().join(".").join("vectors.db");
+/// assert_eq!(mif_core::distinct_files(vec![store.clone(), again]), [store]);
+/// # Ok(())
+/// # }
+/// ```
+#[must_use]
+pub fn distinct_files(paths: Vec<PathBuf>) -> Vec<PathBuf> {
+    let mut seen = std::collections::HashSet::new();
+    paths
+        .into_iter()
+        .filter(|path| seen.insert(path.canonicalize().unwrap_or_else(|_| path.clone())))
+        .collect()
+}
+
 /// Whether one of `paths` is the file `file`.
+#[must_use]
 fn names(paths: &[PathBuf], file: &Path) -> bool {
     let file = file.canonicalize().ok();
     file.is_some() && paths.iter().any(|path| path.canonicalize().ok() == file)
@@ -386,6 +429,31 @@ mod tests {
 
     fn none(_: &str) -> Option<PathBuf> {
         None
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_store_that_may_not_be_looked_at_is_not_left_out() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let home = tempfile::tempdir().unwrap();
+        let folders = Folders::of(&none, Some(home.path()), FolderSettings::default()).unwrap();
+        let shared = home.path().join("shared.db");
+        std::fs::write(&shared, "").unwrap();
+        let extra = [shared];
+        assert_eq!(folders.filled_stores_here(&extra).unwrap(), extra);
+
+        let data = home.path().join(".local/share/mif");
+        std::fs::create_dir_all(&data).unwrap();
+        let allow = |mode| {
+            std::fs::set_permissions(&data, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        allow(0o000);
+        // The administrator may look at it all the same.
+        let refused = std::fs::read_dir(&data).is_err();
+        let stores = folders.filled_stores_here(&extra).unwrap();
+        allow(0o700);
+        assert_eq!(stores.len() == 2, refused);
     }
 
     #[test]
