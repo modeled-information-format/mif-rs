@@ -7,8 +7,8 @@
 //! may be any depth: MIF 1.6.0, section 10.8.7, and ADR-004 as amended, which
 //! no longer limits it to three tiers. Ontology content itself is
 //! not vendored here — it is loaded from a corpus of ontology definition
-//! YAML files supplied by the caller (e.g. a local checkout of the
-//! `ontologies` repository), matching the convention already used by the
+//! YAML files supplied by the caller (e.g. the `ontologies/` folder of a local
+//! checkout of the `ontologies` repository), matching the convention already used by the
 //! `MIF` repository's own `validate-ontologies.py --path`.
 //!
 //! Beyond chain resolution, this crate carries the MIF-level *model* for

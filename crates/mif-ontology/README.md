@@ -6,9 +6,12 @@ Ontology resolution and classification-confidence capabilities for the
 Resolves the ontology inheritance chain driven by each ontology definition's
 own `extends` list, such as `mif-base` -> `shared-traits` -> a domain
 ontology. A chain may be any depth (MIF 1.6.0, section 10.8.7). Ontology content itself is not vendored — load a corpus
-from a local directory of ontology definition YAML files (e.g. a checkout of
-the `ontologies` repository) via `load_corpus_from_dir`, then resolve with
-`resolve_chain`.
+from a local directory of ontology definition YAML files via
+`load_corpus_from_dir`, then resolve with `resolve_chain`. For the published
+ontologies, that directory is the `ontologies/` folder inside a checkout of the
+[`ontologies` repository](https://github.com/modeled-information-format/ontologies),
+not the checkout itself. Only the `.yaml` and `.yml` files directly in the
+directory are read, and each must be an ontology definition.
 
 `load_definitions_from_dir` (or `parse_full_definition` for one document)
 returns each definition in full as an `OntologyDefinition`: its metadata,

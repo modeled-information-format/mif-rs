@@ -2,9 +2,65 @@
 
 SQLite vector store for document embeddings in the [MIF (Modeled Information Format)](https://mif-spec.dev) ecosystem.
 
-`VectorStore` wraps a single SQLite connection (`rusqlite`, bundled) and a
-single `embeddings` table (`id`, `dim`, `vector`, `content_hash`,
-`updated_at`). Vectors are stored as a raw little-endian `f32` blob — a
+This stores a document and finds it again. `mif-embed` computes the vectors, and
+`mif-frontmatter` reads the document:
+
+```rust
+use std::path::Path;
+
+use mif_embed::Embedder;
+use mif_store::{
+    DocumentVectors, PassageVector, SearchFilter, SearchMode, SearchQuery, VectorStore,
+};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let markdown = std::fs::read_to_string("cats.md")?;
+    let (frontmatter, body) = mif_frontmatter::parse_markdown(&markdown)?;
+    let document = mif_frontmatter::md_to_jsonld(&frontmatter, &body)?;
+    let id = document["@id"].as_str().ok_or("the document has no id")?;
+
+    // Downloads the model the first time. Keep one `Embedder` for all documents.
+    let embedder = Embedder::load()?;
+    let embedded = embedder.embed_document(&document)?;
+    let passages: Vec<PassageVector<'_>> = embedded
+        .iter()
+        .map(|passage| PassageVector {
+            heading: passage.heading.as_deref(),
+            vector: &passage.vector,
+            text: Some(&passage.text),
+            ..PassageVector::default()
+        })
+        .collect();
+
+    let store = VectorStore::open(Path::new("vectors.db"))?;
+    store.upsert_document(&DocumentVectors {
+        id,
+        vector: &embedded[0].vector, // the summary passage stands for the document
+        passages: &passages,
+        content_hash: "a hash of the document's text",
+        updated_at: "2026-12-27T00:00:00Z",
+        ..DocumentVectors::default()
+    })?;
+
+    let text = "a furry pet";
+    let matches = store.query(&SearchQuery {
+        vector: &embedder.embed(text)?,
+        text,
+        mode: SearchMode::Hybrid,
+        limit: 10,
+        filter: &SearchFilter::default(),
+    })?;
+    for found in matches {
+        println!("{:.6}  {}", found.score, found.id);
+    }
+    Ok(())
+}
+```
+
+`VectorStore` wraps a single SQLite connection (`rusqlite`, bundled). Its tables
+are `embeddings`, one row per document; `passages`, the vectors of the passages a
+document was split into; `passage_text`, the text of those passages and its
+full-text index; and `sections`, each document's body sections as written. Vectors are stored as a raw little-endian `f32` blob — a
 private, on-disk format read and written only by this crate, not a public
 interchange format. This crate does not compute embeddings or timestamps;
 both are supplied by the caller, keeping the store itself deterministic and
@@ -13,7 +69,18 @@ easy to test.
 `VectorStore::open` opens (or creates) the database at a path and
 initializes the schema if needed; the database file itself is created by
 SQLite if absent, but a missing parent directory is reported as an error
-rather than silently created. `upsert` inserts a new embedding or replaces
+rather than silently created.
+
+| Open with | To | If the file is not there |
+| --- | --- | --- |
+| `open` | ingest | creates an empty store |
+| `open_existing` | read | `StoreError::StoreNotFound` |
+| `open_existing_to_write` | remove documents | `StoreError::StoreNotFound` |
+
+Use `open_existing` for a search: with `open`, a mistyped path gives an empty
+store and no matches.
+
+`upsert` inserts a new embedding or replaces
 the existing one for an `id`; `get` looks one up; `count` and `stats`
 report the store's size and (one representative) dimensionality;
 `top_k_similar` ranks every stored embedding against a query vector by
@@ -51,8 +118,13 @@ of documents that have none. `ids` lists every stored id, and `is_current`
 says whether a document is already stored with a given content hash, the
 same source, and current passages, so an ingest can skip it.
 `document_source(db_path, file)` gives the source to record for a file: its
-path relative to the directory that holds the store's own directory, so the
-same document gets the same source wherever the ingesting process runs.
+path relative to the directory that holds the store's own directory (for
+`vault/.mif/vectors.db`, that is `vault`). The same document then gets the same
+source wherever the ingesting process runs, **as long as the store is inside the
+folder that it indexes**. For any other store, such as the tools' default ones in
+`$XDG_DATA_HOME/mif`, the path is relative to the current directory, or absolute if
+the file is not beneath that. Run from another folder, `is_current` then reports the
+document as changed, and a `source_prefix` can miss it.
 
 A passage can be stored with its own text and the span it covers in the
 document body (`PassageVector::text`, `span`), and a document with its
@@ -108,10 +180,17 @@ text until this release ingests it.
 A single `VectorStore` is always rooted at one database file. Querying
 across several roots at once (e.g. a project-local store layered with a
 shared central one) is not a method on `VectorStore` itself — it is the
-free functions `multi_root_top_k_similar`, `multi_root_search`,
-`multi_root_get`, and `multi_root_stats`, which each open every given root
+free functions `multi_root_query`, `multi_root_search`,
+`multi_root_top_k_similar`, `multi_root_get`, `multi_root_sections`, and
+`multi_root_stats`, which each open every given root
 independently and merge the results, failing closed on the first root that
-cannot be opened or queried. `RootedMatch`, `RootedSearchMatch`, and
+cannot be opened or queried.
+
+**A root whose file is not there counts as empty and gives no error**, so a mistyped
+file name leaves its results out silently. If its folder is not there either, that is
+an error. `check_roots` makes the same checks before a long job, and passes a missing
+file too: test for the file yourself if it has to be there.
+ `RootedMatch`, `RootedSearchMatch`, and
 `MultiRootStats` are their result types, carrying which root each result
 came from.
 
