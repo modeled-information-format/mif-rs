@@ -873,9 +873,9 @@ impl VectorStore {
     /// so waits for another process that is writing: `SQLite` does not wait
     /// when a transaction that has read first goes on to write.
     ///
-    /// A store on the oldest schema was opened to be read, and is refused.
+    /// A store on an older schema was opened to be read, and is refused.
     fn write(&self) -> Result<Transaction<'_>, StoreError> {
-        if !self.has_passages {
+        if !self.has_text {
             let code = rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_READONLY);
             let detail = Some("the store has an old schema and was opened to be read".to_owned());
             return Err(query_error(rusqlite::Error::SqliteFailure(code, detail)));
@@ -953,18 +953,17 @@ impl VectorStore {
         .map_err(query_error)?;
         tx.execute("DELETE FROM passages WHERE doc_id = ?1", [id])
             .map_err(query_error)?;
-        if self.has_text {
-            tx.execute("DELETE FROM sections WHERE doc_id = ?1", [id])
-                .map_err(query_error)?;
-            // These belonged to the document this replaces.
-            tx.execute(
-                "UPDATE embeddings
-                 SET source = NULL, namespace = NULL, title = NULL, entity_type = NULL, concept_type = NULL, meta_hash = NULL
-                 WHERE id = ?1",
-                [id],
-            )
+        tx.execute("DELETE FROM sections WHERE doc_id = ?1", [id])
             .map_err(query_error)?;
-        }
+        // These belonged to the document this replaces.
+        tx.execute(
+            "UPDATE embeddings
+             SET source = NULL, namespace = NULL, title = NULL, entity_type = NULL,
+                 concept_type = NULL, meta_hash = NULL
+             WHERE id = ?1",
+            [id],
+        )
+        .map_err(query_error)?;
         tx.commit().map_err(query_error)
     }
 
@@ -1154,7 +1153,7 @@ impl VectorStore {
         if !self.has_passages {
             return Ok(false);
         }
-        // A database that could not be upgraded cannot be written, so it
+        // A database that was not upgraded is not written to, so it
         // can never hold passage text: there, what the release that wrote
         // it left is as current as a document gets, and an ingest that
         // skips unchanged documents has nothing to attempt.
@@ -2379,6 +2378,8 @@ mod tests {
         let store = VectorStore::open_existing(&path).unwrap();
         assert_eq!(store.top_k_similar(&[1.0, 0.0], 5).unwrap()[0].id, "old");
         assert_eq!(schema_version(&store.conn).unwrap(), 0);
+        let refused = store.upsert("new", &[1.0, 0.0], "h", "t").unwrap_err();
+        assert!(refused.to_string().contains("old schema"), "{refused}");
         drop(store);
 
         let store = VectorStore::open_existing_to_write(&path).unwrap();

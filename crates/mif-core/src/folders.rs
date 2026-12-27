@@ -270,7 +270,8 @@ impl Folders {
     /// [`Self::store_here`].
     pub fn filled_store_here(&self) -> Result<PathBuf, FoldersError> {
         let store = self.store_here()?;
-        if store.exists() {
+        // One that may not be looked at is there: opening it says why not.
+        if !matches!(store.try_exists(), Ok(false)) {
             return Ok(store);
         }
         let store = store.display().to_string();
@@ -386,6 +387,31 @@ mod tests {
 
     fn none(_: &str) -> Option<PathBuf> {
         None
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_store_that_may_not_be_looked_at_is_not_left_out() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let home = tempfile::tempdir().unwrap();
+        let folders = Folders::of(&none, Some(home.path()), FolderSettings::default()).unwrap();
+        let shared = home.path().join("shared.db");
+        std::fs::write(&shared, "").unwrap();
+        let extra = [shared];
+        assert_eq!(folders.filled_stores_here(&extra).unwrap(), extra);
+
+        let data = home.path().join(".local/share/mif");
+        std::fs::create_dir_all(&data).unwrap();
+        let allow = |mode| {
+            std::fs::set_permissions(&data, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        allow(0o000);
+        // The administrator may look at it all the same.
+        let refused = std::fs::read_dir(&data).is_err();
+        let stores = folders.filled_stores_here(&extra).unwrap();
+        allow(0o700);
+        assert_eq!(stores.len() == 2, refused);
     }
 
     #[test]

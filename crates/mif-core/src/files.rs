@@ -16,7 +16,8 @@ use std::path::Path;
 ///
 /// # Errors
 ///
-/// Returns the error of the file system if `path` cannot be written.
+/// Returns the error of the file system if `path` cannot be written. It says
+/// so if the old text could not be put back either.
 ///
 /// # Examples
 ///
@@ -45,15 +46,18 @@ fn write_or_restore(
     } else {
         None
     };
-    let written = write();
-    if let (Err(_), Some(old)) = (&written, old) {
-        // One that could not be opened still has its text.
-        if std::fs::read(path).ok().as_ref() != Some(&old) {
-            // The first error is the one to report.
-            let _ = std::fs::write(path, old);
-        }
+    let Err(error) = write() else {
+        return Ok(());
+    };
+    let Some(old) = old else {
+        return Err(error);
+    };
+    // One that could not be opened still has its text.
+    if std::fs::read(path).is_ok_and(|now| now == old) || std::fs::write(path, old).is_ok() {
+        return Err(error);
     }
-    written
+    let lost = format!("{error}, and the text that was there could not be put back");
+    Err(std::io::Error::new(error.kind(), lost))
 }
 
 #[cfg(test)]
@@ -71,6 +75,16 @@ mod tests {
         });
         assert_eq!(full.unwrap_err().kind(), std::io::ErrorKind::StorageFull);
         assert_eq!(std::fs::read(&path).unwrap(), b"the old text");
+
+        // Now nothing can be written there any more.
+        let lost = write_or_restore(&path, || {
+            std::fs::remove_file(&path)?;
+            std::fs::create_dir(&path)?;
+            Err(std::io::ErrorKind::StorageFull.into())
+        });
+        let lost = lost.unwrap_err();
+        assert_eq!(lost.kind(), std::io::ErrorKind::StorageFull);
+        assert!(lost.to_string().contains("could not be put back"), "{lost}");
     }
 
     #[test]

@@ -96,8 +96,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   hold a file. It named the first one declared.
 - **`mif-store`**: `prune` waits for another process that is writing to the
   store, as the other writes do. It failed at once.
-- **`mif-store`**: a store that may not be looked at, among several to read,
-  is an error. It counted as empty.
+- **`mif-core`**, **`mif-store`**: a store that may not be looked at, among
+  several to read, is an error. It counted as empty.
 - **`mif-mcp`**: a call that is cancelled while it waits for its turn does not
   run.
 - **`mif-mcp`**: `ingest_mif_document` and `ingest_mif_corpus` are marked as
@@ -153,8 +153,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   whichever case its id is written in, or any mix: it is found, removed, kept by `prune`,
   and replaced under either. One concept could be stored twice.
 - **`mif-cli`, `mif-mcp`**: `emit-jsonld`, `emit-markdown` and the tools of
-  those names keep the file that was there when the new one cannot be written
-  in full. They emptied it first.
+  those names put back the text that was there when the new one cannot be
+  written in full, and say so if they cannot. It was lost.
 - **`mif-cli`, `mif-mcp`**: a subfolder that cannot be read is one failure of
   an ingest, a validation or a document set, and the rest is reached. It
   stopped the whole run. `prune` still refuses, since the documents in it are
