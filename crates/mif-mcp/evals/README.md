@@ -50,10 +50,13 @@ matched. It needs an `ANTHROPIC_API_KEY`.
 
    ```bash
    python <mcp-builder>/scripts/evaluation.py crates/mif-mcp/evals/evaluation.xml \
-     -t stdio -c mif-mcp \
+     -t stdio -c mif-mcp -m claude-sonnet-5-6 \
      -e MIF_PROJECT_DIR="$PWD/crates/mif-mcp/evals/corpus" \
      -o evaluation-report.md
    ```
+
+   Always name a model with `-m`. The runner's own default is a model that
+   Anthropic has retired.
 
 3. Read the accuracy and the model's feedback on each tool in
    `evaluation-report.md`.

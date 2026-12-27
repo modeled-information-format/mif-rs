@@ -4,8 +4,49 @@ MCP server for the [MIF (Modeled Information Format)](https://mif-spec.dev) ecos
 
 Serves over stdio: fourteen tools, most mirroring `mif-cli`; the [mif-docs skills](#skills); and whole-directory jobs as [tasks](#batch-jobs-and-tasks).
 
-- `validate_mif_document` — validate a MIF document (markdown with frontmatter, or JSON-LD) against the canonical schema, with no side effects (no embedding model load, no vector store write). `shape` says how to read a JSON-LD document that does not say it itself: `v1-canonical`, the default, or `pre-projected`.
-- `resolve_ontology_reference` — resolve an ontology's `extends` chain.
+## Set up
+
+1. Install the server, with Rust 1.95 or later and a C compiler:
+
+   ```bash
+   cargo install mif-mcp
+   ```
+
+   Or take a [binary from a GitHub Release](https://github.com/modeled-information-format/mif-rs/blob/main/docs/distribution/PACKAGE-MANAGERS.md#from-a-github-release).
+   To run it as a container instead, use the command in
+   [Container Images](https://github.com/modeled-information-format/mif-rs/blob/main/docs/distribution/DOCKER-REGISTRIES.md#pull-and-run)
+   in place of step 2.
+
+2. Register it with your client. For Claude Code, run this in your project:
+
+   ```bash
+   claude mcp add mif-mcp -- mif-mcp
+   ```
+
+   For a client that is configured with JSON:
+
+   ```json
+   {"mcpServers": {"mif-mcp": {"command": "mif-mcp", "args": ["--project", "/path/to/project"]}}}
+   ```
+
+   Claude Code starts the server in your project. Other clients may not, so
+   [name the folder](#the-project-folder).
+
+3. Ask the client to validate a document in the project, such as the one in the
+   [quick start](https://github.com/modeled-information-format/mif-rs#quick-start).
+   It calls `validate_mif_document` with `{"file": "cats.md"}`, and the answer is:
+
+   ```text
+   cats.md: valid
+   ```
+
+The first ingest or search downloads the embedding model once, from
+`huggingface.co`. After that, the server needs no network.
+
+## Tools
+
+- `validate_mif_document` — validate a MIF document (markdown with frontmatter, or JSON-LD) against the canonical schema, with no side effects (no embedding model load, no vector store write). `level` is the MIF level to require: 1 (the default), 2, or 3. `shape` says how to read a JSON-LD document that does not say it itself: `v1-canonical`, the default, or `pre-projected`.
+- `resolve_ontology_reference` — resolve the `extends` chain of the ontology `id`. `ontologies_dir` is the folder that holds the ontology definitions as YAML files.
 - `ingest_mif_document` — lint, validate, prove a lossless round trip, embed, and store one MIF document (markdown with frontmatter, or JSON-LD). The document is embedded as a summary passage plus one or more passages per body section; the result's `passages` is the count. `db_path` defaults to the store kept for the project in the server's current directory, `$XDG_DATA_HOME/mif/stores/<folder>-<digest>/vectors.db`, created (with its parent directory) if absent. The project is the folder the server runs in, unless `--project` or `MIF_PROJECT_DIR` names another (see [The project folder](#the-project-folder)); from the root of the file system the default is refused. While an earlier release's `.mif/vectors.db` is there, which is used only when it is named, the `note` of this result and of `corpus_stats` says so. `shape` says how to read a JSON-LD document that does not say it itself: `v1-canonical`, the default, or `pre-projected`. A document stored earlier under the same `id` is replaced; if that one came from another file, which is still there with that `id`, `note` names both. In a store that several projects share, a file of another project is not found, and there is no `note`.
 - `search_documents` — free-text search over previously ingested documents. `mode` is `hybrid` by default: each document is ranked by reciprocal rank fusion of its best-matching passage by meaning and its best by exact terms, so an identifier such as `P23` is found by the text that holds it, and `score` is a fusion value (at most `2/61`) while `cosine` is the similarity. `mode: "semantic"` ranks by cosine similarity alone, as releases before 0.13.0 did. Each match carries `cosine`, `bm25` (when a passage holds a query term), the document's `path`, `title`, `entity_type`, and `concept_type`, and the matching passage's `heading`, `text`, and `span` (character offsets and lines in the document body); a field with nothing to report is omitted. `id_prefix`, `source_prefix`, and `namespace_prefix`, and the exact-match lists `entity_types`, `exclude_entity_types`, `concept_types`, and `exclude_concept_types`, limit which documents are ranked. `limit` defaults to 10.
 - `get_passage` — fetch one section of an ingested document as it was written, by `id` and the `heading` a match reports, instead of reading the whole document. A heading that occurs more than once returns each occurrence. Without `heading` it returns the document's summary and then any text before the first heading, which is what a match with no `heading` points at; the summary is the entry with no `span`.
@@ -13,9 +54,9 @@ Serves over stdio: fourteen tools, most mirroring `mif-cli`; the [mif-docs skill
 - `find_similar_documents` — find previously ingested documents similar to an already-ingested one, identified by its id. `limit` defaults to 10 and excludes the anchor document itself.
 - `corpus_stats` — summary statistics (count, embedding dimensionality) over the vector store. A single-root query also returns `passages`, `documents_without_passages`, and `documents_without_text` (documents `hybrid` search ranks by their vectors alone until they are ingested again).
 - `roundtrip_mif_document` — prove a MIF document's markdown <-> JSON-LD round trip is lossless. Pure: no db, no embedder.
-- `emit_jsonld_document` — project a MIF document to its canonical JSON-LD form, proving the round trip is lossless in the process. Pure: no db, no embedder.
-- `emit_markdown_document` — project a JSON-LD MIF document to its canonical markdown-with-frontmatter form, proving the round trip is lossless in the process. Pure: no db, no embedder.
-- `validate_mif_corpus` — validate every MIF markdown document beneath `dir`, as `validate_mif_document` does for one. See [Batch jobs and tasks](#batch-jobs-and-tasks).
+- `emit_jsonld_document` — project a MIF document to its canonical JSON-LD form, proving the round trip is lossless in the process. No db, no embedder. With `out`, it writes the result to that path in the project folder and **replaces any file there**; without it, it writes nothing.
+- `emit_markdown_document` — project a JSON-LD MIF document to its canonical markdown-with-frontmatter form, proving the round trip is lossless in the process. No db, no embedder. `out` works as for `emit_jsonld_document`, and replaces any file there.
+- `validate_mif_corpus` — validate every MIF markdown document beneath `dir`, as `validate_mif_document` does for one, with the same `level`. See [Batch jobs and tasks](#batch-jobs-and-tasks).
 - `ingest_mif_corpus` — ingest every MIF markdown document beneath `dir`, as `ingest_mif_document` does for one, loading the embedding model once, when the first document needs it; a run with nothing to store loads none. If the model cannot be loaded, or the store cannot be opened, the job stops with that one problem.
 - `check_document_set` — say whether a set of documents (`files`, and every document beneath `dir`) is link-complete: every `relationships[]` target of a member is another member, by its `urn:mif:` id or by path, and no two members share an id. A path target is bundle-relative (MIF specification, section 8): `/spec/b.md` starts at the bundle's root, which is the nearest folder above the declaring document with a `.mif/config.yaml`, or the folder of a linked bundle that a bundle of the set declares, if that is nearer. Without a configuration, the path starts at the folder that holds the whole set, or else at the nearest one above it where the file is, but never at the root of the file system: a path from there works on one computer only. A path without a leading `/` is first looked for beside the declaring document, and one with a `.` or `..` step only there. The first file met is the one named, member or not, but never the declaring document itself: a relationship is to another. A document reached by a symbolic link has the folder of the link as well as its own, and a bundle for each. A path in another letter case is not the member, also where the file system would find it. If a path is unresolved and a `.mif/config.yaml` outside the project folder was not read, `linked_bundle_notes` says so. A relationship with no `type` or no `target` counts, with that part empty, and one with no target is unresolved. A file named twice under different spellings is one member. A set with no members is not `complete`, and `skipped` counts the `.md` files in `dir` that do not open with frontmatter. The answer has `complete`, the counts, and what is `unresolved`, duplicated, or `unreadable`. It reads only, and does not validate the members. `resolve_links: true` also looks for a `urn:mif:<uuid>` target that is no member in the bundles that the member's bundle declares under `linked_bundles` in its `.mif/config.yaml` (MIF 1.6.0, section 5.3.1; the bundle is the nearest folder above the member with a `.mif/config.yaml`): a target found there is listed in `resolved_elsewhere` with the bundle's name and the concept's file, and does not make the set incomplete, and `linked_bundle_notes` names each declared bundle that was not read. Each of the two lists has at most 50 entries, and `elsewhere_omitted` counts the rest. A member in no bundle, or in a bundle that declares none, is looked up nowhere else. A member in a linked bundle that lies inside another bundle and has no `.mif/config.yaml` of its own is not resolved, and a note says so. A member's bundle whose root is outside the project folder, and a linked bundle whose folder is outside it, are not read, and `linked_bundle_notes` says so without naming a folder outside the project folder; a linked location that is not a folder inside the project folder gets one wording, whether it is outside, missing or a file: the configuration that names it is not written by whoever calls the tool. A concept of the member's own bundle that is no member stays `unresolved`. `links: true` also lists the `members` and the `links` between them, as many as fit in the 25,000 characters an answer may have; `graph_omitted` counts the rest. `unresolved` and `unreadable` each list at most 50 entries, and `duplicate_ids` at most 50 ids with 10 files each; the three are then shortened further, the longest first, until the answer fits those 25,000 characters. `omitted` counts the unresolved targets and unreadable files left out, and `duplicates_omitted` the duplicated ids left out plus the files left out of an id that is listed. `shape` says how to read a JSON-LD document that does not say it itself: `v1-canonical`, the default, or `pre-projected`.
 
