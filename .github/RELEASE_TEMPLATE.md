@@ -1,6 +1,7 @@
 ## What's Changed
 
-<!-- Automatically filled by git-cliff -->
+<!-- No workflow reads this file. release.yml creates the GitHub Release with
+     notes that GitHub generates. Copy from here to edit those notes by hand. -->
 
 ## Installation
 
@@ -50,7 +51,8 @@ cargo add mif-store@VERSION
 ### Docker
 
 ```bash
-docker pull ghcr.io/modeled-information-format/mif-rs:VERSION
+docker pull ghcr.io/modeled-information-format/mif-rs/mif-cli:VERSION
+docker pull ghcr.io/modeled-information-format/mif-rs/mif-mcp:VERSION
 ```
 
 ## Verification
@@ -62,8 +64,8 @@ docker pull ghcr.io/modeled-information-format/mif-rs:VERSION
 ### Docker Image
 
 ```bash
-docker pull ghcr.io/modeled-information-format/mif-rs:VERSION
-docker run --rm ghcr.io/modeled-information-format/mif-rs:VERSION --version
+docker run --rm ghcr.io/modeled-information-format/mif-rs/mif-cli:VERSION --version
+docker run --rm ghcr.io/modeled-information-format/mif-rs/mif-mcp:VERSION --version
 ```
 
 ## Full Changelog

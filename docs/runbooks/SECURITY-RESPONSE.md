@@ -2,7 +2,7 @@
 id: fbe26efc-16c6-5863-823f-45662c37b039
 type: procedural
 created: '2026-07-02T00:00:00Z'
-modified: '2026-07-02T00:00:00Z'
+modified: '2026-12-27T00:00:00Z'
 namespace: how-to/security
 title: How to Respond to a Security Vulnerability Report in mif-rs
 tags:
@@ -97,12 +97,14 @@ git checkout -b security/fix-<advisory-id>
 just check
 ```
 
-`just check` runs `fmt-check`, `lint`, `test`, `doc-build`, and `deny` — the
-same gates as `ci-checks.yml`'s `fmt`, `clippy`, `test`, `doc`, and `deny`
-jobs. Also run the advisory scan directly:
+`just check` runs `fmt-check`, `lint`, `test`, `doc-build`, and `deny`. CI
+checks more: see
+[CI-TROUBLESHOOTING.md](https://modeled-information-format.github.io/mif-rs/runbooks/ci-troubleshooting/#quick-reference-ci-jobs-and-local-equivalents).
+Also run the advisory scan directly, with the two exceptions that
+`security-audit.yml` accepts:
 
 ```bash
-cargo audit --deny warnings
+cargo audit --deny warnings --ignore RUSTSEC-2024-0436 --ignore RUSTSEC-2026-0543
 ```
 
 At least one other maintainer should review the fix in the private fork.
@@ -123,35 +125,27 @@ While the fix is in review:
 
 ## Step 5 — Merge and ship the fix
 
-```bash
-# Merge the private-fork fix into main (GitHub provides a merge button
-# in the advisory UI), then bump the version:
-git pull origin main
-# Update version = "X.Y.(Z+1)" in Cargo.toml
-cargo check   # regenerates Cargo.lock — never hand-edit it
-git add Cargo.toml Cargo.lock
-git commit -m "fix: address security vulnerability (GHSA-XXXX-XXXX-XXXX)"
-git push origin main
-
-git tag -a vX.Y.(Z+1) -m "Security release vX.Y.(Z+1)"
-git push origin vX.Y.(Z+1)
-```
-
-The tag push triggers the standard release pipeline — see
-[RELEASING.md](https://modeled-information-format.github.io/mif-rs/runbooks/releasing/) for the full workflow chain and verification
-steps.
+1. Merge the fix from the private fork into `main`, with the merge button in
+   the advisory. **The fix is public from this moment**, so have the release
+   ready to follow.
+2. Release a new version with the
+   [release checklist](https://modeled-information-format.github.io/mif-rs/runbooks/releasing/#pre-release-checklist):
+   a pull request that changes all 8 version fields in `Cargo.toml` and the
+   changelog, then a tag on the merged commit. Pushing the tag publishes at
+   once.
 
 Verify deployment before notifying anyone:
 
 - [ ] GitHub Release created with binaries and attestations.
-- [ ] Container image pushed to `ghcr.io/modeled-information-format/mif-rs`.
+- [ ] Container images `mif-rs/mif-cli` and `mif-rs/mif-mcp` pushed to
+      `ghcr.io/modeled-information-format`, with the tag `X.Y.(Z+1)` (no `v`).
 - [ ] Affected crates updated on crates.io.
 - [ ] Binaries pass a smoke test on at least one platform.
 
 If the vulnerable version was already published, yank it:
 
 ```bash
-cargo yank --version X.Y.Z -p <affected-crate>
+cargo yank --version X.Y.Z <affected-crate>
 ```
 
 ## Step 6 — Publish the advisory and notify users
@@ -195,7 +189,7 @@ assessing "why didn't this get caught earlier."
 | CodeQL (SAST) | `quality-gates.yml` (`sast` job, calls `reusable-sast-codeql.yml`) | Push to `main`, every PR, weekly Monday 06:00 UTC | Static analysis, Rust code patterns |
 | OSV-Scanner (SCA) | `quality-gates.yml` (`sca` job, calls `reusable-sca-osv.yml`) | Push to `main`, every PR, weekly | Known vulnerabilities against `Cargo.lock`, `fail-on-severity: high` |
 | Trivy (IaC + license) | `quality-gates.yml` (`trivy` job, `scan-iac: true`) | Push to `main`, every PR, weekly | Dockerfile/manifest misconfig, license issues |
-| Trivy (container image) | `pipeline.yml` (`gate-image` job) | Push to `main`/tags, once the container chain is armed (`publish != false`) | Container image vulnerabilities, bound to the image digest via attestation |
+| Trivy (container image) | `pipeline.yml` (`gate-image` job) | Push to `main`/tags | Vulnerabilities in the `mif-cli` image, which shares its base and dependencies with `mif-mcp`, bound to the image digest via attestation |
 | OpenSSF Scorecard | `quality-gates.yml` (`posture` job, calls `reusable-scorecard.yml`) | Push to `main`; weekly | Supply-chain posture score |
 | pin-check | `pipeline.yml` (`pin-check` job) | Every push/PR | Every `uses:` is pinned to a full commit SHA |
 
@@ -210,9 +204,9 @@ artifact digest — see SECURITY.md § Verifying Release Artifacts for the
 |---|---|
 | View security advisories | https://github.com/modeled-information-format/mif-rs/security/advisories |
 | Create new advisory | https://github.com/modeled-information-format/mif-rs/security/advisories/new |
-| Run cargo-audit locally | `cargo audit --deny warnings` |
+| Run cargo-audit locally | `cargo audit --deny warnings --ignore RUSTSEC-2024-0436 --ignore RUSTSEC-2026-0543` |
 | Run cargo-deny locally | `cargo deny check` |
-| Run the full local gate suite | `just check` |
+| Run the main local checks | `just check` |
 | View Dependabot alerts | https://github.com/modeled-information-format/mif-rs/security/dependabot |
 | View code scanning alerts | https://github.com/modeled-information-format/mif-rs/security/code-scanning |
-| Yank a published crate version | `cargo yank --version X.Y.Z -p <crate>` |
+| Yank a published crate version | `cargo yank --version X.Y.Z <crate>` |
