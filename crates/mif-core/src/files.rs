@@ -43,6 +43,10 @@ pub fn replace_file(path: &Path, contents: &[u8]) -> std::io::Result<()> {
 ///
 /// Returns the error of the file system if not.
 pub fn can_create(path: &Path) -> std::io::Result<()> {
+    if path.as_os_str().is_empty() {
+        let empty = "the path is empty";
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, empty));
+    }
     let there = path.ancestors().skip(1).find(|folder| folder.exists());
     let there = there.unwrap_or_else(|| Path::new("."));
     let probe = there.join(format!(".mif-{}.tmp", std::process::id()));

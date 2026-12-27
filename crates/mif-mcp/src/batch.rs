@@ -55,8 +55,8 @@ pub(crate) struct IngestCorpusParams {
     /// kept for the project in the current directory, as
     /// `ingest_mif_document` does.
     pub(crate) db_path: Option<PathBuf>,
-    /// Leave alone a document the store already holds with the same content
-    /// and current passages. Off by default: every document is embedded and
+    /// Leave alone a document the store already holds with the same content,
+    /// the same recorded path and current passages. Off by default: every document is embedded and
     /// stored again.
     #[serde(default)]
     pub(crate) changed_only: bool,
@@ -341,7 +341,16 @@ fn ingest(
             Err(error) => {
                 // What ends the job is why this one is not stored.
                 drop(audit.map(|mut log| log.record("ingest", file, &db, "failed")));
-                return Err(error);
+                return Err(if done == 0 {
+                    error
+                } else {
+                    McpError::Ended {
+                        source: Box::new(error),
+                        stored: report.succeeded,
+                        failed: report.failed,
+                        total: report.total,
+                    }
+                });
             },
         };
         if let (Ok(Outcome::Unchanged), Some(count)) = (&outcome, &mut report.unchanged) {
@@ -362,10 +371,11 @@ fn ingest(
     if let Some(first) = run.replaced.first() {
         report.remark(first);
         if run.replaced.len() > 1 {
-            report.remark(&format!(
-                "So did {} more documents: give each file an id of its own.",
-                run.replaced.len() - 1
-            ));
+            let more = match run.replaced.len() - 1 {
+                1 => "1 more document".to_owned(),
+                count => format!("{count} more documents"),
+            };
+            report.remark(&format!("So did {more}: give each file an id of its own."));
         }
     }
     finish(&report, progress);
@@ -818,7 +828,40 @@ mod tests {
             max_failures: None,
         });
         let error = job.run("test", &Unwatched).unwrap_err();
-        assert!(matches!(error, crate::McpError::Store(_)), "{error}");
+        let crate::McpError::Ended {
+            source,
+            stored: 0,
+            failed: 1,
+            total: 4,
+        } = &error
+        else {
+            unreachable!("{error}");
+        };
+        assert!(matches!(**source, crate::McpError::Store(_)), "{error}");
+    }
+
+    #[test]
+    fn a_problem_that_ends_a_job_says_how_far_it_came() {
+        use mif_problem::ToProblem as _;
+
+        let store = mif_store::StoreError::StoreNotFound {
+            path: "vectors.db".to_owned(),
+        };
+        let alone = crate::McpError::Store(store);
+        let kind = alone.to_problem().problem_type;
+        let ended = crate::McpError::Ended {
+            source: Box::new(alone),
+            stored: 3,
+            failed: 1,
+            total: 9,
+        };
+        let problem = ended.to_problem();
+        assert_eq!(problem.problem_type, kind);
+        assert!(
+            problem
+                .detail
+                .ends_with("3 of 9 documents were stored and 1 failed")
+        );
     }
 
     #[test]

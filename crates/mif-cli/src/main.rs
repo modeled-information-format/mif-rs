@@ -18,7 +18,7 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand};
 use mif_problem::{OutputFormat, ProblemMeta, ToProblem};
 
-#[derive(Parser)]
+#[derive(Debug, Parser)]
 #[command(
     name = "mif-cli",
     version,
@@ -43,7 +43,7 @@ struct Cli {
     command: Command,
 }
 
-#[derive(Subcommand)]
+#[derive(Debug, Subcommand)]
 enum Command {
     /// Validate a MIF document against the canonical schema. No side
     /// effects: no embedding model load, no vector store write.
@@ -337,7 +337,7 @@ enum Command {
     },
 }
 
-#[derive(Subcommand)]
+#[derive(Debug, Subcommand)]
 enum OntologyCommand {
     /// Resolve an ontology's `extends` chain.
     Resolve {
@@ -587,13 +587,12 @@ impl ToProblem for CliError {
             Self::Folders(inner) => inner.to_problem(),
             Self::Bundle(inner) => inner.to_problem(),
             Self::Store(inner) => inner.to_problem(),
-            Self::Write { source, .. } => {
+            Self::Write { source, path } => {
                 let (status, _, _) = mif_problem::classify_io_error(source);
                 let mut problem = details();
                 problem.status = status;
                 problem.with_suggested_fix(mif_problem::SuggestedFix::new(
-                    "Check that the folder exists and can be written to, and that the disk is \
-                     not full, then retry.",
+                    write_advice(path),
                     mif_problem::Applicability::MaybeIncorrect,
                 ))
             },
@@ -677,6 +676,20 @@ impl ToProblem for CliError {
     }
 }
 
+/// What [`CliError::Write`] names when the output cannot be written.
+const STANDARD_OUTPUT: &str = "the standard output";
+
+/// What to do when `path` could not be written.
+#[must_use]
+fn write_advice(path: &str) -> &'static str {
+    if path == STANDARD_OUTPUT {
+        "Check where the output is sent, and that the disk there is not full, then retry."
+    } else {
+        "Check that the folder exists and can be written to, and that the disk is not full, then \
+         retry."
+    }
+}
+
 /// Prints `line`. A reader that has gone, such as `head`, is no failure: an
 /// ingest goes on without it.
 ///
@@ -690,7 +703,7 @@ fn say(line: &str) -> Result<(), CliError> {
     let mut out = std::io::stdout().lock();
     match writeln!(out, "{line}").and_then(|()| out.flush()) {
         Err(source) if source.kind() != std::io::ErrorKind::BrokenPipe => Err(CliError::Write {
-            path: "the standard output".to_owned(),
+            path: STANDARD_OUTPUT.to_owned(),
             source,
         }),
         _ => Ok(()),
@@ -890,6 +903,7 @@ fn resolve_db_paths(db_path: Option<&Path>, extra: &[PathBuf]) -> Result<Vec<Pat
 }
 
 /// Formats a ranked similarity result list for display, one line per match.
+#[must_use]
 fn format_matches(matches: &[mif_store::SimilarityMatch]) -> String {
     if matches.is_empty() {
         return "(no matches)".to_string();
@@ -935,6 +949,7 @@ struct SearchOptions {
 
 /// The ` [Heading]` suffix of a result line, when headings are asked for
 /// and the best-matching passage has one.
+#[must_use]
 fn passage_suffix(heading: Option<&str>, show_passage: bool) -> String {
     heading
         .filter(|_| show_passage)
@@ -989,6 +1004,7 @@ fn format_rooted_search_matches(
 /// How many decimal places a score is printed to. A cosine similarity keeps
 /// the four places it has always had. A fusion score is small and falls off
 /// slowly with rank, so it needs six for neighbouring results to differ.
+#[must_use]
 const fn score_places(mode: mif_store::SearchMode) -> usize {
     match mode {
         mif_store::SearchMode::Semantic => 4,
@@ -1234,6 +1250,7 @@ fn project_to_jsonld(
 /// The hash is of the text as `mif_frontmatter::normalize_text` gives it,
 /// which is the text the document was read as: saving a document with the
 /// other line endings, or with a byte order mark, does not change it.
+#[must_use]
 fn content_hash(contents: &str) -> String {
     const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
     const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
@@ -1250,6 +1267,7 @@ fn content_hash(contents: &str) -> String {
 /// and the vector store, each set up on first use. A document that fails
 /// validation therefore costs neither, and a run over many documents loads
 /// the model once.
+#[derive(Debug)]
 struct IngestContext {
     /// How to read a JSON-LD document that does not say it itself.
     shape: mif_frontmatter::FrontmatterShape,
@@ -1458,8 +1476,8 @@ fn check_id_is_free(
 /// Runs the full ingestion pipeline for one MIF document: validate (lint),
 /// prove a lossless round trip, embed its passages, and store them, with
 /// the model and store taken from `context`. With `changed_only`, a
-/// document the store already holds with the same content and current
-/// passages is left alone.
+/// document the store already holds with the same content, the same recorded
+/// path and current passages is left alone.
 ///
 /// # Errors
 ///
@@ -1591,11 +1609,13 @@ fn id_in(file: &Path) -> Option<String> {
 }
 
 /// A string field of a JSON object.
+#[must_use]
 fn text_at<'a>(value: &'a serde_json::Value, key: &str) -> Option<&'a str> {
     value.get(key).and_then(serde_json::Value::as_str)
 }
 
 /// A span from the passage builder as the store records it.
+#[must_use]
 const fn store_span(span: mif_embed::passages::Span) -> mif_store::PassageSpan {
     mif_store::PassageSpan {
         start_char: span.start_char,
@@ -1611,6 +1631,7 @@ const fn store_span(span: mif_embed::passages::Span) -> mif_store::PassageSpan {
 /// applies at any depth; one with a `/` is matched against the path
 /// relative to the directory being walked. `*` and `?` stay within one
 /// path component, and `**` crosses them.
+#[derive(Debug)]
 struct Ignore {
     names: globset::GlobSet,
     paths: globset::GlobSet,
@@ -2233,8 +2254,13 @@ fn corpus_stats(db_path: Option<&Path>, extra_db_path: &[PathBuf]) -> Result<Str
 
     let roots = resolve_db_paths(db_path, extra_db_path)?;
     let multi = mif_store::multi_root_stats(&roots)?;
+    let mut per_root = multi.per_root;
+    if db_path.is_none() && mif_core::unused_earlier_store(&[]).is_none() {
+        let own = mif_core::Folders::load()?.store_here()?;
+        mif_store::own_store_first(&mut per_root, &own);
+    }
     let mut lines = vec![format!("total_count={}", multi.total_count)];
-    lines.extend(multi.per_root.iter().map(|(root, stats)| {
+    lines.extend(per_root.iter().map(|(root, stats)| {
         stats.dim.map_or_else(
             || format!("  count=0 db={}", root.display()),
             |dim| format!("  count={} dim={dim} db={}", stats.count, root.display()),

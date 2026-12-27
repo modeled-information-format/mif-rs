@@ -92,13 +92,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `skipped`, and a `.mif/config.yaml` that a path depends on and that cannot
   be used is listed as unreadable.
 - **`mif-cli`, `mif-mcp`**: an ingest that is cut off or fails before its
-  first document is written leaves no empty store behind, one into a store
+  first document is written leaves no empty store behind (unless the disk
+  fills up at that document), one into a store
   that may only be read stops at once, and the mark Emacs keeps for an unsaved
   file is no longer a failed document.
 - **`mif-mcp`**: `check_document_set` does not take a path in another letter
   case for the member on a file system that ignores case.
 - **`mif-mcp`**: no more tool calls run at once than there are processor cores,
-  and no more than two corpus ingests, since each may load the model. `skills/list` and `resources/list` refuse a
+  and no more than two corpus ingests, since each may load the model. Corpus validations are not limited. `skills/list` and `resources/list` refuse a
   cursor, as `tools/list` does.
 - **`mif-cli`**: `prune` no longer takes a document for gone while the file it
   was stored from is there, whatever mistake the file has. The page of the new
@@ -116,6 +117,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`mif-mcp`**: a store that cannot be written to ends a corpus ingest with
   that one error. Each document failed with it. A file and a link to it are one
   document of a corpus.
+- **`mif-store`**: an empty store path is refused, and `:memory:` is the name of
+  a file. An ingest into either reported success and kept nothing. A store
+  named through `..` gives documents the same recorded path as by its own.
+- **`mif-cli`**: `corpus-stats` with extra stores lists the project's own as
+  empty if nothing is stored for it, as `mif-mcp` does.
 - **`mif-store`**: a store path that starts with `file:` is the name of a file.
   An ingest took it for an address, and a search then did not find the store.
 - **`mif-cli`**: a reader of the output that ends early, such as `head`, no

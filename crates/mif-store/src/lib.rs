@@ -1048,9 +1048,8 @@ impl VectorStore {
         .map_err(query_error)?;
         tx.execute("DELETE FROM passages WHERE doc_id = ?1", [document.id])
             .map_err(query_error)?;
-        if self.has_text {
-            write_text(&tx, document)?;
-        }
+        // `write` refuses a store that has no place for the text.
+        write_text(&tx, document)?;
         {
             let mut insert = tx
                 .prepare(
@@ -1071,10 +1070,8 @@ impl VectorStore {
                     .map_err(query_error)?;
             }
         }
-        if self.has_text {
-            for (ord, passage) in document.passages.iter().enumerate() {
-                write_passage_text(&tx, document.id, ord, passage)?;
-            }
+        for (ord, passage) in document.passages.iter().enumerate() {
+            write_passage_text(&tx, document.id, ord, passage)?;
         }
         tx.commit().map_err(query_error)
     }
@@ -1803,8 +1800,18 @@ fn holds_nothing(path: &Path) -> bool {
     )
 }
 
-/// Refuses a database path whose parent directory does not exist.
+/// Refuses an empty database path, and one whose parent directory does not
+/// exist.
 fn check_parent(path: &Path) -> Result<(), StoreError> {
+    // `SQLite` opens a database of its own for it, and drops that at the end.
+    if path.as_os_str().is_empty() {
+        let code = rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CANTOPEN);
+        let detail = Some("the path of the store is empty".to_owned());
+        return Err(StoreError::Open {
+            path: String::new(),
+            source: rusqlite::Error::SqliteFailure(code, detail),
+        });
+    }
     match path.parent() {
         Some(parent)
             if !parent.as_os_str().is_empty() && matches!(parent.try_exists(), Ok(false)) =>
@@ -1875,7 +1882,17 @@ pub fn document_source(db_path: &Path, file: &Path) -> String {
 /// The folders a source may be relative to, in the order they are tried (see
 /// [`document_source`]).
 fn source_bases(db_path: &Path) -> impl Iterator<Item = PathBuf> {
-    let store_base = db_path.parent().and_then(Path::parent).map(|base| {
+    // The folder above `..` is not the one its path says.
+    let folder = db_path.parent().map(|folder| {
+        if folder.ends_with("..") {
+            folder
+                .canonicalize()
+                .unwrap_or_else(|_| folder.to_path_buf())
+        } else {
+            folder.to_path_buf()
+        }
+    });
+    let store_base = folder.as_deref().and_then(Path::parent).map(|base| {
         if base.as_os_str().is_empty() {
             PathBuf::from(".")
         } else {
@@ -1890,12 +1907,30 @@ fn source_bases(db_path: &Path) -> impl Iterator<Item = PathBuf> {
 
 /// `path` as `SQLite` takes for the name of a file. One that starts with
 /// `file:` it would read as an address, and open a file of another name.
+/// `:memory:` it would keep in memory, and lose.
+#[must_use]
 fn plain(path: &Path) -> PathBuf {
-    if path.as_os_str().as_encoded_bytes().starts_with(b"file:") {
+    let name = path.as_os_str().as_encoded_bytes();
+    if name.starts_with(b"file:") || name.starts_with(b":") {
         Path::new(".").join(path)
     } else {
         path.to_path_buf()
     }
+}
+
+/// Puts the project's `own` store first, as an empty one if it is not among
+/// the stores that were read. For the statistics of several stores, which
+/// have to say that nothing is stored for the project.
+pub fn own_store_first(per_root: &mut Vec<(PathBuf, CorpusStats)>, own: &Path) {
+    let is_own =
+        |path: &PathBuf| mif_core::distinct_files(vec![own.to_path_buf(), path.clone()]).len() == 1;
+    let at = per_root.iter().position(|(path, _)| is_own(path));
+    let empty = CorpusStats {
+        count: 0,
+        dim: None,
+    };
+    let entry = at.map_or_else(|| (own.to_path_buf(), empty), |at| per_root.remove(at));
+    per_root.insert(0, entry);
 }
 
 /// The hash and the time that the document `id` was stored with.
@@ -3900,5 +3935,42 @@ mod tests {
     fn a_path_that_looks_like_an_address_is_the_name_of_a_file() {
         assert_eq!(plain(Path::new("file:x.db")), Path::new("./file:x.db"));
         assert_eq!(plain(Path::new("a/file:x.db")), Path::new("a/file:x.db"));
+    }
+
+    #[test]
+    fn the_own_store_is_first_in_the_statistics_and_counted_once() {
+        let stats = |count| CorpusStats { count, dim: None };
+        let (own, other) = (PathBuf::from("own.db"), PathBuf::from("other.db"));
+        let mut read = vec![(own.clone(), stats(1))];
+        own_store_first(&mut read, &own);
+        assert_eq!(read.len(), 1);
+        assert_eq!(read[0].1.count, 1);
+        let mut read = vec![(other.clone(), stats(2))];
+        own_store_first(&mut read, &own);
+        let paths: Vec<_> = read.iter().map(|(path, _)| path.clone()).collect();
+        assert_eq!(paths, [own, other]);
+        assert_eq!(read[0].1.count, 0);
+    }
+
+    #[test]
+    fn a_store_has_to_be_a_file_with_a_name() {
+        assert_eq!(plain(Path::new(":memory:")), Path::new("./:memory:"));
+        assert!(matches!(
+            VectorStore::open(Path::new("")),
+            Err(StoreError::Open { .. })
+        ));
+    }
+
+    #[test]
+    fn a_source_is_the_same_for_a_store_named_through_its_parent() {
+        let dir = tempfile::tempdir().unwrap();
+        let below = dir.path().join("x").join("y");
+        std::fs::create_dir_all(&below).unwrap();
+        let file = dir.path().join("x").join("f.md");
+        std::fs::write(&file, "").unwrap();
+        let straight = dir.path().join("x").join("vectors.db");
+        let around = below.join("..").join("vectors.db");
+        assert_eq!(document_source(&straight, &file), "x/f.md");
+        assert_eq!(document_source(&around, &file), "x/f.md");
     }
 }

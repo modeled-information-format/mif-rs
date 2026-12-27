@@ -575,7 +575,7 @@ enum McpError {
         /// The file that was.
         first: String,
     },
-    /// A `find_similar_documents` query named an id that has never been
+    /// `find_similar_documents` or `get_passage` named an id that was never
     /// ingested.
     #[error("no document with id '{0}' has been ingested into this vector store")]
     DocumentNotFound(String),
@@ -591,6 +591,20 @@ enum McpError {
         /// The heading asked for; `None` for the summary.
         heading: Option<String>,
     },
+    /// An error of the store or the model ended a corpus ingest that had
+    /// already come to some documents.
+    #[error("{source}. Before that, {stored} of {total} documents were stored and {failed} failed")]
+    Ended {
+        /// What ended it.
+        #[source]
+        source: Box<Self>,
+        /// How many documents were stored, or found unchanged.
+        stored: usize,
+        /// How many failed by themselves.
+        failed: usize,
+        /// How many there are.
+        total: usize,
+    },
     /// A JSON-LD projection could not be serialized to JSON text.
     #[error("failed to serialize JSON-LD: {source}")]
     JsonSerialize {
@@ -601,6 +615,17 @@ enum McpError {
 }
 
 impl McpError {
+    /// This error as a problem that says what to do about it.
+    #[must_use]
+    fn advise(&self, advice: &str) -> mif_problem::ProblemDetails {
+        self.meta()
+            .into_details(env!("CARGO_PKG_NAME"), self.to_string())
+            .with_suggested_fix(mif_problem::SuggestedFix::new(
+                advice,
+                mif_problem::Applicability::MaybeIncorrect,
+            ))
+    }
+
     #[must_use]
     const fn meta(&self) -> ProblemMeta {
         match self {
@@ -682,7 +707,8 @@ impl McpError {
             | Self::Frontmatter(_)
             | Self::Embed(_)
             | Self::Folders(_)
-            | Self::Store(_) => ProblemMeta {
+            | Self::Store(_)
+            | Self::Ended { .. } => ProblemMeta {
                 slug: "delegated",
                 version: "v1",
                 title: "Delegated error",
@@ -723,71 +749,54 @@ impl ToProblem for McpError {
                 problem.with_suggested_fix(fix).with_code_action(action)
             },
             Self::DocumentNotFound(_) => self
-                .meta()
-                .into_details(env!("CARGO_PKG_NAME"), self.to_string())
-                .with_suggested_fix(mif_problem::SuggestedFix::new(
+                .advise(
                     "Ingest the document first with the `ingest_mif_document` tool, or check \
                      the id for a typo.",
-                    mif_problem::Applicability::MaybeIncorrect,
-                ))
+                )
                 .with_code_action(mif_problem::CodeAction::new(
                     "Ingest the document first",
                     "quickfix",
                     mif_problem::Applicability::MaybeIncorrect,
                 )),
-            Self::DuplicateId { .. } => self
-                .meta()
-                .into_details(env!("CARGO_PKG_NAME"), self.to_string())
-                .with_suggested_fix(mif_problem::SuggestedFix::new(
-                    "Give one of the two documents an id of its own, or leave the copy out, \
+            Self::DuplicateId { .. } => self.advise(
+                "Give one of the two documents an id of its own, or leave the copy out, \
                      then ingest again.",
-                    mif_problem::Applicability::MaybeIncorrect,
-                )),
-            Self::OutsideProject { .. } => self
-                .meta()
-                .into_details(env!("CARGO_PKG_NAME"), self.to_string())
-                .with_suggested_fix(mif_problem::SuggestedFix::new(
-                    "Use a path inside the project folder. To ingest documents from elsewhere, \
+            ),
+            Self::OutsideProject { .. } => self.advise(
+                "Use a path inside the project folder. To ingest documents from elsewhere, \
                      name the store to put them in with `db_path`. To work on another folder, \
                      start the server with `--project <folder>` or `MIF_PROJECT_DIR` naming \
                      it. Tools that only read, such as `validate_mif_document`, take any path.",
-                    mif_problem::Applicability::MaybeIncorrect,
-                )),
-            Self::Arguments(_) => self
-                .meta()
-                .into_details(env!("CARGO_PKG_NAME"), self.to_string())
-                .with_suggested_fix(mif_problem::SuggestedFix::new(
-                    "Call the tool again with the arguments its input schema lists in \
+            ),
+            Self::Arguments(_) => self.advise(
+                "Call the tool again with the arguments its input schema lists in \
                      `tools/list`, each of the type given there.",
-                    mif_problem::Applicability::MaybeIncorrect,
-                )),
-            Self::NoProject { .. } => self
-                .meta()
-                .into_details(env!("CARGO_PKG_NAME"), self.to_string())
-                .with_suggested_fix(mif_problem::SuggestedFix::new(
-                    "Start the server with `--project <folder>` or `MIF_PROJECT_DIR` naming the \
+            ),
+            Self::NoProject { .. } => self.advise(
+                "Start the server with `--project <folder>` or `MIF_PROJECT_DIR` naming the \
                      folder to work on. To ingest documents without one, name the store to put \
                      them in with `db_path`.",
-                    mif_problem::Applicability::MaybeIncorrect,
-                )),
-            Self::SectionNotFound { heading: None, .. } => self
-                .meta()
-                .into_details(env!("CARGO_PKG_NAME"), self.to_string())
-                .with_suggested_fix(mif_problem::SuggestedFix::new(
-                    "Name a heading that `search_documents` reports. A document ingested by a \
+            ),
+            Self::SectionNotFound { heading: None, .. } => self.advise(
+                "Name a heading that `search_documents` reports. A document ingested by a \
                      release before 0.13.0 has no summary until it is ingested again.",
-                    mif_problem::Applicability::MaybeIncorrect,
-                )),
-            Self::SectionNotFound { .. } => self
-                .meta()
-                .into_details(env!("CARGO_PKG_NAME"), self.to_string())
-                .with_suggested_fix(mif_problem::SuggestedFix::new(
-                    "Use a heading exactly as `search_documents` reports it. A document \
+            ),
+            Self::SectionNotFound { .. } => self.advise(
+                "Use a heading exactly as `search_documents` reports it. A document \
                      ingested by a release before 0.13.0 has no sections until it is ingested \
                      again.",
-                    mif_problem::Applicability::MaybeIncorrect,
-                )),
-            Self::Json { .. } | Self::JsonSerialize { .. } => self
+            ),
+            Self::Json { .. } => self.advise(
+                "For JSON-LD, correct the syntax. `emit_markdown_document` takes nothing \
+                     else. For another tool, open a markdown document with a block of YAML \
+                     frontmatter between two lines that are exactly `---`.",
+            ),
+            Self::Ended { source, .. } => {
+                let mut problem = source.to_problem();
+                problem.detail = self.to_string();
+                problem
+            },
+            Self::JsonSerialize { .. } => self
                 .meta()
                 .into_details(env!("CARGO_PKG_NAME"), self.to_string()),
         }
@@ -1007,8 +1016,9 @@ impl IngestRun {
         Ok(self.open.insert(open))
     }
 
-    /// Whether the open store holds `document` with the same content and current
-    /// passages. If so, its id counts as stored in this run.
+    /// Whether the open store holds `document` with the same content, the
+    /// same recorded path and current passages. If so, its id counts as
+    /// stored in this run.
     ///
     /// # Errors
     ///
@@ -1591,20 +1601,6 @@ fn name_match(store: &mif_store::VectorStore, entry: &mut MatchEntry) -> Result<
     Ok(())
 }
 
-/// Puts the project's `own` store first, as an empty one if it is not among
-/// the stores that were read.
-fn own_store_first(per_root: &mut Vec<(PathBuf, mif_store::CorpusStats)>, own: &Path) {
-    let is_own =
-        |path: &PathBuf| mif_core::distinct_files(vec![own.to_path_buf(), path.clone()]).len() == 1;
-    let at = per_root.iter().position(|(path, _)| is_own(path));
-    let empty = mif_store::CorpusStats {
-        count: 0,
-        dim: None,
-    };
-    let entry = at.map_or_else(|| (own.to_path_buf(), empty), |at| per_root.remove(at));
-    per_root.insert(0, entry);
-}
-
 /// Summarizes the vector store's contents.
 ///
 /// Follows the same single-root-unless-`extra_db_paths`-given behavior as
@@ -1642,7 +1638,7 @@ fn corpus_stats_inner(
     // one; if not, nothing is stored for this project, and the answer has to say so.
     let mut per_root = multi.per_root;
     if db_path.is_none() && mif_core::unused_earlier_store(&[]).is_none() {
-        own_store_first(&mut per_root, &mif_core::Folders::load()?.store_here()?);
+        mif_store::own_store_first(&mut per_root, &mif_core::Folders::load()?.store_here()?);
     }
     // `per_root`'s first entry is always the primary root's own
     // stats — reuse it directly instead of re-querying the database a
@@ -3428,24 +3424,6 @@ No type field.
             );
             assert!(!typo.exists());
         }
-    }
-
-    #[test]
-    fn the_own_store_is_first_in_the_statistics_and_counted_once() {
-        let stats = |count| mif_store::CorpusStats { count, dim: None };
-        let (own, other) = (
-            crate::PathBuf::from("own.db"),
-            crate::PathBuf::from("other.db"),
-        );
-        let mut read = vec![(own.clone(), stats(1))];
-        crate::own_store_first(&mut read, &own);
-        assert_eq!(read.len(), 1);
-        assert_eq!(read[0].1.count, 1);
-        let mut read = vec![(other.clone(), stats(2))];
-        crate::own_store_first(&mut read, &own);
-        let paths: Vec<_> = read.iter().map(|(path, _)| path.clone()).collect();
-        assert_eq!(paths, [own, other]);
-        assert_eq!(read[0].1.count, 0);
     }
 
     #[test]
