@@ -167,6 +167,19 @@ impl Server {
     }
 }
 
+/// The server's `stopping` flag, as a tool finds it in its request.
+#[derive(Clone)]
+struct Stopping(Arc<AtomicBool>);
+
+/// Whether the call of `context` was cancelled, or the server is stopping:
+/// for a tool that can take long and is no batch job.
+pub(crate) fn stopped(context: RequestContext<RoleServer>) -> impl Fn() -> bool {
+    move || {
+        let stopping = context.extensions.get::<Stopping>();
+        context.ct.is_cancelled() || stopping.is_some_and(|flag| flag.0.load(Ordering::Relaxed))
+    }
+}
+
 /// Who a running job answers to: the task it reports progress on, if it is
 /// one, and whatever can ask it to stop.
 struct Watch {
@@ -392,6 +405,8 @@ impl ServerHandler for Server {
             // The tools read files, embed text and query a store, and block
             // while they do: away from the threads that answer the client.
             let runtime = tokio::runtime::Handle::current();
+            let mut context = context;
+            context.extensions.insert(Stopping(self.stopping()));
             return tokio::task::spawn_blocking(move || {
                 let call = ToolCallContext::new(&Mif, request, context);
                 runtime.block_on(Mif::tool_router().call(call))

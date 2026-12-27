@@ -833,6 +833,20 @@ const NO_FRONTMATTER_HINT: &str = ". The file does not open with a `---` frontma
                                    frontmatter holding at least `id`, `type` and `created`: add \
                                    that block and validate again";
 
+/// [`NO_FRONTMATTER_HINT`] for a file that may be meant as markdown; nothing
+/// for one that is JSON with a mistake.
+#[must_use]
+fn no_frontmatter_hint(path: &Path, contents: &str) -> &'static str {
+    let markdown = path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("md"));
+    if markdown || !contents.trim_start().starts_with(['{', '[']) {
+        NO_FRONTMATTER_HINT
+    } else {
+        ""
+    }
+}
+
 /// Projects `contents` to a JSON-LD document and proves the markdown <->
 /// JSON-LD round trip is lossless, dispatching on whether `contents` is
 /// markdown-with-frontmatter (starts with `---`) or already JSON-LD. A
@@ -852,7 +866,7 @@ fn project_to_jsonld(
         let jsonld: serde_json::Value =
             serde_json::from_str(contents).map_err(|source| McpError::Json {
                 path: path.display().to_string(),
-                hint: NO_FRONTMATTER_HINT,
+                hint: no_frontmatter_hint(path, contents),
                 source,
             })?;
         // mif_frontmatter::jsonld_roundtrip_lossless proves the JSON-LD ->
@@ -2073,9 +2087,12 @@ impl Mif {
     fn check_document_set(
         &self,
         Parameters(params): Parameters<docset::CheckDocumentSetParams>,
+        context: rmcp::service::RequestContext<rmcp::RoleServer>,
     ) -> String {
-        match docset::check(&params) {
-            Ok(report) => serde_json::to_string(&report).unwrap_or_else(|_| "{}".to_string()),
+        match docset::check(&params, &server::stopped(context)) {
+            // Nobody waits for this answer; it must not pass for a report.
+            Ok(None) => r#"{"cancelled":true}"#.to_owned(),
+            Ok(Some(report)) => serde_json::to_string(&report).unwrap_or_else(|_| "{}".to_string()),
             Err(error) => error.to_problem().to_json(),
         }
     }
@@ -2216,7 +2233,7 @@ mod tests {
     // to download and lock the same model blob, which is not reliably
     // concurrent across platforms. Warming the cache once, serialized
     // through `Once`, avoids the race entirely.
-    fn warm_embedding_model_cache() {
+    pub(crate) fn warm_embedding_model_cache() {
         static ONCE: std::sync::Once = std::sync::Once::new();
         ONCE.call_once(|| {
             let _ = mif_embed::Embedder::load();
@@ -2800,6 +2817,14 @@ No type field.
             assert_eq!(found.matches.len(), 1);
             assert_eq!(found.matches[0].id, "near");
         }
+    }
+
+    #[test]
+    fn only_a_file_that_may_be_markdown_is_told_to_add_frontmatter() {
+        let hint = |file: &str, text: &str| crate::no_frontmatter_hint(file.as_ref(), text);
+        assert_eq!(hint("note.json", "\n{\"a\": 1,}"), "");
+        assert!(!hint("note.json", "# A heading").is_empty());
+        assert!(!hint("note.md", "[a link](b.md)").is_empty());
     }
 
     #[test]

@@ -9,10 +9,14 @@ use std::path::{Path, PathBuf};
 
 /// The file the audit log is kept in: `None` when the data folder is not
 /// known.
-#[must_use]
-pub(crate) fn path() -> Option<PathBuf> {
-    let folders = mif_core::Folders::load().ok()?;
-    Some(folders.data?.join("audit.log"))
+///
+/// # Errors
+///
+/// Returns the error of [`mif_core::Folders::load`]: the user's
+/// configuration cannot be used.
+fn path() -> Result<Option<PathBuf>, mif_core::FoldersError> {
+    let folders = mif_core::Folders::load()?;
+    Ok(folders.data.map(|data| data.join("audit.log")))
 }
 
 /// An open audit log; a batch opens it once and appends each write to it.
@@ -27,10 +31,11 @@ impl AuditLog {
     ///
     /// # Errors
     ///
-    /// Returns the I/O error if the data folder is not known, or the folder
-    /// or the file cannot be created or opened.
+    /// Returns an I/O error if the user's configuration cannot be used, the
+    /// data folder is not known, or the folder or the file cannot be created
+    /// or opened.
     pub(crate) fn open(client: &str) -> std::io::Result<Self> {
-        let path = path().ok_or_else(|| {
+        let path = path().map_err(std::io::Error::other)?.ok_or_else(|| {
             std::io::Error::new(std::io::ErrorKind::NotFound, "the data folder is not known")
         })?;
         if let Some(parent) = path.parent() {

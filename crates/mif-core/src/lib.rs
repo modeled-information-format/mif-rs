@@ -25,7 +25,8 @@ mod urn;
 
 pub use bundle::{
     BUNDLE_CONFIG, BundleError, BundleLinks, BundlePlace, LinkedBundle, LinkedBundleNote,
-    LinkedBundleProblem, Resolution, bundle_of, bundle_root, config_root, linked_bundles,
+    LinkedBundleProblem, Resolution, bundle_of, bundle_of_folder, bundle_root, config_root,
+    config_root_of_folder, linked_bundles,
 };
 pub use concept::ConceptType;
 pub use entity::{EntityData, EntityId, EntityReference, EntityType, KnownEntityType};

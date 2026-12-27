@@ -208,30 +208,24 @@ impl Member {
     }
 }
 
-/// Checks that the set `params` names is link-complete.
+/// Checks that the set `params` names is link-complete. `None` when `stop`
+/// ended the check, which is asked before each folder entry and document.
 ///
 /// # Errors
 ///
 /// Returns [`crate::McpError`] if `dir` cannot be walked. A member that
 /// cannot be read is listed in the report instead.
-pub(crate) fn check(params: &CheckDocumentSetParams) -> Result<DocumentSetReport, crate::McpError> {
+pub(crate) fn check(
+    params: &CheckDocumentSetParams,
+    stop: &dyn Fn() -> bool,
+) -> Result<Option<DocumentSetReport>, crate::McpError> {
     let project = crate::project::current().map(|project| project.folder.as_path());
-    check_within(params, project)
+    check_within(params, project, stop)
 }
 
-/// [`check`], with the folder that `resolve_links` may read bundles in:
-/// the project folder, or no limit when there is none.
-fn check_within(
-    params: &CheckDocumentSetParams,
-    limit: Option<&Path>,
-) -> Result<DocumentSetReport, crate::McpError> {
-    let shape = crate::parse_shape(params.shape.as_deref())?;
-    let mut files = params.files.clone();
-    if let Some(dir) = &params.dir {
-        let mut found = Vec::new();
-        crate::batch::walk_documents(dir, &mut found, &|| false)?;
-        files.extend(found);
-    }
+/// The names each file was given by, by where the file is.
+#[must_use]
+fn distinct(files: Vec<PathBuf>) -> BTreeMap<PathBuf, Vec<PathBuf>> {
     // One file can be named twice under different spellings (`docs/a.md`,
     // `./docs/a.md`, an absolute path): it is one member.
     let mut by_resolved: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
@@ -242,10 +236,31 @@ fn check_within(
             names.push(file);
         }
     }
+    by_resolved
+}
+
+/// [`check`], with the folder that `resolve_links` may read bundles in:
+/// the project folder, or no limit when there is none.
+fn check_within(
+    params: &CheckDocumentSetParams,
+    limit: Option<&Path>,
+    stop: &dyn Fn() -> bool,
+) -> Result<Option<DocumentSetReport>, crate::McpError> {
+    let shape = crate::parse_shape(params.shape.as_deref())?;
+    let mut files = params.files.clone();
+    if let Some(dir) = &params.dir {
+        let mut found = Vec::new();
+        crate::batch::walk_documents(dir, &mut found, stop)?;
+        files.extend(found);
+    }
+    let by_resolved = distinct(files);
 
     let mut members = Vec::new();
     let mut unreadable = Vec::new();
     for (resolved, mut names) in by_resolved {
+        if stop() {
+            return Ok(None);
+        }
         let file = names.remove(0);
         match read(&file, resolved, shape) {
             Ok(member) => members.push(Member {
@@ -278,7 +293,11 @@ fn check_within(
         mut links,
         mut resolved_elsewhere,
         mut bundles,
-    } = follow(&members, params, limit);
+    } = follow(&members, params, limit, stop);
+    // Whatever was cut short, in the walk or since, is no report.
+    if stop() {
+        return Ok(None);
+    }
     ids.retain(|_, files| files.len() > 1);
     unreadable.append(&mut bundles.unusable);
     let mut linked_bundle_notes = bundles.notes();
@@ -331,7 +350,7 @@ fn check_within(
         report.links = Some(links);
         fit(&mut report, in_graph);
     }
-    Ok(report)
+    Ok(Some(report))
 }
 
 /// What following every relationship of every member found.
@@ -350,11 +369,19 @@ struct Followed {
 /// Follows each relationship of each member: to a member, to a concept of a
 /// linked bundle when `resolve_links` was asked for, or nowhere.
 #[must_use]
-fn follow(members: &[Member], params: &CheckDocumentSetParams, limit: Option<&Path>) -> Followed {
+fn follow(
+    members: &[Member],
+    params: &CheckDocumentSetParams,
+    limit: Option<&Path>,
+    stop: &dyn Fn() -> bool,
+) -> Followed {
     let mut found = Followed::default();
     found.bundles.limit = limit.map(Path::to_path_buf);
     let index = Index::new(members, Roots::new(members, params.dir.as_deref(), limit));
     for member in members {
+        if stop() {
+            break;
+        }
         for (relationship, target) in &member.relationships {
             found.relationships += 1;
             match index.resolves(target, member) {
@@ -515,16 +542,35 @@ impl Bundles {
         if !target.starts_with(mif_core::CONCEPT_URN_PREFIX) {
             return None;
         }
+        // A member reached by a link is in the bundle of the link as well.
+        for folder in member.folders() {
+            let Some(root) = self.bundle_root(member, &folder) else {
+                continue;
+            };
+            match self.links(&root).map(|links| links.resolve(target)) {
+                Some(mif_core::Resolution::Linked { bundle, file, .. }) => {
+                    return Some((bundle.to_owned(), file.display().to_string()));
+                },
+                Some(mif_core::Resolution::Own(_)) => return None,
+                _ => {},
+            }
+        }
+        None
+    }
+
+    /// The root of the bundle that `folder`, one of those of `member`, is
+    /// in, if its links can be read. What stands in the way is noted.
+    fn bundle_root(&mut self, member: &Member, folder: &Path) -> Option<PathBuf> {
         // The limit comes first: the nearest configuration above a member
         // may be far above the project folder (a home folder), and nothing
         // of it is read, not even which bundles it declares.
-        let nearest = mif_core::config_root(&member.resolved)?;
+        let nearest = mif_core::config_root_of_folder(folder)?;
         if !may_read_in(self.limit.as_deref(), &nearest) {
             self.outside.insert(member.resolved.clone());
             return None;
         }
-        let root = match mif_core::bundle_of(&member.resolved) {
-            mif_core::BundlePlace::Root(root) => root,
+        match mif_core::bundle_of_folder(folder) {
+            mif_core::BundlePlace::Root(root) => Some(root),
             mif_core::BundlePlace::InLinkedBundle { declared_by, name } => {
                 // The member's own bundle has no configuration to read. Say
                 // so once, or the caller cannot tell why nothing was found.
@@ -536,19 +582,24 @@ impl Bundles {
                 if !self.nested.contains(&note) {
                     self.nested.push(note);
                 }
-                return None;
+                None
             },
             // A member in no bundle declares no linked bundle.
-            _ => return None,
-        };
-        if !self.read.contains_key(&root) {
+            _ => None,
+        }
+    }
+
+    /// The links of the bundle at `root`, read on first use. `None` when it
+    /// declares no linked bundle, or its configuration cannot be used.
+    fn links(&mut self, root: &Path) -> Option<&mif_core::BundleLinks> {
+        if !self.read.contains_key(root) {
             // A bundle that declares none is not read: nothing can be found.
-            let links = match mif_core::linked_bundles(&root) {
+            let links = match mif_core::linked_bundles(root) {
                 Ok(declared) if declared.is_empty() => None,
                 // A configuration is not written by whoever calls the tool,
                 // so a linked bundle outside the project folder is not read.
                 Ok(declared) => Some(mif_core::BundleLinks::with_declared(
-                    &root,
+                    root,
                     declared,
                     self.limit.as_deref(),
                     &concept_id,
@@ -563,14 +614,9 @@ impl Bundles {
                     None
                 },
             };
-            self.read.insert(root.clone(), links);
+            self.read.insert(root.to_path_buf(), links);
         }
-        match self.read.get(&root)?.as_ref()?.resolve(target) {
-            mif_core::Resolution::Linked { bundle, file, .. } => {
-                Some((bundle.to_owned(), file.display().to_string()))
-            },
-            _ => None,
-        }
+        self.read.get(root)?.as_ref()
     }
 
     /// One line for each linked bundle that was not read, or not read in
@@ -886,7 +932,7 @@ fn normalize(path: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use super::{CheckDocumentSetParams, check};
+    use super::CheckDocumentSetParams;
 
     fn document(id: &str, relationships: &str) -> String {
         format!(
@@ -908,6 +954,30 @@ mod tests {
         })
         .unwrap();
         serde_json::to_value(report).unwrap()
+    }
+
+    fn check(params: &CheckDocumentSetParams) -> Result<super::DocumentSetReport, crate::McpError> {
+        super::check(params, &|| false).map(|report| report.expect("nothing stops it"))
+    }
+
+    #[test]
+    fn a_check_that_is_stopped_gives_no_report() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.md"), document(A, "")).unwrap();
+        let params = CheckDocumentSetParams {
+            shape: None,
+            files: Vec::new(),
+            dir: Some(dir.path().to_path_buf()),
+            links: false,
+            resolve_links: false,
+        };
+        // Stopped at each point in turn, until it is not asked again.
+        for allowed in 0..20 {
+            let asked = std::cell::Cell::new(0);
+            let stop = || asked.replace(asked.get() + 1) >= allowed;
+            let report = super::check(&params, &stop).unwrap();
+            assert_eq!(report.is_none(), asked.get() > allowed);
+        }
     }
 
     #[test]
@@ -1528,6 +1598,20 @@ mod tests {
         serde_json::to_value(report).unwrap()
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_member_reached_by_a_link_has_the_linked_bundles_of_the_links_folder() {
+        let dir = story();
+        let set = dir.path().join("story").join("set");
+        let shared = dir.path().join("shared");
+        std::fs::create_dir(&shared).unwrap();
+        std::fs::rename(set.join("a.md"), shared.join("a.md")).unwrap();
+        std::os::unix::fs::symlink(shared.join("a.md"), set.join("a.md")).unwrap();
+        let report = resolved(&set, true);
+        let elsewhere = &report["resolved_elsewhere"][0];
+        assert_eq!(elsewhere["bundle"], "universe", "{report}");
+    }
+
     #[test]
     fn a_target_in_a_linked_bundle_is_listed_as_resolved_elsewhere_when_asked() {
         let dir = story();
@@ -1645,7 +1729,8 @@ mod tests {
             resolve_links: true,
         };
         let report =
-            serde_json::to_value(super::check_within(&params, Some(&set)).unwrap()).unwrap();
+            serde_json::to_value(super::check_within(&params, Some(&set), &|| false).unwrap())
+                .unwrap();
         assert!(report.get("unreadable").is_none(), "{report}");
         let notes = report["linked_bundle_notes"].as_array().unwrap();
         assert_eq!(notes.len(), 1, "{report}");
@@ -1666,7 +1751,8 @@ mod tests {
         .unwrap();
         let around = std::fs::canonicalize(dir.path()).unwrap();
         let report =
-            serde_json::to_value(super::check_within(&params, Some(&around)).unwrap()).unwrap();
+            serde_json::to_value(super::check_within(&params, Some(&around), &|| false).unwrap())
+                .unwrap();
         assert_eq!(
             report["resolved_elsewhere"].as_array().unwrap().len(),
             1,

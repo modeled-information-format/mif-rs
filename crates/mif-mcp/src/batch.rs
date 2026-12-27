@@ -659,6 +659,7 @@ mod tests {
 
     #[test]
     fn a_refresh_stores_only_what_changed() {
+        crate::tests::warm_embedding_model_cache();
         let dir = corpus(1, 0);
         let store = tempfile::tempdir().unwrap();
         let ingest = |changed_only| {

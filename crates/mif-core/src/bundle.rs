@@ -225,9 +225,16 @@ pub enum BundlePlace {
 /// it calls [`bundle_of`] or [`linked_bundles`], which do read it.
 #[must_use]
 pub fn config_root(file: &Path) -> Option<PathBuf> {
-    let file = std::fs::canonicalize(file).ok()?;
-    file.ancestors()
-        .skip(1)
+    config_root_of_folder(std::fs::canonicalize(file).ok()?.parent()?)
+}
+
+/// [`config_root`] for what is in `folder`: that folder, or the nearest one
+/// above it, that has a bundle configuration.
+#[must_use]
+pub fn config_root_of_folder(folder: &Path) -> Option<PathBuf> {
+    let folder = std::fs::canonicalize(folder).ok()?;
+    folder
+        .ancestors()
         .find(|folder| folder.join(BUNDLE_CONFIG).is_file())
         .map(Path::to_path_buf)
 }
@@ -235,10 +242,20 @@ pub fn config_root(file: &Path) -> Option<PathBuf> {
 /// Where `file` stands among bundles: see [`bundle_root`] for the rule.
 #[must_use]
 pub fn bundle_of(file: &Path) -> BundlePlace {
-    let Ok(file) = std::fs::canonicalize(file) else {
+    std::fs::canonicalize(file)
+        .ok()
+        .and_then(|file| file.parent().map(bundle_of_folder))
+        .unwrap_or(BundlePlace::NoBundle)
+}
+
+/// [`bundle_of`] for what is in `folder`. A file reached by a symbolic link
+/// is also in the folder of the link, which `bundle_of` does not look at.
+#[must_use]
+pub fn bundle_of_folder(folder: &Path) -> BundlePlace {
+    let Ok(folder) = std::fs::canonicalize(folder) else {
         return BundlePlace::NoBundle;
     };
-    let Some(root) = config_root(&file) else {
+    let Some(root) = config_root_of_folder(&folder) else {
         return BundlePlace::NoBundle;
     };
     let root = root.as_path();
@@ -246,7 +263,7 @@ pub fn bundle_of(file: &Path) -> BundlePlace {
         .unwrap_or_default()
         .into_iter()
         .find(|bundle| {
-            linked_folder(root, &bundle.location).is_ok_and(|folder| file.starts_with(folder))
+            linked_folder(root, &bundle.location).is_ok_and(|linked| folder.starts_with(linked))
         });
     match holder {
         Some(bundle) => BundlePlace::InLinkedBundle {
