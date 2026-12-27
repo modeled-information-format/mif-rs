@@ -13,15 +13,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `VectorStore::open_existing_to_write` opens one to remove from it. Neither
   creates a store. `StoreError` gains the variant `StoreNotFound`.
 - **`mif-core`**: `comparable_id` gives the one spelling to compare ids in: a
-  concept URN's UUID may be written in either case.
+  concept URN's UUID may be written in either case. `id_spellings` gives the
+  spellings an id may have been stored under, and `replace_file` writes a file
+  without losing the one that was there.
+
+### Security
+
+- **`mif-mcp`**: a tool that writes a file, or ingests without a named store,
+  is refused while the project folder is the root of the file system, with the
+  new problem type `mif-mcp-no-project`. Every path is inside the root, so the
+  tools could write anywhere. A desktop often starts programs there; name a
+  folder with `--project` or `MIF_PROJECT_DIR`.
 
 ### Fixed
 
 - **`mif-cli`, `mif-mcp`**: a command or tool that reads or removes never
   creates a vector store. Given a mistyped database path, it created an empty
   store there and answered as if nothing were stored, and it added tables to
-  another program's SQLite file. It now reports `store-not-found`. One of
-  several stores that is not there still counts as empty. A store on an older
+  another program's SQLite file. It now reports `store-not-found`, also when
+  more stores are given with `--extra-db-path` or `extra_db_paths`. One of
+  those that is not there still counts as empty. A store on an older
   schema is upgraded by the next ingest or removal, and no longer by a read.
 - **`mif-cli`, `mif-mcp`**: an ingest of several documents reports a second
   document with an `id` it has already stored, and keeps the first. It
@@ -46,14 +57,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   longer counts the files of an id that is itself left out.
 - **`mif-cli`, `mif-mcp`**: a `.md` symbolic link that leads nowhere is a
   document that cannot be read. It was left out, and `prune` took the
-  document for gone. Two ids that differ only in case are one id to an ingest
-  of several documents.
+  document for gone.
 - **`mif-mcp`**: the note about the unused store of an earlier release is in
   the report of `ingest_mif_corpus` too, and the server's instructions name
   each skill of a `--skills-dir` folder that cannot be served.
 - **`mif-mcp`**: the view of a batch job follows the latest run over a folder.
   The end of an earlier run stopped it, and two runs at once mixed their
   counts.
+- **`mif-store`**, **`mif-cli`**, **`mif-mcp`**: a concept is one document
+  whichever case its id is written in: it is found, removed, kept by `prune`,
+  and replaced under either. One concept could be stored twice.
+- **`mif-cli`, `mif-mcp`**: `emit-jsonld`, `emit-markdown` and the tools of
+  those names keep the file that was there when the new one cannot be written
+  in full. They emptied it first.
+- **`mif-cli`, `mif-mcp`**: a subfolder that cannot be read is one failure of
+  an ingest, a validation or a document set, and the rest is reached. It
+  stopped the whole run. `prune` still refuses, since the documents in it are
+  not gone.
+- **`mif-cli`, `mif-mcp`**: a `.md` file is a document only if its first line
+  is `---`. One that opens with a longer rule was a failure.
+- **`mif-mcp`**: the server answers other requests, and pings, while a tool
+  loads the model or queries a store. A job that was cancelled before the
+  model is loaded does not load it, and the server ends at most ten seconds
+  after its session.
+- **`mif-mcp`**: the audit log names the store, in the new field `store`, and
+  the document by its absolute path. The log is one for every project.
+- **`mif-mcp`**: with `--skills-dir`, the server no longer says that it serves
+  the mif-docs skills.
+- **`mif-mcp`**: `check_document_set` finds a member by each of the names it
+  was given, and is quick for a large set. An `ingest_mif_document` of a link
+  that leads nowhere says that it cannot be read, and not that it is outside
+  the project.
 
 ## [0.19.1] - 2026-12-25
 
