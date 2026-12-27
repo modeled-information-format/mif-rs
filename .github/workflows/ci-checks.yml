@@ -194,89 +194,32 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-cargo-test-
 
-      - name: Run tests
-        run: cargo test --workspace --all-features --verbose
-
-  parity:
-    name: RHT Parity (fail-closed)
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        # v7.0.0
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-
-      - name: Checkout research-harness-template (pinned)
-        # v7.0.0
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          repository: modeled-information-format/research-harness-template
-          # Pinned rht commit the parity suite runs against. Bump by PR
-          # (take the current SHA of research-harness-template@main); the
-          # checkout must contain evals/fixtures/ontology/ and
-          # evals/fixtures/search/known-similar-pairs.json.
-          ref: 7e2d821ef0437ad242ced2deeae772e644ff06c3
-          path: rht
-
-      - name: Checkout ontologies registry (pinned)
-        # v7.0.0
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          repository: modeled-information-format/ontologies
-          # The rht fixture catalog references one pack rht VENDORS rather
-          # than commits (packs/ontologies/..., per rht's ADR-0012), so a
-          # fresh rht checkout lacks it. The canonical copy lives in the
-          # ontologies registry; the step below vendors it byte-identically.
-          # Bump alongside the rht pin above.
-          ref: c1fcb8683293a903c38678633fd8fd113a812c22
-          path: ontologies-registry
-
-      - name: Vendor the fixture-referenced ontology pack into rht
-        run: |
-          mkdir -p rht/packs/ontologies/software-engineering
-          cp ontologies-registry/ontologies/software-engineering.ontology.yaml \
-            rht/packs/ontologies/software-engineering/software-engineering.ontology.yaml
-
-      - name: Install Rust toolchain
-        # master
-        uses: >-
-          dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
-        with:
-          toolchain: ${{ inputs.rust-version }}
-
-      - name: Cache cargo registry
-        # v5.0.3
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: >-
-            ${{ runner.os }}-cargo-parity-${{
-            hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-parity-
-
       - name: Cache the sentence-transformers model
-        # v5.0.3 — the search eval embeds real text; the model is a
-        # first-run network fetch (~90 MB) cached across runs. The key is
-        # static because mif-embed pins one model (mif_embed::MODEL_ID),
-        # and the path is mif-embed's own hf-hub cache dir
-        # (mif_core::Folders: $XDG_CACHE_HOME/mif/models), NOT the default ~/.cache/huggingface.
+        # v5.0.3 — fetched from the network on first use (~90 MB). The key is
+        # static because mif-embed pins one model (mif_embed::MODEL_ID). The
+        # path is mif-embed's own cache folder on Linux.
+        if: matrix.os == 'ubuntu-latest'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ~/.cache/mif/models
           key: hf-all-MiniLM-L6-v2
 
-      - name: Run parity tests (fixtures required, fail-closed)
+      - name: Load the model once
+        # With an empty cache, tests that run side by side race to download
+        # it, and all but one fail to get the lock.
+        if: matrix.os == 'ubuntu-latest'
         env:
-          MIF_RH_PARITY_FIXTURES_ROOT: ${{ github.workspace }}/rht
-          MIF_RH_PARITY_REQUIRED: "1"
-          MIF_RH_SEARCH_EVAL_REQUIRED: "1"
-        run: |
-          cargo test -p mif-rh --test parity --all-features -- --nocapture
-          cargo test -p mif-rh-cli --test bin_parity --all-features -- --nocapture
-          cargo test -p mif-rh --test search_eval --all-features -- --nocapture
+          MIF_MODEL_REQUIRED: "1"
+        run: >-
+          cargo test -p mif-embed --all-features --lib --
+          embed_produces_a_unit_norm_384_dim_vector
+
+      - name: Run tests
+        env:
+          # Tests that need the model skip where it cannot be loaded. On one
+          # system they must fail instead, or CI could pass without them.
+          MIF_MODEL_REQUIRED: ${{ matrix.os == 'ubuntu-latest' && '1' || '0' }}
+        run: cargo test --workspace --all-features --verbose
 
   doc:
     name: Documentation
@@ -365,7 +308,7 @@ jobs:
   all-checks-pass:
     name: All Checks Pass
     if: always()
-    needs: [schema-drift, views, fmt, clippy, test, parity, doc, deny, msrv]
+    needs: [schema-drift, views, fmt, clippy, test, doc, deny, msrv]
     runs-on: ubuntu-latest
     steps:
       - name: Check all jobs passed
@@ -375,7 +318,6 @@ jobs:
           FMT_RESULT: ${{ needs.fmt.result }}
           CLIPPY_RESULT: ${{ needs.clippy.result }}
           TEST_RESULT: ${{ needs.test.result }}
-          PARITY_RESULT: ${{ needs.parity.result }}
           DOC_RESULT: ${{ needs.doc.result }}
           DENY_RESULT: ${{ needs.deny.result }}
           MSRV_RESULT: ${{ needs.msrv.result }}
@@ -385,7 +327,6 @@ jobs:
              [[ "$FMT_RESULT" != "success" ]] || \
              [[ "$CLIPPY_RESULT" != "success" ]] || \
              [[ "$TEST_RESULT" != "success" ]] || \
-             [[ "$PARITY_RESULT" != "success" ]] || \
              [[ "$DOC_RESULT" != "success" ]] || \
              [[ "$DENY_RESULT" != "success" ]] || \
              [[ "$MSRV_RESULT" != "success" ]]; then

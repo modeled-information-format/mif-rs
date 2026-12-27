@@ -77,7 +77,7 @@ a new, superseding ADR instead.
 
 A record is named `docs/adr/ADR-NNN-title-with-dashes.md`. `NNN` is three
 digits, in sequence from `001`. The record's heading opens with the same
-identifier: `# ADR-026: Title`. Write `ADR-026` when referring to it.
+identifier: `# ADR-027: Title`. Write `ADR-027` when referring to it.
 
 The records were renamed on 2026-12-24, from `NNNN-title.md` to
 `ADR-NNN-title.md`, to follow the org
@@ -116,3 +116,4 @@ names.
 - [ADR-023](https://modeled-information-format.github.io/mif-rs/adr/adr-023-xdg-folders-for-user-files/) — XDG Folders for a User's Files
 - [ADR-024](https://modeled-information-format.github.io/mif-rs/adr/adr-024-mif-mcp-serves-skills-and-tasks/) — mif-mcp Serves the mif-docs Skills and Runs Batch Jobs as Tasks
 - [ADR-025](https://modeled-information-format.github.io/mif-rs/adr/adr-025-mif-mcp-serves-interactive-views/) — mif-mcp Serves Interactive Views as MCP Apps
+- [ADR-026](https://modeled-information-format.github.io/mif-rs/adr/adr-026-retire-the-mif-rh-crates/) — Retire the mif-rh Crates

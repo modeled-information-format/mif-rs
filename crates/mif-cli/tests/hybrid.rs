@@ -91,6 +91,11 @@ fn corpus(dir: &Path) -> Option<String> {
         .into_owned();
     let ingest = mif_cli(&["ingest", docs.to_str().unwrap(), "--db-path", &db]);
     if model_unavailable(&ingest) {
+        assert_ne!(
+            std::env::var("MIF_MODEL_REQUIRED").as_deref(),
+            Ok("1"),
+            "the embedding model is required and could not be loaded"
+        );
         eprintln!("skipping: could not load embedding model");
         return None;
     }
@@ -394,6 +399,11 @@ fn ingest_leaves_out_what_it_is_told_to_ignore() {
         "*.draft.md",
     ]);
     if model_unavailable(&ingest) {
+        assert_ne!(
+            std::env::var("MIF_MODEL_REQUIRED").as_deref(),
+            Ok("1"),
+            "the embedding model is required and could not be loaded"
+        );
         eprintln!("skipping: could not load embedding model");
         return;
     }

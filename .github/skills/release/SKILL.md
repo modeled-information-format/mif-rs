@@ -25,9 +25,9 @@ either an explicit version (`/release v1.4.0`) or a bump type
 current `[workspace.package].version`. Every phase below ends with a
 verification; do not proceed past a failure — fix it or stop and report.
 
-This is a **12-crate workspace** — `mif-core`, `mif-problem`, `mif-schema`,
-`mif-frontmatter`, `mif-ontology`, `mif-embed`, `mif-store`, `mif-rh`
-(libraries), `mif-cli`, `mif-mcp`, `mif-rh-cli`, `mif-rh-mcp` (binaries) —
+This is a **9-crate workspace** — `mif-core`, `mif-problem`, `mif-schema`,
+`mif-frontmatter`, `mif-ontology`, `mif-embed`, `mif-store`
+(libraries), `mif-cli`, `mif-mcp` (binaries) —
 with **one shared version** (`version.workspace = true` on every member).
 A release ships every publishable crate together, at the same version
 number; there is no per-crate version skew. Names are never hardcoded:
@@ -45,7 +45,7 @@ The pipeline this skill drives (all already wired in `.github/workflows/`):
 ```
 prep PR ──merge──> tag push ──┬─> release.yml  (test + audit gates → bin x platform
                               │    matrix, every [[bin]] target x 5 platforms
-                              │    (4 bins x 5 = 20 cells today) → provenance + SBOM
+                              │    (2 bins x 5 = 10 cells today) → provenance + SBOM
                               │    attestations → fail-closed verify → GitHub Release)
                               ├─> publish.yml  (pre-publish checks → crates.io
                               │    Trusted Publishing → download each registry
@@ -89,11 +89,11 @@ NOTES
 ## Phase 0 — Preflight
 
 0. **Publication gate** — this project ships from `mif-rs`, where each
-   of the 12 crates' publication is controlled independently via an
+   of the 9 crates' publication is controlled independently via an
    optional `publish` line in `crates/<name>/Cargo.toml` (the workflows
    read this via `cargo metadata`; a crate with `publish = false` is
    excluded from `cargo publish --workspace` and from Homebrew updates).
-   None of the 12 crates sets this line today, so all are publishable by
+   None of the 9 crates sets this line today, so all are publishable by
    Cargo's default — a crate would only gain one if it needed
    restricting. This is
    separate from `pipeline.yml`'s `has-bin-target` gate, which is a single
@@ -199,12 +199,12 @@ multiple conditions — report each as it lands):
 1. **Release run** (`release.yml`). Expect: Resolve Project Metadata,
    Test, Cargo Audit, one Build job per (bin, platform) cell — every
    `[[bin]]` target across 5 platforms, resolved from `cargo metadata`
-   (20 cells today: 4 bins x 5 platforms), SBOM (generate + attest, one
+   (10 cells today: 2 bins x 5 platforms), SBOM (generate + attest, one
    combined SBOM covering every binary), Verify Attestations, Create
    Release — all success.
 2. **Publish run** (`publish.yml`). Expect: pre-publish checks, Trusted
    Publishing auth, a "Resolve unpublished members" step naming which of
-   the 12 crates are actually being published this run (already-live
+   the 9 crates are actually being published this run (already-live
    versions are skipped, not an error), `cargo publish`, then the
    crate-attestation steps ("Download published crates from registry"
    and "Attest crate provenance" — both now loop over every publishable
@@ -272,7 +272,7 @@ gh release download v<X.Y.Z> --repo <owner>/<repo>
 # Expect (<bin count> x 5) + 3 assets: one binary per (bin, platform) cell,
 # plus one combined mif-rs-<X.Y.Z>-sbom.cdx.json, one
 # mif-rs-<X.Y.Z>-source.tar.gz, one mif-rs-<X.Y.Z>-checksums.txt.
-# (23 today: 4 bins x 5 platforms + 3.)
+# (13 today: 2 bins x 5 platforms + 3.)
 
 for BIN in $BINS; do
   for PLATFORM in linux-amd64 linux-arm64 macos-arm64 macos-amd64 windows-amd64.exe; do
