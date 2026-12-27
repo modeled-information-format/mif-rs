@@ -66,6 +66,7 @@ impl Server {
     /// A server that serves `skills`, or none; `built_in` says that they are
     /// those of mif-docs. `skills_problem` says, in a
     /// sentence, which skills were meant to be served and are not.
+    #[must_use]
     pub(crate) fn new(
         skills: Option<SkillCatalog>,
         built_in: bool,
@@ -85,6 +86,7 @@ impl Server {
 
     /// The flag to set once the session has ended: every running job stops
     /// before its next document.
+    #[must_use]
     pub(crate) fn stopping(&self) -> Arc<AtomicBool> {
         Arc::clone(&self.stopping)
     }
@@ -125,7 +127,8 @@ impl Server {
              directory, as a task for a client that supports MCP tasks; `check_document_set` \
              says whether a set of documents links only to its own members.",
         );
-        if self.skills.is_some() {
+        let serves = |catalog: &Arc<SkillCatalog>| !catalog.skills().is_empty();
+        if self.skills.as_ref().is_some_and(serves) {
             text.push_str(if self.built_in {
                 " Serves the mif-docs document-genre skills over the MCP skills extension; \
                  after writing a document with one, call `validate_mif_document` on it, since \
@@ -287,12 +290,29 @@ fn is_problem(text: &str) -> bool {
     })
 }
 
+/// How the tool router says that arguments are not the tool's.
+const ROUTER_ARGUMENTS: &str = "failed to deserialize parameters:";
+
+/// The answer to a call with arguments that are not the tool's.
+fn bad_arguments(reason: String) -> CallToolResult {
+    let problem = crate::McpError::Arguments(reason).to_problem();
+    CallToolResult::error(vec![ContentBlock::text(problem.to_json())])
+}
+
 /// Marks a finished call as an error when what it answered is a problem.
 /// The tools of [`Mif`] answer in text either way; this is where the two
-/// are told apart for the client.
+/// are told apart for the client. What the router itself says about bad
+/// arguments is made a problem, as every other failure is.
 fn mark_problem(response: CallToolResponse) -> CallToolResponse {
     match response {
         CallToolResponse::Complete(mut result) => {
+            let refused = result.content.iter().find_map(|block| {
+                let text = &block.as_text()?.text;
+                text.strip_prefix(ROUTER_ARGUMENTS)
+            });
+            if let (Some(true), Some(reason)) = (result.is_error, refused) {
+                return bad_arguments(reason.trim().to_owned()).into();
+            }
             let problem = result
                 .content
                 .iter()
@@ -349,10 +369,7 @@ impl ServerHandler for Server {
         if self.apps && request.name == crate::apps::PROGRESS_TOOL {
             let answer = match self.jobs.answer(request.arguments.as_ref()) {
                 Ok(text) => text_result(text),
-                Err(error) => {
-                    let text = format!("failed to deserialize parameters: {error}");
-                    CallToolResult::error(vec![ContentBlock::text(text)])
-                },
+                Err(error) => bad_arguments(error.to_string()),
             };
             return Ok(answer.into());
         }
@@ -372,12 +389,8 @@ impl ServerHandler for Server {
         };
         let job = match job {
             Ok(job) => job,
-            // As the tool router answers for every other tool: an error the
-            // model can read and act on, not a protocol failure.
-            Err(error) => {
-                let text = format!("failed to deserialize parameters: {error}");
-                return Ok(CallToolResult::error(vec![ContentBlock::text(text)]).into());
-            },
+            // An error the model can read and act on, not a protocol failure.
+            Err(error) => return Ok(bad_arguments(error.to_string()).into()),
         };
         // From the request itself, or else from the handshake: a client of
         // revision 2026-07-28 makes none.

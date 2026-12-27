@@ -33,6 +33,7 @@ pub(crate) const PROGRESS_TOOL: &str = "get_job_progress";
 const JOBS_KEPT: usize = 64;
 
 /// Whether `capabilities` say the client shows views.
+#[must_use]
 pub(crate) fn shows_views(capabilities: &ClientCapabilities) -> bool {
     capabilities
         .extensions
@@ -68,6 +69,7 @@ pub(crate) struct JobProgress {
 
 impl JobProgress {
     /// Progress in `state` with nothing counted yet.
+    #[must_use]
     pub(crate) const fn in_state(state: &'static str) -> Self {
         Self {
             state,
@@ -81,10 +83,33 @@ impl JobProgress {
 /// The progress of the latest run of each batch job, by tool and directory,
 /// with that run's number. Held in memory, as the tasks are.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct Jobs(Arc<Mutex<BTreeMap<String, (u64, JobProgress)>>>);
+pub(crate) struct Jobs(Arc<Mutex<Kept>>);
+
+#[derive(Debug, Default)]
+struct Kept {
+    /// How many runs were started, of any job. A run is numbered by it, so
+    /// that no number comes back once a job is forgotten.
+    started: u64,
+    jobs: BTreeMap<String, (u64, JobProgress)>,
+}
+
+impl Kept {
+    fn start(&mut self, key: &str) -> u64 {
+        self.started += 1;
+        if self.jobs.len() >= JOBS_KEPT && !self.jobs.contains_key(key) {
+            self.jobs.retain(|_, (_, job)| job.state == "working");
+        }
+        self.jobs.insert(
+            key.to_owned(),
+            (self.started, JobProgress::in_state("working")),
+        );
+        self.started
+    }
+}
 
 impl Jobs {
     /// The key of the job `tool` runs over `dir`.
+    #[must_use]
     pub(crate) fn key(tool: &str, dir: &Path) -> String {
         format!("{tool}\n{}", dir.display())
     }
@@ -92,19 +117,16 @@ impl Jobs {
     /// Records that a run of the job `key` starts, and returns its number.
     /// An earlier run that has not ended is no longer followed.
     pub(crate) fn start(&self, key: &str) -> u64 {
-        let mut jobs = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if jobs.len() >= JOBS_KEPT && !jobs.contains_key(key) {
-            jobs.retain(|_, (_, job)| job.state == "working");
-        }
-        let run = jobs.get(key).map_or(1, |(run, _)| run + 1);
-        jobs.insert(key.to_owned(), (run, JobProgress::in_state("working")));
-        run
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .start(key)
     }
 
     /// Records where the run `run` of the job `key` is, if it is the latest.
     pub(crate) fn set(&self, key: &str, run: u64, progress: JobProgress) {
-        let mut jobs = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((_, job)) = jobs.get_mut(key).filter(|(latest, _)| *latest == run) {
+        let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, job)) = kept.jobs.get_mut(key).filter(|(latest, _)| *latest == run) {
             *job = progress;
         }
     }
@@ -112,8 +134,8 @@ impl Jobs {
     /// Changes only the state of the run `run` of the job `key`, keeping its
     /// counts, if it is the latest.
     pub(crate) fn settle(&self, key: &str, run: u64, state: &'static str) {
-        let mut jobs = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((_, job)) = jobs.get_mut(key).filter(|(latest, _)| *latest == run) {
+        let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, job)) = kept.jobs.get_mut(key).filter(|(latest, _)| *latest == run) {
             job.state = state;
             job.working_on = None;
         }
@@ -136,6 +158,7 @@ impl Jobs {
             .0
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+            .jobs
             .get(&key)
             .map_or_else(|| JobProgress::in_state("unknown"), |(_, job)| job.clone());
         serde_json::to_string(&progress)
@@ -143,6 +166,7 @@ impl Jobs {
 }
 
 /// The definition of `get_job_progress`.
+#[must_use]
 pub(crate) fn progress_tool() -> Tool {
     let description = "Use it from a view, while `validate_mif_corpus` or `ingest_mif_corpus` \
                        is still running, to show how far the job has come. It answers with the \
@@ -197,6 +221,7 @@ fn meta(value: serde_json::Value) -> MetaObject {
 }
 
 /// The view as `resources/list` shows it.
+#[must_use]
 pub(crate) fn resource() -> Resource {
     Resource::new(VIEW_URI, "mif-mcp views")
         .with_mime_type(VIEW_MIME_TYPE)
@@ -205,6 +230,7 @@ pub(crate) fn resource() -> Resource {
 
 /// The view's page, when `uri` names it. It asks for no network access and
 /// no permissions.
+#[must_use]
 pub(crate) fn read(uri: &str) -> Option<ReadResourceResult> {
     (uri == VIEW_URI).then(|| {
         let page = ResourceContents::text(PAGE, VIEW_URI)
@@ -216,6 +242,7 @@ pub(crate) fn read(uri: &str) -> Option<ReadResourceResult> {
 
 /// `tool` with what a host needs to know about views: the view to show for
 /// its result, if it has one, and that a view may not call it, if it writes.
+#[must_use]
 pub(crate) fn describe(mut tool: Tool) -> Tool {
     let name: &str = &tool.name;
     let mut ui = serde_json::Map::new();
@@ -352,6 +379,24 @@ mod tests {
         jobs.settle(&key, second, "failed");
         let answer = jobs.answer(arguments(&asked)).unwrap();
         assert!(answer.contains("failed"), "{answer}");
+    }
+
+    #[test]
+    fn a_forgotten_job_does_not_give_an_old_run_its_number_back() {
+        let jobs = Jobs::default();
+        let key = Jobs::key("ingest_mif_corpus", Path::new("docs"));
+        let old = jobs.start(&key);
+        let latest = jobs.start(&key);
+        jobs.settle(&key, latest, "cancelled");
+        for n in 0..super::JOBS_KEPT {
+            jobs.start(&format!("other {n}"));
+        }
+        let next = jobs.start(&key);
+        assert_ne!(old, next);
+        jobs.settle(&key, old, "failed");
+        let asked = serde_json::json!({"tool": "ingest_mif_corpus", "dir": "docs"});
+        let answer = jobs.answer(arguments(&asked)).unwrap();
+        assert!(answer.contains("working"), "{answer}");
     }
 
     #[test]

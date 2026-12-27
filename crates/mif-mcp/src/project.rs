@@ -26,6 +26,7 @@ pub enum Source {
 
 impl Source {
     /// How to name this source to a reader.
+    #[must_use]
     pub const fn describe(self) -> &'static str {
         match self {
             Self::Argument => "--project",
@@ -47,6 +48,7 @@ pub struct Project {
 impl Project {
     /// Whether the folder is the root of a file system. A desktop often
     /// starts a program there; every path is inside it.
+    #[must_use]
     pub fn is_root(&self) -> bool {
         self.folder.parent().is_none()
     }
@@ -105,6 +107,7 @@ pub fn settle(argument: Option<PathBuf>) -> anyhow::Result<&'static Project> {
 
 /// The settled project, or `None` before [`settle`] has run, as in a unit
 /// test that calls a tool's function directly.
+#[must_use]
 pub fn current() -> Option<&'static Project> {
     PROJECT.get()
 }

@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 /// The file the audit log is kept in: `None` when the data folder is not
 /// known.
+#[must_use]
 pub(crate) fn path() -> Option<PathBuf> {
     let folders = mif_core::Folders::load().ok()?;
     Some(folders.data?.join("audit.log"))
@@ -35,10 +36,13 @@ impl AuditLog {
         if let Some(parent) = path.parent() {
             mif_core::create_folder(parent, true)?;
         }
-        let file = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(path)?;
+        let mut options = std::fs::OpenOptions::new();
+        options.create(true).append(true);
+        // For the user alone, also in a folder that others may read: it
+        // names the documents of every project.
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let file = options.open(path)?;
         Ok(Self {
             file,
             client: client.to_owned(),
@@ -70,6 +74,7 @@ impl AuditLog {
             "store": absolute(store),
             "outcome": outcome,
         });
-        writeln!(self.file, "{line}")
+        // In one write, since another server may be appending its own lines.
+        self.file.write_all(format!("{line}\n").as_bytes())
     }
 }

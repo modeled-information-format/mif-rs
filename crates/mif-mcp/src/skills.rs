@@ -78,7 +78,10 @@ const LEFT_OUT_LIMIT: usize = 10;
 
 /// What to say about the folders beneath `dir` that hold a `SKILL.md` and
 /// are not in `catalog`: the catalog passes over a skill it cannot serve and
-/// tells only a log that nobody reads. `None` when none was left out.
+/// tells only a log that nobody reads. A folder that cannot be opened may
+/// hold one, and is named too. When there is no skill at all, that is what is
+/// said. `None` when all is well.
+#[must_use]
 pub(crate) fn left_out(dir: &Path, catalog: &SkillCatalog) -> Option<String> {
     let served: Vec<String> = catalog.skills().into_iter().map(|s| s.uri).collect();
     let mut missing = Vec::new();
@@ -92,6 +95,13 @@ pub(crate) fn left_out(dir: &Path, catalog: &SkillCatalog) -> Option<String> {
         }
     });
     if missing.is_empty() {
+        if served.is_empty() {
+            return Some(format!(
+                "The skills folder {} holds no skill: each needs a folder of its own beneath it, \
+                 with a SKILL.md.",
+                dir.display()
+            ));
+        }
         return None;
     }
     let more = missing.len().saturating_sub(LEFT_OUT_LIMIT);
@@ -112,13 +122,17 @@ pub(crate) fn left_out(dir: &Path, catalog: &SkillCatalog) -> Option<String> {
 }
 
 /// Calls `found` with the path below the skills folder of each folder that
-/// holds a `SKILL.md`. As in the catalog, hidden folders are not entered; a
+/// holds a `SKILL.md` or cannot be opened. As in the catalog, hidden folders are not entered; a
 /// linked folder is looked at, since the catalog leaves it out.
 fn find_skills(dir: &Path, relative: &str, found: &mut dyn FnMut(&str)) {
-    if dir.join("SKILL.md").symlink_metadata().is_ok() {
+    let is_skill = dir.join("SKILL.md").symlink_metadata().is_ok();
+    if is_skill {
         found(relative);
     }
     let Ok(entries) = std::fs::read_dir(dir) else {
+        if !is_skill {
+            found(relative);
+        }
         return;
     };
     let mut entries: Vec<_> = entries.flatten().collect();
@@ -269,5 +283,40 @@ mod tests {
         let catalog = load(&source).unwrap().unwrap();
         let said = left_out(dir.path(), &catalog).unwrap();
         assert!(said.contains("served: broken one."), "{said}");
+    }
+
+    #[test]
+    fn a_skills_folder_with_no_skill_in_it_is_said_to_be_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.md"), "# No skill\n").unwrap();
+        let source = SkillSource::Dir(dir.path().to_path_buf());
+        let catalog = load(&source).unwrap().unwrap();
+        let said = left_out(dir.path(), &catalog).unwrap();
+        assert!(said.contains("holds no skill"), "{said}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_cannot_be_opened_is_named() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["good", "private"] {
+            let skill = dir.path().join(name);
+            std::fs::create_dir(&skill).unwrap();
+            let text = format!("---\nname: {name}\ndescription: A skill.\n---\n# It\n");
+            std::fs::write(skill.join("SKILL.md"), text).unwrap();
+        }
+        let private = dir.path().join("private");
+        std::fs::set_permissions(&private, std::fs::Permissions::from_mode(0o000)).unwrap();
+        // The administrator may open it all the same.
+        let refused = std::fs::read_dir(&private).is_err();
+        let source = SkillSource::Dir(dir.path().to_path_buf());
+        let said = load(&source).map(|catalog| left_out(dir.path(), &catalog.unwrap()));
+        std::fs::set_permissions(&private, std::fs::Permissions::from_mode(0o700)).unwrap();
+        if refused {
+            let said = said.unwrap().unwrap();
+            assert!(said.contains("served: private."), "{said}");
+        }
     }
 }

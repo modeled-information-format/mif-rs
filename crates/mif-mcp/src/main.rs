@@ -539,6 +539,9 @@ enum McpError {
         /// The project folder.
         project: String,
     },
+    /// A tool was called with arguments it does not take.
+    #[error("the arguments are not the tool's: {0}")]
+    Arguments(String),
     /// The project folder is the root of the file system, so every path is
     /// inside it and none can be told to be the project's.
     #[error("{path} is refused: the project folder, {project}, is the root of the file system")]
@@ -614,6 +617,13 @@ impl McpError {
                 version: "v1",
                 title: "The path is outside the project folder",
                 status: 403,
+                exit_code: 2,
+            },
+            Self::Arguments(_) => ProblemMeta {
+                slug: "mif-mcp-invalid-arguments",
+                version: "v1",
+                title: "The arguments are not the tool's",
+                status: 400,
                 exit_code: 2,
             },
             Self::NoProject { .. } => ProblemMeta {
@@ -728,6 +738,14 @@ impl ToProblem for McpError {
                      name the store to put them in with `db_path`. To work on another folder, \
                      start the server with `--project <folder>` or `MIF_PROJECT_DIR` naming \
                      it. Tools that only read, such as `validate_mif_document`, take any path.",
+                    mif_problem::Applicability::MaybeIncorrect,
+                )),
+            Self::Arguments(_) => self
+                .meta()
+                .into_details(env!("CARGO_PKG_NAME"), self.to_string())
+                .with_suggested_fix(mif_problem::SuggestedFix::new(
+                    "Call the tool again with the arguments its input schema lists in \
+                     `tools/list`, each of the type given there.",
                     mif_problem::Applicability::MaybeIncorrect,
                 )),
             Self::NoProject { .. } => self

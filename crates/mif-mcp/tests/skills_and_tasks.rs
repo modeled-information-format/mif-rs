@@ -545,6 +545,27 @@ fn a_client_of_revision_2026_07_28_is_served_the_skills_without_a_handshake() {
     assert_eq!(answers[4]["error"]["code"], -32602, "{}", answers[4]);
 }
 
+#[test]
+fn arguments_a_tool_does_not_have_are_a_problem_like_any_other_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut session = Session::start(dir.path(), &[], &json!({}));
+    for (name, arguments) in [
+        (
+            "validate_mif_corpus",
+            json!({"dir": ".", "recursive": true}),
+        ),
+        ("validate_mif_document", json!({"path": "a.md"})),
+        ("get_job_progress", json!({"tool": "x"})),
+    ] {
+        let call = json!({"name": name, "arguments": arguments});
+        let result = &session.call("tools/call", &call)["result"];
+        assert_eq!(result["isError"], true, "{name}: {result}");
+        let problem = text_of(result);
+        let uri = problem["type"].as_str().unwrap();
+        assert!(uri.ends_with("/mif-mcp-invalid-arguments/v1"), "{problem}");
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn nothing_is_written_while_the_project_folder_is_the_root() {
@@ -570,7 +591,13 @@ fn the_audit_log_names_a_client_that_made_no_handshake() {
     assert_eq!(text_of(&answers[0]["result"])["failed"], 1, "{answers:?}");
 
     let log = dir.path().join("data").join("mif").join("audit.log");
-    let line: Value = serde_json::from_str(std::fs::read_to_string(log).unwrap().trim()).unwrap();
+    let line: Value = serde_json::from_str(std::fs::read_to_string(&log).unwrap().trim()).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&log).unwrap().permissions().mode();
+        assert_eq!(mode & 0o077, 0, "others may read the log");
+    }
     assert_eq!(line["client"], "test-client", "{line}");
     assert_eq!(line["outcome"], "failed", "{line}");
     // The log is one for every project, so it names the file and the store.
