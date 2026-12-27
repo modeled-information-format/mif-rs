@@ -13,5 +13,10 @@ export default defineConfig({
     // build with the committed file.
     sourcemap: false,
     reportCompressedSize: false,
+    // Whole statements, each with its semicolon and line: the page is
+    // committed, so it is scanned and compared like any other source.
+    rolldownOptions: {
+      output: { minify: { compress: true, mangle: true, codegen: false } },
+    },
   },
 });

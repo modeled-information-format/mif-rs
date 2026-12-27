@@ -91,7 +91,7 @@ depend on the machine that built it.
 `mif-mcp` serves one page as the resource `ui://mif-mcp/app.html`, of type
 `text/html;profile=mcp-app`.
 
-- **One page, not one for each tool.** The page is about 220 KB, most of it
+- **One page, not one for each tool.** The page is about 290 KB, most of it
   the protocol package. It draws the result of whichever tool it was opened
   for, so more views add drawing code and not another copy of the package.
 - **Built ahead, committed, embedded.** `crates/mif-mcp/ui/` holds the
