@@ -84,8 +84,8 @@ enum Command {
     /// documents. Each document is embedded as a summary passage plus one or
     /// more passages per body section. With one file, a failure is that
     /// file's own error; with several files or a directory, every file is
-    /// attempted, unless the store cannot be used or the model cannot be
-    /// loaded, which ends the run. Each failure is reported on stderr as one plain text line
+    /// attempted, unless the store cannot be used, the model cannot be
+    /// loaded or the output cannot be written, which ends the run. Each failure is reported on stderr as one plain text line
     /// (`FILE: error: ...`, whatever `--format` says, ahead of the final
     /// error), and the exit code is non-zero if any failed.
     Ingest {
@@ -154,8 +154,8 @@ enum Command {
         id_prefix: Option<String>,
         /// Only documents whose source path, as recorded at ingest, starts
         /// with this. The path is relative to the directory that holds the
-        /// store's own directory (for `vault/.mif/vectors.db`, `vault`); for the default store, to
-        /// the current directory at ingest.
+        /// store's own directory (for `vault/.mif/vectors.db`, `vault`); for the default store, and
+        /// one named without a folder, to the current directory at ingest.
         /// Documents ingested before sources were recorded never match.
         #[arg(long)]
         source_prefix: Option<String>,
@@ -534,7 +534,7 @@ impl CliError {
             Self::PruneEmptyRoot { .. } => ProblemMeta {
                 slug: "mif-cli-prune-empty-root",
                 version: "v1",
-                title: "No stored document found under the prune root",
+                title: "No MIF document found under the prune root",
                 status: 400,
                 exit_code: 2,
             },
@@ -637,7 +637,9 @@ impl ToProblem for CliError {
             },
             Self::PruneEmptyRoot { .. } => {
                 details().with_suggested_fix(mif_problem::SuggestedFix::new(
-                    "Check `--root` names the directory that holds the ingested documents.",
+                    "Check `--root` names the directory that holds the ingested documents. If each \
+                     id has changed, ingest the documents again first. If they are gone, remove \
+                     them with `mif-cli remove`.",
                     mif_problem::Applicability::MaybeIncorrect,
                 ))
             },
@@ -665,8 +667,9 @@ impl ToProblem for CliError {
                 ))
             },
             Self::Json { .. } => details().with_suggested_fix(mif_problem::SuggestedFix::new(
-                "For a markdown document, open it with a block of YAML frontmatter between two \
-                 lines that are exactly `---`. For JSON-LD, correct the syntax.",
+                "For JSON-LD, correct the syntax. `emit-markdown` takes nothing else. For \
+                 another command, open a markdown document with a block of YAML frontmatter \
+                 between two lines that are exactly `---`.",
                 mif_problem::Applicability::MaybeIncorrect,
             )),
             Self::JsonSerialize { .. } => details(),
@@ -1324,7 +1327,7 @@ impl IngestContext {
 /// [`CliError::Io`] if the only path is a directory that cannot be read, or
 /// [`CliError::IngestBatch`] if any document failed or any other directory
 /// could not be read. An error of the store,
-/// or of loading the model, ends the batch.
+/// of loading the model or of writing the output ends the batch.
 fn ingest_paths(
     paths: &[PathBuf],
     db_path: Option<&Path>,
@@ -1388,13 +1391,6 @@ fn ingest_paths(
             },
         }
     }
-    if failed + unread.len() > 0 {
-        return Err(CliError::IngestBatch {
-            failed,
-            total: files.len(),
-            folders: unread.len(),
-        });
-    }
     let unchanged = match context.unchanged {
         0 => String::new(),
         count => format!(", {count} unchanged"),
@@ -1403,6 +1399,17 @@ fn ingest_paths(
         0 => String::new(),
         count => format!(", {count} `.md` without frontmatter passed over"),
     };
+    if failed + unread.len() > 0 {
+        let stored = files.len() - failed - context.unchanged;
+        complain(format_args!(
+            "ingested {stored} documents{unchanged}{passed_over}"
+        ));
+        return Err(CliError::IngestBatch {
+            failed,
+            total: files.len(),
+            folders: unread.len(),
+        });
+    }
     Ok(format!(
         "ingested {} documents{unchanged}{passed_over} (db={})",
         files.len() - context.unchanged,

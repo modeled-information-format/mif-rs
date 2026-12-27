@@ -141,7 +141,9 @@ impl CodeAction {
 /// (404/403 respectively) with [`Applicability::MaybeIncorrect`] and a
 /// "verify the path" suggested fix. [`std::io::ErrorKind::InvalidData`],
 /// which is what reading a file as text gives when it is not UTF-8, is a
-/// fault of the file: status 422, and a fix that says so. Every other kind is treated as a
+/// fault of the file: status 422, and a fix that says so. [`std::io::ErrorKind::IsADirectory`] and
+/// [`std::io::ErrorKind::NotADirectory`] are a mistaken path: status 400, and a
+/// fix to check it. Every other kind is treated as a
 /// genuine I/O fault — status 500 with [`Applicability::Unspecified`] and a
 /// fix that does not imply user error, since an agent branching on the
 /// numeric `status` field must not misclassify a disk/permissions failure as

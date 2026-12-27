@@ -111,13 +111,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a word.
 - **`mif-cli`, `mif-mcp`**: a store that cannot be created is found out before
   the documents are embedded.
-- **`mif-cli`**: `prune` refuses to empty a store. It did so if the root held a
+- **`mif-cli`**: `prune` refuses to empty a store, with `mif-cli-prune-empty-root`. It did so if the root held a
   page with some `id` and none of the stored documents.
 - **`mif-cli`**: a reader of the output that ends early, such as `head`, no
   longer ends an ingest in the middle.
 - **`mif-cli`**: an ingest of a folder says how many `.md` files it passed over.
 - **`mif-cli`, `mif-mcp`**: a document in UTF-16, or one whose first line is
-  `--- # comment` or `----`, is a failure of an ingest of a folder.
+  `--- # comment` or `----` above a key such as `id`, is a failure of an ingest
+  of a folder.
 - **`mif-cli`, `mif-mcp`, `mif-ontology`, `mif-problem`**: a folder given for a
   file, or a file for a folder, is reported as a mistaken path, with status 400.
 - **`mif-cli`**: `prune` no longer removes a document that another program
@@ -221,7 +222,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   not gone.
 - **`mif-cli`, `mif-mcp`**: a `.md` file is a document only if its first line
   that is not blank is `---`, with or without spaces after it. One that opens with a longer rule
-  was a failure.
+  was a failure, and still is if a key such as `id` follows.
 - **`mif-mcp`**: the server answers other requests, and pings, while a tool
   loads the model or queries a store. A job that was cancelled before the
   model is loaded does not load it, and the server ends at most ten seconds

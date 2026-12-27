@@ -30,9 +30,9 @@ saved with `\n`. `serialize_markdown` always writes `\n`.
 | In the file | Read as |
 | --- | --- |
 | `\n` | a line ending |
-| `\r\n` | a line ending, the same as `\n` |
+| `\r\n`, `\r\r\n` | a line ending, the same as `\n` |
 | a leading U+FEFF | nothing |
-| `\r` with no `\n` after it | the character itself, not a line ending |
+| any other `\r` | the character itself, not a line ending |
 
 A file whose line endings are all bare `\r` has no frontmatter block and
 fails with `FrontmatterError::MissingFrontmatter`. Call `normalize_text`

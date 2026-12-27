@@ -338,6 +338,7 @@ pub fn normalize_text(text: &str) -> Cow<'_, str> {
 
 /// `text` with each `\r\n` as `\n`. So is `\r\r\n`, which converting the
 /// endings twice leaves behind.
+#[must_use]
 fn unix_endings(text: &str) -> Cow<'_, str> {
     let mut text = Cow::Borrowed(text);
     while text.contains("\r\n") {
@@ -396,8 +397,8 @@ pub fn opening_of(file: impl std::io::Read) -> std::io::Result<Vec<u8>> {
 /// mistake, and not some other file. They may go on past the end of `start`,
 /// if that is at least [`OPENING_BYTES`] long. A line may end in `\r` alone,
 /// which [`parse_markdown`] refuses too. A longer rule, such as `----------`,
-/// does not count, and neither does an indented one, unless the next line gives
-/// a key such as `id`. A file in UTF-16 counts, though it cannot be read.
+/// does not count, unless the next line gives a key such as `id`. An indented
+/// one never does. A file in UTF-16 counts, though it cannot be read.
 ///
 /// ```
 /// use mif_frontmatter::opens_with_frontmatter;
