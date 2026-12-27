@@ -86,6 +86,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`mif-mcp`**: no more tool calls run at once than there are processor cores,
   and no more than two corpus ingests, since each may load the model. `skills/list` and `resources/list` refuse a
   cursor, as `tools/list` does.
+- **`mif-store`**: the advice on a failed store is to delete the file only when
+  it is damaged or no database. It was so for one that was in use, too.
+- **`mif-store`**: a search reads one state of the store, also while another
+  process writes to it. A match could be given the text of a newer version.
+- **`mif-store`**: `upsert` clears the source and namespace of the document it
+  replaces.
+- **`mif-core`**: `bundle_of` names the innermost of the linked bundles that
+  hold a file. It named the first one declared.
 - **`mif-store`**: `prune` waits for another process that is writing to the
   store, as the other writes do. It failed at once.
 - **`mif-store`**: a store that may not be looked at, among several to read,

@@ -270,6 +270,8 @@ impl VectorStore {
     /// # }
     /// ```
     pub fn query(&self, query: &SearchQuery<'_>) -> Result<Vec<SearchMatch>, StoreError> {
+        // One view of the store, from the scores to the text of each match.
+        let _view = self.conn.unchecked_transaction().map_err(query_error)?;
         let candidates = self
             .candidates(query)?
             .into_iter()
@@ -743,6 +745,8 @@ pub fn multi_root_query(
             continue;
         };
         let index = stores.len();
+        // One view of the store, until it is closed at the end.
+        wrap_root_error(root, store.conn.execute_batch("BEGIN").map_err(query_error))?;
         candidates.extend(
             wrap_root_error(root, store.candidates(query))?
                 .into_iter()

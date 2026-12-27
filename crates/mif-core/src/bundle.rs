@@ -262,11 +262,15 @@ pub fn bundle_of_folder(folder: &Path) -> BundlePlace {
     let holder = linked_bundles(root)
         .unwrap_or_default()
         .into_iter()
-        .find(|bundle| {
-            linked_folder(root, &bundle.location).is_ok_and(|linked| folder.starts_with(linked))
-        });
+        .filter_map(|bundle| {
+            let linked = linked_folder(root, &bundle.location).ok()?;
+            let depth = linked.components().count();
+            folder.starts_with(linked).then_some((depth, bundle))
+        })
+        // The innermost, and of two for one folder the first declared.
+        .min_by_key(|(depth, _)| std::cmp::Reverse(*depth));
     match holder {
-        Some(bundle) => BundlePlace::InLinkedBundle {
+        Some((_, bundle)) => BundlePlace::InLinkedBundle {
             declared_by: root.to_path_buf(),
             name: bundle.name,
         },
@@ -1268,6 +1272,21 @@ mod tests {
         assert_eq!(
             bundle_of(&dir.path().join("missing.md")),
             BundlePlace::NoBundle
+        );
+
+        // Of a bundle within a bundle, the inner one holds the file.
+        concept(&dir.path().join("universe/characters"), "ada.md", NOWHERE);
+        config(
+            dir.path(),
+            "linked_bundles:\n  - name: universe\n    location: ./universe\n  \
+             - name: chars\n    location: ./universe/characters\n",
+        );
+        assert_eq!(
+            bundle_of(&dir.path().join("universe/characters/ada.md")),
+            BundlePlace::InLinkedBundle {
+                declared_by: fs::canonicalize(dir.path()).unwrap(),
+                name: "chars".to_owned(),
+            }
         );
     }
 

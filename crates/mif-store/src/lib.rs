@@ -267,10 +267,8 @@ impl ToProblem for StoreError {
                     Applicability::Unspecified,
                 ),
             ),
-            Self::Open { .. }
-            | Self::Query { .. }
-            | Self::CorruptDimension { .. }
-            | Self::VectorBlobMismatch { .. } => (
+            Self::Open { source, .. } | Self::Query { source } => sqlite_advice(source),
+            Self::CorruptDimension { .. } | Self::VectorBlobMismatch { .. } => (
                 SuggestedFix::new(
                     "This indicates a corrupt or inaccessible database file. Verify the file's \
                      permissions and integrity, or delete it to let mif-store recreate it.",
@@ -301,6 +299,42 @@ impl ToProblem for StoreError {
             .with_suggested_fix(fix)
             .with_code_action(action)
     }
+}
+
+/// What to do about a `SQLite` failure. Only for a file that is damaged or no
+/// database is it to delete it: a store that is in use, or on a full disk, is
+/// whole.
+fn sqlite_advice(error: &rusqlite::Error) -> (SuggestedFix, CodeAction) {
+    use rusqlite::ErrorCode;
+
+    let (fix, action) = match error.sqlite_error_code() {
+        Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked) => (
+            "Another process is using the database. Retry when it has finished.",
+            "Retry later",
+        ),
+        Some(ErrorCode::ReadOnly | ErrorCode::PermissionDenied | ErrorCode::CannotOpen) => (
+            "Check that the path is a file, and that you may read and write it and the folder \
+             it is in.",
+            "Check the permissions of the database file",
+        ),
+        Some(ErrorCode::DiskFull) => (
+            "Free some space on the disk that holds the database, then retry.",
+            "Free disk space",
+        ),
+        Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase) => (
+            "The file is damaged, or no database. Check the path. If it is the store, restore \
+             the file, or delete it and ingest the documents again.",
+            "Restore or recreate the database file",
+        ),
+        _ => (
+            "Check the database file's permissions and the disk it is on, then retry.",
+            "Inspect the database file",
+        ),
+    };
+    (
+        SuggestedFix::new(fix, Applicability::Unspecified),
+        CodeAction::new(action, "quickfix", Applicability::Unspecified),
+    )
 }
 
 const SCHEMA_SQL: &str = "CREATE TABLE IF NOT EXISTS embeddings (
@@ -818,7 +852,21 @@ impl VectorStore {
             let detail = Some("the database may only be read".to_owned());
             return Err(open_error(rusqlite::Error::SqliteFailure(code, detail)));
         }
-        Ok(())
+        // A file that may be written can lie in a folder that may not, where
+        // `SQLite` cannot keep its journal. A write that is taken back shows it.
+        let tried = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)
+            .and_then(|tx| {
+                let version = schema_version(&tx)?;
+                tx.pragma_update(None, "user_version", version)?;
+                tx.rollback()
+            });
+        match tried {
+            // Another process is writing, so it can be written.
+            Err(error) if error.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy) => {
+                Ok(())
+            },
+            tried => tried.map_err(open_error),
+        }
     }
 
     /// Starts a transaction that writes. It takes the write lock at once, and
@@ -908,10 +956,10 @@ impl VectorStore {
         if self.has_text {
             tx.execute("DELETE FROM sections WHERE doc_id = ?1", [id])
                 .map_err(query_error)?;
-            // The title and types belonged to the document this replaces.
+            // These belonged to the document this replaces.
             tx.execute(
                 "UPDATE embeddings
-                 SET title = NULL, entity_type = NULL, concept_type = NULL, meta_hash = NULL
+                 SET source = NULL, namespace = NULL, title = NULL, entity_type = NULL, concept_type = NULL, meta_hash = NULL
                  WHERE id = ?1",
                 [id],
             )
@@ -1137,7 +1185,7 @@ impl VectorStore {
         let rows: i64 = self
             .conn
             .query_row(
-                "SELECT COUNT(*) FROM embeddings WHERE lower(id) = ?1",
+                "SELECT COUNT(*) FROM embeddings WHERE substr(id, 1, 8) = 'urn:mif:' AND lower(id) = ?1",
                 [mif_core::comparable_id(id)],
                 |row| row.get(0),
             )
@@ -1847,7 +1895,9 @@ fn spellings(conn: &Connection, id: &str) -> Result<Vec<String>, StoreError> {
     let mut spellings = mif_core::id_spellings(id);
     if mif_core::is_concept_urn(id) {
         let mut stmt = conn
-            .prepare("SELECT id FROM embeddings WHERE lower(id) = ?1")
+            .prepare(
+                "SELECT id FROM embeddings WHERE substr(id, 1, 8) = 'urn:mif:' AND lower(id) = ?1",
+            )
             .map_err(query_error)?;
         let stored = stmt
             .query_map([mif_core::comparable_id(id)], |row| row.get(0))
@@ -3439,6 +3489,71 @@ mod tests {
         // Any other id is compared as it is written.
         store.upsert("A.md", &[1.0, 0.0], "h", "t").unwrap();
         assert!(store.get("a.md").unwrap().is_none());
+    }
+
+    #[test]
+    fn only_a_damaged_store_is_to_be_deleted() {
+        let advice = |code| {
+            let source = rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(code), None);
+            let problem = StoreError::Query { source }.to_problem();
+            problem.suggested_fix.unwrap().description
+        };
+        assert!(advice(rusqlite::ffi::SQLITE_CORRUPT).contains("delete"));
+        assert!(advice(rusqlite::ffi::SQLITE_NOTADB).contains("delete"));
+        for code in [
+            rusqlite::ffi::SQLITE_BUSY,
+            rusqlite::ffi::SQLITE_FULL,
+            rusqlite::ffi::SQLITE_READONLY,
+            rusqlite::ffi::SQLITE_CANTOPEN,
+            rusqlite::ffi::SQLITE_IOERR,
+        ] {
+            assert!(!advice(code).contains("delete"), "{code}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_store_in_a_folder_that_may_not_be_written_is_refused() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vectors.db");
+        let store = VectorStore::open(&path).unwrap();
+        store.require_writable(&path).unwrap();
+        let allow = |mode| {
+            std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        allow(0o500);
+        // The administrator may write there all the same.
+        let refused = std::fs::write(dir.path().join("other"), "").is_err();
+        let writable = store.require_writable(&path);
+        allow(0o700);
+        assert_eq!(writable.is_err(), refused);
+    }
+
+    #[test]
+    fn an_id_with_another_prefix_is_another_document() {
+        let (_dir, store) = open_temp_store();
+        let id = "urn:mif:550e8400-e29b-41d4-a716-446655440000";
+        store
+            .upsert(&id.to_uppercase(), &[1.0, 0.0], "h", "t")
+            .unwrap();
+        store.upsert(id, &[1.0, 0.0], "h", "t").unwrap();
+        assert_eq!(store.count().unwrap(), 2);
+    }
+
+    #[test]
+    fn a_plain_upsert_leaves_no_source_of_the_document_it_replaces() {
+        let (_dir, store) = open_temp_store();
+        store
+            .upsert_document(&DocumentVectors {
+                source: Some("a.md"),
+                namespace: Some("n"),
+                ..document("a", &[1.0, 0.0], &[])
+            })
+            .unwrap();
+        store.upsert("a", &[1.0, 0.0], "h2", "t").unwrap();
+        assert_eq!(store.origin("a").unwrap().unwrap().source, None);
     }
 
     #[test]
