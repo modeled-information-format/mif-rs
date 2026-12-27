@@ -113,6 +113,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the documents are embedded.
 - **`mif-cli`**: `prune` refuses to empty a store, with `mif-cli-prune-empty-root`. It did so if the root held a
   page with some `id` and none of the stored documents.
+- **`mif-mcp`**: a store that cannot be written to ends a corpus ingest with
+  that one error. Each document failed with it. A file and a link to it are one
+  document of a corpus.
+- **`mif-store`**: a store path that starts with `file:` is the name of a file.
+  An ingest took it for an address, and a search then did not find the store.
 - **`mif-cli`**: a reader of the output that ends early, such as `head`, no
   longer ends an ingest in the middle.
 - **`mif-cli`**: an ingest of a folder says how many `.md` files it passed over.

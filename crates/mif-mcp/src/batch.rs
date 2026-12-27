@@ -384,7 +384,7 @@ enum Outcome {
 ///
 /// # Errors
 ///
-/// The outer error ends the job: the store cannot be opened, or the model
+/// The outer error ends the job: the store cannot be used, or the model
 /// cannot be loaded, so every document would fail in the same way, one after
 /// another. The inner one is of this document alone.
 fn ingest_one(
@@ -397,7 +397,7 @@ fn ingest_one(
         match run.is_current(&document) {
             Ok(true) => return Ok(Ok(Outcome::Unchanged)),
             Ok(false) => {},
-            Err(error) => return Ok(Err(error)),
+            Err(error) => return alone(error).map(Err),
         }
     }
     run.ready(db_path)?;
@@ -406,9 +406,24 @@ fn ingest_one(
         Err(error) => return Ok(Err(error)),
     };
     run.create(db_path)?;
-    Ok(run
-        .write(document, &embedded, db_path)
-        .map(|_| Outcome::Stored))
+    match run.write(document, &embedded, db_path) {
+        Ok(_) => Ok(Ok(Outcome::Stored)),
+        Err(error) => alone(error).map(Err),
+    }
+}
+
+/// `error`, if it is of one document alone.
+///
+/// # Errors
+///
+/// Returns it as the outer error if it is of the store, as the next document
+/// would meet it too.
+const fn alone(error: McpError) -> Result<McpError, McpError> {
+    if matches!(error, McpError::Store(_) | McpError::Write { .. }) {
+        Err(error)
+    } else {
+        Ok(error)
+    }
 }
 
 #[must_use]
@@ -479,10 +494,12 @@ fn tally(report: &mut BatchReport, file: &Path, outcome: Result<(), McpError>, l
     });
 }
 
-/// Every MIF markdown document beneath `dir`, in path order.
+/// Every MIF markdown document beneath `dir`, in path order. A file and a link
+/// to it are one.
 fn documents(dir: &Path, progress: &dyn Progress) -> Result<Found, McpError> {
     let mut found = Found::default();
     walk_documents(dir, &mut found, &|| progress.cancelled())?;
+    found.documents = mif_core::distinct_files(found.documents);
     Ok(found)
 }
 
@@ -802,6 +819,27 @@ mod tests {
         });
         let error = job.run("test", &Unwatched).unwrap_err();
         assert!(matches!(error, crate::McpError::Store(_)), "{error}");
+    }
+
+    #[test]
+    fn an_error_of_the_store_is_not_of_one_document() {
+        let store = mif_store::StoreError::StoreNotFound {
+            path: "vectors.db".to_owned(),
+        };
+        assert!(super::alone(crate::McpError::Store(store)).is_err());
+        let source = std::io::Error::from(std::io::ErrorKind::InvalidData);
+        let path = "a.md".to_owned();
+        assert!(super::alone(crate::McpError::Io { path, source }).is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_and_a_link_to_it_are_one_document() {
+        let dir = corpus(1, 0);
+        let file = super::documents(dir.path(), &Unwatched).unwrap().documents;
+        std::os::unix::fs::symlink(&file[0], dir.path().join("z-link.md")).unwrap();
+        let found = super::documents(dir.path(), &Unwatched).unwrap();
+        assert_eq!(found.documents, file);
     }
 
     #[test]

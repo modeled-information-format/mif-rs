@@ -763,7 +763,7 @@ impl VectorStore {
             path: path.display().to_string(),
             source,
         };
-        let mut conn = Connection::open(path).map_err(open_error)?;
+        let mut conn = Connection::open(plain(path)).map_err(open_error)?;
         // In this order: a store that another process creates in between is
         // seen as one.
         if has_tables(&conn).map_err(open_error)? && !is_store(&conn).map_err(open_error)? {
@@ -832,7 +832,7 @@ impl VectorStore {
         // Not opened read-only: `SQLite` has to write to recover a database
         // whose last writer was stopped halfway.
         let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-        let conn = Connection::open_with_flags(path, flags).map_err(open_error)?;
+        let conn = Connection::open_with_flags(plain(path), flags).map_err(open_error)?;
         if !is_store(&conn).map_err(open_error)? {
             return Err(not_found());
         }
@@ -1886,6 +1886,16 @@ fn source_bases(db_path: &Path) -> impl Iterator<Item = PathBuf> {
         .into_iter()
         .chain(std::env::current_dir().ok())
         .filter_map(|base| std::fs::canonicalize(base).ok())
+}
+
+/// `path` as `SQLite` takes for the name of a file. One that starts with
+/// `file:` it would read as an address, and open a file of another name.
+fn plain(path: &Path) -> PathBuf {
+    if path.as_os_str().as_encoded_bytes().starts_with(b"file:") {
+        Path::new(".").join(path)
+    } else {
+        path.to_path_buf()
+    }
 }
 
 /// The hash and the time that the document `id` was stored with.
@@ -3884,5 +3894,11 @@ mod tests {
         put("c", "2");
         assert_eq!(store.remove_listed(&listed).unwrap(), ["a"]);
         assert_eq!(store.ids().unwrap(), ["b", "c"]);
+    }
+
+    #[test]
+    fn a_path_that_looks_like_an_address_is_the_name_of_a_file() {
+        assert_eq!(plain(Path::new("file:x.db")), Path::new("./file:x.db"));
+        assert_eq!(plain(Path::new("a/file:x.db")), Path::new("a/file:x.db"));
     }
 }
