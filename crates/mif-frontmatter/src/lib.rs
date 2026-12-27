@@ -524,12 +524,13 @@ pub fn serialize_markdown(
     let same = serde_norway::from_str::<Value>(short)
         .is_ok_and(|value| value.as_mapping() == Some(frontmatter));
     let yaml_text = if same { short } else { &yaml_text };
-    let body = trimmed_body(body);
+    let body = trimmed_body(body).replace("\r\n", "\n");
     Ok(format!("---\n{yaml_text}\n---\n\n{body}\n"))
 }
 
 /// `body` without the blank lines above it and the white space after it. The
 /// indentation of its first line stays: it may open a code block.
+#[must_use]
 fn trimmed_body(body: &str) -> &str {
     let body = body.trim_end();
     let text = body.len() - body.trim_start().len();
@@ -1240,7 +1241,10 @@ legitimate batch consumers against gateway saturation.
                 "content": content,
                 "summary": "Ends in line breaks.\n\n",
             });
-            jsonld_roundtrip_lossless(&jsonld, FrontmatterShape::V1Canonical).unwrap();
+            let (frontmatter, body) =
+                jsonld_roundtrip_lossless(&jsonld, FrontmatterShape::V1Canonical).unwrap();
+            let text = serialize_markdown(&frontmatter, &body).unwrap();
+            assert!(!text.contains('\r'), "{text:?}");
         }
         let (one, other) = (
             serde_json::json!({"content": "Text."}),

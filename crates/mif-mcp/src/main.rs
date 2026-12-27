@@ -130,9 +130,8 @@ struct SearchParams {
     /// are ranked together and each document keeps the lexical rank it has
     /// in its own store. Empty or omitted means single-root search. A root listed more
     /// than once (the same path given as both `db_path` and in
-    /// `extra_db_paths`, or repeated within `extra_db_paths`) is not
-    /// deduplicated, so its rows are counted and ranked once per
-    /// occurrence.
+    /// `extra_db_paths`, or repeated within `extra_db_paths`) is read
+    /// once.
     #[serde(default)]
     extra_db_paths: Vec<PathBuf>,
     /// Maximum number of ranked results to return. Defaults to 10.
@@ -1592,6 +1591,20 @@ fn name_match(store: &mif_store::VectorStore, entry: &mut MatchEntry) -> Result<
     Ok(())
 }
 
+/// Puts the project's `own` store first, as an empty one if it is not among
+/// the stores that were read.
+fn own_store_first(per_root: &mut Vec<(PathBuf, mif_store::CorpusStats)>, own: &Path) {
+    let is_own =
+        |path: &PathBuf| mif_core::distinct_files(vec![own.to_path_buf(), path.clone()]).len() == 1;
+    let at = per_root.iter().position(|(path, _)| is_own(path));
+    let empty = mif_store::CorpusStats {
+        count: 0,
+        dim: None,
+    };
+    let entry = at.map_or_else(|| (own.to_path_buf(), empty), |at| per_root.remove(at));
+    per_root.insert(0, entry);
+}
+
 /// Summarizes the vector store's contents.
 ///
 /// Follows the same single-root-unless-`extra_db_paths`-given behavior as
@@ -1628,13 +1641,8 @@ fn corpus_stats_inner(
     // earlier release is among the others, the first of them is the primary
     // one; if not, nothing is stored for this project, and the answer has to say so.
     let mut per_root = multi.per_root;
-    let left_out = db_path.is_none() && roots.len() == extra_db_paths.len();
-    if left_out && mif_core::unused_earlier_store(&[]).is_none() {
-        let empty = mif_store::CorpusStats {
-            count: 0,
-            dim: None,
-        };
-        per_root.insert(0, (mif_core::Folders::load()?.store_here()?, empty));
+    if db_path.is_none() && mif_core::unused_earlier_store(&[]).is_none() {
+        own_store_first(&mut per_root, &mif_core::Folders::load()?.store_here()?);
     }
     // `per_root`'s first entry is always the primary root's own
     // stats — reuse it directly instead of re-querying the database a
@@ -3425,6 +3433,24 @@ No type field.
             );
             assert!(!typo.exists());
         }
+    }
+
+    #[test]
+    fn the_own_store_is_first_in_the_statistics_and_counted_once() {
+        let stats = |count| mif_store::CorpusStats { count, dim: None };
+        let (own, other) = (
+            crate::PathBuf::from("own.db"),
+            crate::PathBuf::from("other.db"),
+        );
+        let mut read = vec![(own.clone(), stats(1))];
+        crate::own_store_first(&mut read, &own);
+        assert_eq!(read.len(), 1);
+        assert_eq!(read[0].1.count, 1);
+        let mut read = vec![(other.clone(), stats(2))];
+        crate::own_store_first(&mut read, &own);
+        let paths: Vec<_> = read.iter().map(|(path, _)| path.clone()).collect();
+        assert_eq!(paths, [own, other]);
+        assert_eq!(read[0].1.count, 0);
     }
 
     #[test]

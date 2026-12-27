@@ -99,8 +99,8 @@ enum Command {
         /// `$XDG_DATA_HOME/mif/stores`, created if absent.
         #[arg(long)]
         db_path: Option<PathBuf>,
-        /// Skip a document the store already holds with the same content
-        /// and current passages.
+        /// Skip a document the store already holds with the same content,
+        /// the same recorded path, and current passages.
         #[arg(long)]
         changed_only: bool,
         /// Leave out files and directories beneath a directory argument
@@ -413,7 +413,7 @@ enum CliError {
         /// The file that was.
         first: String,
     },
-    /// A `find-similar` query named an id that has never been ingested.
+    /// `find-similar` or `get-passage` named an id that was never ingested.
     #[error("no document with id '{0}' has been ingested into this vector store")]
     DocumentNotFound(String),
     /// A JSON-LD projection could not be serialized to JSON text.
@@ -551,7 +551,7 @@ impl CliError {
                 status: 400,
                 exit_code: 2,
             },
-            // Schema/Ontology/Frontmatter/Embed/Store carry their own
+            // The wrapped library errors carry their own
             // `ProblemMeta` internally; these arms are only reached if
             // `to_problem` needs a CLI-level fallback, which it does not
             // (see `to_problem` below).
@@ -616,7 +616,7 @@ impl ToProblem for CliError {
                     mif_problem::Applicability::MaybeIncorrect,
                 ))
                 .with_code_action(mif_problem::CodeAction::new(
-                    "Ingest the document before searching for similar ones",
+                    "Ingest the document first",
                     "quickfix",
                     mif_problem::Applicability::MaybeIncorrect,
                 )),
@@ -1367,6 +1367,7 @@ fn ingest_paths(
 }
 
 /// What an `ingest` of several files says when part of it failed.
+#[must_use]
 fn batch_message(failed: usize, total: usize, folders: usize) -> String {
     let documents = format!("{failed} of {total} documents were not ingested");
     let unread = match folders {
@@ -1723,6 +1724,7 @@ fn id_in_json(value: &serde_json::Value) -> Result<Option<String>, String> {
 /// line that gives an id. It ends at the closing `---`, or where there is
 /// none, at the first empty line: what comes after is text, and may show a
 /// document as a sample.
+#[must_use]
 fn frontmatter_gives_id(contents: &str) -> bool {
     let contents = mif_frontmatter::normalize_text(contents);
     let lines: Vec<&str> = contents
@@ -1736,11 +1738,12 @@ fn frontmatter_gives_id(contents: &str) -> bool {
         .or_else(|| lines.iter().position(|line| line.trim().is_empty()))
         .unwrap_or(lines.len());
     lines.iter().take(end).any(|line| {
+        let quotes = ['"', '\'', ' '];
         let key = line.trim_start_matches([' ', '\t', '{', '"', '\'']);
-        let after = key
+        key.strip_prefix('@')
+            .unwrap_or(key)
             .strip_prefix("id")
-            .map(|rest| rest.trim_start_matches(['"', '\'', ' ']));
-        line.contains("@id") || after.is_some_and(|rest| rest.starts_with(':'))
+            .is_some_and(|rest| rest.trim_start_matches(quotes).starts_with(':'))
     })
 }
 
@@ -1818,10 +1821,12 @@ fn document_id(file: &Path) -> Result<Option<String>, CliError> {
 /// one of `files`, full paths under the root that [`document_id`] gives no id
 /// for, and that file has its id.
 ///
-/// A source is relative to a folder that is not recorded. It is the one that
-/// holds the store's own, if the root is in that. Otherwise it may be the
-/// current one, or, for an ingest that ran elsewhere, the root or a folder
-/// above it.
+/// A source is relative to a folder that is not recorded: the one that holds
+/// the store's own, or the one the ingest ran in, if the file is reached by a
+/// link or the store was named by another path. So the current folder, the
+/// root and each folder above it are tried too. That may find a page that has
+/// nothing to do with the document, and stop for it: a needless stop is better
+/// than a document removed though it is there.
 ///
 /// # Errors
 ///
@@ -1834,19 +1839,12 @@ fn still_there(
     files: &HashSet<PathBuf>,
 ) -> Result<Vec<String>, CliError> {
     let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
-    let of_store = db_path
-        .parent()
-        .and_then(Path::parent)
-        .and_then(|base| Path::new(".").join(base).canonicalize().ok());
-    let bases: Vec<&Path> = match &of_store {
-        Some(base) if root.starts_with(base) => vec![base],
-        _ => of_store
-            .as_deref()
-            .into_iter()
-            .chain([Path::new("")])
-            .chain(root.ancestors())
-            .collect(),
-    };
+    let of_store = db_path.parent().and_then(Path::parent);
+    let bases: Vec<&Path> = of_store
+        .into_iter()
+        .chain([Path::new("")])
+        .chain(root.ancestors())
+        .collect();
     let mut there = Vec::new();
     for mif_store::ListedDocument { id, .. } in stale {
         let Some(source) = store.origin(id)?.and_then(|origin| origin.source) else {
@@ -1950,11 +1948,12 @@ fn prune(
     } else {
         (store.remove_listed(&stale)?, "pruned")
     };
+    let found: HashSet<String> = keep.iter().map(|id| mif_core::comparable_id(id)).collect();
     let mut lines: Vec<String> = removed.iter().map(|id| format!("{verb} {id}")).collect();
     lines.push(format!(
         "{verb} {} documents, {} found under {} (db={})",
         removed.len(),
-        keep.len(),
+        found.len(),
         root.display(),
         db_path.display()
     ));
@@ -4001,6 +4000,7 @@ No type field.
             "---\n\nProse.\n\n---\n\nMore.\n",
             "---\nA: b: c\n---\n",
             "---\nText.\n\n```\nid: x\n```\n",
+            "---\n\nWrite to help@id.example.\n---\n\n# Page\n",
         ] {
             std::fs::write(&file, rule).unwrap();
             assert_eq!(super::document_id(&file).unwrap(), None, "{rule}");
@@ -4012,6 +4012,7 @@ No type field.
             "---\nid:\n---\nBody\n",
             "---\nid: 7\n---\nBody\n",
             "---\nid: \"\"\n---\nBody\n",
+            "---\n\"@id\": [a\n---\nBody\n",
             "---\n'@id': \"\"\nid: a\n---\nBody\n",
             "---\n'@id': 7\nid: a\n---\nBody\n",
             "---\r'id' : a\r---\rBody\r",
@@ -4115,7 +4116,9 @@ No type field.
         fs::write(docs.join("a.md"), "A page.\n").unwrap();
         fs::write(docs.join("d.md"), "---\nid: d\n---\n").unwrap();
         fs::remove_file(&note).unwrap();
-        prune(&docs, Some(&db_path), true, &[]).unwrap();
+        // It may be the document, so nothing is removed until it is left out.
+        prune(&docs, Some(&db_path), true, &[]).unwrap_err();
+        prune(&docs, Some(&db_path), true, &["a.md".to_owned()]).unwrap();
         fs::remove_dir_all(&docs).unwrap();
         fs::write(&json, r#"{"@id": "urn:mif:b"}"#).unwrap();
         // A document with another extension, which was ingested by name.
@@ -4128,7 +4131,8 @@ No type field.
                 vector: &[1.0, 0.0],
                 content_hash: "h",
                 updated_at: "t",
-                source: Some("c.markdown"),
+                // Relative to the folder above, where the ingest ran.
+                source: Some("vault/c.markdown"),
                 ..Default::default()
             })
             .unwrap();

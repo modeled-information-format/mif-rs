@@ -83,7 +83,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`mif-cli`, `mif-mcp`**: a project with nothing stored yet can read the
   stores named with `--extra-db-path` or `extra_db_paths`. It was refused with
   `nothing-stored`, though a shared store was there.
-- **`mif-cli`, `mif-mcp`**: a file that is not UTF-8 text is reported as such,
+- **`mif-cli`, `mif-mcp`, `mif-ontology`, `mif-problem`**: a file that is not
+  UTF-8 text is reported as such,
   with status 422. The advice was to check the disk and retry.
 - **`mif-mcp`**: `check_document_set` no longer calls a set with no members
   complete, or a document that links only to itself. It and the batch jobs
@@ -100,9 +101,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and no more than two corpus ingests, since each may load the model. `skills/list` and `resources/list` refuse a
   cursor, as `tools/list` does.
 - **`mif-cli`**: `prune` no longer takes a document for gone while the file it
-  was stored from is there, whatever mistake the file has. There are two exceptions: a
-  document ingested from a folder below the one that is pruned, with the store
-  outside both, and a file in a hidden folder or one that `--ignore` leaves out. It removed what was
+  was stored from is there, whatever mistake the file has. The page of the new
+  error lists the few cases in which it is not recognized. It removed what was
   stored for it. It now stops with the new problem type
   `mif-cli-unclear-document`, which names the file. A markdown file that is no
   document, and not UTF-8 text, no longer stops it.
