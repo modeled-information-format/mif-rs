@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`mif-store`**: `VectorStore::open_existing` opens a store to read it, and
   `VectorStore::open_existing_to_write` opens one to remove from it. Neither
   creates a store. `StoreError` gains the variant `StoreNotFound`.
+- **`mif-frontmatter`**: `opens_with_frontmatter` says whether a file is meant
+  to be a markdown document.
 - **`mif-core`**: `comparable_id` gives the one spelling to compare ids in: a
   concept URN's UUID may be written in either case. `id_spellings` gives the
   spellings an id may have been stored under, and `replace_file` writes a file
@@ -81,7 +83,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stopped the whole run. `prune` still refuses, since the documents in it are
   not gone.
 - **`mif-cli`, `mif-mcp`**: a `.md` file is a document only if its first line
-  is `---`. One that opens with a longer rule was a failure.
+  is `---`, with or without spaces after it. One that opens with a longer rule
+  was a failure.
 - **`mif-mcp`**: the server answers other requests, and pings, while a tool
   loads the model or queries a store. A job that was cancelled before the
   model is loaded does not load it, and the server ends at most ten seconds
@@ -91,15 +94,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`mif-mcp`**: with `--skills-dir`, the server no longer says that it serves
   the mif-docs skills. It says so when the folder holds no skill, and names a
   folder in it that cannot be opened.
-- **`mif-mcp`**: `check_document_set` takes a root-relative target from the
-  folders above the declaring document, the nearest first. It took any member
+- **`mif-mcp`**: `check_document_set` takes a path target from the root of the
+  bundle, as the MIF specification says, or from the folder that holds the set
+  when no `.mif/config.yaml` says where the bundle starts. It took any member
   whose path ended the same way, so an archived copy could stand for a missing
   document. It also looks beside a link that leads to the declaring document.
 - **`mif-cli`, `mif-mcp`**: a store that cannot be opened is reported before
   any document is embedded. A batch tool answers with that one problem.
 - **`mif-mcp`**: each line of the audit log is written in one piece, so two
-  servers no longer mix their lines, and a new log is for the user alone.
+  servers no longer mix their lines, and the log is for the user alone.
 - **`mif-mcp`**: a batch job can be cancelled while it looks for documents.
+- **`mif-mcp`**: while the project folder is the root of the file system,
+  `check_document_set` reads no bundle, and the instructions say what is
+  refused.
 - **`mif-mcp`**: arguments a tool does not take are answered with the new
   problem type `mif-mcp-invalid-arguments`, and no longer in plain text.
 - **`mif-mcp`**: `check_document_set` finds a member by each of the names it
