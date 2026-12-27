@@ -111,9 +111,9 @@ Resolved once in the upstream `meta` job (`needs: [meta, build]`), from
 `["mif-cli", "mif-mcp"]` in this workspace — both are real `[[bin]]` targets
 from day one. `meta` fails only if the *entire* workspace has zero `[[bin]]`
 targets (`::error::no [[bin]] target found in the workspace`), which is not
-the case here. The `build` job matrixes over `bin x platform` (4 bins x 5
-platforms = 20 build legs), so `sbom` downloads and attests binaries for
-`mif-cli`, `mif-mcp`, `mif-rh-cli` and `mif-rh-mcp`.
+the case here. The `build` job matrixes over `bin x platform` (2 bins x 5
+platforms = 10 build legs), so `sbom` downloads and attests binaries for
+`mif-cli` and `mif-mcp`.
 
 ## SBOM contents (shape)
 
@@ -147,7 +147,7 @@ platforms = 20 build legs), so `sbom` downloads and attests binaries for
 | Field | Value |
 | --- | --- |
 | Predicate type | `https://cyclonedx.org/bom` |
-| Subject | Each file under `dist/*` (every platform binary of `mif-cli`, `mif-mcp`, `mif-rh-cli` and `mif-rh-mcp`) |
+| Subject | Each file under `dist/*` (every platform binary of `mif-cli` and `mif-mcp`) |
 | Verify | `gh attestation verify <binary> --repo modeled-information-format/mif-rs --predicate-type https://cyclonedx.org/bom` |
 
 ## Examples

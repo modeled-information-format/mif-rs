@@ -18,8 +18,8 @@
 //! positive embedding-document composition rule
 //! ([`EntityType::embedding_doc`]), plus the two-threshold, three-tier
 //! confidence policy ([`confidence`]). All of it is pure model code — no
-//! embedding inference and no persistence live here; consumers (like the
-//! `mif-rh` crates) supply vectors and storage.
+//! embedding inference and no persistence live here; consumers supply vectors and
+//! storage.
 //!
 //! # What an ontology defines, and checking an entity against it
 //!
@@ -402,8 +402,7 @@ impl ToProblem for OntologyError {
             ),
             Self::CalibrationInvalid { .. } => maybe_incorrect(
                 "Delete the corrupt calibration artifact and re-run the consumer's \
-                 calibration step (e.g. `mif-rh-cli calibrate`), or restore a valid \
-                 artifact, then retry.",
+                 calibration step, or restore a valid artifact, then retry.",
                 "Regenerate the calibration artifact",
             ),
             Self::UnknownEntityType { .. } => maybe_incorrect(

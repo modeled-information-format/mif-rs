@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 `mif-rs` is a Cargo **workspace** implementing the [MIF (Modeled Information
 Format)](https://mif-spec.dev) specification in Rust (edition 2024, MSRV
-1.95). Twelve members, in dependency order:
+1.95). Nine members, in dependency order:
 
 | Crate | Kind | Purpose |
 |---|---|---|
@@ -17,11 +17,10 @@ Format)](https://mif-spec.dev) specification in Rust (edition 2024, MSRV
 | `mif-frontmatter` | library | Markdown-frontmatter <-> JSON-LD projection and lossless round-trip proof, ported from the `MIF` repo's `mif_convert.py`, generalized beyond it (see "Why Generic Frontmatter Pass-Through" below) |
 | `mif-embed` | library | Local (offline-after-first-fetch) sentence embeddings via `candle`, `sentence-transformers/all-MiniLM-L6-v2`, and the split of a document into the passages embedded for it |
 | `mif-store` | library | `SQLite`-backed vector store for document and passage embeddings, passage text, and section markdown (`rusqlite`, bundled): `query` ranks by reciprocal rank fusion of brute-force cosine similarity and FTS5 `bm25` (or cosine alone, as `search` does), `top_k_similar` by document vector |
-| `mif-rh` | library | Compiled research-harness ontology engine: deterministic `resolve()`/`review()` (rht bash parity), plus the hypothesis layer — `suggest_type()` (tier-annotated suggestions), the `FindingIndex` (FTS5 + vectors + tier-3 miss store), the suggestion queue, and `stamped-quantile-v1` calibration |
 | `mif-cli` | binary | CLI, twelve subcommands: `validate`, `ontology resolve`, `ingest`, `search`, `get-passage`, `find-similar`, `corpus-stats`, `remove`, `prune`, `roundtrip`, `emit-jsonld`, `emit-markdown` (the last three mirror the equivalent `mif-mcp` tools) |
 | `mif-mcp` | binary | MCP server exposing fourteen tools: `validate_mif_document`, `resolve_ontology_reference`, `ingest_mif_document`, `search_documents`, `get_passage`, `find_similar_documents`, `corpus_stats`, `remove_document`, `roundtrip_mif_document`, `emit_jsonld_document`, `emit_markdown_document`, and the batch tools `validate_mif_corpus`, `ingest_mif_corpus` (each a task for a client that supports MCP tasks) and `check_document_set`. It also serves the mif-docs skills over the MCP skills extension, vendored under `crates/mif-mcp/skills/` from one `mif-docs-plugin` release (`VENDOR.json` pins it; `just vendor-skills <tag>` moves the pin; never edit the vendored files by hand). See ADR-024 |
-| `mif-rh-cli` | binary | Research-harness CLI, seven subcommands: `resolve`, `review [--strict --followup --build-index --suggest]`, `suggest-type [--record]`, `calibrate`, `expansion-candidates`, `ontology`, and `harness` — which fans out to 27 subcommands, implemented across the 22 `crates/mif-rh/src/harness_*.rs` modules (mostly one module per subcommand, but some modules back several — e.g. `harness_release.rs` exports the four release/version functions). **`review` rewrites `reports/<topic>/ontology-map.json` and `reports/_meta/` in place** (a stale-PID review lock lives in `crates/mif-rh/src/lock.rs`) — point it at a disposable copy, never a pristine checkout |
-| `mif-rh-mcp` | binary | Read-only MCP server over the mif-rh index: `search`, `suggest_type`, `find_similar` (tier-annotated), `corpus_stats` |
+
+`mif-rh`, `mif-rh-cli`, and `mif-rh-mcp`, the research-harness engine, are retired (ADR-026). Their error pages under `docs/references/errors/` stay, because released versions link to them.
 
 Source for each crate lives at `crates/<name>/src/`. This is a **virtual
 workspace** (the root `Cargo.toml` has no `[package]` section) — shared
@@ -121,7 +120,7 @@ cargo fmt --all -- --check && cargo clippy --workspace --all-targets --all-featu
 1. Add the variant to the relevant crate's error enum (`mif_schema::MifSchemaError`, `mif_ontology::OntologyError`), derived with `thiserror::Error`.
 2. Include a `#[error("...")]` format string with meaningful context.
 3. Prefer structured variants (named fields, e.g. `{ path: String, source: ... }`) over tuple variants when there are multiple pieces of context.
-4. If the crate's error enum implements `ToProblem` (`mif-core`, `mif-schema`, `mif-ontology`, `mif-frontmatter`, `mif-embed`, `mif-store`, `mif-rh`, `mif-cli`'s `CliError`, and `mif-mcp`'s `McpError` all do), you must also add a corresponding match arm in `to_problem()` (and typically `meta()`) for the new variant — the match is exhaustive, so omitting this fails to compile.
+4. If the crate's error enum implements `ToProblem` (`mif-core`, `mif-schema`, `mif-ontology`, `mif-frontmatter`, `mif-embed`, `mif-store`, `mif-cli`'s `CliError`, and `mif-mcp`'s `McpError` all do), you must also add a corresponding match arm in `to_problem()` (and typically `meta()`) for the new variant — the match is exhaustive, so omitting this fails to compile.
 5. Add a test exercising the new failure path.
 
 ---
@@ -149,8 +148,7 @@ cargo fmt --all -- --check && cargo clippy --workspace --all-targets --all-featu
 | `crates/mif-store/src/lib.rs` | `VectorStore` (`open`, `upsert`, `upsert_document`, `get`, `count`, `stats`, `passage_stats`, `ids`, `is_current`, `top_k_similar`, `search`, `remove`, `prune`), `StoredVector`, `DocumentVectors`/`PassageVector`, `SearchFilter`/`SearchMatch`, `document_source`, and the `multi_root_top_k_similar`/`multi_root_search`/`multi_root_get`/`multi_root_stats` cross-corpus functions |
 | `crates/mif-store/src/hybrid.rs` | `VectorStore::query` (`SearchQuery`, `SearchMode`: semantic, or hybrid by reciprocal rank fusion with FTS5 `bm25`), `VectorStore::sections` (`StoredSection`), `multi_root_query`, `multi_root_sections` |
 | `crates/mif-ontology/src/{confidence,entity_type}.rs` | The MIF-level classification model (ADR-020): `EntityType` with `embedding_doc()`, confidence tiers, `CalibrationConfig`, `assign_tier`. `entity_type.rs` also holds `EntityType::entity_schema`/`check_entity`/`properties` and `EntityViolation` |
-| `crates/mif-rh/src/` | The research-harness engine — 37 modules, including 22 `harness_*.rs` files (backing the 27 `mif-rh-cli harness` subcommands, some modules serving several), the `FindingIndex`, and `lock.rs` (the stale-PID review lock) |
-| `crates/mif-cli/src/main.rs`, `crates/mif-mcp/src/main.rs`, `crates/mif-rh-cli/src/main.rs`, `crates/mif-rh-mcp/src/main.rs` | Thin binaries calling straight into the library crates' public functions |
+| `crates/mif-cli/src/main.rs`, `crates/mif-mcp/src/main.rs` | Thin binaries calling straight into the library crates' public functions |
 | `clippy.toml` | Clippy thresholds and test-mode exemptions (workspace-root, applies to all members) |
 | `rustfmt.toml` | Formatter settings (workspace-root) |
 | `deny.toml` | Supply chain policy: licenses, bans, source restrictions (workspace-root) |
@@ -159,9 +157,9 @@ cargo fmt --all -- --check && cargo clippy --workspace --all-targets --all-featu
 
 ### Error Handling
 
-- Each library crate owns its own error enum, derived with `thiserror::Error` (`FoldersError`, `BundleError`, `MifSchemaError`, `OntologyError`, `FrontmatterError`, `EmbedError`, `StoreError`, `MifRhError`). No shared top-level error type across the workspace — each crate's errors are scoped to what it actually does.
-- **Propagation**: use `?`. Never `unwrap()`, `expect()`, or `panic!()` in library code (`crates/mif-core`, `mif-schema`, `mif-ontology`, `mif-problem`, `mif-frontmatter`, `mif-embed`, `mif-store`, `mif-rh`) — all are `deny`d workspace-wide via `[workspace.lints.clippy]`. `mif-rh`'s `harness_markdown.rs` has two narrow, function-scoped `#[allow(clippy::expect_used)]` overrides, each with an inline comment explaining why: both `.expect(...)` calls compile a fixed, compile-time-valid regex literal, not a runtime condition a caller can hit.
-- **RFC 9457 Problem Details**: every library error enum implements `mif_problem::ToProblem` (`to_problem(&self) -> ProblemDetails`), mapping each variant to a stable, versioned problem-type URI via a per-variant `ProblemMeta` (see `mif-problem`'s doc comments for the pattern). `mif-cli`'s and `mif-mcp`'s own error enums (`CliError`, `McpError`) delegate to the wrapped library error's `to_problem()` for variants that wrap one, and define their own `ProblemMeta` only for binary-local variants (`Io`, `Json`); `mif-rh-mcp` implements `ToProblem` the same way, and `mif-rh-cli` surfaces `mif-rh`'s own error type directly.
+- Each library crate owns its own error enum, derived with `thiserror::Error` (`FoldersError`, `BundleError`, `MifSchemaError`, `OntologyError`, `FrontmatterError`, `EmbedError`, `StoreError`). No shared top-level error type across the workspace — each crate's errors are scoped to what it actually does.
+- **Propagation**: use `?`. Never `unwrap()`, `expect()`, or `panic!()` in library code (`crates/mif-core`, `mif-schema`, `mif-ontology`, `mif-problem`, `mif-frontmatter`, `mif-embed`, `mif-store`) — all are `deny`d workspace-wide via `[workspace.lints.clippy]`.
+- **RFC 9457 Problem Details**: every library error enum implements `mif_problem::ToProblem` (`to_problem(&self) -> ProblemDetails`), mapping each variant to a stable, versioned problem-type URI via a per-variant `ProblemMeta` (see `mif-problem`'s doc comments for the pattern). `mif-cli`'s and `mif-mcp`'s own error enums (`CliError`, `McpError`) delegate to the wrapped library error's `to_problem()` for variants that wrap one, and define their own `ProblemMeta` only for binary-local variants (`Io`, `Json`).
 - **`mif-cli`**: `main()` returns `ExitCode`, selects `mif_problem::OutputFormat` via an explicit `--format pretty|json` flag (falling back to stderr TTY detection), and renders errors with `error.render(format)` — pretty text or a compact `application/problem+json` envelope. Exempts itself from `print_stdout`/`print_stderr` via `#![allow(...)]` at the crate root (a CLI naturally needs to print — see "Lint Configuration" below).
 - **`mif-mcp`**: `main()` returns `anyhow::Result<()>`, but its `#[tool]` methods return `String` values through the MCP protocol rather than printing. An MCP client is inherently a machine consumer, so every tool failure always renders as `error.to_problem().to_json()` (no pretty/JSON format choice) — it needs no `print_stdout`/`print_stderr` allow, since it never calls `println!`/`eprintln!`.
 
@@ -236,7 +234,7 @@ Set in the workspace root `Cargo.toml`'s `[workspace.lints]` (not per-crate); ev
 
 The lint gate (`just check`, lefthook pre-push, CI Clippy) needs clippy 1.99 or newer: older clippy rejects `assert_is_empty` and `unused_async_trait_impl` as unknown lints under `-D warnings`. The 1.95 MSRV covers building (`cargo check`), not linting.
 
-**Framework-imposed exceptions** (documented inline where used, not workspace-wide): `mif-mcp`'s `#[tool]`-annotated methods require an `&self` receiver for `rmcp`'s dispatch mechanism even when unused — `#[allow(clippy::unused_self)]` on that `impl` block, with a comment explaining why. The `#[tool_handler]` impls in `mif-mcp` and `mif-rh-mcp` expand to `async` trait methods with no `.await` — `#[allow(clippy::unused_async_trait_impl)]` on each.
+**Framework-imposed exceptions** (documented inline where used, not workspace-wide): `mif-mcp`'s `#[tool]`-annotated methods require an `&self` receiver for `rmcp`'s dispatch mechanism even when unused — `#[allow(clippy::unused_self)]` on that `impl` block, with a comment explaining why. The `#[tool_handler]` impl in `mif-mcp` expands to `async` trait methods with no `.await` — `#[allow(clippy::unused_async_trait_impl)]` on it.
 
 **Clippy thresholds** (from `clippy.toml`, workspace-root, applies to every member):
 
@@ -300,7 +298,7 @@ All public items require doc comments (`missing_docs = "warn"` workspace-wide). 
 |---|---|
 | Unit tests | `#[cfg(test)] mod tests` inside each crate's source files |
 | Doc tests | `///` examples on public items |
-| Integration tests | `crates/{mif-cli,mif-rh-cli,mif-rh}/tests/` — binary-level and cross-module behavior; prefer these over in-file `#[cfg(test)]` blocks for binary behavior. `mif-cli`'s `retrieval.rs` is the search-ranking regression test: documents that share a long boilerplate opening must each be found by text past the model's input window. Its `hybrid.rs` covers hybrid ranking, the JSON match payload, the type filters, `get-passage`, and `--ignore` |
+| Integration tests | `crates/{mif-cli,mif-mcp}/tests/` — binary-level and cross-module behavior; prefer these over in-file `#[cfg(test)]` blocks for binary behavior. `mif-cli`'s `retrieval.rs` is the search-ranking regression test: documents that share a long boilerplate opening must each be found by text past the model's input window. Its `hybrid.rs` covers hybrid ranking, the JSON match payload, the type filters, `get-passage`, and `--ignore` |
 
 **Property test pattern** (if adding `proptest` to a crate that needs it — not currently a workspace dependency):
 
@@ -322,7 +320,7 @@ mod property_tests {
 
 CI runs through `pipeline.yml`, `ci-checks.yml`, and `quality-gates.yml`; releases run through tag-triggered `release.yml`, `publish.yml`, `package-homebrew.yml`. Every security-gate job across `quality-gates.yml` (`sast`, `sca`, `posture`, `trivy`) and `pipeline.yml` (`pin-check`, `validate-workflows`, `docker-sign`, `docker-verify`, `gate-image`, `attest-container-scan`) calls **`modeled-information-format/.github`**'s reusable workflow catalog, not `attested-delivery/.github` — this repo forked from `attested-delivery/rust-template`, but as a member of the `modeled-information-format` org it uses the org's own security-gate infrastructure, matching every other repo in this workspace's ecosystem. (The two files don't share job *names* beyond `reusable-trivy.yml`, called by both `quality-gates.yml`'s `trivy` job and `pipeline.yml`'s `gate-image` job.)
 
-**Multi-crate, multi-binary, not single-package**: `publish.yml`'s guard/publish logic and `release.yml`/`package-homebrew.yml`'s binary-resolution logic are driven dynamically off `cargo metadata` (`.packages[] | select(...)`, never `.packages[0]`) so they scale to any number of workspace members and `[[bin]]` targets — all four binaries (`mif-cli`, `mif-mcp`, `mif-rh-cli`, `mif-rh-mcp`) build on every release, and a future fifth binary crate needs zero workflow changes to join them. See `docs/runbooks/RELEASING.md` for the full procedure.
+**Multi-crate, multi-binary, not single-package**: `publish.yml`'s guard/publish logic and `release.yml`/`package-homebrew.yml`'s binary-resolution logic are driven dynamically off `cargo metadata` (`.packages[] | select(...)`, never `.packages[0]`) so they scale to any number of workspace members and `[[bin]]` targets — both binaries (`mif-cli`, `mif-mcp`) build on every release, and a future third binary crate needs zero workflow changes to join them. See `docs/runbooks/RELEASING.md` for the full procedure.
 
 **`environment: release`** gates `publish.yml`/`release.yml`/`package-homebrew.yml` (renamed from the template's `copilot`) — configure real protection rules (required reviewer) on it in repo Settings before arming external publish channels.
 
@@ -346,11 +344,11 @@ Set once at the workspace root (`[profile.*]` — not member-level; profiles are
 
 ### Why a Virtual Workspace, Not a Root Package
 
-Twelve crates share a dependency chain rooted at `mif-core` and fanning out through `mif-schema`, `mif-ontology`, `mif-problem`, `mif-frontmatter`, `mif-embed`, `mif-store`, and `mif-rh` to the four binaries (`mif-cli`, `mif-mcp`, `mif-rh-cli`, `mif-rh-mcp`), and are versioned/released together. A workspace gives real path dependencies during development, one shared `Cargo.lock`, and CI that catches a breaking `mif-core` change in the same PR that introduces it. The root manifest has no `[package]` section (a *virtual* workspace) since no code lives at the workspace root itself — every crate is a real member under `crates/`.
+Nine crates share a dependency chain rooted at `mif-core` and fanning out through `mif-schema`, `mif-ontology`, `mif-problem`, `mif-frontmatter`, `mif-embed`, and `mif-store` to the two binaries (`mif-cli`, `mif-mcp`), and are versioned/released together. A workspace gives real path dependencies during development, one shared `Cargo.lock`, and CI that catches a breaking `mif-core` change in the same PR that introduces it. The root manifest has no `[package]` section (a *virtual* workspace) since no code lives at the workspace root itself — every crate is a real member under `crates/`.
 
 ### Why the Libraries Don't Depend on the Binaries
 
-The four binaries (`mif-cli`, `mif-mcp`, `mif-rh-cli`, `mif-rh-mcp`) are thin consumers of the eight library crates' (`mif-core`, `mif-schema`, `mif-ontology`, `mif-problem`, `mif-frontmatter`, `mif-embed`, `mif-store`, `mif-rh`) public APIs, not the other way around. The libraries are published independently and meant to be genuinely reusable by third parties who have no interest in a CLI or an MCP server — CLI/MCP-specific concerns (argument parsing, tool-schema derivation) stay out of the library layer entirely.
+The two binaries (`mif-cli`, `mif-mcp`) are thin consumers of the seven library crates' (`mif-core`, `mif-schema`, `mif-ontology`, `mif-problem`, `mif-frontmatter`, `mif-embed`, `mif-store`) public APIs, not the other way around. The libraries are published independently and meant to be genuinely reusable by third parties who have no interest in a CLI or an MCP server — CLI/MCP-specific concerns (argument parsing, tool-schema derivation) stay out of the library layer entirely.
 
 ### Why `thiserror` for Errors
 
@@ -376,7 +374,7 @@ Enabling `pedantic`, `nursery`, and `cargo` lint groups catches subtle issues ea
 
 ### Why `panic = "abort"` in Release
 
-Release builds use `panic = "abort"` to eliminate unwinding tables, reducing binary size. Combined with `strip = true` and `lto = "thin"`, this produces small, fast binaries for all four binary crates. The `release-debug` profile inherits these optimizations but preserves debug symbols for profiling.
+Release builds use `panic = "abort"` to eliminate unwinding tables, reducing binary size. Combined with `strip = true` and `lto = "thin"`, this produces small, fast binaries for both binary crates. The `release-debug` profile inherits these optimizations but preserves debug symbols for profiling.
 
 ### Why Ban `openssl` and `atty`
 

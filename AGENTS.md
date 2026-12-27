@@ -14,7 +14,7 @@ Instructions for AI coding agents working on this Rust project.
 
 ## File Structure
 
-Virtual Cargo workspace, 12 members under `crates/`:
+Virtual Cargo workspace, 9 members under `crates/`:
 
 ```text
 crates/
@@ -25,11 +25,8 @@ crates/
   mif-frontmatter/src/  # Markdown frontmatter <-> JSON-LD lossless round-trip
   mif-embed/src/        # Local sentence-embedding inference
   mif-store/src/        # SQLite vector store for document embeddings
-  mif-rh/src/           # Compiled research-harness ontology engine
   mif-cli/src/          # CLI binary (twelve subcommands — see this repo's CLAUDE.md for the full list)
   mif-mcp/src/          # MCP server binary (fourteen tools — see this repo's CLAUDE.md for the full list)
-  mif-rh-cli/src/       # Research-harness CLI (seven subcommands incl. `harness` with 27 more — see CLAUDE.md)
-  mif-rh-mcp/src/       # Read-only MCP server over the mif-rh index
 ```
 
 ## Build and Test Commands

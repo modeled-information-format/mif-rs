@@ -3,9 +3,9 @@ title: "Error reference"
 description: "The RFC 9457 Problem Details catalog that every mif-rs crate emits."
 ---
 
-Seven library crates in this workspace (`mif-core`, `mif-schema`,
-`mif-ontology`, `mif-frontmatter`, `mif-embed`, `mif-store`, `mif-rh`) and
-three binaries (`mif-cli`, `mif-mcp`, `mif-rh-mcp`) map their errors to an [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457)
+Six library crates in this workspace (`mif-core`, `mif-schema`,
+`mif-ontology`, `mif-frontmatter`, `mif-embed`, `mif-store`) and
+two binaries (`mif-cli`, `mif-mcp`) map their errors to an [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457)
 `application/problem+json` envelope via the shared `mif_problem` crate. Each
 problem type gets a stable, versioned `type` URI of the form:
 
@@ -118,13 +118,15 @@ library crate's own problem type.
 - [mif-mcp-outside-project/v1](/mif-rs/references/errors/mif-mcp-outside-project/v1/)
 - [mif-cli-invalid-ignore-pattern/v1](/mif-rs/references/errors/mif-cli-invalid-ignore-pattern/v1/)
 
-## Research-harness engine (`mif-rh`)
+## Retired: research-harness engine (`mif-rh`)
 
-`mif-rh` is the compiled research-harness ontology engine — deterministic
+`mif-rh` is retired, and 0.19.1 is its last release. These pages stay because
+every released version links to them. It was the compiled research-harness
+ontology engine — deterministic
 `resolve()`/`review()`, the hypothesis layer (`suggest_type()`, the
 `FindingIndex`, the suggestion queue), and confidence calibration. Three of
-its `MifRhError` variants (`Ontology`, `Frontmatter`, `Embed`) wrap and
-delegate verbatim to `mif-ontology`/`mif-frontmatter`/`mif-embed`'s own
+its `MifRhError` variants (`Ontology`, `Frontmatter`, `Embed`) wrapped and
+delegated verbatim to `mif-ontology`/`mif-frontmatter`/`mif-embed`'s own
 problem types rather than defining their own — those wrapped variants are
 not listed again below.
 

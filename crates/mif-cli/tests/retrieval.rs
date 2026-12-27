@@ -82,6 +82,11 @@ fn a_document_is_found_by_text_past_the_model_window() {
     .iter()
     .any(|reason| stderr.contains(reason));
     if !ingest.status.success() && model_unavailable {
+        assert_ne!(
+            std::env::var("MIF_MODEL_REQUIRED").as_deref(),
+            Ok("1"),
+            "the embedding model is required and could not be loaded"
+        );
         eprintln!("skipping: could not load embedding model: {stderr}");
         return;
     }

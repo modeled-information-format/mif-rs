@@ -14,9 +14,9 @@ tags:
   - transport
   - mif-rh
   - architecture
-status: accepted
+status: deprecated
 created: 2026-07-04
-updated: 2026-07-04
+updated: 2026-12-26
 author: zircote
 project: mif-rs
 audience:
@@ -30,7 +30,7 @@ related:
 
 ## Status
 
-Accepted
+Deprecated
 
 ## Context
 
@@ -228,5 +228,15 @@ design — the transport must not be added without one.
 
 **Summary:** The shipped transport is stdio-only as described; this ADR
 records the implicit decision and its revisit trigger.
+
+**Action Required:** None.
+
+### 2026-12-26
+
+**Status:** Deprecated
+
+**Summary:** [ADR-026](https://modeled-information-format.github.io/mif-rs/adr/adr-026-retire-the-mif-rh-crates/) removed
+`mif-rh-mcp`, so this decision has nothing left to govern. `mif-mcp` keeps the
+same transport, as ADR-024 records.
 
 **Action Required:** None.

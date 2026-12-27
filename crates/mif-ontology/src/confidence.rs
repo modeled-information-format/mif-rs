@@ -82,9 +82,7 @@ impl Default for ExpansionConfig {
 
 /// The calibration artifact: score thresholds plus their provenance.
 ///
-/// Lives as derived, per-corpus data (conventionally
-/// `reports/_meta/confidence-calibration.json` in a research-harness
-/// corpus), never as authored configuration — see
+/// Lives as derived, per-corpus data, never as authored configuration — see
 /// [`CalibrationConfig::load_or_default`]. Unknown fields are rejected
 /// (`deny_unknown_fields`) for the same fail-loud reason documented on
 /// [`ExpansionConfig`].
@@ -359,8 +357,7 @@ pub fn band_by_score(score: f32, cal: &CalibrationConfig) -> SimilarityBand {
 /// Size/recurrence gating ([`ExpansionConfig::min_cluster_size`],
 /// [`ExpansionConfig::min_distinct_runs`]) is the caller's job — run
 /// identity lives with the caller's data, not here. Brute-force `O(n^2)`
-/// pairwise scoring, adequate at the corpus scales this workspace targets
-/// (the same argument `mif-rh`'s index makes for brute-force search).
+/// pairwise scoring, adequate at the corpus scales this workspace targets.
 #[must_use]
 pub fn cluster_by_mutual_similarity(vectors: &[Vec<f32>], threshold: f32) -> Vec<Vec<usize>> {
     let mut assigned = vec![false; vectors.len()];

@@ -29,7 +29,7 @@ ignore = [
     # `chrono` is flagged unmaintained with no fixed release ("all versions
     # are affected"); this is a maintenance notice, not a vulnerability. Its
     # removal is not possible from within this workspace: beyond the direct
-    # use in mif-cli/mif-mcp/mif-rh/mif-rh-cli it is a transitive dependency
+    # use in mif-cli/mif-mcp it is a transitive dependency
     # of `rmcp` and `schemars`. Revisit when rmcp/schemars move off chrono.
     "RUSTSEC-2026-0543",
 ]

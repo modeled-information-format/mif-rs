@@ -29,6 +29,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`mif-mcp`**: `ingest_mif_corpus` takes `changed_only`, which leaves alone
   the documents that did not change and counts them in `unchanged`.
 
+### Removed
+
+- **`mif-rh`, `mif-rh-cli`, `mif-rh-mcp`** are retired, because the research
+  harness they served is archived. They are no longer built, tested, or
+  released, as crates, binaries, or container images. Version 0.19.1 is their
+  last release: it stays on crates.io, and its error pages stay published.
+
 ### Security
 
 - **`mif-mcp`**: a tool that writes a file, or ingests without a named store,

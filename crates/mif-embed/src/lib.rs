@@ -706,6 +706,11 @@ mod tests {
         let embedder = match Embedder::load() {
             Ok(embedder) => embedder,
             Err(err) => {
+                assert_ne!(
+                    std::env::var("MIF_MODEL_REQUIRED").as_deref(),
+                    Ok("1"),
+                    "the embedding model is required and could not be loaded"
+                );
                 eprintln!("skipping: could not load embedding model: {err}");
                 return;
             },
@@ -722,6 +727,11 @@ mod tests {
         let embedder = match Embedder::load() {
             Ok(embedder) => embedder,
             Err(err) => {
+                assert_ne!(
+                    std::env::var("MIF_MODEL_REQUIRED").as_deref(),
+                    Ok("1"),
+                    "the embedding model is required and could not be loaded"
+                );
                 eprintln!("skipping: could not load embedding model: {err}");
                 return;
             },
@@ -730,6 +740,11 @@ mod tests {
         let embedding = match embedder.embed("The quick brown fox jumps over the lazy dog.") {
             Ok(embedding) => embedding,
             Err(err) => {
+                assert_ne!(
+                    std::env::var("MIF_MODEL_REQUIRED").as_deref(),
+                    Ok("1"),
+                    "the embedding model is required and could not be run"
+                );
                 eprintln!("skipping: could not run inference: {err}");
                 return;
             },
@@ -746,6 +761,11 @@ mod tests {
         let embedder = match Embedder::load() {
             Ok(embedder) => embedder,
             Err(err) => {
+                assert_ne!(
+                    std::env::var("MIF_MODEL_REQUIRED").as_deref(),
+                    Ok("1"),
+                    "the embedding model is required and could not be loaded"
+                );
                 eprintln!("skipping: could not load embedding model: {err}");
                 return;
             },
@@ -782,6 +802,11 @@ mod tests {
         let embedder = match Embedder::load() {
             Ok(embedder) => embedder,
             Err(err) => {
+                assert_ne!(
+                    std::env::var("MIF_MODEL_REQUIRED").as_deref(),
+                    Ok("1"),
+                    "the embedding model is required and could not be loaded"
+                );
                 eprintln!("skipping: could not load embedding model: {err}");
                 return;
             },
@@ -800,6 +825,11 @@ mod tests {
         let embedder = match Embedder::load() {
             Ok(embedder) => embedder,
             Err(err) => {
+                assert_ne!(
+                    std::env::var("MIF_MODEL_REQUIRED").as_deref(),
+                    Ok("1"),
+                    "the embedding model is required and could not be loaded"
+                );
                 eprintln!("skipping: could not load embedding model: {err}");
                 return;
             },
@@ -829,6 +859,11 @@ mod tests {
         let embedder = match Embedder::load() {
             Ok(embedder) => embedder,
             Err(err) => {
+                assert_ne!(
+                    std::env::var("MIF_MODEL_REQUIRED").as_deref(),
+                    Ok("1"),
+                    "the embedding model is required and could not be loaded"
+                );
                 eprintln!("skipping: could not load embedding model: {err}");
                 return;
             },
