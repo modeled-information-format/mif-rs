@@ -139,7 +139,9 @@ impl CodeAction {
 /// [`std::io::ErrorKind::NotFound`] and [`std::io::ErrorKind::PermissionDenied`]
 /// are treated as probably-caller-input mistakes — a 4xx status
 /// (404/403 respectively) with [`Applicability::MaybeIncorrect`] and a
-/// "verify the path" suggested fix. Every other kind is treated as a
+/// "verify the path" suggested fix. [`std::io::ErrorKind::InvalidData`],
+/// which is what reading a file as text gives when it is not UTF-8, is a
+/// fault of the file: status 422, and a fix that says so. Every other kind is treated as a
 /// genuine I/O fault — status 500 with [`Applicability::Unspecified`] and a
 /// fix that does not imply user error, since an agent branching on the
 /// numeric `status` field must not misclassify a disk/permissions failure as
@@ -172,6 +174,19 @@ pub fn classify_io_error(error: &std::io::Error) -> (u16, SuggestedFix, CodeActi
             ),
             CodeAction::new(
                 "Correct the file permissions or path",
+                "quickfix",
+                Applicability::MaybeIncorrect,
+            ),
+        ),
+        std::io::ErrorKind::InvalidData => (
+            422,
+            SuggestedFix::new(
+                "Save the file as UTF-8 text, then retry. Retrying with the file as it is \
+                 fails again.",
+                Applicability::MaybeIncorrect,
+            ),
+            CodeAction::new(
+                "Save the file as UTF-8",
                 "quickfix",
                 Applicability::MaybeIncorrect,
             ),
@@ -684,6 +699,18 @@ mod tests {
         let (status, fix, action) = classify_io_error(&error);
         assert_eq!(status, 403);
         assert_eq!(fix.applicability, Applicability::MaybeIncorrect);
+        assert_eq!(action.applicability, Applicability::MaybeIncorrect);
+    }
+
+    #[test]
+    fn classify_io_error_treats_a_file_that_is_not_text_as_a_fault_of_the_file() {
+        let file = std::env::temp_dir().join(format!("mif-problem-{}.md", std::process::id()));
+        std::fs::write(&file, b"caf\xe9\n").unwrap();
+        let error = std::fs::read_to_string(&file).unwrap_err();
+        std::fs::remove_file(&file).unwrap();
+        let (status, fix, action) = classify_io_error(&error);
+        assert_eq!(status, 422);
+        assert!(fix.description.contains("UTF-8"), "{}", fix.description);
         assert_eq!(action.applicability, Applicability::MaybeIncorrect);
     }
 

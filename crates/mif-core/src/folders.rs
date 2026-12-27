@@ -292,7 +292,9 @@ impl Folders {
     /// [`Self::filled_store_here`], followed by the stores `extra` names.
     ///
     /// The store of an earlier release may be one of them. It then stands in
-    /// for the one used now, which is left out because it is not there.
+    /// for the one used now, which is left out because it is not there. So is
+    /// that of a project with nothing stored, if a store of `extra` is there:
+    /// a new project can read a store it shares with others.
     ///
     /// # Errors
     ///
@@ -303,6 +305,9 @@ impl Folders {
             Err(FoldersError::EarlierStore { earlier, .. })
                 if names(extra, Path::new(&earlier)) =>
             {
+                Vec::new()
+            },
+            Err(FoldersError::NothingStored { .. }) if extra.iter().any(|path| path.is_file()) => {
                 Vec::new()
             },
             Err(error) => return Err(error),

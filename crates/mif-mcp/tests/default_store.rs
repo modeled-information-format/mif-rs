@@ -110,4 +110,11 @@ fn a_project_with_nothing_stored_is_told_so() {
     let uri = problem["type"].as_str().unwrap();
     assert!(uri.ends_with("/nothing-stored/v1"), "{problem}");
     assert!(!dir.path().join("data").exists());
+
+    // A store it shares with others can be read before it has its own.
+    let shared = dir.path().join("shared.db");
+    mif_store::VectorStore::open(&shared).unwrap();
+    let stats = corpus_stats(dir.path(), dir.path(), &json!({"extra_db_paths": [shared]}));
+    assert!(stats["type"].is_null(), "{stats}");
+    assert_eq!(stats["total_count"], 0, "{stats}");
 }
