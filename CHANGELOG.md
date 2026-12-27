@@ -17,7 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`mif-core`**: `comparable_id` gives the one spelling to compare ids in: a
   concept URN's UUID may be written in either case. `id_spellings` gives the
   spellings an id may have been stored under, and `replace_file` writes a file
-  without losing the one that was there.
+  without losing the one that was there. `bundle_of_folder` and
+  `config_root_of_folder` answer for a folder what `bundle_of` and
+  `config_root` answer for a file.
 - **`mif-cli`, `mif-mcp`**: `validate` and `ingest`, and the tools
   `validate_mif_document`, `ingest_mif_document` and `check_document_set`, take
   a `shape`, as the round-trip and emit ones do. A JSON-LD document that is
@@ -40,7 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   store there and answered as if nothing were stored, and it added tables to
   another program's SQLite file. It now reports `store-not-found`, also when
   more stores are given with `--extra-db-path` or `extra_db_paths`. One of
-  those that is not there still counts as empty. A store on an older
+  those whose file is not there still counts as empty. A store on an older
   schema is upgraded by the next ingest or removal, and no longer by a read.
 - **`mif-cli`, `mif-mcp`**: an ingest of several documents reports a second
   document with an `id` it has already stored, and keeps the first. It
@@ -54,6 +56,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`mif-mcp`**: a batch job run as a task no longer expires after five
   minutes. The client was told that the job had failed while it went on
   writing the store.
+- **`mif-cli`, `mif-mcp`**: a project with nothing stored yet can read the
+  stores named with `--extra-db-path` or `extra_db_paths`. It was refused with
+  `nothing-stored`, though a shared store was there.
+- **`mif-cli`, `mif-mcp`**: a file that is not UTF-8 text is reported as such,
+  with status 422. The advice was to check the disk and retry.
+- **`mif-mcp`**: `check_document_set` stops when the client cancels it or the
+  session ends, and with `resolve_links` it reads the linked bundles of the
+  folder a symbolic link is in.
+- **`mif-mcp`**: a JSON-LD file with a syntax error is no longer told to add
+  frontmatter, and a broken `config.toml` is named when it keeps the audit log
+  from being opened.
 - **`mif-mcp`**: the audit log names a client of protocol revision
   2026-07-28, which it called `unknown`.
 - **`mif-mcp`**: `check_document_set` compares concept ids without regard to
