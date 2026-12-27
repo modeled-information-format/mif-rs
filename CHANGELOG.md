@@ -21,11 +21,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   an ingest replaces.
 - **`mif-store`**: `VectorStore::require_writable` refuses a store that may
   only be read.
+- **`mif-store`**: `check_roots` says whether several stores can be read. A
+  search opens each before it loads the model.
+- **`mif-problem`**: `classify_write_error` gives the status and the advice for
+  a write that failed.
 - **`mif-store`**: `source_bases` gives the folders a recorded path may be
   relative to, and `own_store_first` puts a project's own store first in the
   statistics of several.
 - **`mif-frontmatter`**: `named_id` reads the id of a document that may have
-  mistakes.
+  mistakes. `no_frontmatter_hint` tells who reads a page without frontmatter
+  what is missing, and `mif-cli` says it too.
 - **`mif-core`**: `comparable_id` gives the one spelling to compare ids in: a
   concept URN's UUID may be written in either case. `id_spellings` gives the
   spellings an id may have been stored under, and `replace_file` writes a file
@@ -58,7 +63,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
-- **`mif-mcp`**: a tool that writes a file, or ingests without a named store,
+- **`mif-mcp`**: **Breaking** — a tool that writes a file, or ingests without a named store,
   is refused while the project folder is the root of the file system, with the
   new problem type `mif-mcp-no-project`. Every path is inside the root, so the
   tools could write anywhere. A desktop often starts programs there; name a
@@ -248,11 +253,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`mif-mcp`**: with `--skills-dir`, the server no longer says that it serves
   the mif-docs skills. It says so when the folder holds no skill, and names a
   folder in it that cannot be opened.
-- **`mif-mcp`**: `check_document_set` takes a path target from the root of the
+- **`mif-mcp`**: **Breaking** — `check_document_set` takes a path target from the root of the
   bundle, as the MIF specification says, or from the folder that holds the set
   when no `.mif/config.yaml` says where the bundle starts. It took any member
   whose path ended the same way, so an archived copy could stand for a missing
   document. It also looks beside a link that leads to the declaring document.
+  A set that was complete by such a match is so no longer: correct the path.
 - **`mif-cli`, `mif-mcp`**: a store that cannot be opened is reported before
   any document is embedded. A batch tool answers with that one problem.
 - **`mif-mcp`**: each line of the audit log is written in one piece, so two

@@ -118,6 +118,7 @@ struct Ranked {
 /// makes a hyphenated identifier (`ADR-007`) match as the adjacent tokens
 /// it is indexed as. Control characters are dropped: FTS5 reads a NUL as
 /// the end of the query.
+#[must_use]
 fn fts_phrases(text: &str) -> Vec<String> {
     text.split_whitespace()
         .filter(|word| word.chars().any(char::is_alphanumeric))
@@ -133,17 +134,20 @@ fn fts_phrases(text: &str) -> Vec<String> {
 }
 
 /// The FTS5 query matching any of `phrases`. `None` when there are none.
+#[must_use]
 fn fts_query(phrases: &[String]) -> Option<String> {
     Some(phrases.join(" OR ")).filter(|query| !query.is_empty())
 }
 
 /// Whether a stored type passes an include list and an exclude list.
+#[must_use]
 fn type_passes(stored: Option<&str>, include: &[String], exclude: &[String]) -> bool {
     let listed = |list: &[String]| stored.is_some_and(|stored| list.iter().any(|t| t == stored));
     (include.is_empty() || listed(include)) && !listed(exclude)
 }
 
 /// What a rank is worth under reciprocal rank fusion.
+#[must_use]
 fn reciprocal(rank: usize) -> f32 {
     // A rank is a position in a list held in memory; any rounding this far
     // up changes nothing that could reorder two documents.
@@ -160,6 +164,7 @@ fn reciprocal(rank: usize) -> f32 {
 /// computed in, so each document keeps the lexical rank it has in its own
 /// store. Ties go to the higher cosine, then the lower id, then the
 /// earlier store.
+#[must_use]
 fn fuse(candidates: Vec<(usize, Candidate)>, mode: SearchMode, limit: usize) -> Vec<Ranked> {
     let mut by_cosine = candidates;
     by_cosine.sort_by(|(root_a, a), (root_b, b)| {

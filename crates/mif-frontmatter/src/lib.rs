@@ -160,6 +160,7 @@ pub enum FrontmatterError {
 }
 
 impl FrontmatterError {
+    #[must_use]
     const fn meta(&self) -> ProblemMeta {
         match self {
             Self::MissingFrontmatter => ProblemMeta {
@@ -994,6 +995,7 @@ pub fn jsonld_roundtrip_lossless(
 /// gains that the original never had (e.g. `md_to_jsonld`'s always-derived
 /// `timestamp` mirror) is not reported — nothing was lost. Falls back to
 /// plain equality if either value is not a JSON object.
+#[must_use]
 fn first_field_lost_in_reconstruction(
     original: &serde_json::Value,
     reconstructed: &serde_json::Value,
@@ -1032,6 +1034,28 @@ fn json_value_to_yaml(field: &str, value: &serde_json::Value) -> Result<Value, F
         field: field.to_string(),
         source,
     })
+}
+
+/// Said when a file is neither markdown that opens with frontmatter nor
+/// JSON: the usual cause is a markdown file with no frontmatter block.
+const NO_FRONTMATTER_HINT: &str = ". The file does not open with a `---` frontmatter block, so it \
+                                   was read as JSON-LD. A markdown MIF document must open with \
+                                   frontmatter holding at least `id`, `type` and `created`: add \
+                                   that block and validate again";
+
+/// What to add to the message that `contents`, read from `path`, is no JSON:
+/// that frontmatter is missing, if the file may be meant as markdown. Empty
+/// for JSON with a mistake.
+#[must_use]
+pub fn no_frontmatter_hint(path: &std::path::Path, contents: &str) -> &'static str {
+    let markdown = path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("md"));
+    if markdown || !contents.trim_start().starts_with(['{', '[']) {
+        NO_FRONTMATTER_HINT
+    } else {
+        ""
+    }
 }
 
 /// The id that the document `contents` names, as its JSON-LD has it, if one
@@ -1869,5 +1893,13 @@ This exec-summary synthesis covers example findings.
         let (_frontmatter, body) =
             parse_markdown("---\r\nid: x\r\n---\r\n\r\nkept\rhere\r\n").unwrap();
         assert_eq!(body, "\nkept\rhere\n");
+    }
+
+    #[test]
+    fn only_a_file_that_may_be_markdown_is_told_to_add_frontmatter() {
+        let hint = |file: &str, text: &str| super::no_frontmatter_hint(file.as_ref(), text);
+        assert_eq!(hint("note.json", "\n{\"a\": 1,}"), "");
+        assert!(!hint("note.json", "# A heading").is_empty());
+        assert!(!hint("note.md", "[a link](b.md)").is_empty());
     }
 }

@@ -15,9 +15,10 @@
 //! A single [`VectorStore`] is always rooted at one database file. Querying
 //! *across* several roots at once (e.g. a project-local store layered with
 //! a shared central one) is not a method on [`VectorStore`] itself — it is
-//! the free functions [`multi_root_top_k_similar`], [`multi_root_get`], and
-//! [`multi_root_stats`], which each open every given root independently and
-//! merge the results. See their doc comments for the merge and failure
+//! the free functions [`multi_root_query`], [`multi_root_search`],
+//! [`multi_root_top_k_similar`], [`multi_root_get`],
+//! [`multi_root_sections`] and [`multi_root_stats`], which each open the
+//! given roots independently and merge the results. See their doc comments for the merge and failure
 //! semantics.
 //!
 //! # Documents and Passages
@@ -39,7 +40,8 @@
 //! older database in place, in one transaction, without rewriting any row.
 //! A database that cannot be written (a read-only file or mount) is left on
 //! version 0 and opened anyway: every read works on its document vectors,
-//! and it holds no passages.
+//! and it holds no passages. [`VectorStore::open_existing`], which only
+//! reads, upgrades nothing and reads an older database in the same way.
 //!
 //! Version 2 adds each passage's text (in `passage_text`, an FTS5 table a
 //! passage row points into), its span and section, the `sections` table,
@@ -148,8 +150,7 @@ pub enum StoreError {
         /// blob.
         actual_len: usize,
     },
-    /// A multi-root operation ([`multi_root_top_k_similar`],
-    /// [`multi_root_get`], [`multi_root_stats`]) failed while querying one
+    /// A multi-root operation, such as [`multi_root_query`], failed while querying one
     /// specific, already-opened root. Wraps the underlying [`StoreError`]
     /// with the root path that produced it, so a [`Self::Query`] failure
     /// (which carries no path of its own) is still diagnosable in a
@@ -169,6 +170,7 @@ pub enum StoreError {
 }
 
 impl StoreError {
+    #[must_use]
     const fn meta(&self) -> ProblemMeta {
         match self {
             Self::MissingParentDir { .. } => ProblemMeta {
@@ -732,13 +734,13 @@ pub struct MultiRootStats {
 #[derive(Debug)]
 pub struct VectorStore {
     conn: Connection,
-    /// Whether the database has the `passages` table. `false` only for a
-    /// version-0 database that could not be upgraded because it is
-    /// read-only.
+    /// Whether the database has the `passages` table. `false` for a
+    /// version-0 database that was not upgraded: it is read-only, or was
+    /// opened with [`Self::open_existing`].
     has_passages: bool,
     /// Whether the database has passage text, sections, and document
-    /// types. `false` only for an older database that could not be
-    /// upgraded because it is read-only.
+    /// types. `false` for an older database that was not upgraded: it is
+    /// read-only, or was opened with [`Self::open_existing`].
     has_text: bool,
 }
 
@@ -923,6 +925,7 @@ impl VectorStore {
     }
 
     /// A store over a database whose schema is at `version`.
+    #[must_use]
     const fn at_version(conn: Connection, version: i64) -> Self {
         Self {
             conn,
@@ -1794,7 +1797,31 @@ fn open_root(root: &Path) -> Result<Option<VectorStore>, StoreError> {
     }
 }
 
+/// Whether each of `roots` can be read by a multi-root operation, for a
+/// caller that has much work to do before that. One that is not there counts
+/// as empty.
+///
+/// # Errors
+///
+/// Returns the first failure to open one, as [`multi_root_query`] does.
+///
+/// # Examples
+///
+/// ```rust
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// let dir = tempfile::tempdir()?;
+/// mif_store::check_roots(&[dir.path().join("none.db")])?;
+/// let mistyped = dir.path().join("typo").join("shared.db");
+/// assert!(mif_store::check_roots(&[mistyped]).is_err());
+/// # Ok(())
+/// # }
+/// ```
+pub fn check_roots(roots: &[PathBuf]) -> Result<(), StoreError> {
+    roots.iter().try_for_each(|root| open_root(root).map(drop))
+}
+
 /// Whether there is no file at `path`, or an empty one.
+#[must_use]
 fn holds_nothing(path: &Path) -> bool {
     std::fs::metadata(path).map_or_else(
         |error| error.kind() == std::io::ErrorKind::NotFound,
@@ -1986,6 +2013,7 @@ fn migrate(conn: &mut Connection) -> rusqlite::Result<()> {
 }
 
 /// Whether a `SQLite` failure means the database cannot be written.
+#[must_use]
 fn is_read_only(error: &rusqlite::Error) -> bool {
     matches!(
         error,
@@ -2000,6 +2028,7 @@ fn schema_version(conn: &Connection) -> rusqlite::Result<i64> {
 }
 
 /// Wraps a `SQLite` failure as [`StoreError::Query`].
+#[must_use]
 const fn query_error(source: rusqlite::Error) -> StoreError {
     StoreError::Query { source }
 }
@@ -2155,6 +2184,7 @@ fn checked_vector(id: &str, dim_raw: i64, blob: &[u8]) -> Result<Vec<f32>, Store
 }
 
 /// The Euclidean norm of `vector`.
+#[must_use]
 fn norm(vector: &[f32]) -> f32 {
     vector
         .iter()
@@ -2167,6 +2197,7 @@ fn norm(vector: &[f32]) -> f32 {
 /// Returns `0.0` if either vector is the zero vector (cosine similarity is
 /// undefined there; treating it as "no similarity" is safer than dividing
 /// by zero).
+#[must_use]
 fn cosine_similarity(a: &[f32], b: &[f32], a_norm: f32) -> f32 {
     let b_norm = norm(b);
     if a_norm == 0.0 || b_norm == 0.0 {
@@ -2178,6 +2209,7 @@ fn cosine_similarity(a: &[f32], b: &[f32], a_norm: f32) -> f32 {
 
 /// Encodes `vector` as a little-endian `f32` blob (see the module
 /// documentation for the exact layout).
+#[must_use]
 fn encode_vector(vector: &[f32]) -> Vec<u8> {
     vector
         .iter()
@@ -2189,6 +2221,7 @@ fn encode_vector(vector: &[f32]) -> Vec<u8> {
 ///
 /// Any trailing bytes that do not form a complete 4-byte component are
 /// dropped, since this crate never writes such a blob itself.
+#[must_use]
 fn decode_vector(bytes: &[u8]) -> Vec<f32> {
     let (chunks, _remainder) = bytes.as_chunks::<4>();
     chunks

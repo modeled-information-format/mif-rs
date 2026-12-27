@@ -47,6 +47,13 @@ pub fn can_create(path: &Path) -> std::io::Result<()> {
         let empty = "the path is empty";
         return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, empty));
     }
+    // A file is made where a link leads, and the folder has to be there.
+    if let Ok(target) = std::fs::read_link(path)
+        && !path.exists()
+    {
+        let target = path.parent().unwrap_or(path).join(target);
+        std::fs::metadata(target.parent().unwrap_or(&target))?;
+    }
     let there = path
         .ancestors()
         .skip(1)
@@ -111,8 +118,19 @@ mod tests {
         std::os::unix::fs::symlink(dir.path().join("gone"), &link).unwrap();
         assert!(can_create(&link.join("a.db")).is_err());
         assert!(can_create(&link.join("b/a.db")).is_err());
+        // The path itself is the link.
+        assert!(can_create(&link).is_ok());
+        let lost = dir.path().join("lost.db");
+        std::os::unix::fs::symlink("gone/x.db", &lost).unwrap();
+        assert!(can_create(&lost).is_err());
+    }
+
+    #[test]
+    fn a_file_can_be_created_in_folders_that_are_still_to_be_made() {
+        let dir = tempfile::tempdir().unwrap();
         can_create(&dir.path().join("b/a.db")).unwrap();
         can_create(std::path::Path::new("a.db")).unwrap();
+        assert!(can_create(std::path::Path::new("")).is_err());
     }
 
     #[test]

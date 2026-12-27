@@ -360,6 +360,7 @@ pub fn distinct_files(paths: Vec<PathBuf>) -> Vec<PathBuf> {
 }
 
 /// Whether one of `paths` is the file `file`.
+#[must_use]
 fn names(paths: &[PathBuf], file: &Path) -> bool {
     let file = file.canonicalize().ok();
     file.is_some() && paths.iter().any(|path| path.canonicalize().ok() == file)

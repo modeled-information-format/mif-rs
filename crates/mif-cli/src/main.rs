@@ -8,7 +8,6 @@
 //! text by default on a terminal, or a compact `application/problem+json`
 //! envelope when `--format json` is given or stderr is not a terminal (see
 //! [`mif_problem::OutputFormat::select`]).
-#![allow(clippy::print_stdout, clippy::print_stderr)]
 
 use std::collections::{HashMap, HashSet};
 use std::io::IsTerminal;
@@ -156,7 +155,8 @@ enum Command {
         /// Only documents whose source path, as recorded at ingest, starts
         /// with this. The path is relative to the directory that holds the
         /// store's own directory (for `vault/.mif/vectors.db`, `vault`); for the default store, and
-        /// one named without a folder, to the current directory at ingest.
+        /// one named `vectors.db` or `./vectors.db`, to the current directory
+        /// at ingest.
         /// Documents ingested before sources were recorded never match.
         #[arg(long)]
         source_prefix: Option<String>,
@@ -372,10 +372,12 @@ enum CliError {
         source: std::io::Error,
     },
     /// The input file was not valid JSON.
-    #[error("failed to parse {path} as JSON: {source}")]
+    #[error("failed to parse {path} as JSON: {source}{hint}")]
     Json {
         /// The path that failed to parse.
         path: String,
+        /// What to do when the file may be meant as markdown; empty otherwise.
+        hint: &'static str,
         /// The underlying parse error.
         #[source]
         source: serde_json::Error,
@@ -443,7 +445,7 @@ enum CliError {
         /// Why its id is not known.
         reason: String,
     },
-    /// `prune` found no document under its root, and so would have removed
+    /// `prune` found no stored document under its root, and so would have removed
     /// every vector in the store.
     #[error("no stored document found under {root}; refusing to prune every vector in the store")]
     PruneEmptyRoot {
@@ -474,6 +476,7 @@ enum CliError {
 }
 
 impl CliError {
+    #[must_use]
     const fn meta(&self) -> ProblemMeta {
         match self {
             Self::Io { .. } => ProblemMeta {
@@ -589,13 +592,14 @@ impl ToProblem for CliError {
             Self::Bundle(inner) => inner.to_problem(),
             Self::Store(inner) => inner.to_problem(),
             Self::Write { source, path } => {
-                let (status, _, _) = mif_problem::classify_io_error(source);
+                let (status, fix) = mif_problem::classify_write_error(source);
                 let mut problem = details();
                 problem.status = status;
-                problem.with_suggested_fix(mif_problem::SuggestedFix::new(
-                    write_advice(path),
-                    mif_problem::Applicability::MaybeIncorrect,
-                ))
+                problem.with_suggested_fix(if path == STANDARD_OUTPUT {
+                    output_advice()
+                } else {
+                    fix
+                })
             },
             Self::Io { source, .. } => {
                 let (status, fix, action) = mif_problem::classify_io_error(source);
@@ -680,15 +684,13 @@ impl ToProblem for CliError {
 /// What [`CliError::Write`] names when the output cannot be written.
 const STANDARD_OUTPUT: &str = "the standard output";
 
-/// What to do when `path` could not be written.
+/// What to do when the output could not be written.
 #[must_use]
-fn write_advice(path: &str) -> &'static str {
-    if path == STANDARD_OUTPUT {
-        "Check where the output is sent, and that the disk there is not full, then retry."
-    } else {
-        "Check that the folder exists and can be written to, and that the disk is not full, then \
-         retry."
-    }
+fn output_advice() -> mif_problem::SuggestedFix {
+    mif_problem::SuggestedFix::new(
+        "Check where the output is sent, and that the disk there is not full, then retry.",
+        mif_problem::Applicability::MaybeIncorrect,
+    )
 }
 
 /// Prints `line`. A reader that has gone, such as `head`, is no failure: an
@@ -877,6 +879,7 @@ fn resolve_ingest_path(db_path: Option<&Path>) -> Result<(PathBuf, Option<String
 }
 
 /// What to say while the store of an earlier release is there and not `named`.
+#[must_use]
 fn earlier_store_note(named: &[PathBuf]) -> Option<String> {
     let earlier = mif_core::unused_earlier_store(named)?;
     Some(format!(
@@ -921,6 +924,7 @@ fn format_matches(matches: &[mif_store::SimilarityMatch]) -> String {
 /// produced the match — with more than one root queried, two matches can
 /// share an `id` (the same document copied into multiple roots), so the
 /// root is what tells them apart.
+#[must_use]
 fn format_rooted_matches(matches: &[mif_store::RootedMatch]) -> String {
     if matches.is_empty() {
         return "(no matches)".to_string();
@@ -959,6 +963,7 @@ fn passage_suffix(heading: Option<&str>, show_passage: bool) -> String {
 
 /// Formats `search` results for display, one line per document, in the
 /// same `score  id` form as [`format_matches`].
+#[must_use]
 fn format_search_matches(
     matches: &[mif_store::SearchMatch],
     show_passage: bool,
@@ -979,6 +984,7 @@ fn format_search_matches(
 
 /// Formats multi-root `search` results for display, in the same form as
 /// [`format_rooted_matches`].
+#[must_use]
 fn format_rooted_search_matches(
     matches: &[mif_store::RootedSearchMatch],
     show_passage: bool,
@@ -1014,6 +1020,7 @@ const fn score_places(mode: mif_store::SearchMode) -> usize {
 }
 
 /// A span as JSON: its character offsets and lines in the document body.
+#[must_use]
 fn span_json(span: mif_store::PassageSpan) -> serde_json::Value {
     serde_json::json!({
         "start_char": span.start_char,
@@ -1026,6 +1033,7 @@ fn span_json(span: mif_store::PassageSpan) -> serde_json::Value {
 /// One `search` match as JSON: the document, the passage that matched, and
 /// the scores. A field with nothing to report is `null`; `root` is present
 /// only for a multi-root search.
+#[must_use]
 fn match_json(matched: &mif_store::SearchMatch, root: Option<&Path>) -> serde_json::Value {
     let mut entry = serde_json::json!({
         "id": matched.id,
@@ -1229,6 +1237,7 @@ fn project_to_jsonld(
         let jsonld: serde_json::Value =
             serde_json::from_str(contents).map_err(|source| CliError::Json {
                 path: path.display().to_string(),
+                hint: mif_frontmatter::no_frontmatter_hint(path, contents),
                 source,
             })?;
         // mif_frontmatter::jsonld_roundtrip_lossless proves the JSON-LD ->
@@ -1396,20 +1405,18 @@ fn ingest_paths(
     let mut failed = 0;
     for (done, file) in files.iter().enumerate() {
         match ingest_one(file, &mut context, changed_only) {
-            Ok(line) => say(&line)?,
+            Ok(line) => {
+                if let Err(error) = say(&line) {
+                    ended(file, done + 1, failed, files.len(), &context);
+                    return Err(error);
+                }
+            },
             // Not the fault of one document: the next would fail as well.
             Err(error)
                 if matches!(error, CliError::Store(_) | CliError::Write { .. })
                     || (matches!(error, CliError::Embed(_)) && context.embedder.is_none()) =>
             {
-                complain(format_args!(
-                    "{}: the ingest ended here; before it, {} of {} documents were stored, {} \
-                     were unchanged and {failed} failed",
-                    file.display(),
-                    done - failed - context.unchanged,
-                    files.len(),
-                    context.unchanged
-                ));
+                ended(file, done, failed, files.len(), &context);
                 return Err(error);
             },
             Err(error) => {
@@ -1442,6 +1449,18 @@ fn ingest_paths(
         files.len() - context.unchanged,
         context.db_path.display()
     ))
+}
+
+/// Says that an ingest of `total` files ended at `file`, once it was through
+/// with `done` of them.
+fn ended(file: &Path, done: usize, failed: usize, total: usize, context: &IngestContext) {
+    let unchanged = context.unchanged;
+    complain(format_args!(
+        "{}: the ingest ended here; of {total} documents, {} were stored, {unchanged} were \
+         unchanged and {failed} failed",
+        file.display(),
+        done - failed - unchanged
+    ));
 }
 
 /// What an `ingest` of several files says when part of it failed.
@@ -1671,6 +1690,7 @@ impl Ignore {
 
     /// Whether the entry at `path`, beneath the walked directory `root`, is
     /// left out.
+    #[must_use]
     fn matches(&self, root: &Path, path: &Path) -> bool {
         path.file_name()
             .is_some_and(|name| self.names.is_match(name))
@@ -1740,6 +1760,7 @@ fn walk(
 /// that cannot be reached. It stands for a document that cannot be read now, which is not
 /// the same as there being none. Emacs marks a file with unsaved changes with
 /// a link named `.#`, which stands for nothing.
+#[must_use]
 fn is_broken_document(link: &Path) -> bool {
     let name = link.file_name().unwrap_or_default().to_string_lossy();
     !name.starts_with(".#")
@@ -1752,6 +1773,7 @@ fn is_broken_document(link: &Path) -> bool {
 /// Whether `file` is a `.md` file that opens with frontmatter. One that
 /// cannot be read counts as well: it may be a document, and leaving it out
 /// would hide that it was never looked at.
+#[must_use]
 fn is_markdown_document(file: &Path) -> bool {
     file.extension().is_some_and(|ext| ext == "md")
         && first_bytes(file).map_or(true, |start| {
@@ -1838,6 +1860,7 @@ fn id_in_markdown(contents: &str) -> Result<Option<String>, String> {
 
 /// The id named in `file`, whatever its extension, if one can be read. The
 /// rest of the document may have any mistake.
+#[must_use]
 fn id_named_in(file: &Path) -> Option<String> {
     mif_frontmatter::named_id(&std::fs::read_to_string(file).ok()?)
 }
@@ -2059,7 +2082,10 @@ fn search(
     };
     let single = match roots.as_slice() {
         [root] if extra_db_path.is_empty() => Some(mif_store::VectorStore::open_existing(root)?),
-        _ => None,
+        roots => {
+            mif_store::check_roots(roots)?;
+            None
+        },
     };
     let embedder = mif_embed::Embedder::load()?;
     let vector = embedder.embed(query)?;
@@ -2349,6 +2375,7 @@ fn emit_markdown(
     let jsonld: serde_json::Value =
         serde_json::from_str(contents).map_err(|source| CliError::Json {
             path: file.display().to_string(),
+            hint: "",
             source,
         })?;
     let (frontmatter, body) = mif_frontmatter::jsonld_roundtrip_lossless(&jsonld, shape)?;
@@ -3172,6 +3199,7 @@ No type field.
         assert_eq!(io_error.to_problem().exit_code, Some(1));
 
         let json_error = CliError::Json {
+            hint: "",
             path: "x".to_string(),
             source: serde_json::from_str::<serde_json::Value>("not json").unwrap_err(),
         };

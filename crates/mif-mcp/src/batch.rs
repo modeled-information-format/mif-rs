@@ -296,9 +296,11 @@ impl Job {
     ///
     /// # Errors
     ///
-    /// Returns [`McpError`] if the directory cannot be walked, or the vector
-    /// store's path cannot be worked out. One document failing is not an
-    /// error: it is counted and listed in the report.
+    /// Returns [`McpError`] if the level does not exist, the directory cannot
+    /// be walked, or, for an ingest, the directory is outside the project,
+    /// the vector store cannot be found or used, or the model cannot be
+    /// loaded. One document failing is not an error: it is counted and listed
+    /// in the report.
     pub(crate) fn run(
         &self,
         client: &str,
@@ -322,7 +324,7 @@ fn validate(
     // every document.
     mif_schema::Level::try_from(params.level.unwrap_or(1))?;
     let found = documents(&params.dir, progress)?;
-    let mut report = start("validate", &params.dir, &found, progress);
+    let mut report = start("validate", &params.dir, &found);
     let limit = failure_limit(params.max_failures);
     for (done, file) in found.documents.iter().enumerate() {
         if stop(&mut report, progress, done, file) {
@@ -344,7 +346,7 @@ fn ingest(
         crate::in_project(&params.dir)?;
     }
     let found = documents(&params.dir, progress)?;
-    let mut report = start("ingest", &params.dir, &found, progress);
+    let mut report = start("ingest", &params.dir, &found);
     let (db, earlier_store) = crate::resolve_ingest_path(params.db_path.as_deref())?;
     report.db = Some(db.display().to_string());
     if let Some(note) = earlier_store {
@@ -478,9 +480,10 @@ fn failure_limit(asked: Option<usize>) -> usize {
     asked.unwrap_or(DEFAULT_MAX_FAILURES).min(MAX_FAILURES)
 }
 
-fn start(action: &'static str, dir: &Path, found: &Found, progress: &dyn Progress) -> BatchReport {
+#[must_use]
+fn start(action: &'static str, dir: &Path, found: &Found) -> BatchReport {
     let total = found.documents.len();
-    let cut_short = progress.cancelled();
+    let cut_short = found.cut_short;
     let mut report = BatchReport {
         action,
         dir: dir.display().to_string(),
@@ -558,6 +561,8 @@ pub(crate) struct Found {
     /// The `.md` files that are no documents: they do not open with
     /// frontmatter.
     pub(crate) skipped: Vec<PathBuf>,
+    /// Whether the walk was stopped before its end.
+    pub(crate) cut_short: bool,
 }
 
 /// Collects every `.md` file beneath `dir` that opens with frontmatter, or
@@ -585,6 +590,7 @@ pub(crate) fn walk_documents(
     entries.sort_by_key(std::fs::DirEntry::file_name);
     for entry in entries {
         if stop() {
+            out.cut_short = true;
             return Ok(());
         }
         let path = entry.path();
@@ -889,9 +895,9 @@ mod tests {
         let kind = alone.to_problem().problem_type;
         let found = super::Found {
             documents: vec!["a.md".into(); 9],
-            skipped: Vec::new(),
+            ..Default::default()
         };
-        let mut report = super::start("ingest", Path::new("docs"), &found, &Unwatched);
+        let mut report = super::start("ingest", Path::new("docs"), &found);
         (report.succeeded, report.unchanged, report.failed) = (3, Some(2), 1);
         super::remark_replaced(&mut report, &["b.md replaced a.md.".to_owned()]);
         let ended = crate::McpError::Ended {
@@ -953,12 +959,22 @@ mod tests {
     }
 
     #[test]
+    fn a_job_stopped_after_the_walk_does_not_say_that_it_was_still_looking() {
+        let dir = corpus(2, 0);
+        let found = super::documents(dir.path(), &Unwatched).unwrap();
+        assert!(!super::start("ingest", dir.path(), &found).cut_short);
+        let mut found = super::Found::default();
+        super::walk_documents(dir.path(), &mut found, &|| true).unwrap();
+        assert!(super::start("ingest", dir.path(), &found).cut_short);
+    }
+
+    #[test]
     fn a_report_keeps_every_note() {
         let found = super::Found {
             documents: vec!["a.md".into()],
-            skipped: Vec::new(),
+            ..Default::default()
         };
-        let mut report = super::start("ingest", Path::new("docs"), &found, &Unwatched);
+        let mut report = super::start("ingest", Path::new("docs"), &found);
         report.remark("The first.");
         report.remark("The second.");
         report.failures_omitted = 1;

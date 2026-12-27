@@ -142,8 +142,8 @@ struct SearchParams {
     /// Only documents whose source path, as recorded at ingest, starts with
     /// this. The path is relative to the directory that holds the store's
     /// own directory (for `vault/.mif/vectors.db`, `vault`); for the
-    /// default store, and one named without a folder, to the current
-    /// directory at ingest. Documents ingested before sources were recorded never match.
+    /// default store, and one named `vectors.db` or `./vectors.db`, to the
+    /// current directory at ingest. Documents ingested before sources were recorded never match.
     source_prefix: Option<String>,
     /// Only documents whose MIF namespace starts with this.
     namespace_prefix: Option<String>,
@@ -394,10 +394,10 @@ struct MatchEntry {
     /// The document's title.
     #[serde(skip_serializing_if = "Option::is_none")]
     title: Option<String>,
-    /// The document's ontology entity type.
+    /// The document's ontology entity type, from `search_documents`.
     #[serde(skip_serializing_if = "Option::is_none")]
     entity_type: Option<String>,
-    /// The document's concept type.
+    /// The document's concept type, from `search_documents`.
     #[serde(skip_serializing_if = "Option::is_none")]
     concept_type: Option<String>,
     /// The matching passage's own text, from `search_documents`. Pass
@@ -726,16 +726,12 @@ impl ToProblem for McpError {
             Self::Folders(inner) => inner.to_problem(),
             Self::Store(inner) => inner.to_problem(),
             Self::Write { source, .. } => {
-                let (status, _, _) = mif_problem::classify_io_error(source);
+                let (status, fix) = mif_problem::classify_write_error(source);
                 let mut problem = self
                     .meta()
                     .into_details(env!("CARGO_PKG_NAME"), self.to_string());
                 problem.status = status;
-                problem.with_suggested_fix(mif_problem::SuggestedFix::new(
-                    "Check that the folder exists and can be written to, and that the disk is \
-                     not full, then retry.",
-                    mif_problem::Applicability::MaybeIncorrect,
-                ))
+                problem.with_suggested_fix(fix)
             },
             Self::Io { source, .. } => {
                 let (status, fix, action) = mif_problem::classify_io_error(source);
@@ -839,27 +835,6 @@ fn resolve_ontology_reference_inner(id: &str, ontologies_dir: &Path) -> Result<S
         .join(" -> "))
 }
 
-/// Said when a file is neither markdown that opens with frontmatter nor
-/// JSON: the usual cause is a markdown file with no frontmatter block.
-const NO_FRONTMATTER_HINT: &str = ". The file does not open with a `---` frontmatter block, so it \
-                                   was read as JSON-LD. A markdown MIF document must open with \
-                                   frontmatter holding at least `id`, `type` and `created`: add \
-                                   that block and validate again";
-
-/// [`NO_FRONTMATTER_HINT`] for a file that may be meant as markdown; nothing
-/// for one that is JSON with a mistake.
-#[must_use]
-fn no_frontmatter_hint(path: &Path, contents: &str) -> &'static str {
-    let markdown = path
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("md"));
-    if markdown || !contents.trim_start().starts_with(['{', '[']) {
-        NO_FRONTMATTER_HINT
-    } else {
-        ""
-    }
-}
-
 /// Projects `contents` to a JSON-LD document and proves the markdown <->
 /// JSON-LD round trip is lossless, dispatching on whether `contents` is
 /// markdown-with-frontmatter (starts with `---`) or already JSON-LD. A
@@ -879,7 +854,7 @@ fn project_to_jsonld(
         let jsonld: serde_json::Value =
             serde_json::from_str(contents).map_err(|source| McpError::Json {
                 path: path.display().to_string(),
-                hint: no_frontmatter_hint(path, contents),
+                hint: mif_frontmatter::no_frontmatter_hint(path, contents),
                 source,
             })?;
         // mif_frontmatter::jsonld_roundtrip_lossless proves the JSON-LD ->
@@ -1258,6 +1233,7 @@ fn write_document(
 
 /// The id named in `file`, if one can be read. The rest of the document may
 /// have any mistake.
+#[must_use]
 fn id_named_in(file: &Path) -> Option<String> {
     mif_frontmatter::named_id(&std::fs::read_to_string(file).ok()?)
 }
@@ -1429,7 +1405,10 @@ fn search_documents_inner(
     };
     let single = match roots.as_slice() {
         [root] if extra_db_paths.is_empty() => Some(mif_store::VectorStore::open_existing(root)?),
-        _ => None,
+        roots => {
+            mif_store::check_roots(roots)?;
+            None
+        },
     };
     let embedder = mif_embed::Embedder::load()?;
     let vector = embedder.embed(query)?;
@@ -2137,7 +2116,8 @@ impl Mif {
                         store, as `ingest_mif_document` does for one, loading the embedding \
                         model once. Use it to index or refresh a whole corpus in place of one \
                         call per file; with `changed_only`, documents that did not change are \
-                        left alone. Answers with counts and the failures. A client that \
+                        left alone. Answers with counts and the failures. An error of the \
+                        store or the model ends it, and says how far it got. A client that \
                         supports MCP tasks gets a task to poll and may cancel it. Writes the \
                         store, and one line to the audit log for each document it stores or \
                         fails to store. Follow with \
@@ -2903,14 +2883,6 @@ No type field.
     }
 
     #[test]
-    fn only_a_file_that_may_be_markdown_is_told_to_add_frontmatter() {
-        let hint = |file: &str, text: &str| crate::no_frontmatter_hint(file.as_ref(), text);
-        assert_eq!(hint("note.json", "\n{\"a\": 1,}"), "");
-        assert!(!hint("note.json", "# A heading").is_empty());
-        assert!(!hint("note.md", "[a link](b.md)").is_empty());
-    }
-
-    #[test]
     fn a_batch_does_not_replace_a_document_with_another_of_the_same_id() {
         warm_embedding_model_cache();
         let dir = tempfile::tempdir().unwrap();
@@ -3036,6 +3008,7 @@ No type field.
             mif_frontmatter::FrontmatterShape::V1Canonical,
         )
         .unwrap_err();
+        assert!(error.to_string().starts_with("failed to write"), "{error}");
         #[cfg(not(windows))]
         assert_eq!(error.to_problem().status, 400);
     }
