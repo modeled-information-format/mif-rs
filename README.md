@@ -32,9 +32,10 @@ Rust implementation of the [MIF (Modeled Information Format)](https://mif-spec.d
 | [`mif-store`](crates/mif-store) | library | `SQLite` vector store for document embeddings |
 | [`mif-cli`](crates/mif-cli) | binary | Command-line interface (`validate`, `ontology resolve`, `ingest`, `search`, `get-passage`, `find-similar`, `corpus-stats`, `remove`, `prune`, `roundtrip`, `emit-jsonld`, `emit-markdown`) |
 | [`mif-mcp`](crates/mif-mcp) | binary | MCP server exposing the same operations as tools, whole-directory validation and ingestion as tasks, and the mif-docs skills |
-| [`mif-rh`](crates/mif-rh) | library | Compiled ontology resolution and review engine for research-harness-template corpora |
-| [`mif-rh-cli`](crates/mif-rh-cli) | binary | Command-line interface for the `mif-rh` engine |
-| [`mif-rh-mcp`](crates/mif-rh-mcp) | binary | MCP server for the `mif-rh` engine |
+
+`mif-rh`, `mif-rh-cli`, and `mif-rh-mcp`, the research-harness engine, are retired. Version
+0.19.1 is their last release: it stays on crates.io and gets no more fixes
+([ADR-026](docs/adr/ADR-026-retire-the-mif-rh-crates.md)).
 
 ## MIF specification compatibility
 
@@ -92,8 +93,7 @@ Unless set, `$XDG_CONFIG_HOME` is `~/.config`, `$XDG_DATA_HOME` is
 `~/.local/share`, and `$XDG_CACHE_HOME` is `~/.cache`. A relative path in
 `config.toml` is relative to its folder, and `~` is the home folder. Any other
 setting in the file is an error, so a misspelled one is not missed. The project is the current directory.
-Files that belong to a project, such as a research harness's `reports/`, are
-not affected.
+Files that belong to a project are not affected.
 
 ```rust
 let document: serde_json::Value = serde_json::from_str(&contents)?;
@@ -132,7 +132,7 @@ CI (`pipeline.yml`, `quality-gates.yml`) runs formatting, lint, tests, docs,
 supply-chain checks, and the org's SAST/SCA/Scorecard/Trivy gates on every
 push and PR. Releases are tag-triggered (`release.yml`, `publish.yml`,
 `package-homebrew.yml`) and produce SLSA-attested, multi-platform binaries
-for `mif-cli`, `mif-mcp`, `mif-rh-cli` and `mif-rh-mcp`, plus crates.io publication via Trusted
+for `mif-cli` and `mif-mcp`, plus crates.io publication via Trusted
 Publishing. See [`docs/runbooks/RELEASING.md`](docs/runbooks/RELEASING.md)
 for the full procedure and [`SECURITY.md`](SECURITY.md#verifying-release-artifacts)
 for artifact verification commands.

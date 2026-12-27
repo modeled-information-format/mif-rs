@@ -14,9 +14,9 @@ tags:
   - workspace
   - mif-rh
   - architecture
-status: accepted
+status: superseded
 created: 2026-07-04
-updated: 2026-07-04
+updated: 2026-12-26
 author: zircote
 project: mif-rs
 audience:
@@ -25,13 +25,16 @@ audience:
 related:
   - ADR-003-virtual-cargo-workspace.md
   - ADR-004-libraries-never-depend-on-binaries.md
+relationships:
+  - type: superseded-by
+    target: ADR-026-retire-the-mif-rh-crates.md
 ---
 
 # ADR-019: Ship the Research-Harness Ontology Engine as mif-rh Crates Inside the mif-rs Workspace
 
 ## Status
 
-Accepted
+Superseded by [ADR-026: Retire the mif-rh Crates](https://modeled-information-format.github.io/mif-rs/adr/adr-026-retire-the-mif-rh-crates/)
 
 ## Context
 

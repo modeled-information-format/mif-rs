@@ -25,9 +25,9 @@ either an explicit version (`/release v1.4.0`) or a bump type
 current `[workspace.package].version`. Every phase below ends with a
 verification; do not proceed past a failure — fix it or stop and report.
 
-This is a **12-crate workspace** — `mif-core`, `mif-problem`, `mif-schema`,
-`mif-frontmatter`, `mif-ontology`, `mif-embed`, `mif-store`, `mif-rh`
-(libraries), `mif-cli`, `mif-mcp`, `mif-rh-cli`, `mif-rh-mcp` (binaries) —
+This is a **9-crate workspace** — `mif-core`, `mif-problem`, `mif-schema`,
+`mif-frontmatter`, `mif-ontology`, `mif-embed`, `mif-store`
+(libraries), `mif-cli`, `mif-mcp` (binaries) —
 with **one shared version** (`version.workspace = true` on every member).
 A release ships every publishable crate together, at the same version
 number; there is no per-crate version skew. Names are never hardcoded:
@@ -89,11 +89,11 @@ NOTES
 ## Phase 0 — Preflight
 
 0. **Publication gate** — this project ships from `mif-rs`, where each
-   of the 12 crates' publication is controlled independently via an
+   of the 9 crates' publication is controlled independently via an
    optional `publish` line in `crates/<name>/Cargo.toml` (the workflows
    read this via `cargo metadata`; a crate with `publish = false` is
    excluded from `cargo publish --workspace` and from Homebrew updates).
-   None of the 12 crates sets this line today, so all are publishable by
+   None of the 9 crates sets this line today, so all are publishable by
    Cargo's default — a crate would only gain one if it needed
    restricting. This is
    separate from `pipeline.yml`'s `has-bin-target` gate, which is a single
@@ -204,7 +204,7 @@ multiple conditions — report each as it lands):
    Release — all success.
 2. **Publish run** (`publish.yml`). Expect: pre-publish checks, Trusted
    Publishing auth, a "Resolve unpublished members" step naming which of
-   the 12 crates are actually being published this run (already-live
+   the 9 crates are actually being published this run (already-live
    versions are skipped, not an error), `cargo publish`, then the
    crate-attestation steps ("Download published crates from registry"
    and "Attest crate provenance" — both now loop over every publishable

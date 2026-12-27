@@ -45,8 +45,8 @@ RUN cargo build --release --locked --workspace --bins
 # Trivy DS-0001; Dependabot's docker ecosystem keeps the digest fresh.
 FROM cgr.dev/chainguard/glibc-dynamic@sha256:8d154854285799e1f29d173513103a977f92d5445dd67477cda6d81c63f6042d
 
-# Which workspace binary this image ships: mif-cli, mif-mcp, mif-rh-cli, or
-# mif-rh-mcp. Passed per image by release-docker.yml — never guess it here.
+# Which workspace binary this image ships: mif-cli or
+# mif-mcp. Passed per image by release-docker.yml — never guess it here.
 # Only this final stage varies by BIN; everything above it is shared.
 ARG BIN
 

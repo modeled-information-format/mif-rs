@@ -10,9 +10,6 @@ members = [
     "crates/mif-store",
     "crates/mif-cli",
     "crates/mif-mcp",
-    "crates/mif-rh",
-    "crates/mif-rh-cli",
-    "crates/mif-rh-mcp",
 ]
 
 [workspace.package]
@@ -39,31 +36,8 @@ tokenizers = { version = "0.23.1", default-features = false, features = ["progre
 hf-hub = { version = "0.5.0", default-features = false, features = ["ureq"] }
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
-# Already present transitively (tokenizers' "fancy-regex" feature); used
-# directly by mif-rh for markdown-render lookaround (autolink/deglob), which
-# Rust's standard `regex` crate deliberately doesn't support.
-fancy-regex = "0.22.0"
-# Stale-PID liveness check for mif-rh's review lock, without raw signal calls
-# (this workspace forbids unsafe_code workspace-wide). Previously exact-pinned
-# on the belief that sysinfo >=0.38 required a newer Rust than this
-# workspace's MSRV; verified false (mif-rs#56) — no MSRV or transitive
-# constraint requires an exact pin, so this allows 0.40.x patch updates. 0.40
-# made `System::new()` fallible; see `process_is_alive` in mif-rh `lock.rs`.
-sysinfo = { version = "0.40.4", default-features = false, features = ["system"] }
-# Discovery-pattern content matching for mif-rh (the direct equivalent of
-# rht's bash `[[ =~ ]]` regex fallback classifier).
-regex = "1.12.4"
-# sha256 verification for on-demand ontology vendoring (mif-rh's `vendor`
-# module, the engine cutover of rht's fetch-ontology.sh). Pure-Rust, no
-# unsafe, MIT/Apache-2.0.
+# sha256 checks in tests: the vendored schemas and the served skills.
 sha2 = "0.11.0"
-# HTTP(S) fetch of the canonical ontology registry index/files, for the same
-# vendoring path. rustls-backed (no openssl); already pulled transitively by
-# hf-hub's own "ureq" feature, so this is not a new transitive dependency,
-# only a new direct one. Since ureq 3.6 its default `rustls` feature uses the
-# aws-lc-rs crypto provider (C and assembly, built with a C compiler). hf-hub
-# takes ureq's default features, so the provider cannot be chosen here.
-ureq = "3.3.0"
 # Deterministic UUIDv5 concept URNs (`mif_core::concept_urn`), matching the
 # MIF repo's `scripts/migrate_0_1_to_1_0.py` namespace. `v5` only (pulls
 # `sha1_smol`, BSD-3-Clause); no `std`-only RNG features.
@@ -102,10 +76,6 @@ version = "0.19.1"
 
 [workspace.dependencies.mif-store]
 path = "crates/mif-store"
-version = "0.19.1"
-
-[workspace.dependencies.mif-rh]
-path = "crates/mif-rh"
 version = "0.19.1"
 
 [profile.dev]

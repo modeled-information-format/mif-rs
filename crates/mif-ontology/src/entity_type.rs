@@ -5,7 +5,7 @@
 //! embedding-document composition rule they exist for.
 //!
 //! Parsing is deliberately tolerant (only `name` is required, unknown keys
-//! are ignored): consumers like `mif-rh` load real-world ontology pack YAML
+//! are ignored): consumers load real-world ontology pack YAML
 //! without schema-validating first, and a lenient model keeps that path
 //! working. Schema-strict validation stays where it already lives —
 //! [`crate::parse_definition`] validates a whole definition document against
