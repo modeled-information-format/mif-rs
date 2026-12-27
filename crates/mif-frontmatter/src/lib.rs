@@ -335,29 +335,34 @@ pub fn normalize_text(text: &str) -> Cow<'_, str> {
     }
 }
 
-/// How many bytes of a file [`opens_with_frontmatter`] needs at most.
+/// How many bytes of a file to give [`opens_with_frontmatter`].
 pub const OPENING_BYTES: usize = 64;
 
 /// Whether a file that starts with `start` is meant to open with
 /// frontmatter: its first line is `---`.
 ///
-/// A byte order mark may come first. Spaces or tabs after the dashes count, though [`parse_markdown`]
-/// refuses them: the file is a document with a mistake, and not some other
-/// file. A longer rule, such as `----------`, does not count.
+/// A byte order mark may come first. Spaces or tabs after the dashes count,
+/// though [`parse_markdown`] refuses them: the file is a document with a
+/// mistake, and not some other file. They may go on past the end of `start`,
+/// if that is at least [`OPENING_BYTES`] long. A longer rule, such as
+/// `----------`, does not count.
 ///
 /// ```
 /// use mif_frontmatter::opens_with_frontmatter;
 ///
 /// assert!(opens_with_frontmatter(b"---\r\nid: a\r\n"));
 /// assert!(opens_with_frontmatter(b"--- \nid: a\n"));
+/// assert!(opens_with_frontmatter(format!("---{:61}", "").as_bytes()));
 /// assert!(!opens_with_frontmatter(b"----------\n"));
+/// assert!(!opens_with_frontmatter(b"---"));
 /// ```
 #[must_use]
 pub fn opens_with_frontmatter(start: &[u8]) -> bool {
+    let cut = start.len() >= OPENING_BYTES;
     let start = start.strip_prefix("\u{feff}".as_bytes()).unwrap_or(start);
     let mut line = start.split_inclusive(|byte| *byte == b'\n');
     line.next()
-        .filter(|line| line.ends_with(b"\n"))
+        .filter(|line| cut || line.ends_with(b"\n"))
         .and_then(|line| line.strip_prefix(b"---"))
         .is_some_and(|rest| rest.trim_ascii().is_empty())
 }

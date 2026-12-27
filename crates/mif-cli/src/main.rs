@@ -140,10 +140,7 @@ enum Command {
         /// cosine similarity in `semantic` mode; in `hybrid` mode cosine
         /// similarities are ranked together and each document keeps the
         /// lexical rank it has in its own store. Repeatable (`--extra-db-path a --extra-db-path
-        /// b`). A root queried more than once (the same path given twice, or
-        /// given as both `--db-path` and `--extra-db-path`) is not
-        /// deduplicated, so its rows are counted and ranked once per
-        /// occurrence.
+        /// b`). A store that is named more than once is read once.
         #[arg(long)]
         extra_db_path: Vec<PathBuf>,
         /// Maximum number of ranked results to return.
@@ -682,13 +679,13 @@ fn corpus_stats_noted(
     Ok(stats)
 }
 
-/// Runs one subcommand. `json` is whether `--format json` was given, which
-/// `search` and `get-passage` print their results by.
 /// The shape `--shape` names.
 fn shape_of(name: &str) -> Result<mif_frontmatter::FrontmatterShape, CliError> {
     Ok(mif_frontmatter::FrontmatterShape::try_from(name)?)
 }
 
+/// Runs one subcommand. `json` is whether `--format json` was given, which
+/// `search` and `get-passage` print their results by.
 fn run(command: &Command, json: bool) -> Result<String, CliError> {
     match command {
         Command::Validate {
@@ -1298,8 +1295,8 @@ fn ingest_paths(
         }
     }
 
-    for error in &unread {
-        eprintln!("error: {error}");
+    for (folder, error) in &unread {
+        eprintln!("{}: error: {error}", folder.display());
     }
     let mut failed = unread.len();
     for file in &files {
@@ -1561,7 +1558,7 @@ fn walk(
     root: &Path,
     ignore: &Ignore,
     out: &mut Vec<PathBuf>,
-    unread: &mut Vec<CliError>,
+    unread: &mut Vec<(PathBuf, CliError)>,
 ) -> Result<(), CliError> {
     let io_error = |source| CliError::Io {
         path: dir.display().to_string(),
@@ -1595,20 +1592,22 @@ fn walk(
             && !name.starts_with('.')
             && let Err(error) = walk(&path, root, ignore, out, unread)
         {
-            unread.push(error);
+            unread.push((path, error));
         }
     }
     Ok(())
 }
 
-/// Whether the symbolic link `link` is a `.md` file whose target cannot be
-/// reached. It stands for a document that cannot be read now, which is not
+/// Whether the symbolic link `link` has the name of a document, and a target
+/// that cannot be reached. It stands for a document that cannot be read now, which is not
 /// the same as there being none. Emacs marks a file with unsaved changes with
 /// a link named `.#`, which stands for nothing.
 fn is_broken_document(link: &Path) -> bool {
     let name = link.file_name().unwrap_or_default().to_string_lossy();
     !name.starts_with(".#")
-        && link.extension().is_some_and(|ext| ext == "md")
+        && link
+            .extension()
+            .is_some_and(|ext| ext == "md" || ext == "json" || ext == "jsonld")
         && std::fs::metadata(link).is_err()
 }
 
@@ -1647,21 +1646,28 @@ fn document_id(file: &Path) -> Result<Option<String>, CliError> {
     if !matches!(extension, Some("md" | "json" | "jsonld")) {
         return Ok(None);
     }
-    if extension != Some("md") {
-        // Any JSON file may sit under the root; only one that reads and
-        // parses as an object with an `@id` is a document.
-        return Ok(std::fs::read_to_string(file)
-            .ok()
-            .and_then(|contents| {
-                let contents = contents.strip_prefix('\u{feff}').unwrap_or(&contents);
-                serde_json::from_str::<serde_json::Value>(contents).ok()
-            })
-            .and_then(|value| value.get("@id")?.as_str().map(ToString::to_string)));
-    }
-    let contents = std::fs::read_to_string(file).map_err(|source| CliError::Io {
+    let io_error = |source| CliError::Io {
         path: file.display().to_string(),
         source,
-    })?;
+    };
+    if extension != Some("md") {
+        // Any JSON file may sit under the root; only one that is text and
+        // parses as an object with an `@id` is a document.
+        let contents = match std::fs::read_to_string(file) {
+            Err(error) if error.kind() == std::io::ErrorKind::InvalidData => return Ok(None),
+            contents => contents.map_err(io_error)?,
+        };
+        let contents = contents.strip_prefix('\u{feff}').unwrap_or(&contents);
+        return Ok(serde_json::from_str::<serde_json::Value>(contents)
+            .ok()
+            .and_then(|value| value.get("@id")?.as_str().map(ToString::to_string)));
+    }
+    // As `ingest` tells a document from any other markdown file.
+    let start = first_bytes(file).map_err(io_error)?;
+    if !mif_frontmatter::opens_with_frontmatter(&start) {
+        return Ok(None);
+    }
+    let contents = std::fs::read_to_string(file).map_err(io_error)?;
     let contents = contents.strip_prefix('\u{feff}').unwrap_or(&contents);
     match mif_frontmatter::parse_markdown(contents) {
         Ok((frontmatter, _body)) => {
@@ -1671,7 +1677,6 @@ fn document_id(file: &Path) -> Result<Option<String>, CliError> {
                 .map(ToString::to_string)
                 .or_else(|| short.map(|id| format!("urn:mif:{id}"))))
         },
-        Err(mif_frontmatter::FrontmatterError::MissingFrontmatter) => Ok(None),
         Err(error) => Err(error.into()),
     }
 }
@@ -1710,7 +1715,7 @@ fn prune(
     let mut unread = Vec::new();
     walk(root, root, &Ignore::new(ignore)?, &mut files, &mut unread)?;
     // The documents in a folder that cannot be read are not gone.
-    if let Some(error) = unread.into_iter().next() {
+    if let Some((_, error)) = unread.into_iter().next() {
         return Err(error);
     }
     let mut keep = HashSet::new();
@@ -3774,6 +3779,46 @@ No type field.
         assert_eq!(problem.status, 400);
         let store = mif_store::VectorStore::open(&db_path).unwrap();
         assert_eq!(store.count().unwrap(), 1);
+    }
+
+    #[test]
+    fn prune_never_takes_a_document_with_a_mistake_for_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.md");
+        for text in ["--- \nid: a\n---\nBody\n", "---\nid: a\nBody\n"] {
+            std::fs::write(&file, text).unwrap();
+            assert!(super::document_id(&file).is_err(), "{text}");
+        }
+        // Not UTF-8, and no document either: `ingest` passes it over.
+        std::fs::write(&file, b"# Caf\xe9\n").unwrap();
+        assert_eq!(super::document_id(&file).unwrap(), None);
+        let json = dir.path().join("a.json");
+        std::fs::write(&json, b"\"\xe9\"").unwrap();
+        assert_eq!(super::document_id(&json).unwrap(), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn prune_stops_at_a_json_document_that_cannot_be_read() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.jsonld");
+        std::fs::write(&file, r#"{"@id": "urn:mif:a"}"#).unwrap();
+        assert_eq!(
+            super::document_id(&file).unwrap().as_deref(),
+            Some("urn:mif:a")
+        );
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o000)).unwrap();
+        // The administrator may read it all the same.
+        if std::fs::read(&file).is_err() {
+            assert!(super::document_id(&file).is_err());
+        }
+
+        let link = dir.path().join("b.jsonld");
+        std::os::unix::fs::symlink(dir.path().join("gone"), &link).unwrap();
+        assert!(super::is_broken_document(&link));
+        assert!(super::document_id(&link).is_err());
     }
 
     #[test]

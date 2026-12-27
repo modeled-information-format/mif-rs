@@ -88,6 +88,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`mif-mcp`**: no more tool calls run at once than there are processor cores,
   and no more than two corpus ingests, since each may load the model. `skills/list` and `resources/list` refuse a
   cursor, as `tools/list` does.
+- **`mif-cli`**: `prune` no longer takes a document for gone when its
+  frontmatter has a mistake in the first or the last line, or when it is a
+  JSON-LD file that cannot be read. It removed what was stored for it. A
+  markdown file that is no document, and not UTF-8 text, no longer stops it.
+- **`mif-embed`**: the advice on a damaged model file is to delete it, so that
+  it is downloaded again.
 - **`mif-cli`, `mif-mcp`**: a store that is named twice, or is the project's
   own, is read once. Each of its documents was found and counted twice.
 - **`mif-store`**: the advice on one failed store of several is that for its
