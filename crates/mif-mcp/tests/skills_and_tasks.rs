@@ -736,6 +736,17 @@ fn a_write_outside_the_project_folder_is_refused_and_a_read_is_not() {
     assert!(said(&write).contains("mif-mcp-outside-project"), "{write}");
     assert!(!target.exists());
 
+    // A link to nothing is neither inside nor outside, and is named.
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("absent", project.path().join("gone")).unwrap();
+        let lost = session.call(
+            "tools/call",
+            &json!({"name": "emit_jsonld_document", "arguments": {"file": "doc.md", "out": "gone/a.json"}}),
+        );
+        assert!(said(&lost).contains("mif-mcp-io"), "{lost}");
+    }
+
     // Neither is ingesting a document from elsewhere.
     let ingest = session.call(
         "tools/call",

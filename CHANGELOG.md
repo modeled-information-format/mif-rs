@@ -84,6 +84,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`mif-mcp`**: no more tool calls run at once than there are processor cores,
   since each may load the model. `skills/list` and `resources/list` refuse a
   cursor, as `tools/list` does.
+- **`mif-mcp`**: a path that leads through a broken link is refused with the
+  link named, and no longer as one outside the project folder.
+- **`mif-cli`, `mif-mcp`**: `get-passage` and `get_passage` say that no summary
+  is stored, where they said "no section summary".
 - **`mif-mcp`**: the instructions name a linked folder of several skills, and
   a broken link, in the folder given with `--skills-dir`.
 - **`mif-mcp`**: `check_document_set` stops when the client cancels it or the

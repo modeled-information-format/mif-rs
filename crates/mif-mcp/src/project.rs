@@ -146,6 +146,16 @@ fn resolved(path: &Path, base: &Path) -> Option<PathBuf> {
     }
 }
 
+/// The link to nothing that `path` is, or leads through, and why it cannot be
+/// followed. A relative path starts at `base`.
+#[must_use]
+pub fn broken_link(path: &Path, base: &Path) -> Option<(PathBuf, std::io::Error)> {
+    base.join(path)
+        .ancestors()
+        .filter(|part| part.is_symlink())
+        .find_map(|link| Some((link.to_path_buf(), std::fs::metadata(link).err()?)))
+}
+
 /// Whether `path` is inside `project`, which must have its links resolved.
 #[must_use]
 fn inside(path: &Path, project: &Path) -> bool {
@@ -224,6 +234,19 @@ mod tests {
             .unwrap();
         assert!(!inside(&project.join("link.json"), &project));
         assert!(!inside(std::path::Path::new("link.json"), &project));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_link_that_leads_nowhere_is_named() {
+        let dir = tempfile::tempdir().unwrap();
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink("absent", &link).unwrap();
+        for path in ["link", "link/new.json"] {
+            let (named, _) = super::broken_link(std::path::Path::new(path), dir.path()).unwrap();
+            assert_eq!(named, link, "{path}");
+        }
+        assert!(super::broken_link(std::path::Path::new("../new.json"), dir.path()).is_none());
     }
 
     #[cfg(unix)]

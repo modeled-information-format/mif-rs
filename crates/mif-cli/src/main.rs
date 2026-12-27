@@ -433,8 +433,8 @@ enum CliError {
     /// `get-passage` found the document but nothing stored for it under the
     /// heading asked for.
     #[error(
-        "no section {} is stored for document '{id}'",
-        heading.as_ref().map_or_else(|| "summary".to_string(), |heading| format!("headed '{heading}'"))
+        "no {} is stored for document '{id}'",
+        heading.as_ref().map_or_else(|| "summary".to_string(), |heading| format!("section headed '{heading}'"))
     )]
     SectionNotFound {
         /// The document that was found.

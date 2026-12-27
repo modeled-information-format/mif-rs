@@ -584,8 +584,8 @@ enum McpError {
     /// `get_passage` found the document but nothing stored for it under the
     /// heading asked for.
     #[error(
-        "no section {} is stored for document '{id}'",
-        heading.as_ref().map_or_else(|| "summary".to_string(), |heading| format!("headed '{heading}'"))
+        "no {} is stored for document '{id}'",
+        heading.as_ref().map_or_else(|| "summary".to_string(), |heading| format!("section headed '{heading}'"))
     )]
     SectionNotFound {
         /// The document that was found.
@@ -1058,18 +1058,6 @@ struct Prepared {
     id: String,
 }
 
-/// Refuses a link to nothing as what it is: a path that cannot be read. It
-/// has no place inside or outside the project.
-fn check_link(path: &Path) -> Result<(), McpError> {
-    if path.is_symlink() {
-        std::fs::metadata(path).map_err(|source| McpError::Io {
-            path: path.display().to_string(),
-            source,
-        })?;
-    }
-    Ok(())
-}
-
 /// Reads and validates `file`, and checks that it may be stored in `run`.
 /// It needs neither the store nor the model.
 fn prepare(
@@ -1081,7 +1069,6 @@ fn prepare(
     // A store the caller named is their say on where the documents go, so
     // only the project's own store is kept to the project's documents.
     if db_path.is_none() {
-        check_link(file)?;
         in_project(file)?;
     }
     let contents = std::fs::read_to_string(file).map_err(|source| McpError::Io {
@@ -1259,7 +1246,8 @@ fn remove_document_inner(id: &str, db_path: Option<&Path>) -> Result<RemoveRepor
 }
 
 /// Refuses a path a tool would write to, or ingest, that is outside the
-/// project folder.
+/// project folder. A link to nothing has no place inside or outside it, so
+/// a path through one is refused as what it is: one that cannot be read.
 fn in_project(path: &Path) -> Result<(), McpError> {
     if let Some(project) = project::current().filter(|project| project.is_root()) {
         return Err(McpError::NoProject {
@@ -1267,9 +1255,17 @@ fn in_project(path: &Path) -> Result<(), McpError> {
             project: project.folder.display().to_string(),
         });
     }
-    project::allows(path).map_err(|project| McpError::OutsideProject {
-        path: path.display().to_string(),
-        project: project.display().to_string(),
+    project::allows(path).map_err(|project| {
+        if let Some((link, source)) = project::broken_link(path, project) {
+            return McpError::Io {
+                path: link.display().to_string(),
+                source,
+            };
+        }
+        McpError::OutsideProject {
+            path: path.display().to_string(),
+            project: project.display().to_string(),
+        }
     })
 }
 

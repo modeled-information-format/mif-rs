@@ -310,7 +310,6 @@ fn ingest(
     progress: &dyn Progress,
 ) -> Result<BatchReport, McpError> {
     if params.db_path.is_none() {
-        crate::check_link(&params.dir)?;
         crate::in_project(&params.dir)?;
     }
     let found = documents(&params.dir, progress)?;
