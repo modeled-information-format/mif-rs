@@ -43,6 +43,12 @@ struct ValidateParams {
     /// the default is a plain schema validation. MIF 1.4.0 Level 1 also
     /// requires an OKF bundle, which this per-file check does not cover.
     level: Option<u8>,
+    /// Frontmatter shape to use for standalone JSON-LD input whose identity
+    /// fields don't already unambiguously indicate one. Ignored for
+    /// markdown, whose shape is auto-detected. `"v1-canonical"` (default,
+    /// the MIF v1.0 authoring convention) or `"pre-projected"`.
+    #[serde(default)]
+    shape: Option<String>,
 }
 
 /// Parameters for the `resolve_ontology_reference` tool.
@@ -66,13 +72,20 @@ struct IngestParams {
     /// the store kept for the project in the current directory, under
     /// `$XDG_DATA_HOME/mif/stores`, created if absent.
     db_path: Option<PathBuf>,
+    /// Frontmatter shape to use for standalone JSON-LD input whose identity
+    /// fields don't already unambiguously indicate one. Ignored for
+    /// markdown, whose shape is auto-detected. `"v1-canonical"` (default,
+    /// the MIF v1.0 authoring convention) or `"pre-projected"`.
+    #[serde(default)]
+    shape: Option<String>,
 }
 
 /// The result of successfully ingesting one MIF document.
 #[derive(Debug, serde::Serialize)]
 struct IngestReport {
-    /// Always `"ok"` on success (lint and validate are the same schema
-    /// validation step; see `mif-cli`'s `CLAUDE.md` for the rationale).
+    /// Always `"ok"` on success (the schema check is both the
+    /// lint and the validation of a document; both names are kept for
+    /// callers that read either).
     lint: &'static str,
     /// Always `"ok"` on success.
     validate: &'static str,
@@ -787,16 +800,16 @@ impl ToProblem for McpError {
 /// JSON-LD/frontmatter, does not round-trip losslessly, does not conform to
 /// the canonical MIF schema, does not satisfy the requested level floor, or
 /// `level` is not 1, 2, or 3.
-fn validate_mif_document_inner(file: &Path, level: Option<u8>) -> Result<String, McpError> {
+fn validate_mif_document_inner(
+    file: &Path,
+    level: Option<u8>,
+    shape: mif_frontmatter::FrontmatterShape,
+) -> Result<String, McpError> {
     let contents = std::fs::read_to_string(file).map_err(|source| McpError::Io {
         path: file.display().to_string(),
         source,
     })?;
-    let jsonld = project_to_jsonld(
-        file,
-        &contents,
-        mif_frontmatter::FrontmatterShape::V1Canonical,
-    )?;
+    let jsonld = project_to_jsonld(file, &contents, shape)?;
     let level = mif_schema::Level::try_from(level.unwrap_or(1))?;
     mif_schema::validate_level(&jsonld, level)?;
     Ok(format!("{}: valid", file.display()))
@@ -878,17 +891,97 @@ fn content_hash(contents: &str) -> String {
 fn ingest_mif_document_inner(
     file: &Path,
     db_path: Option<&Path>,
+    shape: mif_frontmatter::FrontmatterShape,
 ) -> Result<IngestReport, McpError> {
-    ingest_with(file, db_path, &mut IngestRun::default())
+    let mut run = IngestRun::default();
+    let document = prepare(file, db_path, shape, &run)?;
+    run.store(document, db_path)
+}
+
+/// The vector store one ingest writes to.
+#[derive(Debug)]
+struct OpenStore {
+    path: PathBuf,
+    /// Says that the store of an earlier release is there and not used.
+    note: Option<String>,
+    store: mif_store::VectorStore,
 }
 
 /// What the documents of one ingest share.
 #[derive(Debug, Default)]
 struct IngestRun {
+    /// The store, opened when the first document that validates needs it.
+    open: Option<OpenStore>,
     /// The embedding model, loaded when the first document needs it.
     embedder: Option<mif_embed::Embedder>,
-    /// The file each id of this run was stored from.
+    /// The file each id of this run was stored from, or found unchanged in.
     stored: HashMap<String, PathBuf>,
+}
+
+impl IngestRun {
+    /// The store `db_path` names, or else the project's, which is created if
+    /// it is not there.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`McpError`] if it cannot be created or opened.
+    fn open(&mut self, db_path: Option<&Path>) -> Result<&OpenStore, McpError> {
+        let open = match self.open.take() {
+            Some(open) => open,
+            None => open_ingest_store(db_path)?,
+        };
+        Ok(self.open.insert(open))
+    }
+
+    /// Loads the embedding model, unless it is loaded.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`McpError::Embed`] if it cannot be loaded.
+    fn load(&mut self) -> Result<(), McpError> {
+        if self.embedder.is_none() {
+            self.embedder = Some(mif_embed::Embedder::load()?);
+        }
+        Ok(())
+    }
+
+    /// Whether the store holds `document` with the same content and current
+    /// passages. If so, its id counts as stored in this run.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`McpError`] if the store cannot be opened or queried.
+    fn is_current(
+        &mut self,
+        document: &Prepared,
+        db_path: Option<&Path>,
+    ) -> Result<bool, McpError> {
+        let open = self.open(db_path)?;
+        let source = mif_store::document_source(&open.path, &document.file);
+        let hash = content_hash(&document.contents);
+        let current = open.store.is_current(&document.id, &hash, Some(&source))?;
+        if current {
+            self.stored
+                .insert(mif_core::comparable_id(&document.id), document.file.clone());
+        }
+        Ok(current)
+    }
+}
+
+/// Opens the store of an ingest, and creates it and its folder if absent.
+fn open_ingest_store(db_path: Option<&Path>) -> Result<OpenStore, McpError> {
+    let private = db_path.is_none();
+    let (path, note) = resolve_ingest_path(db_path)?;
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        mif_core::create_folder(parent, private).map_err(|source| McpError::Write {
+            path: parent.display().to_string(),
+            source,
+        })?;
+    }
+    let store = mif_store::VectorStore::open(&path)?;
+    Ok(OpenStore { path, note, store })
 }
 
 /// Refuses to store `file` under `id` when another file of the same run was
@@ -913,14 +1006,23 @@ fn check_id_is_free(
     }
 }
 
-/// [`ingest_mif_document_inner`] as part of `run`, so a batch loads the
-/// embedding model once, and stores one document per id. The model is
-/// loaded only when the first document that validates needs it.
-fn ingest_with(
+/// A document that is ready to be stored.
+#[derive(Debug)]
+struct Prepared {
+    file: PathBuf,
+    contents: String,
+    jsonld: serde_json::Value,
+    id: String,
+}
+
+/// Reads and validates `file`, and checks that it may be stored in `run`.
+/// It needs neither the store nor the model.
+fn prepare(
     file: &Path,
     db_path: Option<&Path>,
-    run: &mut IngestRun,
-) -> Result<IngestReport, McpError> {
+    shape: mif_frontmatter::FrontmatterShape,
+    run: &IngestRun,
+) -> Result<Prepared, McpError> {
     // A store the caller named is their say on where the documents go, so
     // only the project's own store is kept to the project's documents.
     if db_path.is_none() {
@@ -939,11 +1041,7 @@ fn ingest_with(
         source,
     })?;
 
-    let jsonld = project_to_jsonld(
-        file,
-        &contents,
-        mif_frontmatter::FrontmatterShape::V1Canonical,
-    )?;
+    let jsonld = project_to_jsonld(file, &contents, shape)?;
     mif_schema::validate_document(&jsonld)?;
 
     let id = jsonld
@@ -951,11 +1049,56 @@ fn ingest_with(
         .and_then(serde_json::Value::as_str)
         .map_or_else(|| file.display().to_string(), ToString::to_string);
     check_id_is_free(&id, file, &run.stored)?;
-    let embedder = match &mut run.embedder {
-        Some(loaded) => loaded,
-        None => run.embedder.insert(mif_embed::Embedder::load()?),
-    };
-    let stored = embedder.embed_document(&jsonld)?;
+    Ok(Prepared {
+        file: file.to_path_buf(),
+        contents,
+        jsonld,
+        id,
+    })
+}
+
+impl IngestRun {
+    /// Embeds `document` and stores it. The store is opened before the model
+    /// is loaded, and both only once, so one that cannot be opened costs no
+    /// embedding.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`McpError`] if the store cannot be opened or written, or the
+    /// model cannot be loaded or run.
+    fn store(
+        &mut self,
+        document: Prepared,
+        db_path: Option<&Path>,
+    ) -> Result<IngestReport, McpError> {
+        let open = match self.open.take() {
+            Some(open) => open,
+            None => open_ingest_store(db_path)?,
+        };
+        let open = self.open.insert(open);
+        let embedder = match self.embedder.take() {
+            Some(embedder) => embedder,
+            None => mif_embed::Embedder::load()?,
+        };
+        let report = embed_and_store(&document, open, self.embedder.insert(embedder))?;
+        self.stored
+            .insert(mif_core::comparable_id(&document.id), document.file);
+        Ok(report)
+    }
+}
+
+fn embed_and_store(
+    document: &Prepared,
+    open: &OpenStore,
+    embedder: &mif_embed::Embedder,
+) -> Result<IngestReport, McpError> {
+    let Prepared {
+        file,
+        contents,
+        jsonld,
+        id,
+    } = document;
+    let stored = embedder.embed_document(jsonld)?;
     let summary = stored.first().map_or(&[][..], |p| p.vector.as_slice());
     let passages: Vec<mif_store::PassageVector<'_>> = stored
         .iter()
@@ -967,7 +1110,7 @@ fn ingest_with(
             section: p.section,
         })
         .collect();
-    let written = mif_embed::passages::sections(&jsonld);
+    let written = mif_embed::passages::sections(jsonld);
     let sections: Vec<mif_store::SectionText<'_>> = written
         .iter()
         .map(|section| mif_store::SectionText {
@@ -977,39 +1120,25 @@ fn ingest_with(
         })
         .collect();
 
-    let private = db_path.is_none();
-    let (db_path, note) = resolve_ingest_path(db_path)?;
-    if let Some(parent) = db_path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        mif_core::create_folder(parent, private).map_err(|source| McpError::Write {
-            path: parent.display().to_string(),
-            source,
-        })?;
-    }
-    let store = mif_store::VectorStore::open(&db_path)?;
-    let hash = content_hash(&contents);
+    let hash = content_hash(contents);
     let updated_at = chrono::Utc::now().to_rfc3339();
-    let source = mif_store::document_source(&db_path, file);
-    store.upsert_document(&mif_store::DocumentVectors {
-        id: &id,
+    let source = mif_store::document_source(&open.path, file);
+    open.store.upsert_document(&mif_store::DocumentVectors {
+        id,
         vector: summary,
         passages: &passages,
         content_hash: &hash,
         updated_at: &updated_at,
         source: Some(&source),
-        namespace: text_at(&jsonld, "namespace"),
-        title: text_at(&jsonld, "title"),
+        namespace: text_at(jsonld, "namespace"),
+        title: text_at(jsonld, "title"),
         entity_type: jsonld
             .get("entity")
             .and_then(|entity| text_at(entity, "entity_type")),
         // `memoryType` is the deprecated name of `conceptType`.
-        concept_type: text_at(&jsonld, "conceptType").or_else(|| text_at(&jsonld, "memoryType")),
+        concept_type: text_at(jsonld, "conceptType").or_else(|| text_at(jsonld, "memoryType")),
         sections: &sections,
     })?;
-    run.stored
-        .insert(mif_core::comparable_id(&id), file.to_path_buf());
-
     Ok(IngestReport {
         lint: "ok",
         validate: "ok",
@@ -1020,9 +1149,9 @@ fn ingest_with(
         model_version: embedder.model_revision().map(str::to_owned),
         normalized: mif_embed::NORMALIZED,
         stored: true,
-        id,
-        db: db_path.display().to_string(),
-        note,
+        id: id.clone(),
+        db: open.path.display().to_string(),
+        note: open.note.clone(),
     })
 }
 
@@ -1589,9 +1718,10 @@ impl Mif {
     )]
     fn validate_mif_document(
         &self,
-        Parameters(ValidateParams { file, level }): Parameters<ValidateParams>,
+        Parameters(ValidateParams { file, level, shape }): Parameters<ValidateParams>,
     ) -> String {
-        validate_mif_document_inner(&file, level)
+        parse_shape(shape.as_deref())
+            .and_then(|shape| validate_mif_document_inner(&file, level, shape))
             .unwrap_or_else(|error| error.to_problem().to_json())
     }
 
@@ -1633,9 +1763,15 @@ impl Mif {
     )]
     fn ingest_mif_document(
         &self,
-        Parameters(IngestParams { file, db_path }): Parameters<IngestParams>,
+        Parameters(IngestParams {
+            file,
+            db_path,
+            shape,
+        }): Parameters<IngestParams>,
     ) -> String {
-        match ingest_mif_document_inner(&file, db_path.as_deref()) {
+        let ingested = parse_shape(shape.as_deref())
+            .and_then(|shape| ingest_mif_document_inner(&file, db_path.as_deref(), shape));
+        match ingested {
             Ok(report) => serde_json::to_string(&report).unwrap_or_else(|_| "{}".to_string()),
             Err(error) => error.to_problem().to_json(),
         }
@@ -1889,7 +2025,8 @@ impl Mif {
         description = "Ingest every MIF markdown document beneath a directory into the vector \
                         store, as `ingest_mif_document` does for one, loading the embedding \
                         model once. Use it to index or refresh a whole corpus in place of one \
-                        call per file. Answers with counts and the failures. A client that \
+                        call per file; with `changed_only`, documents that did not change are \
+                        left alone. Answers with counts and the failures. A client that \
                         supports MCP tasks gets a task to poll and may cancel it. Writes the \
                         store, and one line per document to the audit log. Follow with \
                         `search_documents` or `corpus_stats`.",
@@ -2052,7 +2189,7 @@ mod tests {
         CorpusStatsParams, EmitJsonldParams, EmitMarkdownParams, FindSimilarParams,
         GetPassageParams, IngestParams, IngestRun, McpError, Mif, Parameters, RemoveParams,
         ResolveParams, RoundtripParams, SearchParams, ValidateParams, ingest_mif_document_inner,
-        ingest_with, to_search_result,
+        to_search_result,
     };
 
     fn write_temp_file(contents: &str) -> tempfile::NamedTempFile {
@@ -2087,6 +2224,7 @@ mod tests {
             }"#,
         );
         let result = Mif.validate_mif_document(Parameters(ValidateParams {
+            shape: None,
             file: file.path().to_path_buf(),
             level: None,
         }));
@@ -2102,6 +2240,7 @@ mod tests {
         // property, not one this test runs an assertion against.
         let file = write_temp_file(VALID_MARKDOWN_FIXTURE);
         let result = Mif.validate_mif_document(Parameters(ValidateParams {
+            shape: None,
             file: file.path().to_path_buf(),
             level: None,
         }));
@@ -2115,6 +2254,7 @@ mod tests {
         // markdown-vs-JSON-LD dispatch.
         let file = write_temp_file(&format!("\u{feff}{VALID_MARKDOWN_FIXTURE}"));
         let result = Mif.validate_mif_document(Parameters(ValidateParams {
+            shape: None,
             file: file.path().to_path_buf(),
             level: None,
         }));
@@ -2125,6 +2265,7 @@ mod tests {
     fn validate_tool_reports_invalid_document_as_problem_json() {
         let file = write_temp_file(r#"{"content": "missing required fields"}"#);
         let result = Mif.validate_mif_document(Parameters(ValidateParams {
+            shape: None,
             file: file.path().to_path_buf(),
             level: None,
         }));
@@ -2149,6 +2290,7 @@ mod tests {
             }"#,
         );
         let result = Mif.validate_mif_document(Parameters(ValidateParams {
+            shape: None,
             file: file.path().to_path_buf(),
             level: Some(2),
         }));
@@ -2176,6 +2318,7 @@ mod tests {
             }"#,
         );
         let result = Mif.validate_mif_document(Parameters(ValidateParams {
+            shape: None,
             file: file.path().to_path_buf(),
             level: Some(2),
         }));
@@ -2186,6 +2329,7 @@ mod tests {
     fn validate_tool_reports_an_out_of_range_level_as_problem_json() {
         let file = write_temp_file(VALID_MARKDOWN_FIXTURE);
         let result = Mif.validate_mif_document(Parameters(ValidateParams {
+            shape: None,
             file: file.path().to_path_buf(),
             level: Some(9),
         }));
@@ -2200,6 +2344,7 @@ mod tests {
     #[test]
     fn validate_tool_reports_missing_file_as_problem_json() {
         let result = Mif.validate_mif_document(Parameters(ValidateParams {
+            shape: None,
             file: "/nonexistent/mif-mcp-test-fixture.json".into(),
             level: None,
         }));
@@ -2225,6 +2370,7 @@ mod tests {
         // classifies it as the 403 "maybe incorrect" case instead.
         let dir = tempfile::tempdir().unwrap();
         let result = Mif.validate_mif_document(Parameters(ValidateParams {
+            shape: None,
             file: dir.path().to_path_buf(),
             level: None,
         }));
@@ -2249,6 +2395,7 @@ mod tests {
     fn validate_tool_reports_invalid_json_as_problem_json() {
         let file = write_temp_file("not json");
         let result = Mif.validate_mif_document(Parameters(ValidateParams {
+            shape: None,
             file: file.path().to_path_buf(),
             level: None,
         }));
@@ -2324,6 +2471,7 @@ Test content via MCP.
         for contents in [&crlf, &with_mark] {
             let file = write_temp_file(contents);
             let validated = Mif.validate_mif_document(Parameters(ValidateParams {
+                shape: None,
                 file: file.path().to_path_buf(),
                 level: None,
             }));
@@ -2572,6 +2720,7 @@ Test content via MCP.
         let db_path = db_dir.path().join("vectors.db");
 
         let result = Mif.ingest_mif_document(Parameters(IngestParams {
+            shape: None,
             file: file.path().to_path_buf(),
             db_path: Some(db_path.clone()),
         }));
@@ -2604,6 +2753,7 @@ No type field.
         );
 
         let result = Mif.ingest_mif_document(Parameters(IngestParams {
+            shape: None,
             file: invalid_file.path().to_path_buf(),
             db_path: Some(db_path.clone()),
         }));
@@ -2629,6 +2779,16 @@ No type field.
         std::fs::write(&copy, text.replace("first", "second")).unwrap();
 
         let mut run = IngestRun::default();
+        let ingest_with =
+            |file: &std::path::Path, db: Option<&std::path::Path>, run: &mut IngestRun| {
+                let document = crate::prepare(
+                    file,
+                    db,
+                    mif_frontmatter::FrontmatterShape::V1Canonical,
+                    run,
+                )?;
+                run.store(document, db)
+            };
         ingest_with(&first, Some(&db_path), &mut run).unwrap();
         let error = ingest_with(&copy, Some(&db_path), &mut run).unwrap_err();
         let problem = error.to_problem();
@@ -2666,7 +2826,12 @@ No type field.
         let db_path = db_dir.path().join("vectors.db");
         let file = write_temp_file("not valid json");
 
-        let error = ingest_mif_document_inner(file.path(), Some(&db_path)).unwrap_err();
+        let error = ingest_mif_document_inner(
+            file.path(),
+            Some(&db_path),
+            mif_frontmatter::FrontmatterShape::V1Canonical,
+        )
+        .unwrap_err();
         let message = error.to_string();
         assert!(
             message.contains(&file.path().display().to_string()),
@@ -2707,6 +2872,7 @@ No type field.
         let error = ingest_mif_document_inner(
             std::path::Path::new("/nonexistent/mif-mcp-fixture.json"),
             Some(&db_path),
+            mif_frontmatter::FrontmatterShape::V1Canonical,
         )
         .unwrap_err();
         assert_eq!(error.to_problem().status, 404);
@@ -2721,7 +2887,12 @@ No type field.
         fs::write(&blocker, "not a directory").unwrap();
         let db_path = blocker.join("subdir").join("vectors.db");
 
-        let error = ingest_mif_document_inner(file.path(), Some(&db_path)).unwrap_err();
+        let error = ingest_mif_document_inner(
+            file.path(),
+            Some(&db_path),
+            mif_frontmatter::FrontmatterShape::V1Canonical,
+        )
+        .unwrap_err();
         assert_eq!(error.to_problem().status, 500);
     }
 
@@ -2783,6 +2954,7 @@ No type field.
             mif_core::concept_uuid(id)
         ));
         Mif.ingest_mif_document(Parameters(IngestParams {
+            shape: None,
             file: file.path().to_path_buf(),
             db_path: Some(db_path.to_path_buf()),
         }));
@@ -3216,6 +3388,7 @@ No type field.
             )
             .unwrap();
             let report = Mif.ingest_mif_document(Parameters(IngestParams {
+                shape: None,
                 file,
                 db_path: Some(db_path.clone()),
             }));
@@ -3293,6 +3466,7 @@ No type field.
             )
             .unwrap();
             let report = Mif.ingest_mif_document(Parameters(IngestParams {
+                shape: None,
                 file,
                 db_path: Some(db_path.clone()),
             }));

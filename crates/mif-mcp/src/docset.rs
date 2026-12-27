@@ -48,6 +48,12 @@ pub(crate) struct CheckDocumentSetParams {
     /// it reads folders outside the set.
     #[serde(default)]
     pub(crate) resolve_links: bool,
+    /// Frontmatter shape to use for a JSON-LD member whose identity fields
+    /// don't already unambiguously indicate one. Ignored for markdown, whose
+    /// shape is auto-detected. `"v1-canonical"` (default, the MIF v1.0
+    /// authoring convention) or `"pre-projected"`.
+    #[serde(default)]
+    pub(crate) shape: Option<String>,
 }
 
 /// A relationship whose target is no member and is a concept of a linked
@@ -179,6 +185,15 @@ struct Member {
     relationships: Vec<(String, String)>,
 }
 
+impl Member {
+    /// The absolute paths it was given by, with links as they were written.
+    fn names(&self) -> impl Iterator<Item = PathBuf> {
+        std::iter::once(&self.file)
+            .chain(&self.others)
+            .filter_map(|name| Some(normalize(&std::path::absolute(name).ok()?)))
+    }
+}
+
 /// Checks that the set `params` names is link-complete.
 ///
 /// # Errors
@@ -196,10 +211,11 @@ fn check_within(
     params: &CheckDocumentSetParams,
     limit: Option<&Path>,
 ) -> Result<DocumentSetReport, crate::McpError> {
+    let shape = crate::parse_shape(params.shape.as_deref())?;
     let mut files = params.files.clone();
     if let Some(dir) = &params.dir {
         let mut found = Vec::new();
-        crate::batch::walk_documents(dir, &mut found)?;
+        crate::batch::walk_documents(dir, &mut found, &|| false)?;
         files.extend(found);
     }
     // One file can be named twice under different spellings (`docs/a.md`,
@@ -217,7 +233,7 @@ fn check_within(
     let mut unreadable = Vec::new();
     for (resolved, mut names) in by_resolved {
         let file = names.remove(0);
-        match read(&file, resolved) {
+        match read(&file, resolved, shape) {
             Ok(member) => members.push(Member {
                 others: names,
                 ..member
@@ -322,17 +338,11 @@ struct Followed {
 fn follow(members: &[Member], params: &CheckDocumentSetParams, limit: Option<&Path>) -> Followed {
     let mut found = Followed::default();
     found.bundles.limit = limit.map(Path::to_path_buf);
-    // The first member of an id stands for it, as it is listed first.
-    let mut by_id: HashMap<String, &Member> = HashMap::new();
-    for member in members {
-        if let Some(id) = &member.id {
-            by_id.entry(mif_core::comparable_id(id)).or_insert(member);
-        }
-    }
+    let index = Index::new(members);
     for member in members {
         for (relationship, target) in &member.relationships {
             found.relationships += 1;
-            match resolves(target, member, members, &by_id) {
+            match index.resolves(target, member) {
                 Some(to) if params.links => found.links.push(Link {
                     from: member.file.display().to_string(),
                     relationship: relationship.clone(),
@@ -596,16 +606,16 @@ fn concept_id(path: &Path) -> std::io::Result<Option<String>> {
         .map(str::to_owned))
 }
 
-fn read(file: &Path, resolved: PathBuf) -> Result<Member, crate::McpError> {
+fn read(
+    file: &Path,
+    resolved: PathBuf,
+    shape: mif_frontmatter::FrontmatterShape,
+) -> Result<Member, crate::McpError> {
     let contents = std::fs::read_to_string(file).map_err(|source| crate::McpError::Io {
         path: file.display().to_string(),
         source,
     })?;
-    let jsonld = crate::project_to_jsonld(
-        file,
-        &contents,
-        mif_frontmatter::FrontmatterShape::V1Canonical,
-    )?;
+    let jsonld = crate::project_to_jsonld(file, &contents, shape)?;
     let text = |value: &serde_json::Value, key: &str| {
         value
             .get(key)
@@ -633,64 +643,121 @@ fn read(file: &Path, resolved: PathBuf) -> Result<Member, crate::McpError> {
     })
 }
 
-/// The member `target`, declared by `from`, names, if it names one.
-///
-/// A `urn:` target is a member's id. A path target is a member when it names
-/// one relative to the declaring document's folder, or, written without
-/// `..` and naming no file there, when another member's path ends with it: the set's root is not
-/// known, so a root-relative path such as `/spec/b.md` is matched from the
-/// end. The declaring document never satisfies its own target that way,
-/// which would hide a missing file of the same name elsewhere.
-fn resolves<'a>(
-    target: &str,
-    from: &Member,
-    members: &'a [Member],
-    by_id: &HashMap<String, &'a Member>,
-) -> Option<&'a Member> {
-    if target.starts_with("urn:") {
-        return by_id.get(&mif_core::comparable_id(target)).copied();
+/// What a path leads to.
+#[derive(Debug, Clone, Copy)]
+enum Place<'a> {
+    Member(&'a Member),
+    /// A file or folder that is there and is no member.
+    Other,
+    Nothing,
+}
+
+/// The members by the names a relationship can give them.
+#[derive(Debug)]
+struct Index<'a> {
+    by_id: HashMap<String, &'a Member>,
+    /// By each absolute path a member was given by, and by where it is.
+    by_path: HashMap<PathBuf, &'a Member>,
+}
+
+impl<'a> Index<'a> {
+    fn new(members: &'a [Member]) -> Self {
+        let mut by_id = HashMap::new();
+        let mut by_path = HashMap::new();
+        // The first member of an id stands for it, as it is listed first.
+        for member in members {
+            if let Some(id) = &member.id {
+                by_id.entry(mif_core::comparable_id(id)).or_insert(member);
+            }
+            by_path.insert(member.resolved.clone(), member);
+        }
+        for member in members {
+            for name in member.names() {
+                by_path.entry(name).or_insert(member);
+            }
+        }
+        Self { by_id, by_path }
     }
-    let path = Path::new(target);
-    if path.is_relative()
-        && let Some(folder) = from.resolved.parent()
-    {
-        let beside = folder.join(path);
+
+    fn at(&self, path: &Path) -> Place<'a> {
+        if let Some(member) = self.by_path.get(&normalize(path)) {
+            return Place::Member(member);
+        }
         // A member is known by where its links lead, so a target that is a
         // link is followed too.
-        let linked = std::fs::canonicalize(&beside).ok();
-        let beside = normalize(&beside);
-        if let Some(member) = members
-            .iter()
-            .find(|member| member.resolved == beside || Some(&member.resolved) == linked.as_ref())
-        {
-            return Some(member);
+        std::fs::canonicalize(path).map_or(Place::Nothing, |resolved| {
+            self.by_path
+                .get(&resolved)
+                .map_or(Place::Other, |member| Place::Member(member))
+        })
+    }
+
+    /// The member `target`, declared by `from`, names, if it names one.
+    ///
+    /// A `urn:` target is a member's id. A path is taken relative to the
+    /// folder of the declaring document. If nothing is there, and the path
+    /// has no `..`, it is taken relative to each folder above that one, the
+    /// nearest first: the root that a path such as `/spec/b.md` starts from
+    /// is not known, but the declaring document is beneath it. The first
+    /// file met is the one that is named, member or not. A document reached
+    /// by a link has a folder for each of its names.
+    ///
+    /// The declaring document does not satisfy its own target from a folder
+    /// above, which would hide a missing file of the same name elsewhere.
+    fn resolves(&self, target: &str, from: &Member) -> Option<&'a Member> {
+        if target.starts_with("urn:") {
+            return self.by_id.get(&mif_core::comparable_id(target)).copied();
         }
-        // The target names a file that is there and is no member. Another
-        // member whose path happens to end the same way is not it.
-        if linked.is_some() {
+        let path = Path::new(target);
+        let mut folders: Vec<PathBuf> = Vec::new();
+        for name in std::iter::once(from.resolved.clone()).chain(from.names()) {
+            if let Some(folder) = name.parent().map(Path::to_path_buf)
+                && !folders.contains(&folder)
+            {
+                folders.push(folder);
+            }
+        }
+        if path.is_relative() {
+            let beside: Vec<Place<'a>> = folders
+                .iter()
+                .map(|folder| self.at(&folder.join(path)))
+                .collect();
+            let member = beside.iter().find_map(|place| match place {
+                Place::Member(member) => Some(*member),
+                Place::Other | Place::Nothing => None,
+            });
+            if member.is_some() || beside.iter().any(|place| matches!(place, Place::Other)) {
+                return member;
+            }
+        }
+        if path.components().any(|part| part == Component::ParentDir) {
             return None;
         }
+        let wanted: PathBuf = path
+            .components()
+            .filter(|part| matches!(part, Component::Normal(_)))
+            .collect();
+        if wanted.as_os_str().is_empty() {
+            return None;
+        }
+        folders
+            .iter()
+            .find_map(|folder| self.above(folder, &wanted, from))
     }
-    if path.components().any(|part| part == Component::ParentDir) {
-        return None;
+
+    /// The member at `wanted` beneath `folder` or the nearest folder above
+    /// it that has something there other than `from`.
+    fn above(&self, folder: &Path, wanted: &Path, from: &Member) -> Option<&'a Member> {
+        for root in folder.ancestors() {
+            match self.at(&root.join(wanted)) {
+                Place::Member(member) if member.resolved == from.resolved => {},
+                Place::Member(member) => return Some(member),
+                Place::Other => return None,
+                Place::Nothing => {},
+            }
+        }
+        None
     }
-    let wanted: Vec<Component<'_>> = path
-        .components()
-        .filter(|part| matches!(part, Component::Normal(_)))
-        .collect();
-    if wanted.is_empty() {
-        return None;
-    }
-    members
-        .iter()
-        .filter(|member| member.resolved != from.resolved)
-        .find(|member| {
-            let names = [&member.resolved, &member.file];
-            names.into_iter().chain(&member.others).any(|path| {
-                let have: Vec<Component<'_>> = path.components().collect();
-                have.ends_with(&wanted)
-            })
-        })
 }
 
 /// `path` with `.` dropped and each `..` taking back the part before it,
@@ -725,6 +792,7 @@ mod tests {
 
     fn report(dir: &std::path::Path) -> serde_json::Value {
         let report = check(&CheckDocumentSetParams {
+            shape: None,
             files: Vec::new(),
             dir: Some(dir.to_path_buf()),
             links: false,
@@ -796,13 +864,14 @@ mod tests {
         std::fs::write(&a, document(A, linked)).unwrap();
         std::fs::write(&other, document(B, "")).unwrap();
         let params = CheckDocumentSetParams {
+            shape: None,
             files: vec![a, other],
             dir: None,
             links: false,
             resolve_links: false,
         };
-        // Nothing beside a.md has that name, so the member that does is meant.
-        assert!(check(&params).unwrap().complete);
+        // Neither while the file is missing, nor once it is there.
+        assert!(!check(&params).unwrap().complete);
         std::fs::write(dir.path().join("docs").join("b.md"), document(B, "")).unwrap();
         assert!(!check(&params).unwrap().complete);
     }
@@ -815,6 +884,7 @@ mod tests {
         let (left_out, files_left_out) = super::bound_duplicates(&mut ids);
         assert_eq!(left_out, 0);
         let mut report = check(&CheckDocumentSetParams {
+            shape: None,
             files: Vec::new(),
             dir: None,
             links: false,
@@ -885,6 +955,7 @@ mod tests {
         assert!(plain.get("links").is_none(), "{plain}");
 
         let asked = check(&CheckDocumentSetParams {
+            shape: None,
             files: Vec::new(),
             dir: Some(dir.path().to_path_buf()),
             links: true,
@@ -918,6 +989,7 @@ mod tests {
             std::fs::write(dir.path().join(name(n)), document(&id, &linked)).unwrap();
         }
         let asked = check(&CheckDocumentSetParams {
+            shape: None,
             files: Vec::new(),
             dir: Some(dir.path().to_path_buf()),
             links: true,
@@ -976,6 +1048,7 @@ mod tests {
         pathological(dir.path());
         for links in [false, true] {
             let asked = check(&CheckDocumentSetParams {
+                shape: None,
                 files: Vec::new(),
                 dir: Some(dir.path().to_path_buf()),
                 links,
@@ -1029,6 +1102,7 @@ mod tests {
         std::fs::write(dir.path().join("a.md"), document(A, &lost)).unwrap();
 
         let asked = check(&CheckDocumentSetParams {
+            shape: None,
             files: Vec::new(),
             dir: Some(dir.path().to_path_buf()),
             links: false,
@@ -1076,6 +1150,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("gone.md");
         let report = check(&CheckDocumentSetParams {
+            shape: None,
             files: vec![file],
             dir: None,
             links: false,
@@ -1095,6 +1170,7 @@ mod tests {
         std::fs::write(&file, document(A, "")).unwrap();
 
         let report = check(&CheckDocumentSetParams {
+            shape: None,
             files: vec![file],
             dir: Some(dir.path().join("docs").join("..").join("docs")),
             links: false,
@@ -1128,19 +1204,20 @@ mod tests {
     fn a_member_given_by_two_names_is_found_by_either() {
         let dir = tempfile::tempdir().unwrap();
         let [first, second] = ["first", "second"].map(|name| dir.path().join(name));
-        std::fs::create_dir_all(first.join("spec")).unwrap();
-        std::fs::create_dir(&second).unwrap();
+        std::fs::create_dir(&first).unwrap();
+        std::fs::create_dir_all(second.join("spec")).unwrap();
         let by_path = "relationships:\n  - type: derived-from\n    target: /spec/alias.md\n";
         std::fs::write(second.join("a.md"), document(A, by_path)).unwrap();
-        std::fs::write(second.join("b.md"), document(B, "")).unwrap();
-        let alias = first.join("spec").join("alias.md");
-        std::os::unix::fs::symlink(second.join("b.md"), &alias).unwrap();
+        std::fs::write(first.join("b.md"), document(B, "")).unwrap();
+        let alias = second.join("spec").join("alias.md");
+        std::os::unix::fs::symlink(first.join("b.md"), &alias).unwrap();
 
         for files in [
-            vec![second.join("a.md"), second.join("b.md"), alias.clone()],
-            vec![second.join("a.md"), alias, second.join("b.md")],
+            vec![second.join("a.md"), first.join("b.md"), alias.clone()],
+            vec![second.join("a.md"), alias, first.join("b.md")],
         ] {
             let report = check(&CheckDocumentSetParams {
+                shape: None,
                 files,
                 dir: None,
                 links: false,
@@ -1151,6 +1228,51 @@ mod tests {
             assert_eq!(report["documents"], 2, "{report}");
             assert_eq!(report["complete"], true, "{report}");
         }
+    }
+
+    #[test]
+    fn a_root_relative_target_is_not_an_archived_copy_of_the_same_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("archive").join("spec")).unwrap();
+        std::fs::create_dir(root.join("spec")).unwrap();
+        let by_path = "relationships:\n  - type: derived-from\n    target: /spec/b.md\n";
+        std::fs::write(root.join("a.md"), document(A, by_path)).unwrap();
+        std::fs::write(root.join("archive/spec/b.md"), document(B, "")).unwrap();
+        // The copy alone does not stand for the document that is gone.
+        assert_eq!(report(root)["complete"], false);
+
+        let other = "6d8b3e1a-4f5c-4a7b-8c9d-1e2f3a4b5c6d";
+        std::fs::write(root.join("spec/b.md"), document(other, "")).unwrap();
+        let report = check(&CheckDocumentSetParams {
+            files: Vec::new(),
+            dir: Some(root.to_path_buf()),
+            links: true,
+            resolve_links: false,
+            shape: None,
+        })
+        .unwrap();
+        let report = serde_json::to_value(report).unwrap();
+        assert_eq!(report["complete"], true, "{report}");
+        let to = report["links"][0]["to"].as_str().unwrap();
+        assert_eq!(std::path::Path::new(to), root.join("spec/b.md"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_target_is_looked_for_beside_the_link_that_leads_to_the_document() {
+        let dir = tempfile::tempdir().unwrap();
+        let docs = dir.path().join("docs");
+        for folder in ["shared", "docs/guide", "docs/api"] {
+            std::fs::create_dir_all(dir.path().join(folder)).unwrap();
+        }
+        let by_path = "relationships:\n  - type: relates-to\n    target: ../api/overview.md\n";
+        let real = dir.path().join("shared").join("a.md");
+        std::fs::write(&real, document(A, by_path)).unwrap();
+        std::os::unix::fs::symlink(&real, docs.join("guide").join("a.md")).unwrap();
+        std::fs::write(docs.join("api").join("overview.md"), document(B, "")).unwrap();
+        let report = report(&docs);
+        assert_eq!(report["complete"], true, "{report}");
     }
 
     #[test]
@@ -1166,6 +1288,7 @@ mod tests {
             let text = document(A, &format!("relationships:\n{entries}"));
             std::fs::write(dir.path().join("a.md"), text).unwrap();
             let report = check(&CheckDocumentSetParams {
+                shape: None,
                 files: Vec::new(),
                 dir: Some(dir.path().to_path_buf()),
                 links: true,
@@ -1226,6 +1349,7 @@ mod tests {
 
     fn resolved(dir: &std::path::Path, resolve_links: bool) -> serde_json::Value {
         let report = check(&CheckDocumentSetParams {
+            shape: None,
             files: Vec::new(),
             dir: Some(dir.to_path_buf()),
             links: false,
@@ -1345,6 +1469,7 @@ mod tests {
         )
         .unwrap();
         let params = CheckDocumentSetParams {
+            shape: None,
             files: Vec::new(),
             dir: Some(set.clone()),
             links: false,

@@ -67,6 +67,12 @@ enum Command {
         /// reported and leaves the document valid.
         #[arg(long)]
         resolve: bool,
+        /// Frontmatter shape to use for standalone JSON-LD input whose
+        /// identity fields don't already unambiguously indicate one.
+        /// Ignored for markdown input, whose shape is auto-detected.
+        /// Defaults to the MIF v1.0 authoring convention.
+        #[arg(long, value_parser = ["v1-canonical", "pre-projected"], default_value = "v1-canonical")]
+        shape: String,
     },
     /// Ontology-related operations.
     Ontology {
@@ -107,6 +113,12 @@ enum Command {
         /// the file is also reachable from the prune root.
         #[arg(long, value_name = "GLOB")]
         ignore: Vec<String>,
+        /// Frontmatter shape to use for standalone JSON-LD input whose
+        /// identity fields don't already unambiguously indicate one.
+        /// Ignored for markdown input, whose shape is auto-detected.
+        /// Defaults to the MIF v1.0 authoring convention.
+        #[arg(long, value_parser = ["v1-canonical", "pre-projected"], default_value = "v1-canonical")]
+        shape: String,
     },
     /// Free-text search over previously ingested documents, by meaning and,
     /// by default, by exact terms as well (see `--mode`).
@@ -660,13 +672,19 @@ fn corpus_stats_noted(
 
 /// Runs one subcommand. `json` is whether `--format json` was given, which
 /// `search` and `get-passage` print their results by.
+/// The shape `--shape` names.
+fn shape_of(name: &str) -> Result<mif_frontmatter::FrontmatterShape, CliError> {
+    Ok(mif_frontmatter::FrontmatterShape::try_from(name)?)
+}
+
 fn run(command: &Command, json: bool) -> Result<String, CliError> {
     match command {
         Command::Validate {
             file,
             level,
             resolve,
-        } => validate(file, *level, *resolve),
+            shape,
+        } => validate(file, *level, *resolve, shape_of(shape)?),
         Command::Ontology { command } => match command {
             OntologyCommand::Resolve { id, ontologies_dir } => resolve(id, ontologies_dir),
         },
@@ -675,7 +693,14 @@ fn run(command: &Command, json: bool) -> Result<String, CliError> {
             db_path,
             changed_only,
             ignore,
-        } => ingest_paths(files, db_path.as_deref(), *changed_only, ignore),
+            shape,
+        } => ingest_paths(
+            files,
+            db_path.as_deref(),
+            *changed_only,
+            ignore,
+            shape_of(shape)?,
+        ),
         Command::Search {
             query,
             db_path,
@@ -743,20 +768,13 @@ fn run(command: &Command, json: bool) -> Result<String, CliError> {
             db_path,
             extra_db_path,
         } => corpus_stats_noted(db_path.as_deref(), extra_db_path),
-        Command::Roundtrip { file, shape } => roundtrip(
-            file,
-            mif_frontmatter::FrontmatterShape::try_from(shape.as_str())?,
-        ),
-        Command::EmitJsonld { file, out, shape } => emit_jsonld(
-            file,
-            out.as_deref(),
-            mif_frontmatter::FrontmatterShape::try_from(shape.as_str())?,
-        ),
-        Command::EmitMarkdown { file, out, shape } => emit_markdown(
-            file,
-            out.as_deref(),
-            mif_frontmatter::FrontmatterShape::try_from(shape.as_str())?,
-        ),
+        Command::Roundtrip { file, shape } => roundtrip(file, shape_of(shape)?),
+        Command::EmitJsonld { file, out, shape } => {
+            emit_jsonld(file, out.as_deref(), shape_of(shape)?)
+        },
+        Command::EmitMarkdown { file, out, shape } => {
+            emit_markdown(file, out.as_deref(), shape_of(shape)?)
+        },
     }
 }
 
@@ -965,16 +983,17 @@ fn to_json_text(value: &serde_json::Value) -> Result<String, CliError> {
 /// JSON-LD/frontmatter, does not round-trip losslessly, does not conform to
 /// the canonical MIF schema, does not satisfy the requested level floor, or
 /// `level` is not 1, 2, or 3.
-fn validate(file: &Path, level: u8, resolve: bool) -> Result<String, CliError> {
+fn validate(
+    file: &Path,
+    level: u8,
+    resolve: bool,
+    shape: mif_frontmatter::FrontmatterShape,
+) -> Result<String, CliError> {
     let contents = std::fs::read_to_string(file).map_err(|source| CliError::Io {
         path: file.display().to_string(),
         source,
     })?;
-    let jsonld = project_to_jsonld(
-        file,
-        &contents,
-        mif_frontmatter::FrontmatterShape::V1Canonical,
-    )?;
+    let jsonld = project_to_jsonld(file, &contents, shape)?;
     let level = mif_schema::Level::try_from(level)?;
     mif_schema::validate_level(&jsonld, level)?;
     let mut report = format!("{}: valid", file.display());
@@ -1167,6 +1186,8 @@ fn content_hash(contents: &str) -> String {
 /// validation therefore costs neither, and a run over many documents loads
 /// the model once.
 struct IngestContext {
+    /// How to read a JSON-LD document that does not say it itself.
+    shape: mif_frontmatter::FrontmatterShape,
     db_path: PathBuf,
     /// Whether the store is the default one, which is for the user alone.
     private: bool,
@@ -1183,6 +1204,7 @@ impl IngestContext {
         let private = db_path.is_none();
         let (db_path, note) = resolve_ingest_path(db_path)?;
         Ok(Self {
+            shape: mif_frontmatter::FrontmatterShape::V1Canonical,
             db_path,
             private,
             note,
@@ -1240,9 +1262,11 @@ fn ingest_paths(
     db_path: Option<&Path>,
     changed_only: bool,
     ignore: &[String],
+    shape: mif_frontmatter::FrontmatterShape,
 ) -> Result<String, CliError> {
     let ignore = Ignore::new(ignore)?;
     let mut context = IngestContext::new(db_path)?;
+    context.shape = shape;
     if let [file] = paths
         && !file.is_dir()
     {
@@ -1330,11 +1354,7 @@ fn ingest_one(
         source,
     })?;
 
-    let jsonld = project_to_jsonld(
-        file,
-        &contents,
-        mif_frontmatter::FrontmatterShape::V1Canonical,
-    )?;
+    let jsonld = project_to_jsonld(file, &contents, context.shape)?;
     mif_schema::validate_document(&jsonld)?;
 
     let id = jsonld
@@ -1358,6 +1378,9 @@ fn ingest_one(
         ));
     }
 
+    // A store that cannot be opened is found out before the work of
+    // embedding, and not after it for every file.
+    context.store()?;
     let embedder = context.embedder()?;
     let stored = embedder.embed_document(&jsonld)?;
     let model = embedder.model_id();
@@ -2108,7 +2131,13 @@ mod tests {
             }"#,
         );
         assert_eq!(
-            validate(file.path(), 1, false).unwrap(),
+            validate(
+                file.path(),
+                1,
+                false,
+                mif_frontmatter::FrontmatterShape::V1Canonical
+            )
+            .unwrap(),
             format!("{}: valid", file.path().display())
         );
     }
@@ -2122,7 +2151,13 @@ mod tests {
         // one this test runs an assertion against.
         let file = write_temp_file(VALID_MARKDOWN_FIXTURE);
         assert_eq!(
-            validate(file.path(), 1, false).unwrap(),
+            validate(
+                file.path(),
+                1,
+                false,
+                mif_frontmatter::FrontmatterShape::V1Canonical
+            )
+            .unwrap(),
             format!("{}: valid", file.path().display())
         );
     }
@@ -2134,7 +2169,13 @@ mod tests {
         // markdown-vs-JSON-LD dispatch.
         let file = write_temp_file(&format!("\u{feff}{VALID_MARKDOWN_FIXTURE}"));
         assert_eq!(
-            validate(file.path(), 1, false).unwrap(),
+            validate(
+                file.path(),
+                1,
+                false,
+                mif_frontmatter::FrontmatterShape::V1Canonical
+            )
+            .unwrap(),
             format!("{}: valid", file.path().display())
         );
     }
@@ -2142,21 +2183,39 @@ mod tests {
     #[test]
     fn validate_rejects_a_non_conformant_document() {
         let file = write_temp_file(r#"{"content": "missing required fields"}"#);
-        let error = validate(file.path(), 1, false).unwrap_err();
+        let error = validate(
+            file.path(),
+            1,
+            false,
+            mif_frontmatter::FrontmatterShape::V1Canonical,
+        )
+        .unwrap_err();
         assert!(error.to_string().contains("failed schema validation"));
     }
 
     #[test]
     fn validate_reports_invalid_json() {
         let file = write_temp_file("not json");
-        let error = validate(file.path(), 1, false).unwrap_err();
+        let error = validate(
+            file.path(),
+            1,
+            false,
+            mif_frontmatter::FrontmatterShape::V1Canonical,
+        )
+        .unwrap_err();
         assert!(error.to_string().contains("failed to parse"));
     }
 
     #[test]
     fn validate_reports_missing_file() {
         let missing = std::path::Path::new("/nonexistent/mif-cli-test-fixture.json");
-        let error = validate(missing, 1, false).unwrap_err();
+        let error = validate(
+            missing,
+            1,
+            false,
+            mif_frontmatter::FrontmatterShape::V1Canonical,
+        )
+        .unwrap_err();
         assert!(error.to_string().contains("failed to read"));
     }
 
@@ -2172,7 +2231,13 @@ mod tests {
                 "created": "2026-07-02T00:00:00Z"
             }"#,
         );
-        let error = validate(file.path(), 2, false).unwrap_err();
+        let error = validate(
+            file.path(),
+            2,
+            false,
+            mif_frontmatter::FrontmatterShape::V1Canonical,
+        )
+        .unwrap_err();
         assert!(error.to_string().contains("L2 level floor"));
         assert!(error.to_string().contains("namespace"));
     }
@@ -2193,7 +2258,13 @@ mod tests {
             }"#,
         );
         assert_eq!(
-            validate(file.path(), 2, false).unwrap(),
+            validate(
+                file.path(),
+                2,
+                false,
+                mif_frontmatter::FrontmatterShape::V1Canonical
+            )
+            .unwrap(),
             format!("{}: valid", file.path().display())
         );
     }
@@ -2201,7 +2272,13 @@ mod tests {
     #[test]
     fn validate_rejects_an_out_of_range_level() {
         let file = write_temp_file(VALID_MARKDOWN_FIXTURE);
-        let error = validate(file.path(), 9, false).unwrap_err();
+        let error = validate(
+            file.path(),
+            9,
+            false,
+            mif_frontmatter::FrontmatterShape::V1Canonical,
+        )
+        .unwrap_err();
         assert!(error.to_string().contains("unsupported MIF level"));
     }
 
@@ -2234,7 +2311,13 @@ mod tests {
     #[test]
     fn invalid_document_error_renders_as_problem_json() {
         let file = write_temp_file(r#"{"content": "missing required fields"}"#);
-        let error = validate(file.path(), 1, false).unwrap_err();
+        let error = validate(
+            file.path(),
+            1,
+            false,
+            mif_frontmatter::FrontmatterShape::V1Canonical,
+        )
+        .unwrap_err();
         let json = error.render(OutputFormat::Json);
         let value: serde_json::Value = serde_json::from_str(&json).unwrap();
         for member in [
@@ -2259,6 +2342,7 @@ mod tests {
             std::path::Path::new("/nonexistent/mif-cli-fixture.json"),
             1,
             false,
+            mif_frontmatter::FrontmatterShape::V1Canonical,
         )
         .unwrap_err();
         let problem = error.to_problem();
@@ -2281,7 +2365,13 @@ mod tests {
         // `classify_io_error` cannot tell the two apart there and correctly
         // classifies it as the 403 "maybe incorrect" case instead.
         let dir = tempfile::tempdir().unwrap();
-        let error = validate(dir.path(), 1, false).unwrap_err();
+        let error = validate(
+            dir.path(),
+            1,
+            false,
+            mif_frontmatter::FrontmatterShape::V1Canonical,
+        )
+        .unwrap_err();
         let problem = error.to_problem();
         #[cfg(not(windows))]
         {
@@ -2319,6 +2409,7 @@ mod tests {
             std::path::Path::new("/nonexistent/mif-cli-fixture.json"),
             1,
             false,
+            mif_frontmatter::FrontmatterShape::V1Canonical,
         )
         .unwrap_err();
         assert_eq!(
@@ -2828,6 +2919,7 @@ No type field.
 
         let missing_file = tempfile::tempdir().unwrap().path().join("missing.json");
         let validate_result = run_text(&Command::Validate {
+            shape: "v1-canonical".to_owned(),
             file: missing_file,
             level: 1,
             resolve: false,
@@ -2839,6 +2931,7 @@ No type field.
         warm_embedding_model_cache();
         let doc_file = write_temp_file(VALID_MARKDOWN_FIXTURE);
         let ingest_result = run_text(&Command::Ingest {
+            shape: "v1-canonical".to_owned(),
             files: vec![doc_file.path().to_path_buf()],
             db_path: Some(db_path.clone()),
             changed_only: false,
@@ -3317,7 +3410,14 @@ No type field.
         )
         .unwrap();
 
-        let error = ingest_paths(&[docs], Some(&db_path), false, &[]).unwrap_err();
+        let error = ingest_paths(
+            &[docs],
+            Some(&db_path),
+            false,
+            &[],
+            mif_frontmatter::FrontmatterShape::V1Canonical,
+        )
+        .unwrap_err();
 
         assert!(matches!(
             error,
@@ -3329,6 +3429,29 @@ No type field.
         assert_eq!(error.to_problem().exit_code, Some(2));
         let store = mif_store::VectorStore::open(&db_path).unwrap();
         assert_eq!(store.count().unwrap(), 2);
+    }
+
+    #[test]
+    fn a_document_that_needs_the_other_shape_is_validated_and_stored_with_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.json");
+        // `timestamp` differs from `created`, so only the shape that passes
+        // each key through keeps it.
+        let text = r#"{"@context": "https://mif-spec.dev/schema/context.jsonld",
+            "@type": "Concept", "@id": "urn:mif:86444d37-f6ca-5b8e-a594-378fcb9d3e7e",
+            "conceptType": "semantic", "content": "Test content.",
+            "created": "2026-01-01T00:00:00Z", "timestamp": "2026-01-02T00:00:00Z"}"#;
+        fs::write(&file, text).unwrap();
+        let db_path = dir.path().join("vectors.db");
+        let files = [file.clone()];
+        for (shape, accepted) in [
+            (mif_frontmatter::FrontmatterShape::V1Canonical, false),
+            (mif_frontmatter::FrontmatterShape::PreProjected, true),
+        ] {
+            assert_eq!(validate(&file, 1, false, shape).is_ok(), accepted);
+            let ingested = ingest_paths(&files, Some(&db_path), false, &[], shape);
+            assert_eq!(ingested.is_ok(), accepted, "{ingested:?}");
+        }
     }
 
     #[cfg(unix)]
@@ -3346,7 +3469,13 @@ No type field.
         fs::set_permissions(&closed, fs::Permissions::from_mode(0o000)).unwrap();
         // The administrator may read it all the same.
         let refused = fs::read_dir(&closed).is_err();
-        let ingested = ingest_paths(std::slice::from_ref(&docs), Some(&db_path), false, &[]);
+        let ingested = ingest_paths(
+            std::slice::from_ref(&docs),
+            Some(&db_path),
+            false,
+            &[],
+            mif_frontmatter::FrontmatterShape::V1Canonical,
+        );
         let pruned = prune(&docs, Some(&db_path), true, &[]);
         fs::set_permissions(&closed, fs::Permissions::from_mode(0o700)).unwrap();
         if refused {
@@ -3375,7 +3504,13 @@ No type field.
         mif_store::VectorStore::open(&db_path).unwrap();
         std::os::unix::fs::symlink("nowhere.md", docs.join("link.md")).unwrap();
 
-        let error = ingest_paths(std::slice::from_ref(&docs), Some(&db_path), false, &[]);
+        let error = ingest_paths(
+            std::slice::from_ref(&docs),
+            Some(&db_path),
+            false,
+            &[],
+            mif_frontmatter::FrontmatterShape::V1Canonical,
+        );
         let error = error.unwrap_err();
         assert!(
             matches!(
@@ -3409,6 +3544,7 @@ No type field.
                 Some(&db_path),
                 changed_only,
                 &[],
+                mif_frontmatter::FrontmatterShape::V1Canonical,
             );
             let error = error.unwrap_err();
             assert!(
@@ -3433,15 +3569,43 @@ No type field.
         fs::write(&file, sectioned_document("a", "A", "Alpha.", "Team.")).unwrap();
         let files = [file.clone()];
 
-        let first = ingest_paths(&files, Some(&db_path), true, &[]).unwrap();
-        let second = ingest_paths(&files, Some(&db_path), true, &[]).unwrap();
+        let first = ingest_paths(
+            &files,
+            Some(&db_path),
+            true,
+            &[],
+            mif_frontmatter::FrontmatterShape::V1Canonical,
+        )
+        .unwrap();
+        let second = ingest_paths(
+            &files,
+            Some(&db_path),
+            true,
+            &[],
+            mif_frontmatter::FrontmatterShape::V1Canonical,
+        )
+        .unwrap();
         fs::write(
             &file,
             sectioned_document("a", "A", "Alpha, revised.", "Team."),
         )
         .unwrap();
-        let third = ingest_paths(&files, Some(&db_path), true, &[]).unwrap();
-        let unconditional = ingest_paths(&files, Some(&db_path), false, &[]).unwrap();
+        let third = ingest_paths(
+            &files,
+            Some(&db_path),
+            true,
+            &[],
+            mif_frontmatter::FrontmatterShape::V1Canonical,
+        )
+        .unwrap();
+        let unconditional = ingest_paths(
+            &files,
+            Some(&db_path),
+            false,
+            &[],
+            mif_frontmatter::FrontmatterShape::V1Canonical,
+        )
+        .unwrap();
 
         assert!(first.contains("stored=true"));
         assert!(second.contains(": unchanged stored=false (id=urn:mif:"));
@@ -3463,7 +3627,14 @@ No type field.
             })
             .collect();
 
-        let message = ingest_paths(&files, Some(&db_path), false, &[]).unwrap();
+        let message = ingest_paths(
+            &files,
+            Some(&db_path),
+            false,
+            &[],
+            mif_frontmatter::FrontmatterShape::V1Canonical,
+        )
+        .unwrap();
 
         assert_eq!(
             message,
@@ -3622,10 +3793,24 @@ No type field.
         let before = dir.path().join("active").join("a.md");
         let after = dir.path().join("retired").join("a.md");
         fs::write(&before, sectioned_document("a", "A", "Alpha.", "Team.")).unwrap();
-        ingest_paths(std::slice::from_ref(&before), Some(&db_path), true, &[]).unwrap();
+        ingest_paths(
+            std::slice::from_ref(&before),
+            Some(&db_path),
+            true,
+            &[],
+            mif_frontmatter::FrontmatterShape::V1Canonical,
+        )
+        .unwrap();
 
         fs::rename(&before, &after).unwrap();
-        let moved = ingest_paths(std::slice::from_ref(&after), Some(&db_path), true, &[]).unwrap();
+        let moved = ingest_paths(
+            std::slice::from_ref(&after),
+            Some(&db_path),
+            true,
+            &[],
+            mif_frontmatter::FrontmatterShape::V1Canonical,
+        )
+        .unwrap();
 
         assert!(moved.contains("stored=true"), "unexpected output: {moved}");
         let under = |prefix: &str| {

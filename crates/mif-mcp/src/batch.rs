@@ -6,6 +6,7 @@
 //! and can cancel (see [`crate::server`]); every other client gets the same
 //! report from an ordinary tool call.
 
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use mif_problem::ToProblem;
@@ -55,6 +56,11 @@ pub(crate) struct IngestCorpusParams {
     /// kept for the project in the current directory, as
     /// `ingest_mif_document` does.
     pub(crate) db_path: Option<PathBuf>,
+    /// Leave alone a document the store already holds with the same content
+    /// and current passages. Off by default: every document is embedded and
+    /// stored again.
+    #[serde(default)]
+    pub(crate) changed_only: bool,
     /// The most failures to list (default 25, at most 100). The counts
     /// always cover every document.
     pub(crate) max_failures: Option<usize>,
@@ -109,6 +115,10 @@ pub(crate) struct BatchReport {
     total: usize,
     /// Documents that passed.
     succeeded: usize,
+    /// How many of those were left alone, since the store held them
+    /// already. Only with `changed_only`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unchanged: Option<usize>,
     /// Documents that did not.
     failed: usize,
     /// Documents not reached because the job was cancelled.
@@ -147,12 +157,14 @@ impl BatchReport {
     }
 
     /// Whether the job stopped because it was asked to.
+    #[must_use]
     pub(crate) const fn cancelled(&self) -> bool {
         self.cancelled
     }
 
     /// The counts in one line, for a job that was stopped: a cancelled task
     /// has no result to carry the report.
+    #[must_use]
     pub(crate) fn summary(&self) -> String {
         format!(
             "cancelled: {} of {} reached ({} succeeded, {} failed), {} not reached",
@@ -167,6 +179,7 @@ impl BatchReport {
     /// The report as JSON text of at most [`REPORT_LIMIT`] characters:
     /// failures are dropped from the end of the list, and counted in
     /// `failures_omitted`, until it fits.
+    #[must_use]
     pub(crate) fn render(mut self) -> String {
         loop {
             if self.failures_omitted > 0 && !self.said_omitted {
@@ -215,6 +228,7 @@ impl Job {
     }
 
     /// The name of the tool that asks for this job.
+    #[must_use]
     pub(crate) const fn tool(&self) -> &'static str {
         match self {
             Self::Validate(_) => "validate_mif_corpus",
@@ -223,6 +237,7 @@ impl Job {
     }
 
     /// The directory the job walks, as the call gave it.
+    #[must_use]
     pub(crate) fn dir(&self) -> &Path {
         match self {
             Self::Validate(params) => &params.dir,
@@ -249,6 +264,9 @@ impl Job {
     }
 }
 
+/// The shape of markdown is read from it, so what is said here is not used.
+const SHAPE: mif_frontmatter::FrontmatterShape = mif_frontmatter::FrontmatterShape::V1Canonical;
+
 fn validate(
     params: &ValidateCorpusParams,
     progress: &dyn Progress,
@@ -256,14 +274,14 @@ fn validate(
     // A level that does not exist is the call's mistake, and not a fault of
     // every document.
     mif_schema::Level::try_from(params.level.unwrap_or(1))?;
-    let files = documents(&params.dir)?;
-    let mut report = start("validate", &params.dir, files.len());
+    let files = documents(&params.dir, progress)?;
+    let mut report = start("validate", &params.dir, files.len(), progress);
     let limit = failure_limit(params.max_failures);
     for (done, file) in files.iter().enumerate() {
         if stop(&mut report, progress, done, file) {
             break;
         }
-        let outcome = crate::validate_mif_document_inner(file, params.level);
+        let outcome = crate::validate_mif_document_inner(file, params.level, SHAPE);
         tally(&mut report, file, outcome.map(drop), limit);
     }
     finish(&report, progress);
@@ -278,22 +296,16 @@ fn ingest(
     if params.db_path.is_none() {
         crate::in_project(&params.dir)?;
     }
-    let files = documents(&params.dir)?;
-    let mut report = start("ingest", &params.dir, files.len());
+    let files = documents(&params.dir, progress)?;
+    let mut report = start("ingest", &params.dir, files.len(), progress);
     let (db, earlier_store) = crate::resolve_ingest_path(params.db_path.as_deref())?;
     report.db = Some(db.display().to_string());
     if let Some(note) = earlier_store {
         report.remark(&note);
     }
     let limit = failure_limit(params.max_failures);
-    // Loaded once, before the first document: a model that cannot be loaded
-    // stops the job with that one problem, where loading per document would
-    // try, and wait, once for every file.
+    report.unchanged = params.changed_only.then_some(0);
     let mut run = crate::IngestRun::default();
-    if !files.is_empty() && !progress.cancelled() {
-        run.embedder = Some(mif_embed::Embedder::load()?);
-    }
-
     let mut audit = match AuditLog::open(client) {
         Ok(log) => Some(log),
         Err(error) => {
@@ -305,7 +317,15 @@ fn ingest(
         if stop(&mut report, progress, done, file) {
             break;
         }
-        let outcome = crate::ingest_with(file, params.db_path.as_deref(), &mut run).map(drop);
+        let outcome = match crate::prepare(file, params.db_path.as_deref(), SHAPE, &run) {
+            Ok(document) => ingest_one(document, params, &mut run)?,
+            Err(error) => Err(error),
+        };
+        if let (Ok(Outcome::Unchanged), Some(count)) = (&outcome, &mut report.unchanged) {
+            *count += 1;
+            report.succeeded += 1;
+            continue;
+        }
         let logged = audit.as_mut().map(|log| {
             let result = if outcome.is_ok() { "stored" } else { "failed" };
             log.record("ingest", file, &db, result)
@@ -314,29 +334,65 @@ fn ingest(
             report.remark(&format!("The audit log could not be written: {error}."));
             audit = None;
         }
-        tally(&mut report, file, outcome, limit);
+        tally(&mut report, file, outcome.map(drop), limit);
     }
     finish(&report, progress);
     Ok(report)
 }
 
+/// What became of a document that was not refused.
+#[derive(Debug, Clone, Copy)]
+enum Outcome {
+    Stored,
+    /// The store held it already, and `changed_only` was asked for.
+    Unchanged,
+}
+
+/// Stores `document`, unless it is to be left alone.
+///
+/// # Errors
+///
+/// The outer error ends the job: the store cannot be opened, or the model
+/// cannot be loaded, so every document would fail in the same way, one after
+/// another. The inner one is of this document alone.
+fn ingest_one(
+    document: crate::Prepared,
+    params: &IngestCorpusParams,
+    run: &mut crate::IngestRun,
+) -> Result<Result<Outcome, McpError>, McpError> {
+    let db_path = params.db_path.as_deref();
+    run.open(db_path)?;
+    if params.changed_only {
+        match run.is_current(&document, db_path) {
+            Ok(true) => return Ok(Ok(Outcome::Unchanged)),
+            Ok(false) => {},
+            Err(error) => return Ok(Err(error)),
+        }
+    }
+    run.load()?;
+    Ok(run.store(document, db_path).map(|_| Outcome::Stored))
+}
+
+#[must_use]
 fn failure_limit(asked: Option<usize>) -> usize {
     asked.unwrap_or(DEFAULT_MAX_FAILURES).min(MAX_FAILURES)
 }
 
-fn start(action: &'static str, dir: &Path, total: usize) -> BatchReport {
+fn start(action: &'static str, dir: &Path, total: usize, progress: &dyn Progress) -> BatchReport {
     BatchReport {
         action,
         dir: dir.display().to_string(),
         db: None,
         total,
         succeeded: 0,
+        unchanged: None,
         failed: 0,
         not_reached: 0,
         failures: Vec::new(),
         failures_omitted: 0,
         note: None,
-        cancelled: false,
+        // A job stopped before it found a document reaches no other check.
+        cancelled: total == 0 && progress.cancelled(),
         said_omitted: false,
     }
 }
@@ -377,9 +433,9 @@ fn tally(report: &mut BatchReport, file: &Path, outcome: Result<(), McpError>, l
 }
 
 /// Every MIF markdown document beneath `dir`, in path order.
-fn documents(dir: &Path) -> Result<Vec<PathBuf>, McpError> {
+fn documents(dir: &Path, progress: &dyn Progress) -> Result<Vec<PathBuf>, McpError> {
     let mut found = Vec::new();
-    walk_documents(dir, &mut found)?;
+    walk_documents(dir, &mut found, &|| progress.cancelled())?;
     Ok(found)
 }
 
@@ -387,12 +443,16 @@ fn documents(dir: &Path) -> Result<Vec<PathBuf>, McpError> {
 /// cannot be read, and every folder that cannot be read, in path order.
 /// `node_modules` and any directory whose name starts with a dot are not
 /// entered, and symbolic links to directories are not followed, as
-/// `mif-cli ingest` does.
+/// `mif-cli ingest` does. The walk ends where it is once `stop` says so.
 ///
 /// # Errors
 ///
 /// Returns [`McpError::Io`] if `dir` itself cannot be read.
-pub(crate) fn walk_documents(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), McpError> {
+pub(crate) fn walk_documents(
+    dir: &Path,
+    out: &mut Vec<PathBuf>,
+    stop: &dyn Fn() -> bool,
+) -> Result<(), McpError> {
     let io_error = |source| McpError::Io {
         path: dir.display().to_string(),
         source,
@@ -403,6 +463,9 @@ pub(crate) fn walk_documents(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), M
         .map_err(io_error)?;
     entries.sort_by_key(std::fs::DirEntry::file_name);
     for entry in entries {
+        if stop() {
+            return Ok(());
+        }
         let path = entry.path();
         let name = entry.file_name();
         let name = name.to_string_lossy();
@@ -418,7 +481,7 @@ pub(crate) fn walk_documents(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), M
         } else if file_type.is_dir() && name != "node_modules" && !name.starts_with('.') {
             // One folder that cannot be read does not end the walk. It
             // stands in the list for what it holds, and fails to be read.
-            if walk_documents(&path, out).is_err() {
+            if walk_documents(&path, out, stop).is_err() {
                 out.push(path);
             }
         }
@@ -431,14 +494,18 @@ pub(crate) fn walk_documents(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), M
 /// would hide that it was never looked at.
 fn is_markdown_document(file: &Path) -> bool {
     file.extension().is_some_and(|ext| ext == "md")
-        && std::fs::read(file).map_or(true, |contents| {
-            contents
-                .strip_prefix("\u{feff}".as_bytes())
-                .unwrap_or(&contents)
-                .split_inclusive(|byte| *byte == b'\n')
-                .next()
-                .is_some_and(|line| matches!(line, b"---\n" | b"---\r\n"))
+        && first_bytes(file).map_or(true, |start| {
+            let start = start.strip_prefix("\u{feff}".as_bytes()).unwrap_or(&start);
+            start.starts_with(b"---\n") || start.starts_with(b"---\r\n")
         })
+}
+
+/// As much of `file` as tells whether it opens with frontmatter: a byte
+/// order mark, `---`, and the end of the line.
+fn first_bytes(file: &Path) -> std::io::Result<Vec<u8>> {
+    let mut start = Vec::new();
+    std::fs::File::open(file)?.take(8).read_to_end(&mut start)?;
+    Ok(start)
 }
 
 #[cfg(test)]
@@ -546,6 +613,68 @@ mod tests {
     }
 
     #[test]
+    fn a_job_stopped_while_it_looks_for_documents_is_cancelled() {
+        struct Stopped;
+        impl Progress for Stopped {
+            fn step(&self, _done: usize, _total: usize, _next: &Path) {}
+            fn finished(&self, _total: usize) {}
+            fn cancelled(&self) -> bool {
+                true
+            }
+        }
+        let dir = corpus(2, 0);
+        let job = Job::Validate(ValidateCorpusParams {
+            dir: dir.path().to_path_buf(),
+            level: None,
+            max_failures: None,
+        });
+        let report = job.run("test", &Stopped).unwrap();
+        assert!(report.cancelled());
+        assert_eq!(serde_json::to_value(report).unwrap()["total"], 0);
+    }
+
+    #[test]
+    fn a_refresh_stores_only_what_changed() {
+        let dir = corpus(1, 0);
+        let store = tempfile::tempdir().unwrap();
+        let ingest = |changed_only| {
+            let job = Job::Ingest(super::IngestCorpusParams {
+                dir: dir.path().to_path_buf(),
+                db_path: Some(store.path().join("vectors.db")),
+                changed_only,
+                max_failures: None,
+            });
+            serde_json::to_value(job.run("test", &Unwatched).unwrap()).unwrap()
+        };
+        assert!(ingest(false).get("unchanged").is_none());
+        let same = ingest(true);
+        assert_eq!(
+            (&same["succeeded"], &same["unchanged"]),
+            (&1.into(), &1.into())
+        );
+        std::fs::write(dir.path().join("ok-000.md"), format!("{VALID}More.\n")).unwrap();
+        let changed = ingest(true);
+        assert_eq!(
+            (&changed["succeeded"], &changed["unchanged"]),
+            (&1.into(), &0.into())
+        );
+    }
+
+    #[test]
+    fn a_store_that_cannot_be_opened_ends_the_job_with_that_one_problem() {
+        let dir = corpus(3, 1);
+        let job = Job::Ingest(super::IngestCorpusParams {
+            dir: dir.path().to_path_buf(),
+            // A folder is no store.
+            db_path: Some(dir.path().to_path_buf()),
+            changed_only: false,
+            max_failures: None,
+        });
+        let error = job.run("test", &Unwatched).unwrap_err();
+        assert!(matches!(error, crate::McpError::Store(_)), "{error}");
+    }
+
+    #[test]
     fn a_job_that_was_stopped_before_it_began_loads_no_model() {
         struct Stopped;
         impl Progress for Stopped {
@@ -559,6 +688,7 @@ mod tests {
         let job = Job::Ingest(super::IngestCorpusParams {
             dir: dir.path().to_path_buf(),
             db_path: Some(dir.path().join("vectors.db")),
+            changed_only: false,
             max_failures: None,
         });
         let report = job.run("test", &Stopped).unwrap();
@@ -568,7 +698,7 @@ mod tests {
 
     #[test]
     fn a_report_keeps_every_note() {
-        let mut report = super::start("ingest", Path::new("docs"), 1);
+        let mut report = super::start("ingest", Path::new("docs"), 1, &Unwatched);
         report.remark("The first.");
         report.remark("The second.");
         report.failures_omitted = 1;
