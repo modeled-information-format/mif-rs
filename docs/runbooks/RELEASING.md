@@ -233,7 +233,7 @@ gh run view <run-id> --log-failed
 
 | Stage | Expected duration | Common failure point |
 |---|---|---|
-| Build Binaries (4 bins x 5 platforms) | ~15-25 min | The macos-amd64 leg (cross-target on `macos-latest`), for any binary |
+| Build Binaries (2 bins x 5 platforms) | ~15-25 min | The macos-amd64 leg (cross-target on `macos-latest`), for any binary |
 | Test + Cargo Audit gates | ~3 min | New advisory in `Cargo.lock` (audit scans the raw lockfile; deny may not have flagged it) |
 | SBOM (generate + attest) | ~1 min | Attestation permissions (`id-token`, `attestations`) |
 | Verify Attestations | &lt;1 min | Fail-closed gate: any missing/unverifiable attestation blocks the release |
@@ -397,7 +397,7 @@ git push origin vX.Y.(Z+1)
 # Yank the bad version from each affected crate
 cargo yank --version X.Y.Z -p <crate-name>
 # The hotfix tag push triggers an automatic re-publish of X.Y.(Z+1) for
-# every crate, not just the one that changed — all 12 share one version.
+# every crate, not just the one that changed — all 9 share one version.
 ```
 
 ---

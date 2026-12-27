@@ -29,7 +29,7 @@ COPY . .
 # Build every [[bin]] target in one pass so the shared workspace dependency
 # tree (including the candle ML stack via mif-embed) compiles exactly once
 # for all images, instead of once per bin. release-docker.yml builds the
-# four images sequentially in a single job against this shared stage; each
+# two images sequentially in a single job against this shared stage; each
 # per-bin build after the first is a pure BuildKit cache hit up to here.
 RUN cargo build --release --locked --workspace --bins
 
