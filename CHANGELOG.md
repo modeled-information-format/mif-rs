@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   concept URN's UUID may be written in either case. `id_spellings` gives the
   spellings an id may have been stored under, and `replace_file` writes a file
   without losing the one that was there.
+- **`mif-cli`, `mif-mcp`**: `validate` and `ingest`, and the tools
+  `validate_mif_document`, `ingest_mif_document` and `check_document_set`, take
+  a `shape`, as the round-trip and emit ones do. A JSON-LD document that is
+  lossless only in the `pre-projected` shape could not be validated or stored.
+- **`mif-mcp`**: `ingest_mif_corpus` takes `changed_only`, which leaves alone
+  the documents that did not change and counts them in `unchanged`.
 
 ### Security
 
@@ -83,7 +89,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`mif-mcp`**: the audit log names the store, in the new field `store`, and
   the document by its absolute path. The log is one for every project.
 - **`mif-mcp`**: with `--skills-dir`, the server no longer says that it serves
-  the mif-docs skills.
+  the mif-docs skills. It says so when the folder holds no skill, and names a
+  folder in it that cannot be opened.
+- **`mif-mcp`**: `check_document_set` takes a root-relative target from the
+  folders above the declaring document, the nearest first. It took any member
+  whose path ended the same way, so an archived copy could stand for a missing
+  document. It also looks beside a link that leads to the declaring document.
+- **`mif-cli`, `mif-mcp`**: a store that cannot be opened is reported before
+  any document is embedded. A batch tool answers with that one problem.
+- **`mif-mcp`**: each line of the audit log is written in one piece, so two
+  servers no longer mix their lines, and a new log is for the user alone.
+- **`mif-mcp`**: a batch job can be cancelled while it looks for documents.
+- **`mif-mcp`**: arguments a tool does not take are answered with the new
+  problem type `mif-mcp-invalid-arguments`, and no longer in plain text.
 - **`mif-mcp`**: `check_document_set` finds a member by each of the names it
   was given, and is quick for a large set. An `ingest_mif_document` of a link
   that leads nowhere says that it cannot be read, and not that it is outside
