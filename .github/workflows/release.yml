@@ -20,8 +20,8 @@ name: Release
 # attestation and cuts no GitHub Release — nothing persistent or publicly
 # verifiable enters the attestation store. (It still produces ephemeral,
 # run-scoped Actions artifacts and code-scanning SARIF, as any CI run does.)
-# This keeps the build byte-reproducible without a dry-run's `-dev` artifacts
-# minting attestations that collide (same digest) with a later tagged release.
+# So a dry-run's `-dev` artifacts mint no attestation that could collide (same
+# digest) with a later tagged release.
 
 "on":
   push:
@@ -589,8 +589,7 @@ jobs:
           prerelease: false
           files: dist/*
         env:
-          # A PAT (when configured) lets the release event propagate to
-          # downstream workflows; the workflow_run trigger on the
-          # Homebrew workflow is the reliable fallback either way.
-          GITHUB_TOKEN: >-
-            ${{ secrets.HOMEBREW_TAP_TOKEN || secrets.GITHUB_TOKEN }}
+          # Always the built-in token. HOMEBREW_TAP_TOKEN may write to the tap
+          # only, so it could not create a release here. The Homebrew workflow
+          # starts from workflow_run, which does not depend on this token.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -83,7 +83,7 @@ WHAT IT DOES
 NOTES
     - Publishing to crates.io is irreversible; versions are immutable.
     - CHANGELOG [Unreleased] must have content; empty means stop and ask.
-    - Never re-runs release.yml against an existing tag (asset immutability).
+    - Never re-runs release.yml once the GitHub Release exists (asset immutability).
 ```
 
 ## Phase 0 — Preflight
@@ -124,6 +124,8 @@ NOTES
 3. Sanity checks, all hard stops:
    - New version is greater than `[workspace.package].version` in `Cargo.toml`.
    - Tag does not already exist (`git tag -l v<X.Y.Z>`, and check remote).
+   - `cargo deny check` passes now, on the commit to tag. `publish.yml`
+     refuses a yanked crate, while `release.yml` and `pipeline.yml` do not.
    - `CHANGELOG.md` has content under `## [Unreleased]` — a release with
      an empty changelog means something is off; ask the user what this
      release contains.
@@ -139,9 +141,10 @@ locations (missing one ships inconsistent metadata):
 
 | File | What to change |
 | --- | --- |
-| `Cargo.toml` | `[workspace.package].version = "<X.Y.Z>"` — one line arms every crate, since every member uses `version.workspace = true` |
+| `Cargo.toml` | 8 fields: `[workspace.package].version`, which every member inherits, and the `version` in each of the 7 `[workspace.dependencies.mif-*]` entries. `grep -c 'version = "<X.Y.Z>"' Cargo.toml` must print `8` |
 | `Cargo.lock` | run `cargo check --workspace` after the Toml edit — never hand-edit |
-| `CHANGELOG.md` | insert `## [<X.Y.Z>] - <today>` under `## [Unreleased]`; update the `[Unreleased]:` compare link and add the new version's compare link at the bottom |
+| `CHANGELOG.md` | insert `## [<X.Y.Z>] - <today>` under `## [Unreleased]`, with breaking changes first |
+| `README.md` | a row for the version in the table under "MIF specification compatibility" |
 | `SECURITY.md` | any `<bin>-<version>-<platform>` example versions, for every binary crate that appears |
 | `CITATION.cff` | if present: `version:` and `date-released:` — every occurrence |
 
@@ -154,10 +157,13 @@ the PR.
 Commit as `chore(release): v<X.Y.Z>`, push, open the PR. The body should
 list what the release contains and note anything operator-relevant.
 
+Rehearse the release build on the branch, which signs and publishes nothing:
+`gh workflow run release.yml --ref release/v<X.Y.Z>`.
+
 ## Phase 2 — PR through merge
 
-Required status checks on main are `CI Checks / All Checks Pass` and
-`pin-check / pin-check`. Monitor the PR with the Monitor tool — and use
+`main` requires one approving review and two status checks,
+`CI Checks / All Checks Pass` and `pin-check / pin-check`. Monitor the PR with the Monitor tool — and use
 the aggregate-gate guard, not a naive all-non-pending check:
 
 ```bash
@@ -165,10 +171,11 @@ the aggregate-gate guard, not a naive all-non-pending check:
 # nothing is pending. Right after a push there is a window where only 1-2
 # checks are registered; "zero pending" alone declares victory in that
 # window (this produced a false ALL GREEN once).
+checks=$(gh pr checks <n> --json name,bucket)
 gate=$(jq -r '[.[] | select(.name=="CI Checks / All Checks Pass")][0].bucket // "absent"' <<<"$checks")
 ```
 
-When green, merge with `gh pr merge --squash --delete-branch`, then
+When green and approved, merge with `gh pr merge --squash --delete-branch`, then
 `git checkout main && git pull` and confirm HEAD is the release commit.
 
 ## Phase 3 — Tag
@@ -184,12 +191,14 @@ git push origin v<X.Y.Z>
 
 The tag push is the release trigger. Facts that matter here:
 
+- The push publishes at once: the `release` environment has no required
+  reviewer. Get the user's explicit yes before pushing the tag.
 - Tag pushes bypass branch protection — release.yml carries its own test
   and audit gates precisely because the tag is untrusted input.
-- **Never re-dispatch release.yml against an existing tag.** Builds are
-  not reproducible; it would overwrite published release assets with
-  different bytes, violating the immutability the attestations exist to
-  protect.
+- **Never run release.yml again once the GitHub Release exists.** Nothing
+  checks that two builds give the same bytes, so it could overwrite published
+  assets with different ones. While `gh release view v<X.Y.Z>` still finds no
+  release, `gh run rerun <run-id> --failed` is safe.
 
 ## Phase 4 — Monitor the chains
 
@@ -211,9 +220,9 @@ multiple conditions — report each as it lands):
    crate, not one). Report these step conclusions explicitly, and which
    crates were skipped as already-published if this is a re-run.
 3. **Pipeline run** (`pipeline.yml`, container chain on the tag).
-   Expect: Docker build/push, Sign and Attest Image (central signer), and
-   Verify Image Attestations, each **once per bin** (the matrix is
-   resolved dynamically from `cargo metadata` — 4 cells each today) — all
+   Expect: one Docker build/push job for all images, then Sign and Attest
+   Image (central signer) and Verify Image Attestations, each **once per
+   bin** (2 today; the matrix is resolved from `cargo metadata`) — all
    success. The Trivy image-scan gate
    (`gate-image`/`attest-container-scan`) runs **once**, against the
    first resolved bin only — this is deliberate (the org's
@@ -254,7 +263,7 @@ multiple conditions — report each as it lands):
 | Cargo Audit job fails | Real advisory in `Cargo.lock` | Fix the dependency (usually `cargo update -p <crate>`) via a normal PR, then start the release over at Phase 0. Note: cargo-deny may NOT have flagged it — deny analyzes the feature/target graph, audit scans the raw lockfile; an unreachable phantom lock entry trips audit only. Both gates are intentional; keep both. |
 | A build leg fails | Platform/toolchain issue for a specific (bin, platform) cell | The matrix is every `[[bin]]` target (from `cargo metadata`) x 5 platforms: linux-amd64, linux-arm64 (`ubuntu-24.04-arm`), macos-arm64, macos-amd64 (cross-target on macos-latest), windows-amd64. Binaries build with **default features** (matches `cargo install`). Report which specific (bin, platform) cell failed, not just "a build leg." |
 | Release event didn't trigger Homebrew (only applies when the Homebrew chain is armed — see Phase 4 item 4) | Releases are authored by `github-actions[bot]`; bot events don't trigger workflows | The `workflow_run` trigger handles this; `head_branch` in the workflow_run payload IS the tag name for tag-triggered runs (verified empirically — and the payload has no `ref` field, whatever a reviewer may claim). |
-| Image verify fails on the tag run for a specific bin | Central signer/verify regression | Check the central repo pin in `pipeline.yml` (both `docker-sign`/`docker-verify` matrix cells reference the same SHA) and `references/platform-constraints.md` of the modeled-information-format skill before anything else. |
+| Image verify fails on the tag run for a specific bin | Central signer/verify regression | Check the central repo pin in `pipeline.yml` (both `docker-sign`/`docker-verify` matrix cells reference the same SHA) before anything else. |
 
 ## Phase 5 — Independent workstation verification
 
