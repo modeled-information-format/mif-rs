@@ -1,5 +1,5 @@
 ---
-id: explanation-attested-delivery-end-to-end
+id: 04d1e02a-e2c8-5974-9a15-0d64b7121499
 type: semantic
 created: '2026-07-02T00:00:00Z'
 modified: '2026-07-02T00:00:00Z'

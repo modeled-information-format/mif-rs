@@ -1,5 +1,5 @@
 ---
-id: how-to-troubleshoot-ci-failures
+id: f2317e3a-cde4-5b3c-8659-0f3c2c6b55df
 type: procedural
 created: '2026-07-02T00:00:00Z'
 modified: '2026-07-02T00:00:00Z'
@@ -16,9 +16,9 @@ temporal:
   ttl: P1Y
 relationships:
   - type: relates-to
-    target: docs/runbooks/RELEASING.md
+    target: /runbooks/RELEASING.md
   - type: relates-to
-    target: docs/runbooks/DEPENDENCY-UPDATES.md
+    target: /runbooks/DEPENDENCY-UPDATES.md
 ontology:
   '@type': OntologyReference
   id: mif-docs

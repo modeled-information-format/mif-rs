@@ -1,5 +1,5 @@
 ---
-id: reference-code-quality-workflow
+id: 6919cff7-a763-5da9-80ca-b335fd1dc9e8
 type: semantic
 created: '2026-07-02T00:00:00Z'
 modified: '2026-07-02T00:00:00Z'

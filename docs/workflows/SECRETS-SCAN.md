@@ -1,5 +1,5 @@
 ---
-id: reference-secrets-scan-workflow
+id: ac4562cf-a16e-553e-9732-cb46165f2d84
 type: semantic
 created: '2026-07-02T00:00:00Z'
 modified: '2026-07-02T00:00:00Z'

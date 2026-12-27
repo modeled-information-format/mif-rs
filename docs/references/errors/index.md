@@ -1,4 +1,7 @@
 ---
+id: 3f164871-e832-4829-9de4-4c11e71ff4f2
+type: semantic
+created: '2026-07-03T19:29:05-04:00'
 title: "Error reference"
 description: "The RFC 9457 Problem Details catalog that every mif-rs crate emits."
 ---

@@ -1,5 +1,5 @@
 ---
-id: how-to-update-dependencies-mif-rs
+id: 1ca32b14-bbd8-5ff7-b345-e49595a2fc9a
 type: procedural
 created: '2026-07-02T00:00:00Z'
 modified: '2026-07-02T00:00:00Z'
@@ -17,9 +17,9 @@ temporal:
   ttl: P1Y
 relationships:
   - type: relates-to
-    target: docs/runbooks/CI-TROUBLESHOOTING.md
+    target: /runbooks/CI-TROUBLESHOOTING.md
   - type: relates-to
-    target: docs/runbooks/SECURITY-RESPONSE.md
+    target: /runbooks/SECURITY-RESPONSE.md
 ontology:
   '@type': OntologyReference
   id: mif-docs

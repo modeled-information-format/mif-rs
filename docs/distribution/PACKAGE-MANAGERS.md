@@ -1,5 +1,5 @@
 ---
-id: how-to-install-mif-rs
+id: 757531e8-f239-5b9f-b2f7-0b61f0849004
 type: procedural
 created: '2026-07-02T00:00:00Z'
 modified: '2026-07-02T00:00:00Z'

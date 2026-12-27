@@ -1,5 +1,5 @@
 ---
-id: reference-mif-rs-docs-index
+id: 92c05fc3-e584-5b6b-8a00-18c8b913ef88
 type: semantic
 created: '2026-07-02T00:00:00Z'
 modified: '2026-07-02T00:00:00Z'

@@ -1,5 +1,5 @@
 ---
-id: reference-mif-rs-container-images
+id: 8535bf1e-5fc8-5ee8-aa6d-0bc83649184b
 type: semantic
 created: '2026-07-02T00:00:00Z'
 modified: '2026-07-02T00:00:00Z'

@@ -1,5 +1,5 @@
 ---
-id: how-to-generate-man-pages-mif-cli
+id: 7adb6c79-179b-56db-b37c-a28d5c5f6fcc
 type: procedural
 created: '2026-07-02T00:00:00Z'
 modified: '2026-07-02T00:00:00Z'

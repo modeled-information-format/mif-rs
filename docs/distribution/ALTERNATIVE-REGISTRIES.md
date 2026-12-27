@@ -1,5 +1,5 @@
 ---
-id: how-to-publish-crate-to-alternative-registry
+id: 536aefcf-194b-5367-bdbb-3d606daa1ba0
 type: procedural
 created: '2026-07-02T00:00:00Z'
 modified: '2026-07-02T00:00:00Z'
