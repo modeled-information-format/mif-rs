@@ -2,7 +2,7 @@
 id: 92c05fc3-e584-5b6b-8a00-18c8b913ef88
 type: semantic
 created: '2026-07-02T00:00:00Z'
-modified: '2026-07-02T00:00:00Z'
+modified: '2026-12-27T00:00:00Z'
 namespace: reference/documentation
 title: mif-rs Documentation Index
 tags:
@@ -89,9 +89,9 @@ Publishing-channel documents under `docs/distribution/`.
 
 | Document | Diátaxis mode | Description |
 | --- | --- | --- |
-| [Package Manager Distribution](distribution/PACKAGE-MANAGERS.md) | how-to | Distribution to Homebrew, Snap, and system package managers. |
-| [Docker Multi-Registry Distribution](distribution/DOCKER-REGISTRIES.md) | reference | Automated Docker image publication to multiple container registries. |
-| [Alternative Cargo Registries](distribution/ALTERNATIVE-REGISTRIES.md) | reference | Publishing to registries beyond crates.io. |
+| [Install and Distribute mif-rs](distribution/PACKAGE-MANAGERS.md) | how-to | Installing from crates.io or a GitHub Release, and what to do when a publish fails. |
+| [Container Images](distribution/DOCKER-REGISTRIES.md) | reference | The images on GitHub Container Registry: names, tags, platforms, and how to run them. |
+| [Alternative Cargo Registries](distribution/ALTERNATIVE-REGISTRIES.md) | how-to | Publishing a crate to a registry other than crates.io. |
 
 ## Testing
 
@@ -99,7 +99,7 @@ Test-methodology documents under `docs/testing/`.
 
 | Document | Diátaxis mode | Description |
 | --- | --- | --- |
-| [Property-Based Testing Guide](testing/PROPERTY-BASED-TESTING.md) | tutorial | Validating code properties across all inputs with proptest and quickcheck. |
+| [Property-Based Testing Guide](testing/PROPERTY-BASED-TESTING.md) | how-to | Adding `proptest` and a property-based test to a crate. |
 
 ## UX
 
@@ -107,8 +107,8 @@ CLI user-experience documents under `docs/ux/`.
 
 | Document | Diátaxis mode | Description |
 | --- | --- | --- |
-| [Shell Completions](ux/SHELL-COMPLETIONS.md) | how-to | Generating shell completions with clap_complete. |
-| [Man Pages Generation](ux/MAN-PAGES.md) | how-to | Generating Unix manual pages with clap_mangen. |
+| [Shell Completions](ux/SHELL-COMPLETIONS.md) | how-to | How to add shell completions to `mif-cli`, which has none today. |
+| [Man Pages Generation](ux/MAN-PAGES.md) | how-to | How to add man pages to `mif-cli`, which has none today. |
 
 ## Workflows
 
@@ -116,12 +116,12 @@ CI workflow documents under `docs/workflows/`.
 
 | Document | Diátaxis mode | Description |
 | --- | --- | --- |
-| [Code Coverage Tracking](workflows/COVERAGE.md) | how-to | Coverage measurement with cargo-llvm-cov, with optional Codecov reporting. |
-| [Code Quality Metrics](workflows/CODE-QUALITY.md) | how-to | Unsafe code detection, binary size analysis, and documentation coverage. |
-| [Secrets Scanning with Gitleaks](workflows/SECRETS-SCAN.md) | how-to | Secret detection; fails CI when a secret is found. |
-| [Container Vulnerability Scanning with Trivy](workflows/CONTAINER-SCAN.md) | how-to | Docker image scanning, with findings in the GitHub Security tab. |
-| [Software Bill of Materials (SBOM)](workflows/SBOM.md) | how-to | CycloneDX SBOM generation for supply-chain transparency. |
-| [Spell Checking with typos](workflows/SPELL-CHECK.md) | how-to | Spell checking of docs, code comments, and string literals; warns but does not fail CI. |
+| [Code Coverage Tracking](workflows/COVERAGE.md) | reference | Coverage measurement with cargo-llvm-cov, with optional Codecov reporting. |
+| [Code Quality Metrics](workflows/CODE-QUALITY.md) | reference | Binary size and documentation coverage. The unsafe-code section is empty today. |
+| [Secrets Scanning with Gitleaks](workflows/SECRETS-SCAN.md) | reference | Secret detection; fails its job when a secret is confirmed to be live. |
+| [Container Vulnerability Scanning with Trivy](workflows/CONTAINER-SCAN.md) | reference | Docker image scanning, with findings in the GitHub Security tab. |
+| [Software Bill of Materials (SBOM)](workflows/SBOM.md) | reference | CycloneDX SBOM generation for supply-chain transparency. |
+| [Spell Checking with typos](workflows/SPELL-CHECK.md) | reference | Spell checking of docs, code comments, and string literals; warns but does not fail CI. |
 
 ## Error reference
 

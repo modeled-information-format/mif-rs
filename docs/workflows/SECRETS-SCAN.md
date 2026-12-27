@@ -2,7 +2,7 @@
 id: ac4562cf-a16e-553e-9732-cb46165f2d84
 type: semantic
 created: '2026-07-02T00:00:00Z'
-modified: '2026-07-02T00:00:00Z'
+modified: '2026-12-27T00:00:00Z'
 namespace: reference/workflows
 title: secrets-scan.yml — GitHub Actions workflow reference
 tags:
@@ -83,9 +83,9 @@ jobs:
 
 ## Job
 
-| Job ID | `uses` | Pin |
-| --- | --- | --- |
-| `secrets` | `modeled-information-format/.github/.github/workflows/reusable-secrets.yml` | `c72b3fae829318990ba3da9b9d5ea0671ac5151f` |
+| Job ID | `uses` |
+| --- | --- |
+| `secrets` | `modeled-information-format/.github/.github/workflows/reusable-secrets.yml` |
 
 ## Permissions (caller)
 
@@ -119,8 +119,8 @@ jobs:
 | Install Gitleaks + TruffleHog | Downloads both tools' Linux x64 release tarballs directly from GitHub Releases and verifies each against its published `sha256sum` checksums file before extracting — no third-party Action |
 | Gitleaks → SARIF (soft-fail) | `gitleaks dir "${SCAN_DIR}" --report-format sarif --report-path gitleaks.sarif --exit-code 0 --no-banner`; always exits 0 |
 | TruffleHog (verified-only, hard-fail) | `trufflehog filesystem "${SCAN_DIR}" --results=verified --json --no-update`; if any verified finding and `fail-on-verified: true`, `exit 1` |
-| Upload Gitleaks SARIF | `github/codeql-action/upload-sarif` (`8aad20d150bbac5944a9f9d289da16a4b0d87c1e`, v4.36.2), category `gitleaks` |
-| Upload secrets evidence artifact | `actions/upload-artifact` (`043fb46d1a93c77aae656e7c1c64a875d1fc6a0a`, v7.0.1), name `secrets-sarif`, path `gitleaks.sarif` |
+| Upload Gitleaks SARIF | `github/codeql-action/upload-sarif`, category `gitleaks` |
+| Upload secrets evidence artifact | `actions/upload-artifact`, name `secrets-sarif`, path `gitleaks.sarif` |
 
 ## Failure behavior
 
@@ -140,11 +140,10 @@ jobs:
 
 `.gitleaks.toml` exists at the repository root (`useDefault = true`, plus an
 allowlist for `docs/.*\.md` / `\.typos\.toml` paths and placeholder/SHA
-regexes). The `gitleaks dir` invocation inside `reusable-secrets.yml` does not
-pass a `--config` flag, so it is not confirmed from the reusable's source
-whether `.gitleaks.toml` is picked up automatically (Gitleaks' own default
-config-discovery behavior) or is unused by this workflow — verify with a local
-run (see Examples) before relying on it.
+regexes). `gitleaks dir` reads that file by itself, because it is at the top of the
+folder that is scanned. **So Gitleaks does not report a secret in a page under
+`docs/`.** TruffleHog does not use the file, and still fails the job on a live
+one.
 
 ## Examples
 

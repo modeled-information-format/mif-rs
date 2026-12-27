@@ -1,7 +1,7 @@
 name: Feature Request
 description: Suggest a new feature or enhancement
 title: "[Feature]: "
-labels: ["enhancement", "triage"]
+labels: ["enhancement", "status: needs-triage"]
 assignees: []
 
 body:
@@ -35,7 +35,7 @@ body:
       description: If applicable, show how you envision the feature would be used.
       render: rust
       placeholder: |
-        use {{crate_name}}::new_feature;
+        use mif_core::new_feature;
 
         fn main() {
             // Example usage

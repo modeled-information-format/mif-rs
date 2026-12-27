@@ -2,7 +2,7 @@
 id: 4be26871-53a8-5c06-9106-726f7a065dd9
 type: semantic
 created: '2026-07-02T00:00:00Z'
-modified: '2026-07-02T00:00:00Z'
+modified: '2026-12-27T00:00:00Z'
 namespace: reference/workflows
 title: spell-check.yml — GitHub Actions workflow reference
 tags:
@@ -83,10 +83,10 @@ on:
 
 ## Steps
 
-| Step | Action | Pin | `with:` |
-| --- | --- | --- | --- |
-| Checkout repository | `actions/checkout` | `9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0` (v7.0.0) | — |
-| Check spelling with typos | `crate-ci/typos` | `bee27e3a4fd1ea2111cf90ab89cd076c870fce14` (master, latest) | `files: .`, `config: .typos.toml`; step has `continue-on-error: true` |
+| Step | Action | `with:` |
+| --- | --- | --- |
+| Checkout repository | `actions/checkout` | — |
+| Check spelling with typos | `crate-ci/typos` | `files: .`, `config: .typos.toml`; step has `continue-on-error: true` |
 
 ## Failure behavior
 
@@ -101,7 +101,7 @@ on:
 | Section | Setting | Value |
 | --- | --- | --- |
 | `[default].extend-ignore-re` | Ignored patterns | `[0-9a-f]{40}` (git SHAs), UUID pattern |
-| `[files].extend-exclude` | Excluded paths | `target/`, `*.lock`, `*.svg`, `.git/` |
+| `[files].extend-exclude` | Excluded paths | `target/`, `*.lock`, `*.svg`, `.git/`, `crates/mif-mcp/skills/`, `crates/mif-mcp/ui/dist/` |
 | `[default.extend-words]` | Project dictionary | Empty (no entries defined) |
 
 ## Warning output

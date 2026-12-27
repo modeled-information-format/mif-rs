@@ -2,7 +2,7 @@
 id: 48fc4891-74ec-5540-bf92-875b79532107
 type: semantic
 created: '2026-07-02T00:00:00Z'
-modified: '2026-07-02T00:00:00Z'
+modified: '2026-12-27T00:00:00Z'
 namespace: reference/workflows
 title: release.yml sbom job — GitHub Actions workflow reference
 tags:
@@ -88,13 +88,13 @@ on:
 
 ## Steps
 
-| Step | Action | Pin | Effect |
-| --- | --- | --- | --- |
-| Checkout repository | `actions/checkout` | `9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0` (v7.0.0) | Fetch source |
-| Download all binaries | `actions/download-artifact` | `3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c` (v8.0.1) | Pattern `*-${version}-*-*` into `dist/` — a wildcard bin prefix, since it must match every `[[bin]]` target's platform binaries (`mif-cli`, `mif-mcp`), not one fixed name |
-| Generate CycloneDX SBOM | `anchore/sbom-action` | `e22c389904149dbc22b58101806040fa8d37a610` (v0.24.0) | `path: .`, `format: cyclonedx-json`, output `mif-rs-${version}-sbom.cdx.json` — one combined SBOM covering the whole workspace, not per-binary |
-| Attest SBOM | `actions/attest-sbom` | `c604332985a26aa8cf1bdc465b92731239ec6b9e` (v4.1.0) | Tag-only (`if: startsWith(github.ref, 'refs/tags/')`); `subject-path: dist/*`, binds every downloaded binary (both `mif-cli` and `mif-mcp`, all 5 platforms) to the one SBOM |
-| Upload SBOM artifact | `actions/upload-artifact` | `043fb46d1a93c77aae656e7c1c64a875d1fc6a0a` (v7.0.1) | Name `mif-rs-${version}-sbom` |
+| Step | Action | Effect |
+| --- | --- | --- |
+| Checkout repository | `actions/checkout` | Fetch source |
+| Download all binaries | `actions/download-artifact` | Pattern `*-${version}-*-*` into `dist/` — a wildcard bin prefix, since it must match every `[[bin]]` target's platform binaries (`mif-cli`, `mif-mcp`), not one fixed name |
+| Generate CycloneDX SBOM | `anchore/sbom-action` | `path: .`, `format: cyclonedx-json`, output `mif-rs-${version}-sbom.cdx.json` — one combined SBOM covering the whole workspace, not per-binary |
+| Attest SBOM | `actions/attest-sbom` | Tag-only (`if: startsWith(github.ref, 'refs/tags/')`); `subject-path: dist/*`, binds every downloaded binary (both `mif-cli` and `mif-mcp`, all 5 platforms) to the one SBOM |
+| Upload SBOM artifact | `actions/upload-artifact` | Name `mif-rs-${version}-sbom` |
 
 ## Binary name / version resolution
 

@@ -2,7 +2,7 @@
 id: c405d93c-2127-59e8-8b4e-bd0a67a5b967
 type: procedural
 created: '2026-07-02T00:00:00Z'
-modified: '2026-07-02T00:00:00Z'
+modified: '2026-12-27T00:00:00Z'
 namespace: how-to/cli
 title: How to Generate Shell Completions for mif-cli
 tags:
@@ -27,133 +27,66 @@ entity:
 
 # How to Generate Shell Completions for mif-cli
 
-Add a runtime `completions` subcommand to `mif-cli` that emits a shell
-completion script via `clap_complete`, then install it for your shell.
+**`mif-cli` has no shell completions today.** These steps add a `completions` command
+that prints a completion script, and then install the script for your shell.
 
 ## Prerequisites
 
 - The `mif-rs` workspace checked out, with `cargo build -p mif-cli` working.
-- `crates/mif-cli/src/main.rs` defines `Cli` (via `clap::Parser`, with a
-  global `--format pretty|json` flag) and the `Command` enum (`Validate`,
-  `Ontology { command: OntologyCommand }`, `Ingest`, `Search`, `FindSimilar`,
-  `CorpusStats`).
 
-## Step 1 — Add clap_complete as a dependency
+## Step 1 — Add clap_complete
 
-Edit `crates/mif-cli/Cargo.toml`:
+In the root `Cargo.toml`, add `clap_complete = "4.6"` to `[workspace.dependencies]`. In
+`crates/mif-cli/Cargo.toml`:
 
 ```toml
 [dependencies]
-clap_complete = "4.6"
+clap_complete.workspace = true
 ```
 
-## Step 2 — Add a Completions variant to the Command enum
+## Step 2 — Add the command
 
-`crates/mif-cli/src/main.rs` already defines `Cli` with a global `--format`
-flag and a `Command` enum with six real subcommands:
-
-```rust
-#[derive(Parser)]
-#[command(
-    name = "mif-cli",
-    version,
-    about = "CLI for the MIF (Modeled Information Format) ecosystem"
-)]
-struct Cli {
-    /// Error rendering format. Defaults to `pretty` on a terminal and `json`
-    /// otherwise.
-    #[arg(long, global = true, value_parser = ["pretty", "json"])]
-    format: Option<String>,
-    #[command(subcommand)]
-    command: Command,
-}
-
-#[derive(Subcommand)]
-enum Command {
-    /// Validate a MIF document against the canonical schema.
-    Validate {
-        file: PathBuf,
-    },
-    /// Ontology-related operations.
-    Ontology {
-        #[command(subcommand)]
-        command: OntologyCommand,
-    },
-    /// Lint, validate, prove a lossless round trip, compute an embedding,
-    /// and store the embedding vector for one MIF document.
-    Ingest {
-        file: PathBuf,
-        #[arg(long)]
-        db_path: Option<PathBuf>,
-    },
-    /// Free-text semantic search over previously ingested documents.
-    Search {
-        query: String,
-        #[arg(long)]
-        db_path: Option<PathBuf>,
-        #[arg(long, default_value_t = 10)]
-        limit: usize,
-    },
-    /// Find previously ingested documents similar to an already-ingested one.
-    FindSimilar {
-        id: String,
-        #[arg(long)]
-        db_path: Option<PathBuf>,
-        #[arg(long, default_value_t = 10)]
-        limit: usize,
-    },
-    /// Summary statistics over the vector store.
-    CorpusStats {
-        #[arg(long)]
-        db_path: Option<PathBuf>,
-    },
-}
-```
-
-Add a seventh variant for the new subcommand:
+In `crates/mif-cli/src/main.rs`, add one variant to the `Command` enum, and leave the
+others as they are:
 
 ```rust
-    /// Generate a shell completion script on stdout.
+    /// Print a shell completion script.
     Completions {
-        /// Target shell.
+        /// The shell to write it for.
         shell: clap_complete::Shell,
     },
 ```
 
-## Step 3 — Dispatch the new variant
+## Step 3 — Run it
 
-Add `use clap::CommandFactory;` alongside the existing `clap` import, then
-handle `Command::Completions` in `run` alongside the six existing arms:
+Add `CommandFactory` to the `clap` import. Then add one arm to the `match` in `run`:
 
 ```rust
-fn run(command: &Command) -> Result<String, CliError> {
-    match command {
-        Command::Validate { file } => validate(file),
-        Command::Ontology { command } => match command {
-            OntologyCommand::Resolve { id, ontologies_dir } => resolve(id, ontologies_dir),
-        },
-        Command::Ingest { file, db_path } => ingest(file, db_path.as_deref()),
-        Command::Search { query, db_path, limit } => search(query, db_path.as_deref(), *limit),
-        Command::FindSimilar { id, db_path, limit } => find_similar(id, db_path.as_deref(), *limit),
-        Command::CorpusStats { db_path } => corpus_stats(db_path.as_deref()),
-        Command::Completions { shell } => {
-            clap_complete::generate(*shell, &mut Cli::command(), "mif-cli", &mut std::io::stdout());
-            Ok(String::new())
-        },
-    }
+        Command::Completions { shell } => Ok(completions(*shell)),
+```
+
+and the function that it calls. `run` returns the text, and `main` prints it:
+
+```rust
+/// The completion script for `shell`.
+fn completions(shell: clap_complete::Shell) -> String {
+    let mut script = Vec::new();
+    clap_complete::generate(shell, &mut Cli::command(), "mif-cli", &mut script);
+    String::from_utf8_lossy(&script).into_owned()
 }
 ```
 
-## Step 4 — Build and generate a completion script
+## Step 4 — Build, and print a script
 
 ```bash
+cargo clippy -p mif-cli --all-targets -- -D warnings
 cargo build -p mif-cli
 ./target/debug/mif-cli completions bash > mif-cli.bash
 ```
 
-Substitute `zsh`, `fish`, `powershell`, or `elvish` for another shell.
+Use `zsh`, `fish`, `powershell`, or `elvish` for another shell.
 
-## Step 5 — Install and load it (bash example)
+## Step 5 — Install it (bash)
 
 ```bash
 mkdir -p ~/.local/share/bash-completion/completions
@@ -161,12 +94,7 @@ cp mif-cli.bash ~/.local/share/bash-completion/completions/mif-cli
 source ~/.local/share/bash-completion/completions/mif-cli
 ```
 
-## Step 6 — Verify
+## Step 6 — Check it
 
-```bash
-mif-cli <TAB><TAB>
-```
-
-The shell lists `validate`, `ontology`, `ingest`, `search`, `find-similar`,
-`corpus-stats`, `completions`, and `help` — completions are wired up for
-`mif-cli`.
+Type `mif-cli `, and press Tab twice. The shell lists the commands, `completions`
+among them.

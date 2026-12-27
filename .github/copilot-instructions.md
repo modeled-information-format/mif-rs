@@ -52,10 +52,11 @@ pub enum AppError {
 Most crates' error enums additionally implement `mif_problem::ToProblem`, mapping
 each variant to an RFC 9457 `application/problem+json` envelope (`ProblemDetails`)
 via a per-variant `ProblemMeta`. This match is exhaustive — adding a new error
-variant to one of these enums (`mif-schema`, `mif-ontology`, `mif-frontmatter`,
+variant to one of these enums (`mif-core`, `mif-schema`, `mif-ontology`, `mif-frontmatter`,
 `mif-embed`, `mif-store`, `mif-cli`'s `CliError`, `mif-mcp`'s `McpError`) requires
 adding a corresponding arm in `to_problem()` (and typically `meta()`), or the
-crate fails to compile with a non-exhaustive-match error.
+crate fails to compile with a non-exhaustive-match error. It also needs a page,
+`docs/references/errors/<slug>/v1.md`, or a test fails.
 
 ### Type Annotations
 

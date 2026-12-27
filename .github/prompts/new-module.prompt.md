@@ -15,9 +15,10 @@ Create a new Rust module for this project.
 ## Steps
 
 1. Pick the crate the module belongs to, respecting the workspace's dependency
-   chain: `mif-core` depends only on `mif-problem`; `mif-schema` depends only on
-   `mif-core`; `mif-ontology` depends on both; `mif-cli`/`mif-mcp` depend on
-   whichever libraries they call, directly.
+   chain: every crate but `mif-problem` depends on `mif-problem`; `mif-schema`,
+   `mif-embed`, and `mif-store` also depend on `mif-core`; `mif-frontmatter` on
+   `mif-schema`; `mif-ontology` on `mif-core` and `mif-schema`;
+   `mif-cli`/`mif-mcp` on all seven libraries.
 2. Create `crates/{crate_name}/src/{module_name}.rs` with:
    - Module-level doc comment explaining purpose
    - Public types and functions with full documentation
@@ -26,10 +27,11 @@ Create a new Rust module for this project.
 3. Add `pub mod {module_name};` to `crates/{crate_name}/src/lib.rs`
 4. Re-export key public items from `crates/{crate_name}/src/lib.rs` if appropriate
 5. If the module introduces a new error enum in a crate whose existing errors
-   implement `mif_problem::ToProblem` (`mif-schema`, `mif-ontology`,
+   implement `mif_problem::ToProblem` (`mif-core`, `mif-schema`, `mif-ontology`,
    `mif-frontmatter`, `mif-embed`, `mif-store`, `mif-cli`'s `CliError`,
    `mif-mcp`'s `McpError`), implement `ToProblem` for it too, with a match arm
-   per variant — the match is exhaustive, so a missing arm fails to compile
+   per variant — the match is exhaustive, so a missing arm fails to compile — and add a page
+   for each variant: `docs/references/errors/<slug>/v1.md`
 6. Add a `#[cfg(test)] mod tests` block with:
    - At least one success-path test
    - At least one error-path test
