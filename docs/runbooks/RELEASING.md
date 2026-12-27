@@ -369,7 +369,7 @@ just msrv
 ### 3. Bump Version and Tag
 
 The workspace version lives in one place, so a hotfix touches
-`[workspace.package].version` and the 8 `[workspace.dependencies.mif-*]`
+`[workspace.package].version` and the 7 `[workspace.dependencies.mif-*]`
 version pins, all in the root `Cargo.toml` (see
 [Pre-Release Checklist](#pre-release-checklist) above for why both matter):
 

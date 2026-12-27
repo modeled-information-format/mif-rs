@@ -48,6 +48,7 @@ files against that release's immutable mirror at
 
 | mif-rs | MIF specification | Notes |
 |---|---|---|
+| 0.20.0 | 1.6.0 | `mif-rh`, `mif-rh-cli` and `mif-rh-mcp` are retired. **Breaking:** `check_document_set` takes a path target from the root of the bundle, so a set that was complete by a looser match is so no longer; `mif-mcp` refuses to write, or to ingest without a named store, while the project folder is the root of the file system; `mif_store::StoreError` is `non_exhaustive`. A command that reads never creates a store, and `mif-cli prune` removes only documents that are gone |
 | 0.19.1 | 1.6.0 | `mif-schema` checks a field's `format` (`date-time`, `date`, `uri`) as well as its type, so `invalidatedAtTime: yesterday` is invalid; a date alone is accepted in a `date-time` field. The help and documentation no longer say an `extends` chain has three tiers. |
 | 0.19.0 | 1.6.0 | Links between bundles: `mif-core` resolves a `urn:mif:<uuid>` target in the bundles a bundle declares under `linked_bundles`, `mif-cli validate` adds `--resolve`, and `mif-mcp`'s `check_document_set` adds `resolve_links`; the vendored schemas carry the `provenance.wasRevisionOf` and `invalidatedAtTime` fields |
 | 0.18.1 | 1.5.0 | A markdown document saved with Windows (`\r\n`) line endings or a byte order mark is read as the same document saved with `\n`; `mif-frontmatter` adds `normalize_text` |
