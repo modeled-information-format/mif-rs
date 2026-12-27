@@ -1,6 +1,6 @@
 //! Writing a file without losing the one that was there.
 
-use std::fs::{File, OpenOptions};
+use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -16,7 +16,7 @@ static NEXT: AtomicU64 = AtomicU64::new(0);
 /// one, which then takes its place and its permissions. A link is followed,
 /// and what it leads to is replaced. A path with no file there, or with
 /// something other than a file, such as a device, is written directly, and
-/// so is a file in a folder where no other file may be made.
+/// so is a file whose place no other can take.
 ///
 /// # Errors
 ///
@@ -55,26 +55,29 @@ pub fn replace_file(path: &Path, contents: &[u8]) -> std::io::Result<()> {
         NEXT.fetch_add(1, Ordering::Relaxed)
     ));
     let beside = target.with_file_name(name);
-    let Ok(file) = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&beside)
-    else {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    // For the user alone until it has the permissions of the old file.
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let Ok(mut file) = options.open(&beside) else {
         return std::fs::write(&target, contents);
     };
-    let written =
-        fill(file, contents, old.permissions()).and_then(|()| std::fs::rename(&beside, &target));
-    if written.is_err() {
-        // The first error is the one to report.
-        let _ = std::fs::remove_file(&beside);
+    if file.set_permissions(old.permissions()).is_ok() {
+        let written = file.write_all(contents).and_then(|()| file.sync_all());
+        drop(file);
+        if written.is_err() {
+            // The first error is the one to report.
+            let _ = std::fs::remove_file(&beside);
+            return written;
+        }
+        if std::fs::rename(&beside, &target).is_ok() {
+            return Ok(());
+        }
     }
-    written
-}
-
-fn fill(mut file: File, contents: &[u8], permissions: std::fs::Permissions) -> std::io::Result<()> {
-    file.write_all(contents)?;
-    file.set_permissions(permissions)?;
-    file.sync_all()
+    // Its place cannot be taken, as that of a file mounted by itself.
+    let _ = std::fs::remove_file(&beside);
+    std::fs::write(&target, contents)
 }
 
 #[cfg(test)]
