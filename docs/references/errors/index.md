@@ -94,7 +94,8 @@ defined **per binary** with its own `mif-cli-*`/`mif-mcp-*` prefixed slug — `m
 share a slug with each other or with `mif-ontology` (which defines its own
 separate `mif-ontology-io` problem type for a file that cannot be read; see [mif-ontology-io/v1](/mif-rs/references/errors/mif-ontology-io/v1/)
 above). Every other failure they report delegates verbatim to the wrapped
-library crate's own problem type.
+library crate's own problem type. One adds to the detail: an error that ends
+`ingest_mif_corpus` also says what had become of the documents before it.
 
 - [mif-cli-invalid-json/v1](/mif-rs/references/errors/mif-cli-invalid-json/v1/)
 - [mif-mcp-invalid-json/v1](/mif-rs/references/errors/mif-mcp-invalid-json/v1/)

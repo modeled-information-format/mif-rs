@@ -173,6 +173,7 @@ pub fn linked_bundles(root: &Path) -> Result<Vec<LinkedBundle>, BundleError> {
 
 /// Whether `name` has the form the configuration schema asks for:
 /// `^[a-z0-9][a-z0-9-]*$`.
+#[must_use]
 fn is_bundle_name(name: &str) -> bool {
     let allowed = |ch: char| ch.is_ascii_lowercase() || ch.is_ascii_digit();
     name.chars().next().is_some_and(allowed) && name.chars().all(|ch| allowed(ch) || ch == '-')
@@ -280,6 +281,7 @@ pub fn bundle_of_folder(folder: &Path) -> BundlePlace {
 
 /// Whether `location` is a URI and not a path. A scheme has at least two
 /// characters, so `C:\bundles` stays a path.
+#[must_use]
 fn is_uri(location: &str) -> bool {
     let Some((scheme, _)) = location.split_once(':') else {
         return false;
@@ -295,11 +297,13 @@ fn is_uri(location: &str) -> bool {
 /// system's own identifiers, which also recognize another spelling (other
 /// letter case where the file system ignores case). A folder that cannot be
 /// examined, or a file system that reports no identifiers, is no match.
+#[must_use]
 fn same_folder(a: &Path, b: &Path) -> bool {
     a == b || same_identifiers(a, b)
 }
 
 #[cfg(unix)]
+#[must_use]
 fn same_identifiers(a: &Path, b: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
 
@@ -310,6 +314,7 @@ fn same_identifiers(a: &Path, b: &Path) -> bool {
 }
 
 #[cfg(not(unix))]
+#[must_use]
 fn same_identifiers(_a: &Path, _b: &Path) -> bool {
     false
 }
@@ -330,6 +335,7 @@ impl Index {
     ///
     /// The folders in `apart` are not entered: they are the linked bundles
     /// that lie inside this one, whose concepts are theirs.
+    #[must_use]
     fn read(
         root: &Path,
         apart: &[PathBuf],
@@ -395,6 +401,7 @@ impl Index {
 }
 
 /// Whether the file at `path`, named `name`, may be a concept.
+#[must_use]
 fn is_concept_file(path: &Path, name: &str) -> bool {
     path.extension().is_some_and(|ext| ext == "md") && !RESERVED_FILES.contains(&name)
 }

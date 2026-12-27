@@ -1,14 +1,12 @@
 //! Command-line interface for the MIF (Modeled Information Format) ecosystem.
 //!
-//! A CLI naturally writes to stdout/stderr; this binary exempts itself from
-//! the workspace's `print_stdout`/`print_stderr` lints for that reason (see
-//! this repo's `CLAUDE.md`, "Lint Configuration").
+//! All output goes through `say` and `complain`, which go on when the reader
+//! has gone. `println!` does not, and the workspace's lints refuse it.
 //!
 //! Errors are reported through [`mif_problem`]'s RFC 9457 pattern: pretty
 //! text by default on a terminal, or a compact `application/problem+json`
 //! envelope when `--format json` is given or stderr is not a terminal (see
 //! [`mif_problem::OutputFormat::select`]).
-#![allow(clippy::print_stdout, clippy::print_stderr)]
 
 use std::collections::{HashMap, HashSet};
 use std::io::IsTerminal;
@@ -18,7 +16,7 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand};
 use mif_problem::{OutputFormat, ProblemMeta, ToProblem};
 
-#[derive(Parser)]
+#[derive(Debug, Parser)]
 #[command(
     name = "mif-cli",
     version,
@@ -43,7 +41,7 @@ struct Cli {
     command: Command,
 }
 
-#[derive(Subcommand)]
+#[derive(Debug, Subcommand)]
 enum Command {
     /// Validate a MIF document against the canonical schema. No side
     /// effects: no embedding model load, no vector store write.
@@ -91,7 +89,8 @@ enum Command {
     Ingest {
         /// MIF documents (markdown with frontmatter, or JSON-LD
         /// projections) to ingest. A directory stands for every `.md` file
-        /// with frontmatter beneath it, skipping hidden directories.
+        /// with frontmatter beneath it. Hidden directories,
+        /// `node_modules` and links to directories are not entered.
         #[arg(required = true, num_args = 1.., value_name = "FILE")]
         files: Vec<PathBuf>,
         /// Path to the `SQLite` vector store database. Defaults to
@@ -149,13 +148,15 @@ enum Command {
         /// Maximum number of ranked results to return.
         #[arg(long, default_value_t = 10)]
         limit: usize,
-        /// Only documents whose id starts with this.
+        /// Only documents whose id starts with this, in the letter case it
+        /// was stored with.
         #[arg(long)]
         id_prefix: Option<String>,
         /// Only documents whose source path, as recorded at ingest, starts
         /// with this. The path is relative to the directory that holds the
         /// store's own directory (for `vault/.mif/vectors.db`, `vault`); for the default store, and
-        /// one named without a folder, to the current directory at ingest.
+        /// one named `vectors.db` or `./vectors.db`, to the current directory
+        /// at ingest.
         /// Documents ingested before sources were recorded never match.
         #[arg(long)]
         source_prefix: Option<String>,
@@ -337,7 +338,7 @@ enum Command {
     },
 }
 
-#[derive(Subcommand)]
+#[derive(Debug, Subcommand)]
 enum OntologyCommand {
     /// Resolve an ontology's `extends` chain.
     Resolve {
@@ -371,10 +372,12 @@ enum CliError {
         source: std::io::Error,
     },
     /// The input file was not valid JSON.
-    #[error("failed to parse {path} as JSON: {source}")]
+    #[error("failed to parse {path} as JSON: {source}{hint}")]
     Json {
         /// The path that failed to parse.
         path: String,
+        /// What to do when the file may be meant as markdown; empty otherwise.
+        hint: &'static str,
         /// The underlying parse error.
         #[source]
         source: serde_json::Error,
@@ -442,7 +445,7 @@ enum CliError {
         /// Why its id is not known.
         reason: String,
     },
-    /// `prune` found no document under its root, and so would have removed
+    /// `prune` found no stored document under its root, and so would have removed
     /// every vector in the store.
     #[error("no stored document found under {root}; refusing to prune every vector in the store")]
     PruneEmptyRoot {
@@ -473,6 +476,7 @@ enum CliError {
 }
 
 impl CliError {
+    #[must_use]
     const fn meta(&self) -> ProblemMeta {
         match self {
             Self::Io { .. } => ProblemMeta {
@@ -534,6 +538,8 @@ impl CliError {
             Self::PruneEmptyRoot { .. } => ProblemMeta {
                 slug: "mif-cli-prune-empty-root",
                 version: "v1",
+                // As it was released: a title does not change for a type. The
+                // message says that it is of the stored documents.
                 title: "No MIF document found under the prune root",
                 status: 400,
                 exit_code: 2,
@@ -587,15 +593,15 @@ impl ToProblem for CliError {
             Self::Folders(inner) => inner.to_problem(),
             Self::Bundle(inner) => inner.to_problem(),
             Self::Store(inner) => inner.to_problem(),
-            Self::Write { source, .. } => {
-                let (status, _, _) = mif_problem::classify_io_error(source);
+            Self::Write { source, path } => {
+                let (status, fix) = mif_problem::classify_write_error(source);
                 let mut problem = details();
                 problem.status = status;
-                problem.with_suggested_fix(mif_problem::SuggestedFix::new(
-                    "Check that the folder exists and can be written to, and that the disk is \
-                     not full, then retry.",
-                    mif_problem::Applicability::MaybeIncorrect,
-                ))
+                problem.with_suggested_fix(if path == STANDARD_OUTPUT {
+                    output_advice()
+                } else {
+                    fix
+                })
             },
             Self::Io { source, .. } => {
                 let (status, fix, action) = mif_problem::classify_io_error(source);
@@ -677,6 +683,18 @@ impl ToProblem for CliError {
     }
 }
 
+/// What [`CliError::Write`] names when the output cannot be written.
+const STANDARD_OUTPUT: &str = "the standard output";
+
+/// What to do when the output could not be written.
+#[must_use]
+fn output_advice() -> mif_problem::SuggestedFix {
+    mif_problem::SuggestedFix::new(
+        "Check where the output is sent, and that the disk there is not full, then retry.",
+        mif_problem::Applicability::MaybeIncorrect,
+    )
+}
+
 /// Prints `line`. A reader that has gone, such as `head`, is no failure: an
 /// ingest goes on without it.
 ///
@@ -690,7 +708,7 @@ fn say(line: &str) -> Result<(), CliError> {
     let mut out = std::io::stdout().lock();
     match writeln!(out, "{line}").and_then(|()| out.flush()) {
         Err(source) if source.kind() != std::io::ErrorKind::BrokenPipe => Err(CliError::Write {
-            path: "the standard output".to_owned(),
+            path: STANDARD_OUTPUT.to_owned(),
             source,
         }),
         _ => Ok(()),
@@ -863,6 +881,7 @@ fn resolve_ingest_path(db_path: Option<&Path>) -> Result<(PathBuf, Option<String
 }
 
 /// What to say while the store of an earlier release is there and not `named`.
+#[must_use]
 fn earlier_store_note(named: &[PathBuf]) -> Option<String> {
     let earlier = mif_core::unused_earlier_store(named)?;
     Some(format!(
@@ -890,6 +909,7 @@ fn resolve_db_paths(db_path: Option<&Path>, extra: &[PathBuf]) -> Result<Vec<Pat
 }
 
 /// Formats a ranked similarity result list for display, one line per match.
+#[must_use]
 fn format_matches(matches: &[mif_store::SimilarityMatch]) -> String {
     if matches.is_empty() {
         return "(no matches)".to_string();
@@ -906,6 +926,7 @@ fn format_matches(matches: &[mif_store::SimilarityMatch]) -> String {
 /// produced the match — with more than one root queried, two matches can
 /// share an `id` (the same document copied into multiple roots), so the
 /// root is what tells them apart.
+#[must_use]
 fn format_rooted_matches(matches: &[mif_store::RootedMatch]) -> String {
     if matches.is_empty() {
         return "(no matches)".to_string();
@@ -935,6 +956,7 @@ struct SearchOptions {
 
 /// The ` [Heading]` suffix of a result line, when headings are asked for
 /// and the best-matching passage has one.
+#[must_use]
 fn passage_suffix(heading: Option<&str>, show_passage: bool) -> String {
     heading
         .filter(|_| show_passage)
@@ -943,6 +965,7 @@ fn passage_suffix(heading: Option<&str>, show_passage: bool) -> String {
 
 /// Formats `search` results for display, one line per document, in the
 /// same `score  id` form as [`format_matches`].
+#[must_use]
 fn format_search_matches(
     matches: &[mif_store::SearchMatch],
     show_passage: bool,
@@ -963,6 +986,7 @@ fn format_search_matches(
 
 /// Formats multi-root `search` results for display, in the same form as
 /// [`format_rooted_matches`].
+#[must_use]
 fn format_rooted_search_matches(
     matches: &[mif_store::RootedSearchMatch],
     show_passage: bool,
@@ -989,6 +1013,7 @@ fn format_rooted_search_matches(
 /// How many decimal places a score is printed to. A cosine similarity keeps
 /// the four places it has always had. A fusion score is small and falls off
 /// slowly with rank, so it needs six for neighbouring results to differ.
+#[must_use]
 const fn score_places(mode: mif_store::SearchMode) -> usize {
     match mode {
         mif_store::SearchMode::Semantic => 4,
@@ -997,6 +1022,7 @@ const fn score_places(mode: mif_store::SearchMode) -> usize {
 }
 
 /// A span as JSON: its character offsets and lines in the document body.
+#[must_use]
 fn span_json(span: mif_store::PassageSpan) -> serde_json::Value {
     serde_json::json!({
         "start_char": span.start_char,
@@ -1009,6 +1035,7 @@ fn span_json(span: mif_store::PassageSpan) -> serde_json::Value {
 /// One `search` match as JSON: the document, the passage that matched, and
 /// the scores. A field with nothing to report is `null`; `root` is present
 /// only for a multi-root search.
+#[must_use]
 fn match_json(matched: &mif_store::SearchMatch, root: Option<&Path>) -> serde_json::Value {
     let mut entry = serde_json::json!({
         "id": matched.id,
@@ -1212,6 +1239,7 @@ fn project_to_jsonld(
         let jsonld: serde_json::Value =
             serde_json::from_str(contents).map_err(|source| CliError::Json {
                 path: path.display().to_string(),
+                hint: mif_frontmatter::no_frontmatter_hint(path, contents),
                 source,
             })?;
         // mif_frontmatter::jsonld_roundtrip_lossless proves the JSON-LD ->
@@ -1234,6 +1262,7 @@ fn project_to_jsonld(
 /// The hash is of the text as `mif_frontmatter::normalize_text` gives it,
 /// which is the text the document was read as: saving a document with the
 /// other line endings, or with a byte order mark, does not change it.
+#[must_use]
 fn content_hash(contents: &str) -> String {
     const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
     const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
@@ -1250,6 +1279,7 @@ fn content_hash(contents: &str) -> String {
 /// and the vector store, each set up on first use. A document that fails
 /// validation therefore costs neither, and a run over many documents loads
 /// the model once.
+#[derive(Debug)]
 struct IngestContext {
     /// How to read a JSON-LD document that does not say it itself.
     shape: mif_frontmatter::FrontmatterShape,
@@ -1375,14 +1405,20 @@ fn ingest_paths(
     // One file named twice, or reached by a link too, is one document.
     let files = mif_core::distinct_files(files);
     let mut failed = 0;
-    for file in &files {
+    for (done, file) in files.iter().enumerate() {
         match ingest_one(file, &mut context, changed_only) {
-            Ok(line) => say(&line)?,
+            Ok(line) => {
+                if let Err(error) = say(&line) {
+                    ended(file, done + 1, failed, files.len(), &context);
+                    return Err(error);
+                }
+            },
             // Not the fault of one document: the next would fail as well.
             Err(error)
                 if matches!(error, CliError::Store(_) | CliError::Write { .. })
                     || (matches!(error, CliError::Embed(_)) && context.embedder.is_none()) =>
             {
+                ended(file, done, failed, files.len(), &context);
                 return Err(error);
             },
             Err(error) => {
@@ -1415,6 +1451,18 @@ fn ingest_paths(
         files.len() - context.unchanged,
         context.db_path.display()
     ))
+}
+
+/// Says that an ingest of `total` files ended at `file`, once it was through
+/// with `done` of them.
+fn ended(file: &Path, done: usize, failed: usize, total: usize, context: &IngestContext) {
+    let unchanged = context.unchanged;
+    complain(format_args!(
+        "{}: the ingest ended here; of {total} documents, {} were stored, {unchanged} were \
+         unchanged and {failed} failed",
+        file.display(),
+        done - failed - unchanged
+    ));
 }
 
 /// What an `ingest` of several files says when part of it failed.
@@ -1458,8 +1506,8 @@ fn check_id_is_free(
 /// Runs the full ingestion pipeline for one MIF document: validate (lint),
 /// prove a lossless round trip, embed its passages, and store them, with
 /// the model and store taken from `context`. With `changed_only`, a
-/// document the store already holds with the same content and current
-/// passages is left alone.
+/// document the store already holds with the same content, the same recorded
+/// path and current passages is left alone.
 ///
 /// # Errors
 ///
@@ -1543,7 +1591,7 @@ fn ingest_one(
     let updated_at = chrono::Utc::now().to_rfc3339();
     let path = context.db_path.clone();
     let store = context.store()?;
-    let other = store.replaces(&path, &id, file, id_in)?;
+    let other = store.replaces(&path, &id, file, id_named_in)?;
     store.upsert_document(&mif_store::DocumentVectors {
         id: &id,
         vector: summary,
@@ -1580,22 +1628,14 @@ fn ingest_one(
     ))
 }
 
-/// The id of the document in `file`, if it can be read as one.
-fn id_in(file: &Path) -> Option<String> {
-    use mif_frontmatter::FrontmatterShape::{PreProjected, V1Canonical};
-
-    let contents = std::fs::read_to_string(file).ok()?;
-    let read = |shape| project_to_jsonld(file, &contents, shape).ok();
-    let jsonld = read(V1Canonical).or_else(|| read(PreProjected))?;
-    text_at(&jsonld, "@id").map(str::to_owned)
-}
-
 /// A string field of a JSON object.
+#[must_use]
 fn text_at<'a>(value: &'a serde_json::Value, key: &str) -> Option<&'a str> {
     value.get(key).and_then(serde_json::Value::as_str)
 }
 
 /// A span from the passage builder as the store records it.
+#[must_use]
 const fn store_span(span: mif_embed::passages::Span) -> mif_store::PassageSpan {
     mif_store::PassageSpan {
         start_char: span.start_char,
@@ -1611,6 +1651,7 @@ const fn store_span(span: mif_embed::passages::Span) -> mif_store::PassageSpan {
 /// applies at any depth; one with a `/` is matched against the path
 /// relative to the directory being walked. `*` and `?` stay within one
 /// path component, and `**` crosses them.
+#[derive(Debug)]
 struct Ignore {
     names: globset::GlobSet,
     paths: globset::GlobSet,
@@ -1651,6 +1692,7 @@ impl Ignore {
 
     /// Whether the entry at `path`, beneath the walked directory `root`, is
     /// left out.
+    #[must_use]
     fn matches(&self, root: &Path, path: &Path) -> bool {
         path.file_name()
             .is_some_and(|name| self.names.is_match(name))
@@ -1720,6 +1762,7 @@ fn walk(
 /// that cannot be reached. It stands for a document that cannot be read now, which is not
 /// the same as there being none. Emacs marks a file with unsaved changes with
 /// a link named `.#`, which stands for nothing.
+#[must_use]
 fn is_broken_document(link: &Path) -> bool {
     let name = link.file_name().unwrap_or_default().to_string_lossy();
     !name.starts_with(".#")
@@ -1732,6 +1775,7 @@ fn is_broken_document(link: &Path) -> bool {
 /// Whether `file` is a `.md` file that opens with frontmatter. One that
 /// cannot be read counts as well: it may be a document, and leaving it out
 /// would hide that it was never looked at.
+#[must_use]
 fn is_markdown_document(file: &Path) -> bool {
     file.extension().is_some_and(|ext| ext == "md")
         && first_bytes(file).map_or(true, |start| {
@@ -1818,13 +1862,9 @@ fn id_in_markdown(contents: &str) -> Result<Option<String>, String> {
 
 /// The id named in `file`, whatever its extension, if one can be read. The
 /// rest of the document may have any mistake.
+#[must_use]
 fn id_named_in(file: &Path) -> Option<String> {
-    let contents = std::fs::read_to_string(file).ok()?;
-    let contents = contents.strip_prefix('\u{feff}').unwrap_or(&contents);
-    if contents.trim_start().starts_with("---") {
-        return id_in_markdown(contents).ok()?;
-    }
-    id_in_json(&serde_json::from_str(contents).ok()?).ok()?
+    mif_frontmatter::named_id(&std::fs::read_to_string(file).ok()?)
 }
 
 /// The id `ingest` stores a document under, read from the file without
@@ -1890,11 +1930,12 @@ fn still_there(
     files: &HashSet<PathBuf>,
 ) -> Result<Vec<String>, CliError> {
     let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    // What an earlier release took for the folder of a store named through `..`.
     let of_store = db_path.parent().and_then(Path::parent);
-    let bases: Vec<&Path> = of_store
-        .into_iter()
-        .chain([Path::new("")])
-        .chain(root.ancestors())
+    let bases: Vec<PathBuf> = mif_store::source_bases(db_path)
+        .chain(of_store.map(Path::to_path_buf))
+        .chain([PathBuf::new()])
+        .chain(root.ancestors().map(Path::to_path_buf))
         .collect();
     let mut there = Vec::new();
     for mif_store::ListedDocument { id, .. } in stale {
@@ -2043,7 +2084,10 @@ fn search(
     };
     let single = match roots.as_slice() {
         [root] if extra_db_path.is_empty() => Some(mif_store::VectorStore::open_existing(root)?),
-        _ => None,
+        roots => {
+            mif_store::check_roots(roots)?;
+            None
+        },
     };
     let embedder = mif_embed::Embedder::load()?;
     let vector = embedder.embed(query)?;
@@ -2233,8 +2277,13 @@ fn corpus_stats(db_path: Option<&Path>, extra_db_path: &[PathBuf]) -> Result<Str
 
     let roots = resolve_db_paths(db_path, extra_db_path)?;
     let multi = mif_store::multi_root_stats(&roots)?;
+    let mut per_root = multi.per_root;
+    if db_path.is_none() && mif_core::unused_earlier_store(&[]).is_none() {
+        let own = mif_core::Folders::load()?.store_here()?;
+        mif_store::own_store_first(&mut per_root, &own);
+    }
     let mut lines = vec![format!("total_count={}", multi.total_count)];
-    lines.extend(multi.per_root.iter().map(|(root, stats)| {
+    lines.extend(per_root.iter().map(|(root, stats)| {
         stats.dim.map_or_else(
             || format!("  count=0 db={}", root.display()),
             |dim| format!("  count={} dim={dim} db={}", stats.count, root.display()),
@@ -2328,6 +2377,7 @@ fn emit_markdown(
     let jsonld: serde_json::Value =
         serde_json::from_str(contents).map_err(|source| CliError::Json {
             path: file.display().to_string(),
+            hint: "",
             source,
         })?;
     let (frontmatter, body) = mif_frontmatter::jsonld_roundtrip_lossless(&jsonld, shape)?;
@@ -2352,20 +2402,19 @@ mod tests {
     use std::fs;
     use std::path::{Path, PathBuf};
 
-    /// Runs a subcommand the way a call without `--format json` does.
-    fn run_text(command: &Command) -> Result<String, CliError> {
-        run(command, false)
-    }
-
-    use mif_problem::{OutputFormat, ToProblem};
-
     use mif_frontmatter::FrontmatterShape;
+    use mif_problem::{OutputFormat, ToProblem};
 
     use super::{
         CliError, Command, IngestContext, OntologyCommand, SearchOptions, corpus_stats,
         emit_jsonld, emit_markdown, find_similar, ingest_one, ingest_paths, passage_suffix, prune,
         remove, resolve, roundtrip, run, search, validate,
     };
+
+    /// Runs a subcommand the way a call without `--format json` does.
+    fn run_text(command: &Command) -> Result<String, CliError> {
+        run(command, false)
+    }
 
     /// Ingests one document, as `mif-cli ingest FILE` does.
     fn ingest(file: &Path, db_path: Option<&Path>) -> Result<String, CliError> {
@@ -3151,6 +3200,7 @@ No type field.
         assert_eq!(io_error.to_problem().exit_code, Some(1));
 
         let json_error = CliError::Json {
+            hint: "",
             path: "x".to_string(),
             source: serde_json::from_str::<serde_json::Value>("not json").unwrap_err(),
         };
@@ -4247,6 +4297,34 @@ No type field.
         fs::write(root.join("vault/a.markdown"), "---\nid: z\n---\n").unwrap();
         let line = prune(&root, Some(&db_path), false, &[]).unwrap();
         assert!(line.starts_with("pruned 0 documents"), "{line}");
+    }
+
+    #[test]
+    fn prune_finds_a_file_when_the_store_is_named_through_its_parent() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("project");
+        fs::create_dir_all(project.join("stores/sub")).unwrap();
+        let db_path = project.join("stores/sub/../vectors.db");
+        fs::write(project.join("a.markdown"), "---\nid: a\n---\n").unwrap();
+        fs::write(project.join("b.md"), "---\nid: b\n---\n").unwrap();
+        let store = mif_store::VectorStore::open(&db_path).unwrap();
+        for (id, file) in [("urn:mif:a", "a.markdown"), ("urn:mif:b", "b.md")] {
+            let source = mif_store::document_source(&db_path, &project.join(file));
+            assert_eq!(source, file);
+            store
+                .upsert_document(&mif_store::DocumentVectors {
+                    id,
+                    vector: &[1.0, 0.0],
+                    content_hash: "h",
+                    updated_at: "t",
+                    source: Some(&source),
+                    ..Default::default()
+                })
+                .unwrap();
+        }
+        let line = prune(dir.path(), Some(&db_path), false, &[]).unwrap();
+        assert!(line.starts_with("pruned 0 documents"), "{line}");
+        assert_eq!(store.count().unwrap(), 2);
     }
 
     #[test]

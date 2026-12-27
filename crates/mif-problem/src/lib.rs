@@ -130,6 +130,36 @@ impl CodeAction {
     }
 }
 
+/// Classifies the error of a write that failed: the status that
+/// [`classify_io_error`] gives, and what to do about it.
+///
+/// # Examples
+///
+/// ```rust
+/// let full = std::io::Error::from(std::io::ErrorKind::StorageFull);
+/// assert_eq!(mif_problem::classify_write_error(&full).0, 500);
+/// let folder = std::io::Error::from(std::io::ErrorKind::IsADirectory);
+/// let (status, fix) = mif_problem::classify_write_error(&folder);
+/// assert_eq!(status, 400);
+/// assert!(fix.description.contains("names a folder"));
+/// ```
+#[must_use]
+pub fn classify_write_error(error: &std::io::Error) -> (u16, SuggestedFix) {
+    let (status, fix, _) = classify_io_error(error);
+    if matches!(
+        error.kind(),
+        std::io::ErrorKind::IsADirectory | std::io::ErrorKind::NotADirectory
+    ) {
+        return (status, fix);
+    }
+    let advice = "Check that the folder exists and can be written to, and that the disk is not \
+                  full, then retry.";
+    (
+        status,
+        SuggestedFix::new(advice, Applicability::MaybeIncorrect),
+    )
+}
+
 /// Classifies a `std::io::Error` for RFC 9457 rendering.
 ///
 /// Every crate wrapping a bare I/O failure (reading an input file, an

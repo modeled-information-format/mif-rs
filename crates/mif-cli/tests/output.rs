@@ -55,6 +55,11 @@ fn an_ingest_goes_on_when_its_reader_has_gone() {
     .iter()
     .any(|reason| said.contains(reason))
     {
+        assert_ne!(
+            std::env::var("MIF_MODEL_REQUIRED").as_deref(),
+            Ok("1"),
+            "the embedding model is required and could not be loaded: {said}"
+        );
         eprintln!("skipped, the model is not available: {said}");
         return;
     }

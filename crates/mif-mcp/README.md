@@ -80,7 +80,7 @@ A host that supports MCP Apps (`io.modelcontextprotocol/ui`) can show a page bes
 - **Search explorer**, for `search_documents` and `find_similar_documents`: the matches with their path, similarity and passage, a box to search again with the same store and filters, and for each match its whole section (`get_passage`) and the documents similar to it.
 
 - Every tool still answers in full as text. A client without Apps loses nothing.
-- While a job runs, the view shows how many documents are done. It reads that from `get_job_progress`, a tool listed only for a client that declares Apps and marked as the view's alone, so a model is never offered it. Progress is kept in memory, by tool and `dir`, for the latest such job.
+- While a job runs, the view shows how many documents are done. It reads that from `get_job_progress`, a tool listed only for a client that declares Apps and marked as the view's alone, so a model is never offered it. Progress is kept in memory, by tool, `dir` and `db_path`, for the latest such job.
 - The views call only tools that read: `validate_mif_document`, `get_job_progress`, `check_document_set`, `search_documents`, `find_similar_documents` and `get_passage`. The tools that write (`ingest_mif_document`, `ingest_mif_corpus`, `remove_document`, and the two `emit_` tools) are marked as the model's alone, so a host does not let a view call them.
 - The page is one self-contained file. It asks for no network access and no permissions, and takes its colors and fonts from the host.
 - `--no-apps` serves no view and leaves the tools' metadata as it was.

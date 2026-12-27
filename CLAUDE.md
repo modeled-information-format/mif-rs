@@ -162,8 +162,8 @@ cargo fmt --all -- --check && cargo clippy --workspace --all-targets --all-featu
 - Each library crate owns its own error enum, derived with `thiserror::Error` (`FoldersError`, `BundleError`, `MifSchemaError`, `OntologyError`, `FrontmatterError`, `EmbedError`, `StoreError`). No shared top-level error type across the workspace — each crate's errors are scoped to what it actually does.
 - **Propagation**: use `?`. Never `unwrap()`, `expect()`, or `panic!()` in library code (`crates/mif-core`, `mif-schema`, `mif-ontology`, `mif-problem`, `mif-frontmatter`, `mif-embed`, `mif-store`) — all are `deny`d workspace-wide via `[workspace.lints.clippy]`.
 - **RFC 9457 Problem Details**: every library error enum implements `mif_problem::ToProblem` (`to_problem(&self) -> ProblemDetails`), mapping each variant to a stable, versioned problem-type URI via a per-variant `ProblemMeta` (see `mif-problem`'s doc comments for the pattern). `mif-cli`'s and `mif-mcp`'s own error enums (`CliError`, `McpError`) delegate to the wrapped library error's `to_problem()` for variants that wrap one, and define their own `ProblemMeta` only for binary-local variants, such as `Io`, `Json`, `Write` and `DuplicateId`.
-- **`mif-cli`**: `main()` returns `ExitCode`, selects `mif_problem::OutputFormat` via an explicit `--format pretty|json` flag (falling back to stderr TTY detection), and renders errors with `error.render(format)` — pretty text or a compact `application/problem+json` envelope. Exempts itself from `print_stdout`/`print_stderr` via `#![allow(...)]` at the crate root (a CLI naturally needs to print — see "Lint Configuration" below).
-- **`mif-mcp`**: `main()` returns `anyhow::Result<()>`, but its `#[tool]` methods return `String` values through the MCP protocol rather than printing. An MCP client is inherently a machine consumer, so every tool failure always renders as `error.to_problem().to_json()` (no pretty/JSON format choice) — it needs no `print_stdout`/`print_stderr` allow, since it never calls `println!`/`eprintln!`.
+- **`mif-cli`**: `main()` returns `ExitCode`, selects `mif_problem::OutputFormat` via an explicit `--format pretty|json` flag (falling back to stderr TTY detection), and renders errors with `error.render(format)` — pretty text or a compact `application/problem+json` envelope. All output goes through `say` and `complain`, which survive a reader that has gone; `println!` does not, and stays denied.
+- **`mif-mcp`**: `main()` returns `anyhow::Result<()>`, but its `#[tool]` methods return `String` values through the MCP protocol rather than printing. An MCP client is inherently a machine consumer, so every tool failure always renders as `error.to_problem().to_json()` (no pretty/JSON format choice).
 
 ### Ownership and Borrowing
 
@@ -219,8 +219,8 @@ Set in the workspace root `Cargo.toml`'s `[workspace.lints]` (not per-crate); ev
 | `todo` | No placeholder code |
 | `unimplemented` | No placeholder code |
 | `dbg_macro` | No debug prints in production |
-| `print_stdout` | Use logging; binaries exempt themselves with `#![allow(...)]` at the crate root |
-| `print_stderr` | Use logging; binaries exempt themselves with `#![allow(...)]` at the crate root |
+| `print_stdout` | Use logging; `mif-cli` prints with `say` |
+| `print_stderr` | Use logging; `mif-cli` prints with `complain` |
 
 **Allowed lints** (set explicitly in `[workspace.lints.clippy]`):
 
