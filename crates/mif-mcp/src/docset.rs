@@ -425,6 +425,9 @@ fn follow(
             break;
         }
         for (relationship, target) in &member.relationships {
+            if stop() {
+                break;
+            }
             found.relationships += 1;
             match index.resolves(target, member) {
                 Some(to) if params.links => found.links.push(Link {
@@ -499,7 +502,8 @@ fn length(report: &DocumentSetReport) -> usize {
 
 /// Shortens the check's own lists (`unresolved`, `unreadable` and
 /// `duplicate_ids`, after the two lists of `resolve_links`, which give way
-/// first) until `report` is no longer than `limit`, and counts each entry left out in `omitted` or, for a
+/// first) until `report` is no longer than `limit`, and counts each entry left out in `omitted` or,
+/// for a
 /// duplicated id, `duplicates_omitted`. The count of entries bounds them
 /// already; this bounds their length, since a path, a target or an id may
 /// be as long as its author made it.

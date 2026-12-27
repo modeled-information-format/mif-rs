@@ -693,7 +693,8 @@ impl VectorStore {
     /// Opens the `SQLite` database at `path`, creating its tables if they do
     /// not already exist and upgrading an older database's schema in place
     /// (see "Schema Versions" in the module documentation). An older
-    /// database that is read-only is opened without the upgrade. The database file itself is created by
+    /// database that is read-only is opened without the upgrade. The database file itself is
+    /// created by
     /// `SQLite` if absent; the parent directory of `path` is not — a missing
     /// parent directory is reported as an error rather than silently
     /// created.
@@ -1266,7 +1267,8 @@ impl VectorStore {
     /// The other file that an ingest of `file` as `id` replaces the stored
     /// copy of. `None` when `id` is not stored, was stored from `file`, or was
     /// stored from a file that is gone or no longer holds that id: then the
-    /// document has moved. `path` is the store's own.
+    /// document has moved. `path` is the store's own, and `id_in` reads the
+    /// id of the document in a file.
     ///
     /// # Errors
     ///
@@ -1277,6 +1279,7 @@ impl VectorStore {
         path: &Path,
         id: &str,
         file: &Path,
+        id_in: impl Fn(&Path) -> Option<String>,
     ) -> Result<Option<PathBuf>, StoreError> {
         let Some(source) = self.origin(id)?.and_then(|origin| origin.source) else {
             return Ok(None);
@@ -1285,13 +1288,12 @@ impl VectorStore {
             return Ok(None);
         }
         let file = file.canonicalize().ok();
-        let uuid = id.rsplit(':').next().unwrap_or(id).to_lowercase();
+        let id = mif_core::comparable_id(id);
         Ok(source_bases(path)
             .map(|base| base.join(&source))
             .find(|other| {
                 other.canonicalize().ok() != file
-                    && std::fs::read_to_string(other)
-                        .is_ok_and(|text| text.to_lowercase().contains(&uuid))
+                    && id_in(other).is_some_and(|other| mif_core::comparable_id(&other) == id)
             }))
     }
 
@@ -2214,12 +2216,16 @@ mod tests {
         std::fs::create_dir(dir.path().join(".mif")).unwrap();
         let path = dir.path().join(".mif").join("vectors.db");
         let store = VectorStore::open(&path).unwrap();
+        let id = "urn:mif:1b4e28ba-2fa1-41d2-883f-0016d3cca427";
+        let id_in = |file: &Path| {
+            let text = std::fs::read_to_string(file).ok()?;
+            Some(text.replace("URN:MIF", "urn:mif"))
+        };
         let (first, second) = (dir.path().join("a.md"), dir.path().join("b.md"));
         for file in [&first, &second] {
-            std::fs::write(file, "id: 1B4E28BA").unwrap();
+            std::fs::write(file, id.to_uppercase()).unwrap();
         }
-        let id = "urn:mif:1b4e28ba";
-        assert_eq!(store.replaces(&path, id, &first).unwrap(), None);
+        assert_eq!(store.replaces(&path, id, &first, id_in).unwrap(), None);
         let vector = [1.0_f32, 0.0];
         let passages = [passage(None, &vector)];
         store
@@ -2228,14 +2234,15 @@ mod tests {
                 ..document(id, &vector, &passages)
             })
             .unwrap();
-        assert_eq!(store.replaces(&path, id, &first).unwrap(), None);
-        let other = store.replaces(&path, id, &second).unwrap().unwrap();
+        assert_eq!(store.replaces(&path, id, &first, id_in).unwrap(), None);
+        let other = store.replaces(&path, id, &second, id_in).unwrap().unwrap();
         assert!(other.ends_with("a.md"), "{}", other.display());
         // The first has another id now, and then is gone: the second is it.
-        std::fs::write(&first, "id: other").unwrap();
-        assert_eq!(store.replaces(&path, id, &second).unwrap(), None);
+        // It names the old id still, as in a link to it.
+        std::fs::write(&first, format!("other, see {id}")).unwrap();
+        assert_eq!(store.replaces(&path, id, &second, id_in).unwrap(), None);
         std::fs::remove_file(&first).unwrap();
-        assert_eq!(store.replaces(&path, id, &second).unwrap(), None);
+        assert_eq!(store.replaces(&path, id, &second, id_in).unwrap(), None);
     }
 
     #[test]

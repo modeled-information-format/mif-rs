@@ -108,6 +108,19 @@ test("an ingest report names the store, and a problem is shown as one", async ()
   assert.match(await opened.view.locator("#view").innerText(), /Nothing failed/);
   await opened.page.close();
 
+  // What a refresh left alone was not stored, and what it passed over is told.
+  const refresh = { ...ingest, total: 3, succeeded: 3, unchanged: 2, skipped: 1 };
+  opened = await open(`{ input: {}, result: ${JSON.stringify(text(refresh))}, answer: () => ({ content: [] }) }`);
+  await opened.view.getByRole("heading", { name: "Ingest report" }).waitFor();
+  assert.deepEqual(await opened.view.locator(".counts li").allInnerTexts(), [
+    "3documents",
+    "1stored",
+    "0failed",
+    "2unchanged",
+    "1skipped: no frontmatter",
+  ]);
+  await opened.page.close();
+
   const problem = { type: "https://mif-spec.dev/problems/not-found", title: "Not found", detail: "no such directory: nope" };
   opened = await open(`{ input: {}, result: ${JSON.stringify(text(problem))}, answer: () => ({ content: [] }) }`);
   await opened.view.getByRole("heading", { name: "Not found" }).waitFor();
@@ -289,7 +302,7 @@ test("a document set is still listed when the links cannot be fetched", async ()
 
 test("a second answer about another set never replaces the tool's own report", async () => {
   // A host that did not pass on the call's arguments: the second call names
-  // no member, and an empty set is complete.
+  // no member.
   const { page, view } = await open(`{
     tool: "check_document_set",
     input: {},
@@ -302,6 +315,19 @@ test("a second answer about another set never replaces the tool's own report", a
   assert.match(await view.locator("p.note").first().innerText(), /Not complete/);
   assert.deepEqual((await view.locator(".counts li").allInnerTexts()).slice(0, 2), ["3documents", "3relationships"]);
   assert.equal(await view.locator("svg.graph").count(), 0);
+  await page.close();
+});
+
+test("a set with no documents says so", async () => {
+  const none = { complete: false, documents: 0, skipped: 1, relationships: 0, members: [], links: [] };
+  const { page, view } = await open(`{
+    tool: "check_document_set",
+    input: { dir: "docs" },
+    result: ${JSON.stringify(text(none))},
+    answer: () => (${JSON.stringify(text(none))}),
+  }`);
+  await view.getByText("Not complete: no documents were found.").waitFor();
+  assert.match(await view.locator(".counts").innerText(), /1\s*skipped/);
   await page.close();
 });
 

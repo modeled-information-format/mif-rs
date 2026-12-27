@@ -334,8 +334,16 @@ fn ingest(
             break;
         }
         let outcome = match crate::prepare(file, params.db_path.as_deref(), SHAPE, &run) {
-            Ok(document) => ingest_one(document, params, &mut run)?,
-            Err(error) => Err(error),
+            Ok(document) => ingest_one(document, params, &mut run),
+            Err(error) => Ok(Err(error)),
+        };
+        let outcome = match outcome {
+            Ok(outcome) => outcome,
+            Err(error) => {
+                // What ends the job is why this one is not stored.
+                drop(audit.map(|mut log| log.record("ingest", file, &db, "failed")));
+                return Err(error);
+            },
         };
         if let (Ok(Outcome::Unchanged), Some(count)) = (&outcome, &mut report.unchanged) {
             *count += 1;

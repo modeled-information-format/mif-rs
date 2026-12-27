@@ -3,7 +3,8 @@
 //! `mif-core` provides the types shared across the ecosystem's other crates:
 //! [`OntologyReference`], [`EntityReference`], [`EntityData`], and
 //! [`ConceptType`], plus the concept-URN helpers ([`concept_urn`],
-//! [`is_concept_urn`]) for the `urn:mif:<uuid>` id form MIF 1.4.0 requires. Field definitions are taken directly from the canonical
+//! [`is_concept_urn`]) for the `urn:mif:<uuid>` id form MIF 1.4.0 requires. Field definitions are
+//! taken directly from the canonical
 //! MIF JSON Schema (`mif.schema.json`, `entity-reference.schema.json`,
 //! draft 2020-12; see <https://mif-spec.dev/schema/>).
 //!

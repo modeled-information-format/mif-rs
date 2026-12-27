@@ -143,7 +143,8 @@ struct SearchParams {
     id_prefix: Option<String>,
     /// Only documents whose source path, as recorded at ingest, starts with
     /// this. The path is relative to the directory that holds the store's
-    /// own directory (for `vault/.mif/vectors.db`, `vault`); for the default store, to the current directory at ingest. Documents
+    /// own directory (for `vault/.mif/vectors.db`, `vault`); for the default store, to the current
+    /// directory at ingest. Documents
     /// ingested before sources were recorded never match.
     source_prefix: Option<String>,
     /// Only documents whose MIF namespace starts with this.
@@ -569,7 +570,9 @@ enum McpError {
     /// A batch came to a document whose id an earlier file of the same run
     /// has. A store holds one document per id, so storing it
     /// would replace the first.
-    #[error("{path} has the id '{id}' of {first}, which this run came to first")]
+    #[error(
+        "the id '{id}' is that of {first} too, which this run came to first: {path} is not stored"
+    )]
     DuplicateId {
         /// The id both files have.
         id: String,
@@ -771,6 +774,14 @@ impl ToProblem for McpError {
                     "Start the server with `--project <folder>` or `MIF_PROJECT_DIR` naming the \
                      folder to work on. To ingest documents without one, name the store to put \
                      them in with `db_path`.",
+                    mif_problem::Applicability::MaybeIncorrect,
+                )),
+            Self::SectionNotFound { heading: None, .. } => self
+                .meta()
+                .into_details(env!("CARGO_PKG_NAME"), self.to_string())
+                .with_suggested_fix(mif_problem::SuggestedFix::new(
+                    "Name a heading that `search_documents` reports. A document ingested by a \
+                     release before 0.13.0 has no summary until it is ingested again.",
                     mif_problem::Applicability::MaybeIncorrect,
                 )),
             Self::SectionNotFound { .. } => self
@@ -1143,7 +1154,7 @@ impl IngestRun {
         let open = self.create(db_path)?;
         let other = open
             .store
-            .replaces(&open.path, &document.id, &document.file)?;
+            .replaces(&open.path, &document.id, &document.file, id_in)?;
         let mut report = write_document(&document, embedded, open)?;
         if let Some(other) = other {
             let replaced = format!(
@@ -1236,6 +1247,16 @@ fn write_document(
         db: open.path.display().to_string(),
         note: open.note.clone(),
     })
+}
+
+/// The id of the document in `file`, if it can be read as one.
+fn id_in(file: &Path) -> Option<String> {
+    use mif_frontmatter::FrontmatterShape::{PreProjected, V1Canonical};
+
+    let contents = std::fs::read_to_string(file).ok()?;
+    let read = |shape| project_to_jsonld(file, &contents, shape).ok();
+    let jsonld = read(V1Canonical).or_else(|| read(PreProjected))?;
+    text_at(&jsonld, "@id").map(str::to_owned)
 }
 
 /// A string field of a JSON object.
@@ -1838,8 +1859,8 @@ impl Mif {
         description = "Resolve an ontology's `extends` chain from a directory of ontology \
                         definition files. Use it to see which ontologies a document's ontology \
                         inherits from, or to check that an ontology id exists. Answers with the \
-                        chain as `id (version) -> id (version)`, the base first and the ontology asked for last, or a problem \
-                        naming the id that is not there. Reads only.",
+                        chain as `id (version) -> id (version)`, the base first and the \
+                        ontology asked for last, or a problem naming the id that is not there. Reads only.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,
@@ -1865,7 +1886,7 @@ impl Mif {
                         directory use `ingest_mif_corpus`; follow with `search_documents`.",
         annotations(
             read_only_hint = false,
-            destructive_hint = false,
+            destructive_hint = true,
             idempotent_hint = true,
             open_world_hint = false
         )
@@ -2142,7 +2163,7 @@ impl Mif {
                         `search_documents` or `corpus_stats`.",
         annotations(
             read_only_hint = false,
-            destructive_hint = false,
+            destructive_hint = true,
             idempotent_hint = true,
             open_world_hint = false
         )

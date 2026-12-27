@@ -86,6 +86,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`mif-mcp`**: no more tool calls run at once than there are processor cores,
   since each may load the model. `skills/list` and `resources/list` refuse a
   cursor, as `tools/list` does.
+- **`mif-mcp`**: `ingest_mif_document` and `ingest_mif_corpus` are marked as
+  destructive, since a document takes the place of the one stored under its id.
+  A client may ask before it calls them.
+- **`mif-mcp`**: the view of a batch job counts the documents left alone and
+  those passed over by themselves, and the view of a document set says so when
+  no documents were found.
+- **`mif-mcp`**: a corpus ingest that ends early writes the audit line of the
+  document it ended at.
 - **`mif-store`**, **`mif-cli`**, **`mif-mcp`**: an ingest into the database
   of another program is refused with `store-not-found`. It added its tables to
   that file. One among several stores to read is refused too, where it counted

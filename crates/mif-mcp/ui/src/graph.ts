@@ -32,6 +32,8 @@ export interface Unresolved {
 export interface SetReport {
   complete: boolean;
   documents: number;
+  /** The `.md` files that are no documents, and so no members. */
+  skipped?: number;
   relationships: number;
   unresolved?: Unresolved[];
   duplicate_ids?: Record<string, string[]>;
@@ -201,6 +203,7 @@ export function renderSet(root: HTMLElement, report: SetReport): void {
   // The lists are bounded; `omitted` says how many more there are.
   const missing = unresolved.length + unreadable.length + (report.omitted ?? 0);
   tile(missing, "not resolved or not readable", missing > 0 ? "bad" : "ok");
+  if (report.skipped) tile(report.skipped, "skipped: no frontmatter");
   if (duplicates.length > 0) tile(duplicates.length, "ids used twice", "bad");
   if (elsewhere.length > 0) tile(elsewhere.length, "resolved in a linked bundle", "ok");
 
@@ -210,7 +213,9 @@ export function renderSet(root: HTMLElement, report: SetReport): void {
       document,
       "p",
       !report.complete
-        ? "Not complete: see what is listed below."
+        ? report.documents === 0 && missing === 0
+          ? "Not complete: no documents were found."
+          : "Not complete: see what is listed below."
         : elsewhere.length > 0
           ? "Complete: every target is a member or a concept of a linked bundle."
           : "Complete: every target is a member.",

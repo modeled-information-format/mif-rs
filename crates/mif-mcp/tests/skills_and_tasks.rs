@@ -214,7 +214,8 @@ fn every_tool_says_when_to_use_it_and_carries_all_four_annotations() {
     };
     assert_eq!(hint("search_documents", "readOnlyHint"), true);
     assert_eq!(hint("ingest_mif_document", "readOnlyHint"), false);
-    assert_eq!(hint("ingest_mif_document", "destructiveHint"), false);
+    // It takes the place of what the store holds under the same id.
+    assert_eq!(hint("ingest_mif_document", "destructiveHint"), true);
     assert_eq!(hint("remove_document", "destructiveHint"), true);
 }
 

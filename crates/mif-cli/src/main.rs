@@ -154,7 +154,8 @@ enum Command {
         id_prefix: Option<String>,
         /// Only documents whose source path, as recorded at ingest, starts
         /// with this. The path is relative to the directory that holds the
-        /// store's own directory (for `vault/.mif/vectors.db`, `vault`); for the default store, to the current directory at ingest.
+        /// store's own directory (for `vault/.mif/vectors.db`, `vault`); for the default store, to
+        /// the current directory at ingest.
         /// Documents ingested before sources were recorded never match.
         #[arg(long)]
         source_prefix: Option<String>,
@@ -396,7 +397,9 @@ enum CliError {
     /// A batch came to a document whose id an earlier file of the same run
     /// was stored under. A store holds one document per id, so storing it
     /// would replace the first.
-    #[error("{path} has the id '{id}' of {first}, which this run came to first")]
+    #[error(
+        "the id '{id}' is that of {first} too, which this run came to first: {path} is not stored"
+    )]
     DuplicateId {
         /// The id both files have.
         id: String,
@@ -611,6 +614,15 @@ impl ToProblem for CliError {
                 .into_details(env!("CARGO_PKG_NAME"), self.to_string())
                 .with_suggested_fix(mif_problem::SuggestedFix::new(
                     "Check `--root` names the directory that holds the ingested documents.",
+                    mif_problem::Applicability::MaybeIncorrect,
+                )),
+            Self::SectionNotFound { heading: None, .. } => self
+                .meta()
+                .into_details(env!("CARGO_PKG_NAME"), self.to_string())
+                .with_suggested_fix(mif_problem::SuggestedFix::new(
+                    "Name a heading that `mif-cli search --show-passage` reports. A document \
+                     ingested by a release before 0.13.0 has no summary until it is ingested \
+                     again.",
                     mif_problem::Applicability::MaybeIncorrect,
                 )),
             Self::SectionNotFound { .. } => self
@@ -1249,7 +1261,8 @@ impl IngestContext {
 /// argument).
 ///
 /// One file that is not a directory is ingested by [`ingest_one`], and its
-/// failure is the command's failure. Anything else is a batch: each result line is printed as it is produced, each
+/// failure is the command's failure. Anything else is a batch: each result line is printed as it is
+/// produced, each
 /// failure is reported on stderr, and the batch goes on to the next file.
 ///
 /// # Errors
@@ -1415,7 +1428,7 @@ fn ingest_one(
     let updated_at = chrono::Utc::now().to_rfc3339();
     let path = context.db_path.clone();
     let store = context.store()?;
-    let other = store.replaces(&path, &id, file)?;
+    let other = store.replaces(&path, &id, file, id_in)?;
     store.upsert_document(&mif_store::DocumentVectors {
         id: &id,
         vector: summary,
@@ -1450,6 +1463,16 @@ fn ingest_one(
         passages.len(),
         mif_embed::NORMALIZED,
     ))
+}
+
+/// The id of the document in `file`, if it can be read as one.
+fn id_in(file: &Path) -> Option<String> {
+    use mif_frontmatter::FrontmatterShape::{PreProjected, V1Canonical};
+
+    let contents = std::fs::read_to_string(file).ok()?;
+    let read = |shape| project_to_jsonld(file, &contents, shape).ok();
+    let jsonld = read(V1Canonical).or_else(|| read(PreProjected))?;
+    text_at(&jsonld, "@id").map(str::to_owned)
 }
 
 /// A string field of a JSON object.

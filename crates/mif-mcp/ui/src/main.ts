@@ -134,8 +134,8 @@ function asks(): Asks {
  * The second answer is drawn only when it describes the set the first one
  * did: as many documents, and the same verdict. A host that did not pass on
  * the call's arguments, or files that changed in between, would otherwise
- * put another set's report, such as an empty and so complete one, in place
- * of the tool's own. The first report then stands, without the picture.
+ * put another set's report, such as an empty one, in place of the tool's
+ * own. The first report then stands, without the picture.
  */
 function drawSet(report: Parameters<typeof renderSet>[1]): void {
   drawing += 1;
