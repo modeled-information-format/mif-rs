@@ -335,6 +335,33 @@ pub fn normalize_text(text: &str) -> Cow<'_, str> {
     }
 }
 
+/// How many bytes of a file [`opens_with_frontmatter`] needs at most.
+pub const OPENING_BYTES: usize = 64;
+
+/// Whether a file that starts with `start` is meant to open with
+/// frontmatter: its first line is `---`.
+///
+/// A byte order mark may come first. Spaces or tabs after the dashes count, though [`parse_markdown`]
+/// refuses them: the file is a document with a mistake, and not some other
+/// file. A longer rule, such as `----------`, does not count.
+///
+/// ```
+/// use mif_frontmatter::opens_with_frontmatter;
+///
+/// assert!(opens_with_frontmatter(b"---\r\nid: a\r\n"));
+/// assert!(opens_with_frontmatter(b"--- \nid: a\n"));
+/// assert!(!opens_with_frontmatter(b"----------\n"));
+/// ```
+#[must_use]
+pub fn opens_with_frontmatter(start: &[u8]) -> bool {
+    let start = start.strip_prefix("\u{feff}".as_bytes()).unwrap_or(start);
+    let mut line = start.split_inclusive(|byte| *byte == b'\n');
+    line.next()
+        .filter(|line| line.ends_with(b"\n"))
+        .and_then(|line| line.strip_prefix(b"---"))
+        .is_some_and(|rest| rest.trim_ascii().is_empty())
+}
+
 /// Splits a concept file into (frontmatter, body).
 ///
 /// Mirrors `mif_convert.py`'s `FRONTMATTER_RE` (`^---\n(.*?)\n---\n?(.*)$`,

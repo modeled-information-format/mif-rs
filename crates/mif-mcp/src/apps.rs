@@ -213,6 +213,7 @@ const WRITES: &[&str] = &[
     "remove_document",
 ];
 
+#[must_use]
 fn meta(value: serde_json::Value) -> MetaObject {
     match value {
         serde_json::Value::Object(map) => MetaObject(map),

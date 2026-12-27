@@ -158,6 +158,7 @@ fn find_skills(dir: &Path, relative: &str, found: &mut dyn FnMut(&str)) {
 }
 
 /// The address the catalog serves the skill in `folder` at.
+#[must_use]
 fn skill_uri(folder: &str) -> String {
     use std::fmt::Write as _;
 

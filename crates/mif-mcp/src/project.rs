@@ -59,6 +59,7 @@ static PROJECT: OnceLock<Project> = OnceLock::new();
 /// Chooses between the argument, the variable and the working directory.
 /// An empty variable counts as unset, so a client that fills it from a
 /// value it does not have falls back to the working directory.
+#[must_use]
 fn choose(
     argument: Option<PathBuf>,
     variable: Option<std::ffi::OsString>,
@@ -116,6 +117,7 @@ pub fn current() -> Option<&'static Project> {
 /// about to be written can still be placed. `None` if it cannot be placed:
 /// what does not exist yet climbs with `..`, or is a link whose target is
 /// not there, which a write would follow to wherever it points.
+#[must_use]
 fn resolved(path: &Path, base: &Path) -> Option<PathBuf> {
     let absolute = if path.is_absolute() {
         path.to_path_buf()
@@ -145,6 +147,7 @@ fn resolved(path: &Path, base: &Path) -> Option<PathBuf> {
 }
 
 /// Whether `path` is inside `project`, which must have its links resolved.
+#[must_use]
 fn inside(path: &Path, project: &Path) -> bool {
     resolved(path, project).is_some_and(|placed| placed.starts_with(project))
 }

@@ -43,6 +43,15 @@ impl AuditLog {
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
         let file = options.open(path)?;
+        // One made by an earlier release may be open to others. Whoever does
+        // not own the file cannot change that, and can still write to it.
+        #[cfg(unix)]
+        if let Ok(old) = file.metadata() {
+            use std::os::unix::fs::PermissionsExt as _;
+            if old.permissions().mode() & 0o077 != 0 {
+                let _ = file.set_permissions(std::fs::Permissions::from_mode(0o600));
+            }
+        }
         Ok(Self {
             file,
             client: client.to_owned(),

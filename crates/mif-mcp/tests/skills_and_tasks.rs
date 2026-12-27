@@ -419,7 +419,12 @@ fn a_cancelled_task_keeps_its_counts_as_its_status_message() {
     if settled["status"] == "cancelled" {
         let message = settled["statusMessage"].as_str().unwrap();
         assert!(message.starts_with("cancelled: "), "{message}");
-        assert!(message.ends_with("not reached"), "{message}");
+        // It may be stopped before it has found every document, or after.
+        let stopped = ["not reached", "none reached"];
+        assert!(
+            stopped.iter().any(|end| message.ends_with(end)),
+            "{message}"
+        );
     } else {
         assert_eq!(settled["status"], "completed", "{settled}");
     }
@@ -572,6 +577,8 @@ fn nothing_is_written_while_the_project_folder_is_the_root() {
     let dir = tempfile::tempdir().unwrap();
     corpus(dir.path());
     let mut session = Session::start(dir.path(), &["--project", "/"], &json!({}));
+    let instructions = session.hello["result"]["instructions"].as_str().unwrap();
+    assert!(instructions.contains("are refused until"), "{instructions}");
     let file = dir.path().join("corpus").join("good.md");
     let out = dir.path().join("out.json");
     let call = json!({"name": "emit_jsonld_document", "arguments": {"file": file, "out": out}});
@@ -586,6 +593,10 @@ fn the_audit_log_names_a_client_that_made_no_handshake() {
     let dir = tempfile::tempdir().unwrap();
     corpus(dir.path());
     std::fs::remove_file(dir.path().join("corpus").join("good.md")).unwrap();
+    // As an earlier release left it: open to others.
+    let logs = dir.path().join("data").join("mif");
+    std::fs::create_dir_all(&logs).unwrap();
+    std::fs::write(logs.join("audit.log"), "").unwrap();
     let call = json!({"name": "ingest_mif_corpus", "arguments": {"dir": "corpus"}});
     let answers = modern(dir.path(), &[("tools/call", call)]);
     assert_eq!(text_of(&answers[0]["result"])["failed"], 1, "{answers:?}");

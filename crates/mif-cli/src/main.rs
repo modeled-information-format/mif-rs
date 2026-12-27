@@ -1378,8 +1378,13 @@ fn ingest_one(
         ));
     }
 
-    // A store that cannot be opened is found out before the work of
-    // embedding, and not after it for every file.
+    // A store that is there and cannot be opened is found out before the
+    // model is loaded. One that is not there is created only after: a store
+    // with nothing in it would pass for a project with no documents.
+    if context.db_path.exists() {
+        context.store()?;
+    }
+    context.embedder()?;
     context.store()?;
     let embedder = context.embedder()?;
     let stored = embedder.embed_document(&jsonld)?;
@@ -1575,14 +1580,20 @@ fn is_broken_document(link: &Path) -> bool {
 /// would hide that it was never looked at.
 fn is_markdown_document(file: &Path) -> bool {
     file.extension().is_some_and(|ext| ext == "md")
-        && std::fs::read(file).map_or(true, |contents| {
-            contents
-                .strip_prefix("\u{feff}".as_bytes())
-                .unwrap_or(&contents)
-                .split_inclusive(|byte| *byte == b'\n')
-                .next()
-                .is_some_and(|line| matches!(line, b"---\n" | b"---\r\n"))
+        && first_bytes(file).map_or(true, |start| {
+            mif_frontmatter::opens_with_frontmatter(&start)
         })
+}
+
+/// As much of `file` as tells whether it opens with frontmatter.
+fn first_bytes(file: &Path) -> std::io::Result<Vec<u8>> {
+    use std::io::Read as _;
+
+    let mut start = Vec::new();
+    std::fs::File::open(file)?
+        .take(mif_frontmatter::OPENING_BYTES as u64)
+        .read_to_end(&mut start)?;
+    Ok(start)
 }
 
 /// The id `ingest` stores a document under, read from the file without
@@ -1858,16 +1869,17 @@ fn find_similar(
     limit: usize,
 ) -> Result<String, CliError> {
     let wanted = mif_core::comparable_id(id);
+    // A store of an earlier release may hold the anchor under each spelling.
+    let spellings = mif_core::id_spellings(id).len();
     // Request extra matches so excluding the anchor document itself still
     // leaves up to `limit` genuinely-similar results. `saturating_add` avoids
     // an overflow panic (debug builds) / silent wraparound (release builds)
     // if a caller passes `limit = usize::MAX`.
     //
-    // Single-root: the anchor id is unique within one `VectorStore`, so it
-    // occupies exactly one slot in the fetched window — `limit + 1` is
-    // always enough.
+    // Single-root: the anchor occupies at most one slot per spelling of its
+    // id in the fetched window.
     if extra_db_path.is_empty() {
-        let over_fetch = limit.saturating_add(1);
+        let over_fetch = limit.saturating_add(spellings);
         let db_path = resolve_db_path(db_path)?;
         let store = mif_store::VectorStore::open_existing(&db_path)?;
         let anchor = store
@@ -1883,14 +1895,14 @@ fn find_similar(
     }
 
     // Multi-root: the anchor id can independently exist in every queried
-    // root (see `RootedMatch`'s doc comment), so it can occupy up to
-    // `roots.len()` slots in the merged window, not just one. Sizing the
+    // root (see `RootedMatch`'s doc comment), so it can occupy that many
+    // slots for each root in the merged window, not just one. Sizing the
     // over-fetch as `limit + 1` here would let those extra anchor copies
     // crowd out genuinely-better matches before the exclusion filter below
     // ever runs, silently returning fewer than `limit` results even when
     // enough real matches exist.
     let roots = resolve_db_paths(db_path, extra_db_path)?;
-    let over_fetch = limit.saturating_add(roots.len());
+    let over_fetch = limit.saturating_add(roots.len().saturating_mul(spellings));
     let (_root, anchor) = mif_store::multi_root_get(&roots, id)?
         .ok_or_else(|| CliError::DocumentNotFound(id.to_string()))?;
     let matches: Vec<_> = mif_store::multi_root_top_k_similar(&roots, &anchor.vector, over_fetch)?

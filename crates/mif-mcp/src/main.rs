@@ -602,6 +602,7 @@ enum McpError {
 }
 
 impl McpError {
+    #[must_use]
     const fn meta(&self) -> ProblemMeta {
         match self {
             Self::Io { .. } => ProblemMeta {
@@ -874,6 +875,7 @@ fn project_to_jsonld(
 /// The hash is of the text as `mif_frontmatter::normalize_text` gives it,
 /// which is the text the document was read as: saving a document with the
 /// other line endings, or with a byte order mark, does not change it.
+#[must_use]
 fn content_hash(contents: &str) -> String {
     const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
     const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
@@ -919,44 +921,54 @@ struct IngestRun {
 }
 
 impl IngestRun {
-    /// The store `db_path` names, or else the project's, which is created if
-    /// it is not there.
+    /// Opens the store of `db_path`, or else the project's, if there is one,
+    /// and says whether there is. It creates none.
     ///
     /// # Errors
     ///
-    /// Returns [`McpError`] if it cannot be created or opened.
-    fn open(&mut self, db_path: Option<&Path>) -> Result<&OpenStore, McpError> {
+    /// Returns [`McpError`] if it is there and cannot be opened.
+    fn open_existing(&mut self, db_path: Option<&Path>) -> Result<bool, McpError> {
+        if self.open.is_none() && resolve_ingest_path(db_path)?.0.exists() {
+            self.open = Some(open_ingest_store(db_path)?);
+        }
+        Ok(self.open.is_some())
+    }
+
+    /// The store and the model, each set up on first use. A store that is
+    /// there is opened before the model is loaded, so one that cannot be
+    /// opened costs no wait. One that is not there is created only after: a
+    /// store with nothing in it would pass for a project with no documents.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`McpError`] if the store cannot be opened or created, or the
+    /// model cannot be loaded.
+    fn ready(
+        &mut self,
+        db_path: Option<&Path>,
+    ) -> Result<(&OpenStore, &mif_embed::Embedder), McpError> {
+        self.open_existing(db_path)?;
+        let embedder = match self.embedder.take() {
+            Some(embedder) => embedder,
+            None => mif_embed::Embedder::load()?,
+        };
         let open = match self.open.take() {
             Some(open) => open,
             None => open_ingest_store(db_path)?,
         };
-        Ok(self.open.insert(open))
+        Ok((self.open.insert(open), self.embedder.insert(embedder)))
     }
 
-    /// Loads the embedding model, unless it is loaded.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`McpError::Embed`] if it cannot be loaded.
-    fn load(&mut self) -> Result<(), McpError> {
-        if self.embedder.is_none() {
-            self.embedder = Some(mif_embed::Embedder::load()?);
-        }
-        Ok(())
-    }
-
-    /// Whether the store holds `document` with the same content and current
+    /// Whether the open store holds `document` with the same content and current
     /// passages. If so, its id counts as stored in this run.
     ///
     /// # Errors
     ///
-    /// Returns [`McpError`] if the store cannot be opened or queried.
-    fn is_current(
-        &mut self,
-        document: &Prepared,
-        db_path: Option<&Path>,
-    ) -> Result<bool, McpError> {
-        let open = self.open(db_path)?;
+    /// Returns [`McpError`] if the store cannot be queried.
+    fn is_current(&mut self, document: &Prepared) -> Result<bool, McpError> {
+        let Some(open) = &self.open else {
+            return Ok(false);
+        };
         let source = mif_store::document_source(&open.path, &document.file);
         let hash = content_hash(&document.contents);
         let current = open.store.is_current(&document.id, &hash, Some(&source))?;
@@ -1058,9 +1070,7 @@ fn prepare(
 }
 
 impl IngestRun {
-    /// Embeds `document` and stores it. The store is opened before the model
-    /// is loaded, and both only once, so one that cannot be opened costs no
-    /// embedding.
+    /// Embeds `document` and stores it (see [`Self::ready`]).
     ///
     /// # Errors
     ///
@@ -1071,16 +1081,8 @@ impl IngestRun {
         document: Prepared,
         db_path: Option<&Path>,
     ) -> Result<IngestReport, McpError> {
-        let open = match self.open.take() {
-            Some(open) => open,
-            None => open_ingest_store(db_path)?,
-        };
-        let open = self.open.insert(open);
-        let embedder = match self.embedder.take() {
-            Some(embedder) => embedder,
-            None => mif_embed::Embedder::load()?,
-        };
-        let report = embed_and_store(&document, open, self.embedder.insert(embedder))?;
+        let (open, embedder) = self.ready(db_path)?;
+        let report = embed_and_store(&document, open, embedder)?;
         self.stored
             .insert(mif_core::comparable_id(&document.id), document.file);
         Ok(report)
@@ -1156,11 +1158,13 @@ fn embed_and_store(
 }
 
 /// A string field of a JSON object.
+#[must_use]
 fn text_at<'a>(value: &'a serde_json::Value, key: &str) -> Option<&'a str> {
     value.get(key).and_then(serde_json::Value::as_str)
 }
 
 /// A span from the passage builder as the store records it.
+#[must_use]
 const fn store_span(span: mif_embed::passages::Span) -> mif_store::PassageSpan {
     mif_store::PassageSpan {
         start_char: span.start_char,
@@ -1216,6 +1220,7 @@ fn resolve_ingest_path(db_path: Option<&Path>) -> Result<(PathBuf, Option<String
 }
 
 /// What to say while the store of an earlier release is there and not `named`.
+#[must_use]
 fn earlier_store_note(named: &[PathBuf]) -> Option<String> {
     let earlier = mif_core::unused_earlier_store(named)?;
     Some(format!(
@@ -1250,6 +1255,7 @@ fn resolve_db_paths(db_path: Option<&Path>, extra: &[PathBuf]) -> Result<Vec<Pat
 /// zero-magnitude stored vector) is clamped to `0.0` — `serde_json` cannot
 /// represent non-finite floats, and letting one through would fail the
 /// whole tool call's JSON serialization instead of just that one match.
+#[must_use]
 fn to_search_result(matches: Vec<mif_store::SimilarityMatch>) -> SearchResult {
     SearchResult {
         matches: matches
@@ -1267,6 +1273,7 @@ fn to_search_result(matches: Vec<mif_store::SimilarityMatch>) -> SearchResult {
 /// Converts `mif-store`'s multi-root similarity matches into this tool's
 /// result shape, including which root each match came from. Applies the
 /// same non-finite-score clamp as [`to_search_result`].
+#[must_use]
 fn to_rooted_search_result(matches: Vec<mif_store::RootedMatch>) -> SearchResult {
     SearchResult {
         matches: matches
@@ -1337,6 +1344,7 @@ fn search_documents_inner(
 }
 
 /// One `search_documents` match in this tool's result shape.
+#[must_use]
 fn match_entry(matched: mif_store::SearchMatch, root: Option<String>) -> MatchEntry {
     MatchEntry {
         id: matched.id,
@@ -1413,17 +1421,18 @@ fn find_similar_documents_inner(
     limit: usize,
 ) -> Result<SearchResult, McpError> {
     let wanted = mif_core::comparable_id(id);
+    // A store of an earlier release may hold the anchor under each spelling.
+    let spellings = mif_core::id_spellings(id).len();
     // Request extra matches so excluding the anchor document itself still
     // leaves up to `limit` genuinely-similar results. `saturating_add` avoids
     // an overflow panic (debug builds) / silent wraparound (release builds)
     // if a caller passes `limit = usize::MAX` (MCP `limit` deserializes
     // straight from an untrusted tool call with no bounds check).
     //
-    // Single-root: the anchor id is unique within one `VectorStore`, so it
-    // occupies exactly one slot in the fetched window — `limit + 1` is
-    // always enough.
+    // Single-root: the anchor occupies at most one slot per spelling of its
+    // id in the fetched window.
     if extra_db_paths.is_empty() {
-        let over_fetch = limit.saturating_add(1);
+        let over_fetch = limit.saturating_add(spellings);
         let db_path = resolve_db_path(db_path)?;
         let store = mif_store::VectorStore::open_existing(&db_path)?;
         let anchor = store
@@ -1443,14 +1452,14 @@ fn find_similar_documents_inner(
     }
 
     // Multi-root: the anchor id can independently exist in every queried
-    // root (see `RootedMatch`'s doc comment), so it can occupy up to
-    // `roots.len()` slots in the merged window, not just one. Sizing the
+    // root (see `RootedMatch`'s doc comment), so it can occupy that many
+    // slots for each root in the merged window, not just one. Sizing the
     // over-fetch as `limit + 1` here would let those extra anchor copies
     // crowd out genuinely-better matches before the exclusion filter below
     // ever runs, silently returning fewer than `limit` results even when
     // enough real matches exist.
     let roots = resolve_db_paths(db_path, extra_db_paths)?;
-    let over_fetch = limit.saturating_add(roots.len());
+    let over_fetch = limit.saturating_add(roots.len().saturating_mul(spellings));
     let (_root, anchor) = mif_store::multi_root_get(&roots, id)?
         .ok_or_else(|| McpError::DocumentNotFound(id.to_string()))?;
     let matches: Vec<_> = mif_store::multi_root_top_k_similar(&roots, &anchor.vector, over_fetch)?
@@ -2047,7 +2056,9 @@ impl Mif {
     #[tool(
         description = "Check that a set of MIF documents is link-complete: every \
                         `relationships[]` target of a member is another member, by its \
-                        `urn:mif:` id or by a path its file ends with, and no two members \
+                        `urn:mif:` id, by its path from the bundle's root (`/spec/b.md`; the \
+                        folder with `.mif/config.yaml`, or else the one that holds the set), \
+                        or by a path from the declaring document's folder, and no two members \
                         share an id. Use it after writing a document set, such as one the \
                         doc-set-planner skill plans. Reads only. Answers `complete` and what \
                         is unresolved. `links: true` also lists the members and the links \
@@ -2072,6 +2083,7 @@ impl Mif {
 
 /// Runs a batch job to its report, for a caller that cannot name its
 /// client: the server itself goes through [`server`].
+#[must_use]
 fn run_batch(job: &batch::Job) -> String {
     match job.run("unknown", &batch::Unwatched) {
         Ok(report) => report.render(),
@@ -2765,6 +2777,29 @@ No type field.
 
         let store = mif_store::VectorStore::open(&db_path).unwrap();
         assert_eq!(store.count().unwrap(), 0);
+    }
+
+    #[test]
+    fn an_anchor_stored_in_both_cases_takes_no_place_from_the_matches() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("vectors.db");
+        let store = mif_store::VectorStore::open(&db_path).unwrap();
+        let lower = "urn:mif:550e8400-e29b-41d4-a716-446655440000";
+        let upper = "urn:mif:550E8400-E29B-41D4-A716-446655440000";
+        store.upsert("near", &[0.9, 0.1], "h", "t").unwrap();
+        store.upsert("old", &[1.0, 0.0], "h", "t").unwrap();
+        store.upsert(lower, &[1.0, 0.0], "h", "t").unwrap();
+        // As a release that compared ids exactly left it.
+        rusqlite::Connection::open(&db_path)
+            .unwrap()
+            .execute("UPDATE embeddings SET id = ?1 WHERE id = 'old'", [upper])
+            .unwrap();
+        for extra in [Vec::new(), vec![dir.path().join("none.db")]] {
+            let found =
+                crate::find_similar_documents_inner(lower, Some(&db_path), &extra, 1).unwrap();
+            assert_eq!(found.matches.len(), 1);
+            assert_eq!(found.matches[0].id, "near");
+        }
     }
 
     #[test]

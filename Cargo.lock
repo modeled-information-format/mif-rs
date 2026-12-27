@@ -1849,6 +1849,7 @@ dependencies = [
  "mif-schema",
  "mif-store",
  "rmcp",
+ "rusqlite",
  "serde",
  "serde_json",
  "sha2",

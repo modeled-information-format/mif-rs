@@ -136,12 +136,17 @@ pub(crate) struct BatchReport {
     note: Option<String>,
     #[serde(skip)]
     cancelled: bool,
+    /// Whether the job was stopped while it looked for documents, so that
+    /// `total` is only what it had found.
+    #[serde(skip)]
+    cut_short: bool,
     /// Whether `note` says that failures are left out.
     #[serde(skip)]
     said_omitted: bool,
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)] // serde's `skip_serializing_if` passes a reference
+#[must_use]
 const fn is_zero(count: &usize) -> bool {
     *count == 0
 }
@@ -166,6 +171,12 @@ impl BatchReport {
     /// has no result to carry the report.
     #[must_use]
     pub(crate) fn summary(&self) -> String {
+        if self.cut_short {
+            return format!(
+                "cancelled: still looking for documents; at least {} found, none reached",
+                self.total
+            );
+        }
         format!(
             "cancelled: {} of {} reached ({} succeeded, {} failed), {} not reached",
             self.succeeded + self.failed,
@@ -361,15 +372,14 @@ fn ingest_one(
     run: &mut crate::IngestRun,
 ) -> Result<Result<Outcome, McpError>, McpError> {
     let db_path = params.db_path.as_deref();
-    run.open(db_path)?;
-    if params.changed_only {
-        match run.is_current(&document, db_path) {
+    if params.changed_only && run.open_existing(db_path)? {
+        match run.is_current(&document) {
             Ok(true) => return Ok(Ok(Outcome::Unchanged)),
             Ok(false) => {},
             Err(error) => return Ok(Err(error)),
         }
     }
-    run.load()?;
+    run.ready(db_path)?;
     Ok(run.store(document, db_path).map(|_| Outcome::Stored))
 }
 
@@ -379,7 +389,8 @@ fn failure_limit(asked: Option<usize>) -> usize {
 }
 
 fn start(action: &'static str, dir: &Path, total: usize, progress: &dyn Progress) -> BatchReport {
-    BatchReport {
+    let cut_short = progress.cancelled();
+    let mut report = BatchReport {
         action,
         dir: dir.display().to_string(),
         db: None,
@@ -391,13 +402,19 @@ fn start(action: &'static str, dir: &Path, total: usize, progress: &dyn Progress
         failures: Vec::new(),
         failures_omitted: 0,
         note: None,
-        // A job stopped before it found a document reaches no other check.
-        cancelled: total == 0 && progress.cancelled(),
+        cancelled: cut_short,
+        cut_short,
         said_omitted: false,
+    };
+    if cut_short {
+        report.not_reached = total;
+        report.remark("The job was stopped while it looked for documents, so there may be more.");
     }
+    report
 }
 
 /// Reports the step, and says whether the job is to stop before `file`.
+#[must_use]
 fn stop(report: &mut BatchReport, progress: &dyn Progress, done: usize, file: &Path) -> bool {
     if progress.cancelled() {
         report.cancelled = true;
@@ -492,19 +509,20 @@ pub(crate) fn walk_documents(
 /// Whether `file` is a `.md` file that opens with frontmatter. One that
 /// cannot be read counts as well: it may be a document, and leaving it out
 /// would hide that it was never looked at.
+#[must_use]
 fn is_markdown_document(file: &Path) -> bool {
     file.extension().is_some_and(|ext| ext == "md")
         && first_bytes(file).map_or(true, |start| {
-            let start = start.strip_prefix("\u{feff}".as_bytes()).unwrap_or(&start);
-            start.starts_with(b"---\n") || start.starts_with(b"---\r\n")
+            mif_frontmatter::opens_with_frontmatter(&start)
         })
 }
 
-/// As much of `file` as tells whether it opens with frontmatter: a byte
-/// order mark, `---`, and the end of the line.
+/// As much of `file` as tells whether it opens with frontmatter.
 fn first_bytes(file: &Path) -> std::io::Result<Vec<u8>> {
     let mut start = Vec::new();
-    std::fs::File::open(file)?.take(8).read_to_end(&mut start)?;
+    std::fs::File::open(file)?
+        .take(mif_frontmatter::OPENING_BYTES as u64)
+        .read_to_end(&mut start)?;
     Ok(start)
 }
 
@@ -607,9 +625,12 @@ mod tests {
         std::fs::write(dir.path().join("README.md"), "----------\nText.\n").unwrap();
         let windows = VALID.replace('\n', "\r\n");
         std::fs::write(dir.path().join("windows.md"), windows).unwrap();
+        // A document with a mistake, which is to be told.
+        let spaced = VALID.replacen("---", "--- ", 1);
+        std::fs::write(dir.path().join("spaced.md"), spaced).unwrap();
         let report = validate(dir.path(), None);
-        assert_eq!(report["total"], 2, "{report}");
-        assert_eq!(report["failed"], 0, "{report}");
+        assert_eq!(report["succeeded"], 2, "{report}");
+        assert_eq!(report["failed"], 1, "{report}");
     }
 
     #[test]
@@ -630,7 +651,10 @@ mod tests {
         });
         let report = job.run("test", &Stopped).unwrap();
         assert!(report.cancelled());
-        assert_eq!(serde_json::to_value(report).unwrap()["total"], 0);
+        assert_eq!(
+            report.summary(),
+            "cancelled: still looking for documents; at least 0 found, none reached"
+        );
     }
 
     #[test]

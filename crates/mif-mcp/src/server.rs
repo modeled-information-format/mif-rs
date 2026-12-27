@@ -107,6 +107,7 @@ impl Server {
     /// `for_views` says the client shows views: it is also given the tool a
     /// view polls for a job's progress. No other client is, since the tool
     /// is of no use to a model and would cost it context.
+    #[must_use]
     fn tools(&self, for_views: bool) -> Vec<Tool> {
         let tools = Mif::tool_router().list_all();
         if !self.apps {
@@ -120,6 +121,7 @@ impl Server {
         tools
     }
 
+    #[must_use]
     fn instructions(&self) -> String {
         let mut text = String::from(
             "Validate, ingest, and semantically search MIF documents, and resolve MIF ontology \
@@ -137,7 +139,16 @@ impl Server {
                 " Serves the skills of a folder it was given over the MCP skills extension."
             });
         }
-        if let Some(project) = crate::project::current() {
+        if let Some(project) = crate::project::current().filter(|project| project.is_root()) {
+            let _ = write!(
+                text,
+                " The project folder is {}, from {}, which is the root of the file system: \
+                 writing a file, and ingesting without `db_path`, are refused until the server \
+                 is started with `--project` or `MIF_PROJECT_DIR` naming a folder.",
+                project.folder.display(),
+                project.source.describe()
+            );
+        } else if let Some(project) = crate::project::current() {
             let _ = write!(
                 text,
                 " The project folder is {}, from {}: a relative path resolves against it, \
@@ -263,6 +274,7 @@ async fn run_task(job: Job, client: String, watch: Watch) -> Result<CallToolResu
 
 /// A tool's answer in text: an error when the text is a problem, so a
 /// client that looks only at `isError` knows the call failed.
+#[must_use]
 fn text_result(text: String) -> CallToolResult {
     if is_problem(&text) {
         CallToolResult::error(vec![ContentBlock::text(text)])
@@ -274,6 +286,7 @@ fn text_result(text: String) -> CallToolResult {
 /// Whether `text` is a problem as [`mif_problem`] writes one: a JSON object
 /// with a `type`, a `title`, a `status` and an `exit_code`. A report that
 /// lists problems inside it is not one.
+#[must_use]
 fn is_problem(text: &str) -> bool {
     serde_json::from_str::<serde_json::Value>(text).is_ok_and(|value| {
         // A document's own JSON-LD, which `emit_jsonld_document` answers
@@ -294,6 +307,7 @@ fn is_problem(text: &str) -> bool {
 const ROUTER_ARGUMENTS: &str = "failed to deserialize parameters:";
 
 /// The answer to a call with arguments that are not the tool's.
+#[must_use]
 fn bad_arguments(reason: String) -> CallToolResult {
     let problem = crate::McpError::Arguments(reason).to_problem();
     CallToolResult::error(vec![ContentBlock::text(problem.to_json())])
@@ -303,6 +317,7 @@ fn bad_arguments(reason: String) -> CallToolResult {
 /// The tools of [`Mif`] answer in text either way; this is where the two
 /// are told apart for the client. What the router itself says about bad
 /// arguments is made a problem, as every other failure is.
+#[must_use]
 fn mark_problem(response: CallToolResponse) -> CallToolResponse {
     match response {
         CallToolResponse::Complete(mut result) => {
