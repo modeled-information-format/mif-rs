@@ -64,42 +64,51 @@ pub enum FoldersError {
 
 impl ToProblem for FoldersError {
     fn to_problem(&self) -> ProblemDetails {
-        let (slug, title, status, exit_code) = match self {
-            Self::NoHome { .. } => ("no-home-folder", "No home folder is known", 500, 1),
-            Self::Config { .. } => ("user-config-invalid", "Invalid configuration file", 400, 2),
-            Self::CurrentDir(_) => (
-                "current-dir-unavailable",
-                "The current directory is not available",
-                500,
-                1,
-            ),
-            Self::NoProject { .. } => (
-                "no-project-folder",
-                "The current directory is no project",
-                400,
-                2,
-            ),
-            Self::EarlierStore { .. } => (
-                "earlier-store-unused",
-                "The documents are in the store of an earlier release",
-                400,
-                2,
-            ),
-            Self::NothingStored { .. } => (
-                "nothing-stored",
-                "Nothing is stored for this project yet",
-                400,
-                2,
-            ),
+        let meta = match self {
+            Self::NoHome { .. } => ProblemMeta {
+                slug: "no-home-folder",
+                version: "v1",
+                title: "No home folder is known",
+                status: 500,
+                exit_code: 1,
+            },
+            Self::Config { .. } => ProblemMeta {
+                slug: "user-config-invalid",
+                version: "v1",
+                title: "Invalid configuration file",
+                status: 400,
+                exit_code: 2,
+            },
+            Self::CurrentDir(_) => ProblemMeta {
+                slug: "current-dir-unavailable",
+                version: "v1",
+                title: "The current directory is not available",
+                status: 500,
+                exit_code: 1,
+            },
+            Self::NoProject { .. } => ProblemMeta {
+                slug: "no-project-folder",
+                version: "v1",
+                title: "The current directory is no project",
+                status: 400,
+                exit_code: 2,
+            },
+            Self::EarlierStore { .. } => ProblemMeta {
+                slug: "earlier-store-unused",
+                version: "v1",
+                title: "The documents are in the store of an earlier release",
+                status: 400,
+                exit_code: 2,
+            },
+            Self::NothingStored { .. } => ProblemMeta {
+                slug: "nothing-stored",
+                version: "v1",
+                title: "Nothing is stored for this project yet",
+                status: 400,
+                exit_code: 2,
+            },
         };
-        let problem = ProblemMeta {
-            slug,
-            version: "v1",
-            title,
-            status,
-            exit_code,
-        }
-        .into_details(env!("CARGO_PKG_NAME"), self.to_string());
+        let problem = meta.into_details(env!("CARGO_PKG_NAME"), self.to_string());
         let fix = match self {
             Self::EarlierStore { earlier, .. } => format!(
                 "Ingest the documents again, or name the earlier store: `--db-path {earlier}` for \

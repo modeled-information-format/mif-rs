@@ -11,8 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`mif-store`**: `VectorStore::open_existing` opens a store to read it, and
   `VectorStore::open_existing_to_write` opens one to remove from it. Neither
-  creates a store. `StoreError` gains the variant `StoreNotFound`, and is now
-  `non_exhaustive`: a `match` on it needs an arm for any other error.
+  creates a store.
 - **`mif-frontmatter`**: `opens_with_frontmatter` says whether a file is meant
   to be a markdown document.
 - **`mif-store`**: `VectorStore::replaces` names the other file whose document
@@ -22,7 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`mif-core`**: `comparable_id` gives the one spelling to compare ids in: a
   concept URN's UUID may be written in either case. `id_spellings` gives the
   spellings an id may have been stored under, and `replace_file` writes a file
-  without losing the one that was there. `bundle_of_folder` and
+  without losing the one that was there. `can_create` says whether a file
+  can be created. `bundle_of_folder` and
   `config_root_of_folder` answer for a folder what `bundle_of` and
   `config_root` answer for a file, and `distinct_files` leaves out a path that
   leads to the same file as an earlier one.
@@ -32,6 +32,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   lossless only in the `pre-projected` shape could not be validated or stored.
 - **`mif-mcp`**: `ingest_mif_corpus` takes `changed_only`, which leaves alone
   the documents that did not change and counts them in `unchanged`.
+
+### Changed
+
+- **`mif-store`**: **Breaking** — `StoreError` gains the variant
+  `StoreNotFound` and is now `non_exhaustive`: a `match` on it needs an arm
+  for any other error.
+- **`mif-store`**: the advice of `missing-parent-dir` is to check the path
+  first, and is no longer marked as safe to apply without a person.
 
 ### Removed
 
@@ -88,12 +96,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`mif-mcp`**: no more tool calls run at once than there are processor cores,
   and no more than two corpus ingests, since each may load the model. `skills/list` and `resources/list` refuse a
   cursor, as `tools/list` does.
-- **`mif-cli`**: `prune` no longer takes a document for gone when its
-  frontmatter has a mistake in the first or the last line, or when it is a
-  JSON-LD file that cannot be read. It removed what was stored for it. A
-  markdown file that is no document, and not UTF-8 text, no longer stops it.
-- **`mif-embed`**: the advice on a damaged model file is to delete it, so that
-  it is downloaded again.
+- **`mif-cli`**: `prune` no longer takes a document for gone while the file it
+  was stored from is there, whatever mistake the file has. It removed what was
+  stored for it. It now stops with the new problem type
+  `mif-cli-unclear-document`, which names the file. A markdown file that is no
+  document, and not UTF-8 text, no longer stops it.
+- **`mif-cli`, `mif-mcp`**: a document with a blank line above its frontmatter
+  is a failure of an ingest or validation of a folder. It was left out without
+  a word.
+- **`mif-cli`, `mif-mcp`**: a store that cannot be created is found out before
+  the documents are embedded.
+- **`mif-cli`**: an ingest of several files counts the folders that cannot be
+  read by themselves, and a file that is named twice once.
+- **`mif-embed`**: the advice on a cached `config.json` that is not text is to
+  delete it, so that it is downloaded again.
 - **`mif-cli`, `mif-mcp`**: a store that is named twice, or is the project's
   own, is read once. Each of its documents was found and counted twice.
 - **`mif-store`**: the advice on one failed store of several is that for its

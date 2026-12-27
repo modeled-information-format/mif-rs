@@ -36,6 +36,28 @@ pub fn replace_file(path: &Path, contents: &[u8]) -> std::io::Result<()> {
     write_or_restore(path, || std::fs::write(path, contents))
 }
 
+/// Whether a file can be created at `path`, along with the folders it is to be
+/// in. Nothing is left behind.
+///
+/// # Errors
+///
+/// Returns the error of the file system if not.
+pub fn can_create(path: &Path) -> std::io::Result<()> {
+    let there = path.ancestors().skip(1).find(|folder| folder.exists());
+    let there = there.unwrap_or_else(|| Path::new("."));
+    let probe = there.join(format!(".mif-{}.tmp", std::process::id()));
+    let created = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&probe);
+    match created {
+        Ok(_) => std::fs::remove_file(&probe),
+        // Another thread is asking the same.
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
 /// Runs `write`, which writes to `path`, and restores the file if it fails.
 fn write_or_restore(
     path: &Path,

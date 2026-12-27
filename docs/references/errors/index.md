@@ -92,8 +92,7 @@ that exact problem type, one page per `{slug}/{version}` pair below.
 The problem types listed here are unique to `mif-cli`/`mif-mcp`, and each is
 defined **per binary** with its own `mif-cli-*`/`mif-mcp-*` prefixed slug — `mif-cli` and `mif-mcp` never
 share a slug with each other or with `mif-ontology` (which defines its own
-separate `mif-ontology-io` problem type for the identical conceptual
-failure; see [mif-ontology-io/v1](/mif-rs/references/errors/mif-ontology-io/v1/)
+separate `mif-ontology-io` problem type for a file that cannot be read; see [mif-ontology-io/v1](/mif-rs/references/errors/mif-ontology-io/v1/)
 above). Every other failure they report delegates verbatim to the wrapped
 library crate's own problem type.
 
@@ -111,6 +110,7 @@ library crate's own problem type.
 - [mif-mcp-duplicate-id/v1](/mif-rs/references/errors/mif-mcp-duplicate-id/v1/)
 - [mif-cli-ingest-batch-failed/v1](/mif-rs/references/errors/mif-cli-ingest-batch-failed/v1/)
 - [mif-cli-prune-empty-root/v1](/mif-rs/references/errors/mif-cli-prune-empty-root/v1/)
+- [mif-cli-unclear-document/v1](/mif-rs/references/errors/mif-cli-unclear-document/v1/)
 - [mif-cli-section-not-found/v1](/mif-rs/references/errors/mif-cli-section-not-found/v1/)
 - [mif-mcp-section-not-found/v1](/mif-rs/references/errors/mif-mcp-section-not-found/v1/)
 - [mif-mcp-invalid-arguments/v1](/mif-rs/references/errors/mif-mcp-invalid-arguments/v1/)

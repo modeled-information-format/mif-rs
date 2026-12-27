@@ -268,7 +268,8 @@ impl ToProblem for FrontmatterError {
 
         let (fix, action) = match self {
             Self::MissingFrontmatter => correctable_input(
-                "Add a `---\\n...\\n---` YAML frontmatter block to the top of the document.",
+                "Begin the document with a line that is exactly `---`, with nothing above it and \
+                 no space after it, and end the frontmatter with another such line.",
             ),
             Self::Yaml { .. } => correctable_input("Fix the YAML syntax error in the frontmatter."),
             Self::NotAMapping => correctable_input(
@@ -339,10 +340,10 @@ pub fn normalize_text(text: &str) -> Cow<'_, str> {
 pub const OPENING_BYTES: usize = 64;
 
 /// Whether a file that starts with `start` is meant to open with
-/// frontmatter: its first line is `---`.
+/// frontmatter: its first line that is not blank is `---`.
 ///
-/// A byte order mark may come first. Spaces or tabs after the dashes count,
-/// though [`parse_markdown`] refuses them: the file is a document with a
+/// A byte order mark may come first. Blank lines above the dashes, and
+/// spaces or tabs after them, count, though [`parse_markdown`] refuses them: the file is a document with a
 /// mistake, and not some other file. They may go on past the end of `start`,
 /// if that is at least [`OPENING_BYTES`] long. A longer rule, such as
 /// `----------`, does not count.
@@ -352,6 +353,7 @@ pub const OPENING_BYTES: usize = 64;
 ///
 /// assert!(opens_with_frontmatter(b"---\r\nid: a\r\n"));
 /// assert!(opens_with_frontmatter(b"--- \nid: a\n"));
+/// assert!(opens_with_frontmatter(b"\n---\nid: a\n"));
 /// assert!(opens_with_frontmatter(format!("---{:61}", "").as_bytes()));
 /// assert!(!opens_with_frontmatter(b"----------\n"));
 /// assert!(!opens_with_frontmatter(b"---"));
@@ -360,7 +362,9 @@ pub const OPENING_BYTES: usize = 64;
 pub fn opens_with_frontmatter(start: &[u8]) -> bool {
     let cut = start.len() >= OPENING_BYTES;
     let start = start.strip_prefix("\u{feff}".as_bytes()).unwrap_or(start);
-    let mut line = start.split_inclusive(|byte| *byte == b'\n');
+    let mut line = start
+        .trim_ascii_start()
+        .split_inclusive(|byte| *byte == b'\n');
     line.next()
         .filter(|line| cut || line.ends_with(b"\n"))
         .and_then(|line| line.strip_prefix(b"---"))

@@ -67,8 +67,9 @@ enum Command {
         /// reported and leaves the document valid.
         #[arg(long)]
         resolve: bool,
-        /// Frontmatter shape to use for standalone JSON-LD input whose
-        /// identity fields don't already unambiguously indicate one.
+        /// The shape a JSON-LD document is read in. One that does not
+        /// survive the round trip in the default shape may be
+        /// `pre-projected`.
         /// Ignored for markdown input, whose shape is auto-detected.
         /// Defaults to the MIF v1.0 authoring convention.
         #[arg(long, value_parser = ["v1-canonical", "pre-projected"], default_value = "v1-canonical")]
@@ -113,8 +114,9 @@ enum Command {
         /// the file is also reachable from the prune root.
         #[arg(long, value_name = "GLOB")]
         ignore: Vec<String>,
-        /// Frontmatter shape to use for standalone JSON-LD input whose
-        /// identity fields don't already unambiguously indicate one.
+        /// The shape a JSON-LD document is read in. One that does not
+        /// survive the round trip in the default shape may be
+        /// `pre-projected`.
         /// Ignored for markdown input, whose shape is auto-detected.
         /// Defaults to the MIF v1.0 authoring convention.
         #[arg(long, value_parser = ["v1-canonical", "pre-projected"], default_value = "v1-canonical")]
@@ -287,8 +289,9 @@ enum Command {
         /// Path to the MIF document (markdown with frontmatter, or a
         /// JSON-LD projection) to check.
         file: PathBuf,
-        /// Frontmatter shape to use for standalone JSON-LD input whose
-        /// identity fields don't already unambiguously indicate one.
+        /// The shape a JSON-LD document is read in. One that does not
+        /// survive the round trip in the default shape may be
+        /// `pre-projected`.
         /// Ignored for markdown input, whose shape is auto-detected.
         /// Defaults to the MIF v1.0 authoring convention.
         #[arg(long, value_parser = ["v1-canonical", "pre-projected"], default_value = "v1-canonical")]
@@ -304,8 +307,9 @@ enum Command {
         /// Write the JSON-LD projection to this path instead of stdout.
         #[arg(long)]
         out: Option<PathBuf>,
-        /// Frontmatter shape to use for standalone JSON-LD input whose
-        /// identity fields don't already unambiguously indicate one.
+        /// The shape a JSON-LD document is read in. One that does not
+        /// survive the round trip in the default shape may be
+        /// `pre-projected`.
         /// Ignored for markdown input, whose shape is auto-detected.
         /// Defaults to the MIF v1.0 authoring convention.
         #[arg(long, value_parser = ["v1-canonical", "pre-projected"], default_value = "v1-canonical")]
@@ -320,8 +324,9 @@ enum Command {
         /// Write the markdown to this path instead of stdout.
         #[arg(long)]
         out: Option<PathBuf>,
-        /// Frontmatter shape to use when the JSON-LD's identity fields
-        /// don't already unambiguously indicate one. Defaults to the MIF
+        /// The shape a JSON-LD document is read in. One that does not
+        /// survive the round trip in the default shape may be
+        /// `pre-projected`. Defaults to the MIF
         /// v1.0 authoring convention.
         #[arg(long, value_parser = ["v1-canonical", "pre-projected"], default_value = "v1-canonical")]
         shape: String,
@@ -416,12 +421,25 @@ enum CliError {
         source: serde_json::Error,
     },
     /// One or more documents of a multi-document `ingest` failed.
-    #[error("{failed} of {total} documents were not ingested")]
+    #[error(
+        "{failed} of {total} documents were not ingested{}",
+        if *folders == 0 { String::new() } else { format!(", and {folders} folders could not be read") }
+    )]
     IngestBatch {
         /// How many documents failed.
         failed: usize,
         /// How many documents were attempted.
         total: usize,
+        /// How many folders could not be read.
+        folders: usize,
+    },
+    /// `prune` came to a file that may be a stored document, and cannot tell.
+    #[error("cannot tell which document {path} is, so nothing was removed: {reason}")]
+    UnclearDocument {
+        /// The file.
+        path: String,
+        /// Why its id is not known.
+        reason: String,
     },
     /// `prune` found no document under its root, and so would have removed
     /// every vector in the store.
@@ -505,6 +523,13 @@ impl CliError {
                 status: 422,
                 exit_code: 2,
             },
+            Self::UnclearDocument { .. } => ProblemMeta {
+                slug: "mif-cli-unclear-document",
+                version: "v1",
+                title: "A file may be a stored document",
+                status: 422,
+                exit_code: 2,
+            },
             Self::PruneEmptyRoot { .. } => ProblemMeta {
                 slug: "mif-cli-prune-empty-root",
                 version: "v1",
@@ -549,6 +574,10 @@ impl CliError {
 
 impl ToProblem for CliError {
     fn to_problem(&self) -> mif_problem::ProblemDetails {
+        let details = || {
+            let name = env!("CARGO_PKG_NAME");
+            self.meta().into_details(name, self.to_string())
+        };
         match self {
             Self::Schema(inner) => inner.to_problem(),
             Self::Ontology(inner) => inner.to_problem(),
@@ -559,9 +588,7 @@ impl ToProblem for CliError {
             Self::Store(inner) => inner.to_problem(),
             Self::Write { source, .. } => {
                 let (status, _, _) = mif_problem::classify_io_error(source);
-                let mut problem = self
-                    .meta()
-                    .into_details(env!("CARGO_PKG_NAME"), self.to_string());
+                let mut problem = details();
                 problem.status = status;
                 problem.with_suggested_fix(mif_problem::SuggestedFix::new(
                     "Check that the folder exists and can be written to, and that the disk is \
@@ -571,23 +598,18 @@ impl ToProblem for CliError {
             },
             Self::Io { source, .. } => {
                 let (status, fix, action) = mif_problem::classify_io_error(source);
-                let mut problem = self
-                    .meta()
-                    .into_details(env!("CARGO_PKG_NAME"), self.to_string());
+                let mut problem = details();
                 problem.status = status;
                 problem.with_suggested_fix(fix).with_code_action(action)
             },
-            Self::DuplicateId { .. } => self
-                .meta()
-                .into_details(env!("CARGO_PKG_NAME"), self.to_string())
-                .with_suggested_fix(mif_problem::SuggestedFix::new(
+            Self::DuplicateId { .. } => {
+                details().with_suggested_fix(mif_problem::SuggestedFix::new(
                     "Give one of the two documents an id of its own, or leave the copy out, \
                      then ingest again.",
                     mif_problem::Applicability::MaybeIncorrect,
-                )),
-            Self::DocumentNotFound(_) => self
-                .meta()
-                .into_details(env!("CARGO_PKG_NAME"), self.to_string())
+                ))
+            },
+            Self::DocumentNotFound(_) => details()
                 .with_suggested_fix(mif_problem::SuggestedFix::new(
                     "Ingest the document first with `mif-cli ingest`, or check the id for a \
                      typo.",
@@ -598,50 +620,50 @@ impl ToProblem for CliError {
                     "quickfix",
                     mif_problem::Applicability::MaybeIncorrect,
                 )),
-            Self::IngestBatch { .. } => self
-                .meta()
-                .into_details(env!("CARGO_PKG_NAME"), self.to_string())
-                .with_suggested_fix(mif_problem::SuggestedFix::new(
+            Self::IngestBatch { .. } => {
+                details().with_suggested_fix(mif_problem::SuggestedFix::new(
                     "Fix each document named on stderr and ingest again; the documents that \
                      succeeded are stored.",
                     mif_problem::Applicability::MaybeIncorrect,
-                )),
-            Self::PruneEmptyRoot { .. } => self
-                .meta()
-                .into_details(env!("CARGO_PKG_NAME"), self.to_string())
-                .with_suggested_fix(mif_problem::SuggestedFix::new(
+                ))
+            },
+            Self::UnclearDocument { .. } => {
+                details().with_suggested_fix(mif_problem::SuggestedFix::new(
+                    "Correct the file, or leave it out with `--ignore` if it is no document. To \
+                     remove what is stored for it, use `mif-cli remove`.",
+                    mif_problem::Applicability::MaybeIncorrect,
+                ))
+            },
+            Self::PruneEmptyRoot { .. } => {
+                details().with_suggested_fix(mif_problem::SuggestedFix::new(
                     "Check `--root` names the directory that holds the ingested documents.",
                     mif_problem::Applicability::MaybeIncorrect,
-                )),
-            Self::SectionNotFound { heading: None, .. } => self
-                .meta()
-                .into_details(env!("CARGO_PKG_NAME"), self.to_string())
-                .with_suggested_fix(mif_problem::SuggestedFix::new(
+                ))
+            },
+            Self::SectionNotFound { heading: None, .. } => {
+                details().with_suggested_fix(mif_problem::SuggestedFix::new(
                     "Name a heading that `mif-cli search --show-passage` reports. A document \
                      ingested by a release before 0.13.0 has no summary until it is ingested \
                      again.",
                     mif_problem::Applicability::MaybeIncorrect,
-                )),
-            Self::SectionNotFound { .. } => self
-                .meta()
-                .into_details(env!("CARGO_PKG_NAME"), self.to_string())
-                .with_suggested_fix(mif_problem::SuggestedFix::new(
+                ))
+            },
+            Self::SectionNotFound { .. } => {
+                details().with_suggested_fix(mif_problem::SuggestedFix::new(
                     "Use a heading exactly as `mif-cli search --show-passage` reports it. A \
                      document ingested by a release before 0.13.0 has no sections until it is \
                      ingested again.",
                     mif_problem::Applicability::MaybeIncorrect,
-                )),
-            Self::InvalidIgnore { .. } => self
-                .meta()
-                .into_details(env!("CARGO_PKG_NAME"), self.to_string())
-                .with_suggested_fix(mif_problem::SuggestedFix::new(
+                ))
+            },
+            Self::InvalidIgnore { .. } => {
+                details().with_suggested_fix(mif_problem::SuggestedFix::new(
                     "Write the pattern as a glob: `*` and `?` within one path component, `**` \
                      across them, `[abc]` for a character class.",
                     mif_problem::Applicability::MaybeIncorrect,
-                )),
-            Self::Json { .. } | Self::JsonSerialize { .. } => self
-                .meta()
-                .into_details(env!("CARGO_PKG_NAME"), self.to_string()),
+                ))
+            },
+            Self::Json { .. } | Self::JsonSerialize { .. } => details(),
         }
     }
 }
@@ -1298,7 +1320,9 @@ fn ingest_paths(
     for (folder, error) in &unread {
         eprintln!("{}: error: {error}", folder.display());
     }
-    let mut failed = unread.len();
+    // One file named twice, or reached by a link too, is one document.
+    let files = mif_core::distinct_files(files);
+    let mut failed = 0;
     for file in &files {
         match ingest_one(file, &mut context, changed_only) {
             Ok(line) => println!("{line}"),
@@ -1308,10 +1332,11 @@ fn ingest_paths(
             },
         }
     }
-    if failed > 0 {
+    if failed + unread.len() > 0 {
         return Err(CliError::IngestBatch {
             failed,
-            total: files.len() + unread.len(),
+            total: files.len(),
+            folders: unread.len(),
         });
     }
     Ok(format!(
@@ -1394,6 +1419,11 @@ fn ingest_one(
     if context.db_path.exists() {
         let path = context.db_path.clone();
         context.store()?.require_writable(&path)?;
+    } else {
+        mif_core::can_create(&context.db_path).map_err(|source| CliError::Write {
+            path: db.clone(),
+            source,
+        })?;
     }
     let embedder = context.embedder()?;
     let stored = embedder.embed_document(&jsonld)?;
@@ -1650,17 +1680,25 @@ fn document_id(file: &Path) -> Result<Option<String>, CliError> {
         path: file.display().to_string(),
         source,
     };
+    let unclear = |reason| CliError::UnclearDocument {
+        path: file.display().to_string(),
+        reason,
+    };
     if extension != Some("md") {
         // Any JSON file may sit under the root; only one that is text and
         // parses as an object with an `@id` is a document.
-        let contents = match std::fs::read_to_string(file) {
-            Err(error) if error.kind() == std::io::ErrorKind::InvalidData => return Ok(None),
-            contents => contents.map_err(io_error)?,
+        // A `.jsonld` file is meant to be one.
+        let contents = std::fs::read(file).map_err(io_error)?;
+        let contents = contents
+            .strip_prefix("\u{feff}".as_bytes())
+            .unwrap_or(&contents);
+        return match serde_json::from_slice::<serde_json::Value>(contents) {
+            Ok(value) => Ok(value
+                .get("@id")
+                .and_then(|id| id.as_str().map(ToString::to_string))),
+            Err(error) if extension == Some("jsonld") => Err(unclear(error.to_string())),
+            Err(_) => Ok(None),
         };
-        let contents = contents.strip_prefix('\u{feff}').unwrap_or(&contents);
-        return Ok(serde_json::from_str::<serde_json::Value>(contents)
-            .ok()
-            .and_then(|value| value.get("@id")?.as_str().map(ToString::to_string)));
     }
     // As `ingest` tells a document from any other markdown file.
     let start = first_bytes(file).map_err(io_error)?;
@@ -1673,12 +1711,46 @@ fn document_id(file: &Path) -> Result<Option<String>, CliError> {
         Ok((frontmatter, _body)) => {
             let literal = frontmatter.get("@id").and_then(|id| id.as_str());
             let short = frontmatter.get("id").and_then(|id| id.as_str());
+            if literal.or(short).is_none()
+                && (frontmatter.contains_key("@id") || frontmatter.contains_key("id"))
+            {
+                return Err(unclear("its id is empty, or is not text".to_owned()));
+            }
             Ok(literal
                 .map(ToString::to_string)
                 .or_else(|| short.map(|id| format!("urn:mif:{id}"))))
         },
-        Err(error) => Err(error.into()),
+        Err(error) => Err(unclear(error.to_string())),
     }
+}
+
+/// Refuses to prune if a document of `stale` was stored from one of `files`,
+/// which are there and name no id. Whatever is wrong with such a file, the
+/// document is not gone.
+///
+/// # Errors
+///
+/// Returns [`CliError::UnclearDocument`] for the first such file.
+fn check_none_is_there(
+    store: &mif_store::VectorStore,
+    db_path: &Path,
+    stale: &[String],
+    files: &[&PathBuf],
+) -> Result<(), CliError> {
+    let there: HashMap<String, &PathBuf> = files
+        .iter()
+        .map(|file| (mif_store::document_source(db_path, file), *file))
+        .collect();
+    for id in stale {
+        let source = store.origin(id)?.and_then(|origin| origin.source);
+        if let Some(file) = source.and_then(|source| there.get(&source)) {
+            return Err(CliError::UnclearDocument {
+                path: file.display().to_string(),
+                reason: format!("{id} was stored from it, and it names no id now"),
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Removes one document's vectors from the vector store.
@@ -1719,8 +1791,12 @@ fn prune(
         return Err(error);
     }
     let mut keep = HashSet::new();
+    let mut unnamed = Vec::new();
     for file in &files {
-        keep.extend(document_id(file)?);
+        match document_id(file)? {
+            Some(id) => drop(keep.insert(id)),
+            None => unnamed.push(file),
+        }
     }
     if keep.is_empty() {
         return Err(CliError::PruneEmptyRoot {
@@ -1734,13 +1810,11 @@ fn prune(
     } else {
         mif_store::VectorStore::open_existing_to_write(&db_path)?
     };
+    let kept: HashSet<String> = keep.iter().map(|id| mif_core::comparable_id(id)).collect();
+    let mut stale = store.ids()?;
+    stale.retain(|id| !kept.contains(&mif_core::comparable_id(id)));
+    check_none_is_there(&store, &db_path, &stale, &unnamed)?;
     let (removed, verb) = if dry_run {
-        let stale = store.ids()?;
-        let keep: HashSet<String> = keep.iter().map(|id| mif_core::comparable_id(id)).collect();
-        let stale = stale
-            .into_iter()
-            .filter(|id| !keep.contains(&mif_core::comparable_id(id)))
-            .collect();
         (stale, "would prune")
     } else {
         (store.prune(&keep)?, "pruned")
@@ -3461,7 +3535,8 @@ No type field.
             error,
             CliError::IngestBatch {
                 failed: 1,
-                total: 3
+                total: 3,
+                folders: 0
             }
         ));
         assert_eq!(error.to_problem().exit_code, Some(2));
@@ -3522,8 +3597,9 @@ No type field.
                 matches!(
                     error,
                     CliError::IngestBatch {
-                        failed: 1,
-                        total: 1
+                        failed: 0,
+                        total: 0,
+                        folders: 1
                     }
                 ),
                 "{error}"
@@ -3555,7 +3631,8 @@ No type field.
                 error,
                 CliError::IngestBatch {
                     failed: 1,
-                    total: 1
+                    total: 1,
+                    folders: 0
                 }
             ),
             "{error}"
@@ -3590,7 +3667,8 @@ No type field.
                     error,
                     CliError::IngestBatch {
                         failed: 2,
-                        total: 3
+                        total: 3,
+                        folders: 0
                     }
                 ),
                 "{error}"
@@ -3785,7 +3863,13 @@ No type field.
     fn prune_never_takes_a_document_with_a_mistake_for_gone() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("a.md");
-        for text in ["--- \nid: a\n---\nBody\n", "---\nid: a\nBody\n"] {
+        for text in [
+            "--- \nid: a\n---\nBody\n",
+            "---\nid: a\nBody\n",
+            "\n---\nid: a\n---\nBody\n",
+            "---\nid:\n---\nBody\n",
+            "---\nid: 7\n---\nBody\n",
+        ] {
             std::fs::write(&file, text).unwrap();
             assert!(super::document_id(&file).is_err(), "{text}");
         }
@@ -3795,6 +3879,9 @@ No type field.
         let json = dir.path().join("a.json");
         std::fs::write(&json, b"\"\xe9\"").unwrap();
         assert_eq!(super::document_id(&json).unwrap(), None);
+        let jsonld = dir.path().join("a.jsonld");
+        std::fs::write(&jsonld, r#"{"@id": "urn:mif:a",}"#).unwrap();
+        assert!(super::document_id(&jsonld).is_err());
     }
 
     #[cfg(unix)]
@@ -3833,9 +3920,65 @@ No type field.
 
         let error = prune(&root, Some(&db_path), false, &[]).unwrap_err();
 
-        assert!(matches!(error, CliError::Frontmatter(_)));
+        assert!(error.to_string().contains("bad.md"), "{error}");
+        assert!(matches!(error, CliError::UnclearDocument { .. }));
         let store = mif_store::VectorStore::open(&db_path).unwrap();
         assert_eq!(store.count().unwrap(), 2);
+    }
+
+    #[test]
+    fn prune_stops_at_the_file_a_document_was_stored_from_whatever_is_wrong_with_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("vault");
+        fs::create_dir_all(root.join(".mif")).unwrap();
+        let db_path = root.join(".mif").join("vectors.db");
+        fs::write(root.join("ok.md"), "---\nid: kept\n---\n\nBody.\n").unwrap();
+        let (note, json) = (root.join("a.md"), root.join("b.json"));
+        let store = mif_store::VectorStore::open(&db_path).unwrap();
+        for (id, file) in [("urn:mif:a", &note), ("urn:mif:b", &json)] {
+            fs::write(file, "").unwrap();
+            store
+                .upsert_document(&mif_store::DocumentVectors {
+                    id,
+                    vector: &[1.0, 0.0],
+                    content_hash: "h",
+                    updated_at: "t",
+                    source: Some(&mif_store::document_source(&db_path, file)),
+                    ..Default::default()
+                })
+                .unwrap();
+        }
+        let run = |dry_run| prune(&root, Some(&db_path), dry_run, &[]);
+        // Another key, no frontmatter at all, and no JSON.
+        for (note_text, json_text, culprit) in [
+            ("---\nidd: a\n---\n", r#"{"@id": "urn:mif:b"}"#, "a.md"),
+            ("Body.\n", r#"{"@id": "urn:mif:b"}"#, "a.md"),
+            ("---\nid: a\n---\n", r#"{"@id": "urn:mif:b",}"#, "b.json"),
+        ] {
+            fs::write(&note, note_text).unwrap();
+            fs::write(&json, json_text).unwrap();
+            for dry_run in [true, false] {
+                let error = run(dry_run).unwrap_err().to_string();
+                assert!(error.contains(culprit), "{error}");
+            }
+            assert_eq!(store.count().unwrap(), 2);
+        }
+        // A file that has another id now, and one that is gone, are clear.
+        fs::write(&note, "---\nid: other\n---\n").unwrap();
+        fs::remove_file(&json).unwrap();
+        run(false).unwrap();
+        assert_eq!(store.count().unwrap(), 0);
+    }
+
+    #[test]
+    fn a_store_that_cannot_be_created_is_found_out_before_the_model_is_loaded() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("file"), "").unwrap();
+        let error = mif_core::can_create(&dir.path().join("file/x/vectors.db"));
+        assert!(error.is_err());
+        mif_core::can_create(&dir.path().join("new/x/vectors.db")).unwrap();
+        // Nothing is left behind.
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
     #[test]
@@ -3843,6 +3986,7 @@ No type field.
         let problem = CliError::IngestBatch {
             failed: 2,
             total: 5,
+            folders: 0,
         }
         .to_problem();
         assert_eq!(

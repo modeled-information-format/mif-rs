@@ -48,8 +48,7 @@ pub(crate) struct CheckDocumentSetParams {
     /// it reads folders outside the set.
     #[serde(default)]
     pub(crate) resolve_links: bool,
-    /// Frontmatter shape to use for a JSON-LD member whose identity fields
-    /// don't already unambiguously indicate one. Ignored for markdown, whose
+    /// The shape a JSON-LD document is read in. Ignored for markdown, whose
     /// shape is auto-detected. `"v1-canonical"` (default, the MIF v1.0
     /// authoring convention) or `"pre-projected"`.
     #[serde(default)]
@@ -1631,7 +1630,7 @@ mod tests {
     #[test]
     fn a_set_with_nothing_in_it_is_not_complete_and_says_what_was_skipped() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("a.md"), "\n---\nid: a\n---\n").unwrap();
+        std::fs::write(dir.path().join("a.md"), "No document.\n").unwrap();
         let empty = report(dir.path());
         assert_eq!(empty["complete"], false, "{empty}");
         assert_eq!(empty["skipped"], 1, "{empty}");

@@ -871,7 +871,7 @@ mod tests {
     /// never reach `type_uri()` at runtime and have no page of their own.
     ///
     /// Scoped to `DOCUMENTED_CRATES` -- the crates this workspace's
-    /// `errors/index.md` actually has a section for today (`mif-schema`,
+    /// `errors/index.md` actually has a section for today (`mif-core`, `mif-schema`,
     /// `mif-ontology`, `mif-frontmatter`, `mif-embed`, `mif-store`,
     /// `mif-cli`, `mif-mcp`), matching this repo's own
     /// `CLAUDE.md` "Error Handling" list of `ToProblem` implementors the
@@ -880,6 +880,7 @@ mod tests {
     fn every_problem_meta_slug_has_a_doc_page() {
         const ALLOWED_SHARED: &[&str] = &["delegated"];
         const DOCUMENTED_CRATES: &[&str] = &[
+            "mif-core",
             "mif-schema",
             "mif-ontology",
             "mif-frontmatter",

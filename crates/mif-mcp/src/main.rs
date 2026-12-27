@@ -43,8 +43,7 @@ struct ValidateParams {
     /// the default is a plain schema validation. MIF 1.4.0 Level 1 also
     /// requires an OKF bundle, which this per-file check does not cover.
     level: Option<u8>,
-    /// Frontmatter shape to use for standalone JSON-LD input whose identity
-    /// fields don't already unambiguously indicate one. Ignored for
+    /// The shape a JSON-LD document is read in. Ignored for
     /// markdown, whose shape is auto-detected. `"v1-canonical"` (default,
     /// the MIF v1.0 authoring convention) or `"pre-projected"`.
     #[serde(default)]
@@ -72,8 +71,7 @@ struct IngestParams {
     /// the store kept for the project in the current directory, under
     /// `$XDG_DATA_HOME/mif/stores`, created if absent.
     db_path: Option<PathBuf>,
-    /// Frontmatter shape to use for standalone JSON-LD input whose identity
-    /// fields don't already unambiguously indicate one. Ignored for
+    /// The shape a JSON-LD document is read in. Ignored for
     /// markdown, whose shape is auto-detected. `"v1-canonical"` (default,
     /// the MIF v1.0 authoring convention) or `"pre-projected"`.
     #[serde(default)]
@@ -325,8 +323,7 @@ struct RoundtripParams {
     /// Path to the MIF document (markdown with frontmatter, or a JSON-LD
     /// projection) to check.
     file: PathBuf,
-    /// Frontmatter shape to use for standalone JSON-LD input whose
-    /// identity fields don't already unambiguously indicate one. Ignored
+    /// The shape a JSON-LD document is read in. Ignored
     /// for markdown input, whose shape is auto-detected. `"v1-canonical"`
     /// (default, the MIF v1.0 authoring convention) or `"pre-projected"`.
     #[serde(default)]
@@ -344,8 +341,7 @@ struct EmitJsonldParams {
     /// inline.
     #[serde(default)]
     out: Option<PathBuf>,
-    /// Frontmatter shape to use for standalone JSON-LD input whose
-    /// identity fields don't already unambiguously indicate one. Ignored
+    /// The shape a JSON-LD document is read in. Ignored
     /// for markdown input, whose shape is auto-detected. `"v1-canonical"`
     /// (default, the MIF v1.0 authoring convention) or `"pre-projected"`.
     #[serde(default)]
@@ -361,8 +357,7 @@ struct EmitMarkdownParams {
     /// Write the markdown to this path instead of returning it inline.
     #[serde(default)]
     out: Option<PathBuf>,
-    /// Frontmatter shape to use when the JSON-LD's identity fields don't
-    /// already unambiguously indicate one: `"v1-canonical"` (default, the
+    /// The shape a JSON-LD document is read in: `"v1-canonical"` (default, the
     /// MIF v1.0 authoring convention) or `"pre-projected"`.
     #[serde(default)]
     shape: Option<String>,
@@ -975,6 +970,12 @@ impl IngestRun {
             && let Some(open) = &self.open
         {
             open.store.require_writable(&open.path)?;
+        } else {
+            let path = resolve_ingest_path(db_path)?.0;
+            mif_core::can_create(&path).map_err(|source| McpError::Write {
+                path: path.display().to_string(),
+                source,
+            })?;
         }
         self.model().map(drop)
     }

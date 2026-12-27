@@ -31,7 +31,7 @@ pub use bundle::{
 };
 pub use concept::ConceptType;
 pub use entity::{EntityData, EntityId, EntityReference, EntityType, KnownEntityType};
-pub use files::replace_file;
+pub use files::{can_create, replace_file};
 pub use folders::{
     FolderSettings, Folders, FoldersError, create_folder, distinct_files, set_folder_arguments,
     unused_earlier_store,

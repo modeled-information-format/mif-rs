@@ -237,13 +237,13 @@ impl StoreError {
         match self {
             Self::MissingParentDir { .. } => (
                 SuggestedFix::new(
-                    "Create the parent directory of the database path, then retry.",
-                    Applicability::MachineApplicable,
+                    "Check the path for a typo. If it is right, create the folder, then retry.",
+                    Applicability::MaybeIncorrect,
                 ),
                 CodeAction::new(
-                    "Create the missing parent directory",
+                    "Correct the path, or create the folder",
                     "quickfix",
-                    Applicability::MachineApplicable,
+                    Applicability::MaybeIncorrect,
                 ),
             ),
             Self::StoreNotFound { .. } => (
@@ -2258,7 +2258,7 @@ mod tests {
         assert_eq!(missing.status, 400);
         assert_eq!(
             missing.suggested_fix.as_ref().unwrap().applicability,
-            mif_problem::Applicability::MachineApplicable
+            mif_problem::Applicability::MaybeIncorrect
         );
 
         let too_large = StoreError::DimensionTooLarge { len: usize::MAX }.to_problem();
