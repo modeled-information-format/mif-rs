@@ -273,7 +273,7 @@ impl StoreError {
             Self::CorruptDimension { .. } | Self::VectorBlobMismatch { .. } => (
                 SuggestedFix::new(
                     "This indicates a corrupt or inaccessible database file. Verify the file's \
-                     permissions and integrity, or delete it to let mif-store recreate it.",
+                     permissions and integrity, or delete it and ingest the documents again.",
                     Applicability::Unspecified,
                 ),
                 CodeAction::new(
@@ -1080,6 +1080,22 @@ impl VectorStore {
         }
         tx.commit().map_err(query_error)?;
         Ok(removed)
+    }
+
+    /// Removes each document of `ids`, spelled as [`VectorStore::ids`] gives
+    /// them, with its passages, in one transaction. Returns `ids`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError::Query`] if an underlying `SQLite` statement
+    /// fails. Nothing is removed then.
+    pub fn remove_all(&self, ids: &[String]) -> Result<Vec<String>, StoreError> {
+        let tx = self.write()?;
+        for id in ids {
+            delete_document(&tx, id)?;
+        }
+        tx.commit().map_err(query_error)?;
+        Ok(ids.to_vec())
     }
 
     /// Removes every document whose id is not in `keep`, with its passages,

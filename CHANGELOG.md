@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`mif-frontmatter`**: `opens_with_frontmatter` says whether a file is meant
   to be a markdown document, from the start of it that `opening_of` reads, of
   `OPENING_BYTES` at most.
+- **`mif-store`**: `VectorStore::remove_all` removes a list of documents in one
+  transaction.
 - **`mif-store`**: `VectorStore::replaces` names the other file whose document
   an ingest replaces.
 - **`mif-store`**: `VectorStore::require_writable` refuses a store that may
@@ -98,9 +100,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and no more than two corpus ingests, since each may load the model. `skills/list` and `resources/list` refuse a
   cursor, as `tools/list` does.
 - **`mif-cli`**: `prune` no longer takes a document for gone while the file it
-  was stored from is there, whatever mistake the file has. The one exception is a
+  was stored from is there, whatever mistake the file has. There are two exceptions: a
   document ingested from a folder below the one that is pruned, with the store
-  outside both. It removed what was
+  outside both, and a file in a hidden folder or one that `--ignore` leaves out. It removed what was
   stored for it. It now stops with the new problem type
   `mif-cli-unclear-document`, which names the file. A markdown file that is no
   document, and not UTF-8 text, no longer stops it.
@@ -109,6 +111,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a word.
 - **`mif-cli`, `mif-mcp`**: a store that cannot be created is found out before
   the documents are embedded.
+- **`mif-cli`**: `prune` no longer removes a document that another program
+  stores while it runs.
+- **`mif-frontmatter`**: a body that opens with an indented line, and JSON-LD
+  whose `content` has white space around it, are no longer refused with
+  `roundtrip-drift`.
 - **`mif-cli`**: a store that cannot be used, or a model that cannot be loaded,
   ends an ingest of several files with that one error. Each document failed with
   it. A folder that cannot be read, named beside others, no longer ends it.

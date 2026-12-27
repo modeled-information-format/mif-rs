@@ -123,7 +123,8 @@ that are counted, not listed.
 **Writes.** `ingest_mif_corpus` writes the store by default, as
 `ingest_mif_document` does, and appends one line per document to
 `audit.log` in the data folder: the time, the client, the action, the
-document, the store, and the outcome.
+document, the store, and the outcome. A document that `changed_only` leaves
+alone gets no line.
 
 **Document sets.** `check_document_set` is a plain tool: it says whether
 every `relationships[]` target of a set is a member of it. A document-set

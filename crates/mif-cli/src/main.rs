@@ -1287,8 +1287,9 @@ impl IngestContext {
 /// # Errors
 ///
 /// For one file, that file's own [`CliError`]. For a batch,
-/// [`CliError::Io`] if a directory cannot be read, or
-/// [`CliError::IngestBatch`] if any document failed. An error of the store,
+/// [`CliError::Io`] if the only path is a directory that cannot be read, or
+/// [`CliError::IngestBatch`] if any document failed or any other directory
+/// could not be read. An error of the store,
 /// or of loading the model, ends the batch.
 fn ingest_paths(
     paths: &[PathBuf],
@@ -1709,17 +1710,35 @@ fn id_in_json(value: &serde_json::Value) -> Result<Option<String>, String> {
     )
 }
 
-/// The id a markdown document names. A page that only opens with a rule, or
-/// has two, is no document: what follows the first rule cannot be read as
-/// frontmatter, and no line of it gives an id.
-fn id_in_markdown(contents: &str) -> Result<Option<String>, String> {
-    let gives_id = |line: &str| {
+/// Whether what stands where the frontmatter of `contents` would be has a
+/// line that gives an id. It ends at the closing `---`, or where there is
+/// none, at the first empty line: what comes after is text, and may show a
+/// document as a sample.
+fn frontmatter_gives_id(contents: &str) -> bool {
+    let contents = mif_frontmatter::normalize_text(contents);
+    let lines: Vec<&str> = contents
+        .split(['\n', '\r'])
+        .skip_while(|line| line.trim().is_empty())
+        .skip(1)
+        .collect();
+    let end = lines
+        .iter()
+        .position(|line| line.starts_with("---"))
+        .or_else(|| lines.iter().position(|line| line.trim().is_empty()))
+        .unwrap_or(lines.len());
+    lines.iter().take(end).any(|line| {
         let key = line.trim_start_matches([' ', '\t', '{', '"', '\'']);
         let after = key
             .strip_prefix("id")
             .map(|rest| rest.trim_start_matches(['"', '\'', ' ']));
         line.contains("@id") || after.is_some_and(|rest| rest.starts_with(':'))
-    };
+    })
+}
+
+/// The id a markdown document names. A page that only opens with a rule, or
+/// has two, is no document: what follows the first rule cannot be read as
+/// frontmatter, and no line of it gives an id.
+fn id_in_markdown(contents: &str) -> Result<Option<String>, String> {
     match mif_frontmatter::parse_markdown(contents) {
         Ok((frontmatter, _body)) => id_from(
             frontmatter
@@ -1729,7 +1748,7 @@ fn id_in_markdown(contents: &str) -> Result<Option<String>, String> {
                 .get("id")
                 .map(|id| id.as_str().unwrap_or_default()),
         ),
-        Err(_) if !contents.split(['\n', '\r']).any(gives_id) => Ok(None),
+        Err(_) if !frontmatter_gives_id(contents) => Ok(None),
         Err(error) => Err(error.to_string()),
     }
 }
@@ -1790,9 +1809,10 @@ fn document_id(file: &Path) -> Result<Option<String>, CliError> {
 /// one of `files`, full paths under the root that [`document_id`] gives no id
 /// for, and that file has its id.
 ///
-/// A source is relative to a folder that is not recorded: the one that holds
-/// the store's own, the current one, or, for an ingest that ran elsewhere, the
-/// root or a folder above it.
+/// A source is relative to a folder that is not recorded. It is the one that
+/// holds the store's own, if the root is in that. Otherwise it may be the
+/// current one, or, for an ingest that ran elsewhere, the root or a folder
+/// above it.
 ///
 /// # Errors
 ///
@@ -1805,12 +1825,19 @@ fn still_there(
     files: &HashSet<PathBuf>,
 ) -> Result<Vec<String>, CliError> {
     let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
-    let of_store = db_path.parent().and_then(Path::parent);
-    let bases: Vec<&Path> = of_store
-        .into_iter()
-        .chain([Path::new("")])
-        .chain(root.ancestors())
-        .collect();
+    let of_store = db_path
+        .parent()
+        .and_then(Path::parent)
+        .and_then(|base| Path::new(".").join(base).canonicalize().ok());
+    let bases: Vec<&Path> = match &of_store {
+        Some(base) if root.starts_with(base) => vec![base],
+        _ => of_store
+            .as_deref()
+            .into_iter()
+            .chain([Path::new("")])
+            .chain(root.ancestors())
+            .collect(),
+    };
     let mut there = Vec::new();
     for id in stale {
         let Some(source) = store.origin(id)?.and_then(|origin| origin.source) else {
@@ -1887,12 +1914,6 @@ fn prune(
             None => unnamed.extend(file.canonicalize()),
         }
     }
-    if keep.is_empty() {
-        return Err(CliError::PruneEmptyRoot {
-            root: root.display().to_string(),
-        });
-    }
-
     let db_path = resolve_db_path(db_path)?;
     let store = if dry_run {
         mif_store::VectorStore::open_existing(&db_path)?
@@ -1905,10 +1926,17 @@ fn prune(
     let there = still_there(&store, [&db_path, root], &stale, &unnamed)?;
     stale.retain(|id| !there.contains(id));
     keep.extend(there);
+    if keep.is_empty() {
+        return Err(CliError::PruneEmptyRoot {
+            root: root.display().to_string(),
+        });
+    }
     let (removed, verb) = if dry_run {
         (stale, "would prune")
     } else {
-        (store.prune(&keep)?, "pruned")
+        // Not all that is not kept: another program may have stored a
+        // document since.
+        (store.remove_all(&stale)?, "pruned")
     };
     let mut lines: Vec<String> = removed.iter().map(|id| format!("{verb} {id}")).collect();
     lines.push(format!(
@@ -3960,6 +3988,7 @@ No type field.
             "---\n---\nBody\n",
             "---\n\nProse.\n\n---\n\nMore.\n",
             "---\nA: b: c\n---\n",
+            "---\nText.\n\n```\nid: x\n```\n",
         ] {
             std::fs::write(&file, rule).unwrap();
             assert_eq!(super::document_id(&file).unwrap(), None, "{rule}");
@@ -4068,21 +4097,15 @@ No type field.
             }
             assert_eq!(store.count().unwrap(), 2);
         }
-        // Stored from another folder, so with another base of its source.
-        store
-            .upsert_document(&mif_store::DocumentVectors {
-                id: "urn:mif:a",
-                vector: &[1.0, 0.0],
-                content_hash: "h",
-                updated_at: "t",
-                source: Some("vault/a.md"),
-                ..Default::default()
-            })
-            .unwrap();
-        fs::write(&note, "Body.\n").unwrap();
+        // A plain page below, with the path of a document that is gone.
+        let docs = root.join("docs");
+        fs::create_dir(&docs).unwrap();
+        fs::write(docs.join("a.md"), "A page.\n").unwrap();
+        fs::write(docs.join("d.md"), "---\nid: d\n---\n").unwrap();
+        fs::remove_file(&note).unwrap();
+        prune(&docs, Some(&db_path), true, &[]).unwrap();
+        fs::remove_dir_all(&docs).unwrap();
         fs::write(&json, r#"{"@id": "urn:mif:b"}"#).unwrap();
-        let error = run(false).unwrap_err().to_string();
-        assert!(error.contains("a.md"), "{error}");
         // A document with another extension, which was ingested by name.
         let other = root.join("c.markdown");
         fs::write(&other, "---\nid: c\n1: no round trip\n---\n\nBody.\n").unwrap();
@@ -4105,6 +4128,40 @@ No type field.
         fs::remove_file(&json).unwrap();
         run(false).unwrap();
         assert_eq!(store.count().unwrap(), 0);
+    }
+
+    #[test]
+    fn prune_finds_the_file_of_a_document_that_was_stored_from_another_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("vault");
+        fs::create_dir(&root).unwrap();
+        let db_path = dir.path().join("stores").join("one").join("vectors.db");
+        fs::create_dir_all(db_path.parent().unwrap()).unwrap();
+        let store = mif_store::VectorStore::open(&db_path).unwrap();
+        for (id, source) in [
+            ("urn:mif:a", "vault/a.markdown"),
+            ("urn:mif:b", "vault/b.md"),
+        ] {
+            store
+                .upsert_document(&mif_store::DocumentVectors {
+                    id,
+                    vector: &[1.0, 0.0],
+                    content_hash: "h",
+                    updated_at: "t",
+                    source: Some(source),
+                    ..Default::default()
+                })
+                .unwrap();
+        }
+        // The one document there has another extension, and is enough.
+        fs::write(root.join("a.markdown"), "---\nid: a\n---\n").unwrap();
+        fs::write(root.join("b.md"), "Body.\n").unwrap();
+        let error = prune(&root, Some(&db_path), false, &[]).unwrap_err();
+        assert!(error.to_string().contains("b.md"), "{error}");
+        assert_eq!(store.count().unwrap(), 2);
+        fs::remove_file(root.join("b.md")).unwrap();
+        prune(&root, Some(&db_path), false, &[]).unwrap();
+        assert_eq!(store.ids().unwrap(), ["urn:mif:a"]);
     }
 
     #[test]

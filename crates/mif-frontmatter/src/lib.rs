@@ -284,7 +284,8 @@ impl ToProblem for FrontmatterError {
                 correctable_input("Supply a JSON-LD document whose top level is a JSON object.")
             },
             Self::RoundTripDrift { .. } => correctable_input(
-                "The document uses a frontmatter key or structure that does not survive the \
+                "For a JSON-LD document, try the `pre-projected` shape first. Otherwise the \
+                 document uses a frontmatter key or structure that does not survive the \
                  markdown -> JSON-LD -> markdown round trip; simplify it or report the drift \
                  upstream if it should be supported.",
             ),
@@ -384,7 +385,7 @@ pub fn opening_of(file: impl std::io::Read) -> std::io::Result<Vec<u8>> {
 /// A byte order mark may come first. Blank lines above the dashes, and
 /// spaces or tabs after them, count, though [`parse_markdown`] refuses them: the file is a document with a
 /// mistake, and not some other file. They may go on past the end of `start`,
-/// if that is at least [`OPENING_BYTES`] long. A line may end in `\\r` alone,
+/// if that is at least [`OPENING_BYTES`] long. A line may end in `\r` alone,
 /// which [`parse_markdown`] refuses too. A longer rule, such as `----------`,
 /// does not count, and neither does an indented one.
 ///
@@ -516,8 +517,17 @@ pub fn serialize_markdown(
     let yaml_text = serde_norway::to_string(&Value::Mapping(ordered))
         .map_err(|source| FrontmatterError::YamlSerialize { source })?;
     let yaml_text = yaml_text.trim();
-    let body = body.trim_start_matches('\n').trim_end();
+    let body = trimmed_body(body);
     Ok(format!("---\n{yaml_text}\n---\n\n{body}\n"))
+}
+
+/// `body` without the blank lines above it and the white space after it. The
+/// indentation of its first line stays: it may open a code block.
+fn trimmed_body(body: &str) -> &str {
+    let body = body.trim_end();
+    let text = body.len() - body.trim_start().len();
+    let line = body[..text].rfind('\n').map_or(0, |end| end + 1);
+    &body[line..]
 }
 
 /// Frontmatter keys with their own special JSON-LD mapping in
@@ -713,7 +723,7 @@ pub fn md_to_jsonld(
         }
     }
 
-    jsonld.insert("content".to_string(), serde_json::json!(body.trim()));
+    jsonld.insert("content".to_string(), serde_json::json!(trimmed_body(body)));
     Ok(serde_json::Value::Object(jsonld))
 }
 
@@ -921,7 +931,8 @@ pub fn jsonld_roundtrip_lossless(
 
 /// The name of the first top-level field present in `original` that is
 /// either absent from `reconstructed` or holds a different value there, or
-/// `None` if every original field survived. A field the reconstruction
+/// `None` if every original field survived. White space around `content` is
+/// no part of it. A field the reconstruction
 /// gains that the original never had (e.g. `md_to_jsonld`'s always-derived
 /// `timestamp` mirror) is not reported — nothing was lost. Falls back to
 /// plain equality if either value is not a JSON object.
@@ -935,7 +946,12 @@ fn first_field_lost_in_reconstruction(
     };
     original
         .iter()
-        .find(|(key, value)| reconstructed.get(key.as_str()) != Some(*value))
+        .find(|(key, value)| {
+            let now = reconstructed.get(key.as_str());
+            let same_text = key.as_str() == "content"
+                && value.as_str().map(trimmed_body) == now.and_then(|now| now.as_str());
+            now != Some(*value) && !(same_text && value.is_string())
+        })
         .map(|(key, _)| key.clone())
 }
 
@@ -1196,6 +1212,21 @@ legitimate batch consumers against gateway saturation.
         });
         let (_, body) = jsonld_roundtrip_lossless(&jsonld, FrontmatterShape::V1Canonical).unwrap();
         assert_eq!(body, "Test content.");
+    }
+
+    #[test]
+    fn white_space_around_a_body_is_no_drift() {
+        let id = "89886348-4773-5732-88b5-84366da76468";
+        let text = format!("---\nid: {id}\n---\n  \n\n    code\n\nText.\n\n");
+        roundtrip_lossless(&text).unwrap();
+        let (frontmatter, body) = parse_markdown(&text).unwrap();
+        let jsonld = md_to_jsonld(&frontmatter, &body).unwrap();
+        assert_eq!(jsonld["content"], "    code\n\nText.");
+        for (content, same) in [("Text.\n", true), ("\n    code\n", true), ("", true)] {
+            let jsonld = serde_json::json!({"@id": format!("urn:mif:{id}"), "content": content});
+            let result = jsonld_roundtrip_lossless(&jsonld, FrontmatterShape::V1Canonical);
+            assert_eq!(result.is_ok(), same, "{content:?}");
+        }
     }
 
     #[test]
