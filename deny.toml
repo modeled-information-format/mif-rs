@@ -19,8 +19,8 @@ feature-depth = 1
 
 [advisories]
 version = 2
-# In version 2, a vulnerability or an unsound crate is always an error. An
-# unmaintained crate is an error only when the workspace depends on it directly.
+# In version 2, a vulnerability is always an error. An unsound or unmaintained
+# crate is an error only when the workspace depends on it directly.
 # A yanked crate is only a warning unless it is denied here.
 yanked = "deny"
 ignore = [

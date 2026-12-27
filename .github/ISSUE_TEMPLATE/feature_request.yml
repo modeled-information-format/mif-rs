@@ -99,7 +99,7 @@ body:
     attributes:
       label: Checklist
       options:
-        - label: I have searched existing issues and discussions to ensure this feature has not already been requested.
+        - label: I have searched existing issues to ensure this feature has not already been requested.
           required: true
         - label: I have read the documentation to confirm this feature doesn't already exist.
           required: true

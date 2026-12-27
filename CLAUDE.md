@@ -100,7 +100,7 @@ lists each CI job with its local command.
 1. Add it in the appropriate crate under `crates/<name>/src/`. Respect the
    dependency chain — every crate but `mif-problem` depends on `mif-problem`;
    `mif-schema`, `mif-embed`, and `mif-store` also depend on `mif-core`;
-   `mif-frontmatter` on `mif-schema`; `mif-ontology` on `mif-core` and
+   `mif-frontmatter` on `mif-schema` for its tests only; `mif-ontology` on `mif-core` and
    `mif-schema`; `mif-cli`/`mif-mcp` on all seven libraries.
 2. Annotate with `#[must_use]` if it returns a value without side effects.
 3. Use `const fn` only where the compiler actually allows it — see "Why Not
@@ -159,7 +159,7 @@ lists each CI job with its local command.
 | `clippy.toml` | Clippy thresholds and test-mode exemptions (workspace-root, applies to all members) |
 | `rustfmt.toml` | Formatter settings (workspace-root) |
 | `deny.toml` | Supply chain policy: licenses, bans, source restrictions (workspace-root) |
-| `justfile` | Local task runner recipes (CI parity) |
+| `justfile` | Local task runner recipes (the main CI checks) |
 | `lefthook.yml` | Git hooks (pre-commit fmt-check; pre-push the checks of `just check`, with warnings as errors), activated via `lefthook install` |
 
 ### Error Handling
@@ -293,7 +293,7 @@ All public items require doc comments (`missing_docs = "warn"` workspace-wide). 
 - **Licenses**: permissive only; `deny.toml`'s `[licenses] allow` is the list. When a new dependency's license isn't in the allow-list yet, verify it's genuinely a safe permissive license before adding it (`cargo deny check licenses` names the exact crate/license) — don't blanket-allow.
 - **Sources**: crates.io only; unknown registries and git sources denied.
 - **Bans**: `openssl` (use `rustls`), `atty` (use `std::io::IsTerminal`).
-- **Advisories**: a vulnerability, an unsound crate, and a yanked crate are errors. An unmaintained crate is an error only if the workspace depends on it directly. One advisory is ignored: `RUSTSEC-2026-0543` (`chrono`, unmaintained). `osv-scanner.toml` and `security-audit.yml` also ignore `RUSTSEC-2024-0436` (`paste`).
+- **Advisories**: a vulnerability and a yanked crate are errors. An unsound or unmaintained crate is an error only if the workspace depends on it directly. One advisory is ignored: `RUSTSEC-2026-0543` (`chrono`, unmaintained). `osv-scanner.toml` and `security-audit.yml` also ignore `RUSTSEC-2024-0436` (`paste`).
 - **Wildcards**: wildcard version requirements denied.
 - **Multiple versions**: set to `warn`, not `deny` — real-world dependency graphs (this one included: `hashbrown` 0.16 vs 0.17 via `jsonschema` vs `serde_norway`) routinely carry duplicate transitive versions that aren't worth pinning around.
 
