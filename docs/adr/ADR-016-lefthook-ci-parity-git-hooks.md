@@ -15,7 +15,7 @@ tags:
   - developer-experience
 status: accepted
 created: 2026-07-03
-updated: 2026-07-03
+updated: 2026-12-27
 author: zircote
 project: mif-rs
 audience:
@@ -257,3 +257,21 @@ pre-push stage) was in fact closed, and remains closed.
 
 **Action Required:** None — this ADR documents current, already-adopted
 practice.
+
+### 2026-12-27
+
+**Status:** Partial
+
+**Findings:**
+
+| Finding | Files | Lines | Assessment |
+| --- | --- | --- | --- |
+| The pre-push hook does not run the MSRV build, the schema check, or the views check, and runs on one platform | lefthook.yml, .github/workflows/ci-checks.yml | `pre-push`, `all-checks-pass` | gap |
+
+**Summary:** The hook runs formatting, Clippy, the tests, the documentation build, and
+`cargo deny`, with the same flags as CI. It is not in full parity with CI. CI also
+requires `msrv`, `schema-drift`, and `views`, and tests on macOS and Windows. The
+`msrv` job and both platforms were in CI when this record was written. A push can
+therefore pass the hook and fail in CI.
+
+**Action Required:** None. `docs/runbooks/CI-TROUBLESHOOTING.md` lists the local command for each job.

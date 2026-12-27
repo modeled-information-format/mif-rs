@@ -15,7 +15,7 @@ tags:
   - quality
 status: accepted
 created: 2026-07-03
-updated: 2026-07-03
+updated: 2026-12-27
 author: zircote
 project: mif-rs
 audience:
@@ -297,3 +297,20 @@ lint policy was in active use to migrate away from.
 
 **Action Required:** None — this ADR documents current, already-adopted
 practice.
+
+### 2026-12-27
+
+**Status:** Compliant
+
+**Findings:**
+
+| Finding | Files | Lines | Assessment |
+| --- | --- | --- | --- |
+| The denied lints are checked by Clippy, not by the compiler | Cargo.toml, justfile, .github/workflows/ci-checks.yml | `[workspace.lints.clippy]`, `lint`, `clippy` | accepted |
+
+**Summary:** The configuration is as recorded. `cargo build` does not check these lints:
+`just check`, the pre-push hook, and CI do. A lint does not stop every panic. `clippy::panic` finds the `panic!` macro, and
+nothing else: not an index out of range, an arithmetic overflow, or a panic in a
+dependency.
+
+**Action Required:** None.

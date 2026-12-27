@@ -15,7 +15,7 @@ tags:
   - security
 status: accepted
 created: 2026-07-03
-updated: 2026-07-03
+updated: 2026-12-27
 author: zircote
 project: mif-rs
 audience:
@@ -261,3 +261,24 @@ current workspace; neither `openssl` nor `atty` appears in `Cargo.lock`.
 
 **Action Required:** None — this ADR documents current, already-enforced
 policy.
+
+### 2026-12-27
+
+**Status:** Compliant
+
+**Findings:**
+
+| Finding | Files | Lines | Assessment |
+| --- | --- | --- | --- |
+| `aws-lc-rs` and `aws-lc-sys` are in the tree as the crypto provider of `rustls` | Cargo.lock | - | accepted |
+| `deny.toml` names six platforms; this record says six and lists five | deny.toml | `[graph] targets` | accepted |
+
+**Summary:** The ban holds: neither `openssl` nor `atty` is in `Cargo.lock`. The words
+"pure-Rust" were not exact: `ring`, which was in the tree when this record was
+written, has C and assembly in it. On 2026-12-22 the owner accepted `aws-lc-rs`,
+which needs a C compiler at build time but no system library: `ureq` 3.6 made it
+the default, and `hf-hub` takes the default features of `ureq`, which this
+workspace cannot turn off. The platform missing from the list is
+`x86_64-unknown-linux-musl`.
+
+**Action Required:** None.

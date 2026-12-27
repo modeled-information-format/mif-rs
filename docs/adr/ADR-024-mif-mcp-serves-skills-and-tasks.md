@@ -17,7 +17,7 @@ tags:
   - architecture
 status: accepted
 created: 2026-12-17
-updated: 2026-12-26
+updated: 2026-12-27
 author: zircote
 project: mif-rs
 audience:
@@ -34,6 +34,10 @@ related:
 ## Status
 
 Accepted
+
+Amended by [ADR-025: mif-mcp Serves Interactive Views as MCP
+Apps](https://modeled-information-format.github.io/mif-rs/adr/adr-025-mif-mcp-serves-interactive-views/):
+`--no-skills` alone no longer stops the server from declaring `resources`.
 
 ## Context
 
@@ -243,5 +247,22 @@ route for a client that loads plugins". The decision did not change.
 **Summary:** The list of what a line of `audit.log` holds now has "the
 store", because one log is kept for every project. The decision did not
 change.
+
+**Action Required:** None.
+
+### 2026-12-27
+
+**Status:** Compliant
+
+**Findings:**
+
+| Finding | Files | Lines | Assessment |
+| --- | --- | --- | --- |
+| With `--no-skills`, the server still declares `resources` while views are on | crates/mif-mcp/src/server.rs | - | accepted, by ADR-025 |
+| A scheduled workflow looks for a new release of the skills every Tuesday | .github/workflows/vendor-skills.yml | `schedule` | accepted |
+
+**Summary:** The Status section now names the record that amends this one. A release of
+the `mif-docs` plugin does not start the update here: the workflow looks for one
+every Tuesday, or at once when it is started by hand.
 
 **Action Required:** None.

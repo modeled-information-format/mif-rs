@@ -15,7 +15,7 @@ tags:
   - build
 status: accepted
 created: 2026-07-03
-updated: 2026-07-03
+updated: 2026-12-27
 author: zircote
 project: mif-rs
 audience:
@@ -280,3 +280,22 @@ and release-debug profiles match this decision exactly.
 
 **Action Required:** None — this ADR documents current, already-adopted
 configuration.
+
+### 2026-12-27
+
+**Status:** Compliant
+
+**Findings:**
+
+| Finding | Files | Lines | Assessment |
+| --- | --- | --- | --- |
+| `panic = "abort"` ends the whole process, `mif-mcp` included, for any panic | Cargo.toml, crates/mif-mcp/src/server.rs | `[profile.release]` | accepted |
+
+**Summary:** The profile is as recorded. The record concludes that aborting costs nothing,
+because the lints deny panics. A lint does not stop every panic. `clippy::panic` finds the `panic!` macro, and
+nothing else: not an index out of range, an arithmetic overflow, or a panic in a
+dependency.
+In a release build such a panic ends the `mif-mcp` server, and the code that turns
+a failed job into an error does not run.
+
+**Action Required:** None.

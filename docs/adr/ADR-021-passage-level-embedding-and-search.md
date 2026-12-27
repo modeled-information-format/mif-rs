@@ -16,7 +16,7 @@ tags:
   - architecture
 status: accepted
 created: 2026-11-24
-updated: 2026-11-24
+updated: 2026-12-27
 author: zircote
 project: mif-rs
 audience:
@@ -36,6 +36,11 @@ Store](https://modeled-information-format.github.io/mif-rs/adr/adr-015-local-emb
 the model, local inference, the SQLite store, and brute-force ranking all
 stand. What changes is what is embedded for a document and what `search`
 ranks.
+
+Amended by [ADR-022: Hybrid Search and Stored Passage
+Text](https://modeled-information-format.github.io/mif-rs/adr/adr-022-hybrid-search-and-stored-passage-text/):
+by default, `search` combines this ranking with a text ranking, so a score is not a
+cosine similarity.
 
 ## Context
 
@@ -317,5 +322,20 @@ Decision Outcome were taken with the code this ADR describes.
 **Summary:** The owner approved a terminology change from "vault" to "bundle" on
 2026-12-24, to follow the org style guide. The decision and the measurements
 are unchanged.
+
+**Action Required:** None.
+
+### 2026-12-27
+
+**Status:** Compliant
+
+**Findings:**
+
+| Finding | Files | Lines | Assessment |
+| --- | --- | --- | --- |
+| `search` combines two rankings by default; the ranking of this record is `--mode semantic` | crates/mif-store/src/hybrid.rs, crates/mif-cli/src/main.rs | `SearchMode` | accepted, by ADR-022 |
+
+**Summary:** The passages, their vectors, and the ranking by best passage stand. The
+Status section now names the record that amends this one.
 
 **Action Required:** None.

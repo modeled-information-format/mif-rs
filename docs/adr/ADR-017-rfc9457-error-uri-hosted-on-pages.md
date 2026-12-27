@@ -15,7 +15,7 @@ tags:
   - github-pages
 status: accepted
 created: 2026-07-03
-updated: 2026-07-03
+updated: 2026-12-27
 author: zircote
 project: mif-rs
 audience:
@@ -271,3 +271,23 @@ once).
 **Summary:** Verified against the current repository state: `ERROR_TYPE_BASE_URI` is set to `https://modeled-information-format.github.io/mif-rs/references/errors` in code, and `docs/references/errors/index.md` lists 35 `{slug}/{version}` reference pages, matching the count this decision commits to.
 
 **Action Required:** None — this ADR documents current, already-implemented practice.
+
+### 2026-12-27
+
+**Status:** Partial
+
+**Findings:**
+
+| Finding | Files | Lines | Assessment |
+| --- | --- | --- | --- |
+| Each slug belongs to one error in one crate; crates do not share a slug | crates/mif-problem/src/lib.rs | `every_problem_meta_slug_is_workspace_unique` | accepted |
+| The site is published at `https://mif-spec.dev/mif-rs/` | crates/mif-problem/src/lib.rs | `ERROR_TYPE_BASE_URI` | accepted |
+
+**Summary:** Two statements of this record no longer hold. Crates do not share a page for
+a common slug: since pull request #16 (2026-07-04) each slug has the name of its
+crate, such as `mif-cli-io`, and a test fails if two are the same. The site also
+moved to `mif-spec.dev`. The error addresses stay as they are, under
+`modeled-information-format.github.io`, because a published identifier does not
+change. They redirect to the new site.
+
+**Action Required:** None.
