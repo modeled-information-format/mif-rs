@@ -86,6 +86,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`mif-mcp`**: no more tool calls run at once than there are processor cores,
   and no more than two corpus ingests, since each may load the model. `skills/list` and `resources/list` refuse a
   cursor, as `tools/list` does.
+- **`mif-store`**: a store that may not be looked at, among several to read,
+  is an error. It counted as empty.
 - **`mif-mcp`**: a call that is cancelled while it waits for its turn does not
   run.
 - **`mif-mcp`**: `ingest_mif_document` and `ingest_mif_corpus` are marked as
@@ -138,7 +140,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The end of an earlier run stopped it, and two runs at once mixed their
   counts.
 - **`mif-store`**, **`mif-cli`**, **`mif-mcp`**: a concept is one document
-  whichever case its id is written in: it is found, removed, kept by `prune`,
+  whichever case its id is written in, or any mix: it is found, removed, kept by `prune`,
   and replaced under either. One concept could be stored twice.
 - **`mif-cli`, `mif-mcp`**: `emit-jsonld`, `emit-markdown` and the tools of
   those names keep the file that was there when the new one cannot be written

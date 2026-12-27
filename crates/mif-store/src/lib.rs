@@ -713,7 +713,9 @@ impl VectorStore {
             source,
         };
         let mut conn = Connection::open(path).map_err(open_error)?;
-        if !is_store(&conn).map_err(open_error)? && has_tables(&conn).map_err(open_error)? {
+        // In this order: a store that another process creates in between is
+        // seen as one.
+        if has_tables(&conn).map_err(open_error)? && !is_store(&conn).map_err(open_error)? {
             return Err(StoreError::StoreNotFound {
                 path: path.display().to_string(),
             });
@@ -766,7 +768,8 @@ impl VectorStore {
         let not_found = || StoreError::StoreNotFound {
             path: path.display().to_string(),
         };
-        if !path.exists() {
+        // One that may not be looked at is left for `SQLite` to refuse.
+        if matches!(path.try_exists(), Ok(false)) {
             return Err(not_found());
         }
         let open_error = |source| StoreError::Open {
@@ -817,18 +820,19 @@ impl VectorStore {
     }
 
     /// The spelling `id` is stored under: `id` itself, or, for a concept URN
-    /// that is not, the same URN with its hex digits in the other case. `id`
+    /// that is not, the same URN with its hex digits in another case. `id`
     /// when neither is stored.
     pub(crate) fn stored_id(&self, id: &str) -> Result<String, StoreError> {
         let mut stmt = self
             .conn
             .prepare("SELECT EXISTS (SELECT 1 FROM embeddings WHERE id = ?1)")
             .map_err(query_error)?;
-        for spelling in mif_core::id_spellings(id) {
-            if stmt
-                .query_row([&spelling], |row| row.get(0))
-                .map_err(query_error)?
-            {
+        let mut is_stored = |id: &str| stmt.query_row([id], |row| row.get(0)).map_err(query_error);
+        if is_stored(id)? {
+            return Ok(id.to_owned());
+        }
+        for spelling in spellings(&self.conn, id)? {
+            if is_stored(&spelling)? {
                 return Ok(spelling);
             }
         }
@@ -1005,7 +1009,7 @@ impl VectorStore {
     pub fn remove(&self, id: &str) -> Result<bool, StoreError> {
         let tx = self.conn.unchecked_transaction().map_err(query_error)?;
         let mut removed = false;
-        for spelling in mif_core::id_spellings(id) {
+        for spelling in spellings(&tx, id)? {
             removed |= delete_document(&tx, &spelling)?;
         }
         tx.commit().map_err(query_error)?;
@@ -1095,7 +1099,8 @@ impl VectorStore {
         } else {
             ""
         };
-        self.conn
+        let current: bool = self
+            .conn
             .query_row(
                 &format!(
                     "SELECT EXISTS (
@@ -1107,7 +1112,21 @@ impl VectorStore {
                 params![id, content_hash, source],
                 |row| row.get(0),
             )
-            .map_err(query_error)
+            .map_err(query_error)?;
+        // An earlier release could store one concept under two spellings. The
+        // next ingest leaves one, so there is something for it to do.
+        if !current || !self.has_text || !mif_core::is_concept_urn(id) {
+            return Ok(current);
+        }
+        let rows: i64 = self
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM embeddings WHERE lower(id) = ?1",
+                [mif_core::comparable_id(id)],
+                |row| row.get(0),
+            )
+            .map_err(query_error)?;
+        Ok(rows == 1)
     }
 
     /// How much of the store is stored as passages.
@@ -1639,7 +1658,8 @@ pub fn multi_root_stats(roots: &[PathBuf]) -> Result<MultiRootStats, StoreError>
 }
 
 /// Opens one root of a multi-root read: `None` when there is no file, or one
-/// with nothing in it, which counts as empty. A file that is something else is a mistake.
+/// with nothing in it, which counts as empty. A file that is something else,
+/// or that may not be looked at, is an error.
 fn open_root(root: &Path) -> Result<Option<VectorStore>, StoreError> {
     match VectorStore::open_existing(root) {
         Ok(store) => Ok(Some(store)),
@@ -1650,13 +1670,18 @@ fn open_root(root: &Path) -> Result<Option<VectorStore>, StoreError> {
 
 /// Whether there is no file at `path`, or an empty one.
 fn holds_nothing(path: &Path) -> bool {
-    std::fs::metadata(path).map_or(true, |file| file.len() == 0)
+    std::fs::metadata(path).map_or_else(
+        |error| error.kind() == std::io::ErrorKind::NotFound,
+        |file| file.len() == 0,
+    )
 }
 
 /// Refuses a database path whose parent directory does not exist.
 fn check_parent(path: &Path) -> Result<(), StoreError> {
     match path.parent() {
-        Some(parent) if !parent.as_os_str().is_empty() && !parent.exists() => {
+        Some(parent)
+            if !parent.as_os_str().is_empty() && matches!(parent.try_exists(), Ok(false)) =>
+        {
             Err(StoreError::MissingParentDir {
                 path: parent.display().to_string(),
             })
@@ -1794,10 +1819,31 @@ const fn query_error(source: rusqlite::Error) -> StoreError {
     StoreError::Query { source }
 }
 
+/// The spellings `id` may be stored under, itself first: those of
+/// [`mif_core::id_spellings`], and any other mix of cases that is stored.
+fn spellings(conn: &Connection, id: &str) -> Result<Vec<String>, StoreError> {
+    let mut spellings = mif_core::id_spellings(id);
+    if mif_core::is_concept_urn(id) {
+        let mut stmt = conn
+            .prepare("SELECT id FROM embeddings WHERE lower(id) = ?1")
+            .map_err(query_error)?;
+        let stored = stmt
+            .query_map([mif_core::comparable_id(id)], |row| row.get(0))
+            .map_err(query_error)?;
+        for spelling in stored {
+            let spelling: String = spelling.map_err(query_error)?;
+            if !spellings.contains(&spelling) {
+                spellings.push(spelling);
+            }
+        }
+    }
+    Ok(spellings)
+}
+
 /// Deletes what is stored under another spelling of `id`, which names the
 /// same concept, so that a store holds one document per concept.
 fn delete_other_spellings(conn: &Connection, id: &str) -> Result<(), StoreError> {
-    for spelling in mif_core::id_spellings(id).iter().skip(1) {
+    for spelling in spellings(conn, id)?.iter().skip(1) {
         delete_document(conn, spelling)?;
     }
     Ok(())
@@ -3362,9 +3408,66 @@ mod tests {
         assert!(store.prune(&keep).unwrap().is_empty());
         assert!(store.remove(upper).unwrap());
         assert_eq!(store.count().unwrap(), 0);
+        let mixed = "urn:mif:550E8400-e29b-41d4-A716-446655440000";
+        store.upsert(mixed, &[1.0, 0.0], "h", "t").unwrap();
+        assert!(store.get(lower).unwrap().is_some());
+        store.upsert(upper, &[1.0, 0.0], "h", "t").unwrap();
+        assert_eq!(store.ids().unwrap(), [upper]);
+        assert!(store.remove(mixed).unwrap());
         // Any other id is compared as it is written.
         store.upsert("A.md", &[1.0, 0.0], "h", "t").unwrap();
         assert!(store.get("a.md").unwrap().is_none());
+    }
+
+    #[test]
+    fn a_concept_an_earlier_release_stored_twice_is_not_current() {
+        let (_dir, store) = open_temp_store();
+        let id = "urn:mif:550e8400-e29b-41d4-a716-446655440000";
+        let vector = [1.0_f32, 0.0];
+        let with_text = PassageVector {
+            text: Some("Summary"),
+            ..passage(None, &vector)
+        };
+        let passages = [with_text];
+        store
+            .upsert_document(&document(id, &vector, &passages))
+            .unwrap();
+        assert!(store.is_current(id, "h", None).unwrap());
+        store
+            .conn
+            .execute(
+                "INSERT INTO embeddings (id, dim, vector, content_hash, updated_at)
+                 SELECT 'urn:mif:550E8400-E29B-41D4-A716-446655440000', dim, vector, 'old', 't'
+                 FROM embeddings",
+                [],
+            )
+            .unwrap();
+        assert!(!store.is_current(id, "h", None).unwrap());
+        store
+            .upsert_document(&document(id, &vector, &passages))
+            .unwrap();
+        assert!(store.is_current(id, "h", None).unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_store_that_may_not_be_looked_at_does_not_count_as_empty() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let closed = dir.path().join("closed");
+        std::fs::create_dir(&closed).unwrap();
+        let path = closed.join("vectors.db");
+        drop(VectorStore::open(&path).unwrap());
+        let allow = |mode| {
+            std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        allow(0o000);
+        // The administrator may look at it all the same.
+        let refused = path.try_exists().is_err();
+        let stats = multi_root_stats(&[path]);
+        allow(0o700);
+        assert_eq!(stats.is_err(), refused);
     }
 
     #[test]
