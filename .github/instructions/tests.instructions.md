@@ -5,8 +5,8 @@ applyTo: "crates/**/tests/**/*.rs,crates/**/src/**/*.rs"
 # Test Instructions
 
 When generating or modifying test files — integration tests under
-`crates/<name>/tests/` (e.g. `crates/mif-cli/tests/exit_codes.rs`, the only
-one that exists today) or `#[cfg(test)] mod tests` blocks inside
+`crates/<name>/tests/` (`mif-cli` and `mif-mcp` have them, e.g.
+`crates/mif-cli/tests/exit_codes.rs`) or `#[cfg(test)] mod tests` blocks inside
 `crates/**/src/**/*.rs` (the dominant test location in this workspace):
 
 ## Test Structure
@@ -19,8 +19,8 @@ one that exists today) or `#[cfg(test)] mod tests` blocks inside
 ## Property-Based Testing
 
 `proptest` is not currently a workspace dependency. If a test genuinely
-warrants property-based testing, add `proptest` to the relevant crate's
-`Cargo.toml` first, then:
+warrants property-based testing, add `proptest` first, as
+`docs/testing/PROPERTY-BASED-TESTING.md` says, then:
 
 ```rust
 use proptest::prelude::*;

@@ -2,7 +2,7 @@
 id: f2317e3a-cde4-5b3c-8659-0f3c2c6b55df
 type: procedural
 created: '2026-07-02T00:00:00Z'
-modified: '2026-07-02T00:00:00Z'
+modified: '2026-12-27T00:00:00Z'
 namespace: how-to/ci
 title: How to Troubleshoot a Failing mif-rs CI Run
 tags:
@@ -65,14 +65,22 @@ gh run rerun <run-id>            # re-run the entire workflow
 ## Step 2 — Reproduce locally
 
 `mif-rs` is orchestrated top-level by `pipeline.yml`, which calls
-`ci-checks.yml` (fmt, clippy, test, doc, deny, msrv), `ci-coverage.yml`
+`ci-checks.yml` (schema-drift, views, fmt, clippy, test, doc, deny, msrv), `ci-coverage.yml`
 (coverage), and the org's `pin-check` / `validate-workflows` (actionlint)
-reusable workflows. Reproduce the core gate locally in one command:
+reusable workflows. Pull requests also run `quality-gates.yml`, `style-gate.yml`,
+`secrets-scan.yml`, `spell-check.yml`, and `code-quality.yml`. Two checks are
+required to merge: `CI Checks / All Checks Pass` and `pin-check / pin-check`.
+
+Reproduce the main checks locally:
 
 ```bash
-just check    # = fmt-check + lint + test + doc-build + deny (matches CI, minus msrv)
-just msrv     # separate recipe: cargo +1.95 check --all-features
+just check                # formatting, clippy, tests, documentation, cargo-deny
+RUSTDOCFLAGS="-D warnings" just doc-build   # as CI does: a broken doc link is an error
+just msrv                 # builds with Rust 1.95 (rustup toolchain install 1.95)
+just schema-drift         # needs the network, curl, and jq
 ```
+
+The `views` job has its own commands: see [below](#mif-mcp-views-failures).
 
 Raw `cargo` equivalents, if you need to run one check in isolation:
 
@@ -80,10 +88,12 @@ Raw `cargo` equivalents, if you need to run one check in isolation:
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --all-features --verbose
-cargo doc --workspace --no-deps --all-features
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features
 cargo deny check
-cargo +1.95 check --all-features
+cargo +1.95 check --workspace --all-features
 ```
+
+CI also sets `RUSTFLAGS="-D warnings"`, so a compiler warning fails every job.
 
 ## Clippy failures
 
@@ -102,7 +112,7 @@ warnings`, because they're incompatible with library code in this workspace:
 | `clippy::panic` | Used `panic!()` in library code | Return `Result` instead |
 | `clippy::todo` / `clippy::unimplemented` | Placeholder code | Implement it or remove it |
 | `clippy::dbg_macro` | Left `dbg!()` in code | Remove it |
-| `clippy::print_stdout` / `clippy::print_stderr` | Used `println!`/`eprintln!` in library code | Use logging; `mif-cli`/`mif-mcp` exempt themselves with `#![allow(...)]` at the crate root since a CLI/server needs to print |
+| `clippy::print_stdout` / `clippy::print_stderr` | Used `println!`/`eprintln!` | In `mif-cli`, print with `say` and `complain` (`main.rs`). There is no exemption for the binaries. In a library, return the text or an error |
 | `clippy::missing_errors_doc` / `missing_panics_doc` | *(allowed workspace-wide — opt-in only)* | N/A |
 
 `#[cfg(test)]` code is exempt from `unwrap_used`/`expect_used`/`dbg_macro`/
@@ -154,13 +164,19 @@ cargo +1.95 check --all-features    # matches `just msrv`
 | Cause | Fix |
 |---|---|
 | Used a language feature newer than 1.95 | Rewrite with MSRV-compatible syntax, or check which version stabilized it |
-| A dependency bumped its own MSRV | Pin it to the last compatible version in the relevant crate's `Cargo.toml` |
+| A dependency bumped its own MSRV | Pin it to the last compatible version in the root `Cargo.toml`'s `[workspace.dependencies]` |
 | Used a std API newer than 1.95 | Use a polyfill or feature-gate it |
 
-If the MSRV genuinely needs to move: update `rust-version` in
-`[workspace.package]` (`Cargo.toml`), update the `msrv` input default in
-`ci-checks.yml`, and call it out in the changelog as a potentially breaking
-change.
+If the MSRV genuinely needs to move, change it everywhere. This finds each place:
+
+```bash
+git grep -n '1\.95' -- Cargo.toml clippy.toml justfile .github docs/runbooks docs/distribution '*.md' ':!CHANGELOG.md' ':!docs/adr'
+```
+
+The settings are `rust-version` in `Cargo.toml`, `msrv` in `clippy.toml`, both
+`msrv` defaults in `ci-checks.yml`, and the `msrv` recipe in the `justfile`. The rest
+is documentation. Call the change out in the changelog as a potentially breaking
+one.
 
 ## cargo-deny failures
 
@@ -169,7 +185,7 @@ change.
 **Configuration:** `deny.toml` (workspace root)
 
 ```bash
-cargo deny check advisories   # RustSec DB — all advisory types denied
+cargo deny check advisories   # RustSec DB, and yanked versions
 cargo deny check licenses     # SPDX allow-list only
 cargo deny check bans         # openssl, atty denied
 cargo deny check sources      # crates.io only
@@ -177,7 +193,11 @@ cargo deny check sources      # crates.io only
 
 **Advisory failure** (`error[vulnerability]: RUSTSEC-2024-XXXX`): update the
 crate (`cargo update -p <crate-name>`), or — if no fix exists — add a dated,
-commented exception to `deny.toml`'s `[advisories] ignore`.
+commented exception. It goes in three files: see
+[DEPENDENCY-UPDATES.md](https://modeled-information-format.github.io/mif-rs/runbooks/dependency-updates/#step-3--if-no-fix-is-available-yet).
+
+**Yanked version** (`error[yanked]: detected yanked crate`): its author withdrew
+that version. Run the `cargo update -p <crate>` that the message names.
 
 **License failure** (`error[rejected]: license 'X' is not in the allow
 list`): either drop the dependency, or add the SPDX identifier to
@@ -234,6 +254,50 @@ workspace-wide). Common failures: an unresolved intra-doc link (fix the
 `[`Type`]` reference), a doc referencing a private type (make it `pub` or
 remove the reference), or a doc example that doesn't compile.
 
+## Schema drift failures
+
+**Workflow:** `pipeline.yml` → `ci-checks.yml` (`schema-drift` job)
+
+The vendored MIF schemas differ from the MIF release that
+`crates/mif-schema/src/schemas/VENDOR.json` names. Never edit those files by hand.
+
+```bash
+just schema-drift     # names each file that differs
+```
+
+To move to a newer MIF release, follow "Move to a New MIF Specification Release"
+in `CLAUDE.md`. If the job failed on `curl`, `mif-spec.dev` did not answer: run it
+again.
+
+## mif-mcp views failures
+
+**Workflow:** `pipeline.yml` → `ci-checks.yml` (`views` job)
+
+The page that `mif-mcp` serves is built from `crates/mif-mcp/ui/` and committed.
+The job fails when the committed page is not what its source builds to, or when a
+browser test fails. You need Node.js.
+
+```bash
+just build-views      # rebuild the page, then commit crates/mif-mcp/ui/dist/app.html
+just views-drift      # rebuild it, and fail if the committed page differs
+just test-views       # run the browser tests; downloads a browser the first time
+```
+
+## Style failures
+
+**Workflow:** `style-gate.yml`, on every pull request. It is not required to merge.
+
+The organization's style check names the file, the line, and the rule of each
+failure in the run's annotations:
+
+| Rule | Fix |
+|---|---|
+| `banned-word` | Use another word in the README or `docs/`. The list is `brand/banned-words.txt` in the [`.github` repository](https://github.com/modeled-information-format/.github) |
+| `adr-location` | Put a decision record at `docs/adr/ADR-NNN-kebab-title.md` |
+| `docs-folders` | Do not leave a Diátaxis folder empty |
+| `hex-color`, `brand-css-copy` | Take colors from the site's `mif-brand.css`, and do not edit that file |
+| `required-files` | Restore the file that it names |
+
 ## Coverage
 
 **Workflow:** `pipeline.yml` → `ci-coverage.yml` (`coverage` job)
@@ -274,8 +338,8 @@ why — don't silently ignore it.
 ## pin-check and actionlint failures
 
 **Workflow:** `pipeline.yml` (`pin-check` and `validate-workflows` jobs, both
-calling org reusables). Required check contexts: `pin-check / pin-check` and
-`validate-workflows / actionlint`.
+calling org reusables). `pin-check / pin-check` is required to merge;
+`validate-workflows / actionlint` is not.
 
 - **pin-check** fails when any `uses:` in `.github/workflows/*.yml` isn't
   pinned to a full 40-character commit SHA (a version tag or branch ref
@@ -303,7 +367,7 @@ publish status (every workspace crate is already published — see
 |---|---|---|
 | `failed to solve: Dockerfile: not found` | Missing `Dockerfile` | Confirm it still exists at the repo root |
 | `COPY failed: file not found` | Wrong path in `Dockerfile` | Check paths match the `crates/<name>/` layout |
-| `denied: denied` on push | Missing registry permissions | Confirm the job has `packages: write` (only granted when `push: true`) |
+| `denied: denied` on push | Missing registry permissions | Confirm that `pipeline.yml`'s `docker` job still declares `packages: write` |
 | `unknown: BIN` / build fails immediately | Missing `--build-arg BIN=<name>` | The `Dockerfile` requires `BIN` (`mif-cli` or `mif-mcp`) to select which workspace binary to build — no default |
 
 The `Dockerfile` uses `cargo-chef` for dependency-layer caching (a `chef`/
@@ -341,12 +405,13 @@ common failure points are:
 
 | Error | Cause | Fix |
 |---|---|---|
-| `Cargo.toml version mismatch` | Workspace `version` doesn't match the tag | Ensure `version = "X.Y.Z"` in `[workspace.package]` matches tag `vX.Y.Z` |
+| `tag vA.B.C does not match Cargo.toml version X.Y.Z`, in `publish.yml` | Workspace `version` doesn't match the tag | Nothing reached crates.io. `release.yml` and `pipeline.yml` do not compare the two, so they can still publish a GitHub Release and images with the wrong version: [roll those back](https://modeled-information-format.github.io/mif-rs/runbooks/releasing/#rollback-procedures). Then set all 8 version fields ([checklist](https://modeled-information-format.github.io/mif-rs/runbooks/releasing/#pre-release-checklist)), and release with a new tag |
+| `detected yanked crate`, in `publish.yml` | A crate in `Cargo.lock` was withdrawn after the last check | Nothing reached crates.io, and running it again does not help, because the tag fixes `Cargo.lock`. Run `cargo update -p <crate>`, and release a new version. The GitHub Release and the images of this tag can exist by then |
 | macos-amd64 build fails | Cross-target leg (`x86_64-apple-darwin` on `macos-latest`) | Check the toolchain step's `targets:` input; the other 4 legs build natively |
 | Cargo Audit gate fails | Real advisory in `Cargo.lock` | Fix via a normal PR first (see [DEPENDENCY-UPDATES.md](https://modeled-information-format.github.io/mif-rs/runbooks/dependency-updates/)), then restart the release |
-| Verify Attestations fails | Missing/unverifiable attestation | The fail-closed gate worked — no release was created. Fix the cause and release with a **new** tag; never re-run against an existing one |
+| Verify Attestations fails | Missing/unverifiable attestation | The fail-closed gate worked — no release was created. If the cause was temporary, run the failed jobs again: `gh run rerun <run-id> --failed`. If the code has to change, release with a **new** tag. Never run it again once the release exists |
 | crates.io publish fails, "No Trusted Publishing config found" | Trusted Publishing not configured for that crate | One-time setup per crate on crates.io: **Settings → Trusted Publishing**, workflow `publish.yml`, environment `release` |
-| Homebrew formula not updated | `workflow_run` trigger missed, or tap token missing | `gh workflow run package-homebrew.yml -f version=X.Y.Z -f dry_run=false`; check `HOMEBREW_TAP_TOKEN` |
+| Homebrew formula not updated | Expected: the workflow is turned off, and there is no tap | None |
 
 ## Dependabot merge conflicts
 
@@ -368,29 +433,39 @@ git push
 ```
 
 Useful comment commands: `@dependabot rebase`, `@dependabot recreate`,
-`@dependabot merge`, `@dependabot cancel merge`, `@dependabot ignore this
-major version`, `@dependabot ignore this dependency`.
+`@dependabot ignore this major version`, `@dependabot ignore this dependency`.
+To merge when the checks pass, use `gh pr merge <number> --auto --squash`.
 
 ## Quick reference: CI jobs and local equivalents
 
 | CI job | Local equivalent | In `ci-checks.yml`'s `all-checks-pass`? |
 |---|---|---|
+| MIF schema drift | `just schema-drift` | Yes |
+| mif-mcp views | `just views-drift` and `just test-views` | Yes |
 | Format | `cargo fmt --all -- --check` | Yes |
 | Clippy | `cargo clippy --workspace --all-targets --all-features -- -D warnings` | Yes |
 | Test (ubuntu/macos/windows) | `cargo test --workspace --all-features --verbose` | Yes |
 | Documentation | `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features` | Yes |
 | Cargo Deny | `cargo deny check` | Yes |
-| MSRV | `cargo +1.95 check --all-features` | Yes |
+| MSRV | `cargo +1.95 check --workspace --all-features` | Yes |
 | Coverage | `cargo llvm-cov --workspace --all-features` (90% threshold) | No — separate workflow (`ci-coverage.yml`) |
 | CodeQL (SAST) | Static analysis, no local equivalent | No — separate workflow (`quality-gates.yml`) |
-| Security Audit | `cargo audit --deny warnings` | No — separate workflow (`security-audit.yml`) |
+| Security Audit | `just audit` | No — separate workflow (`security-audit.yml`) |
+| Style | No local equivalent; see [Style failures](#style-failures) | No — separate workflow (`style-gate.yml`) |
 | pin-check / actionlint | No local equivalent for pin-check; `actionlint` for the linter | No — separate `pipeline.yml` jobs |
 
 Run the full `all-checks-pass` set at once:
 
 ```bash
-just check && just msrv
+just check
+RUSTDOCFLAGS="-D warnings" just doc-build
+just msrv
+just schema-drift
+just views-drift
+just test-views
 ```
 
-Every job above now passes locally, or you know exactly which one to fix
+`pin-check` is the other required check, and has no local command.
+
+Every one of these now passes locally, or you know exactly which one to fix
 before pushing again.

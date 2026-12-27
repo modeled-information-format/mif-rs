@@ -1,4 +1,4 @@
-# justfile — local CI parity for rust_template
+# justfile — local checks for mif-rs
 # Run `just` to list all available recipes.
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
@@ -9,7 +9,9 @@ default:
 
 # === Core Development ===
 
-# Full CI check: fmt, clippy, test, doc, deny
+# CI checks more than this: see docs/runbooks/CI-TROUBLESHOOTING.md
+
+# Run the main checks: fmt, clippy, test, doc, deny
 check: fmt-check lint test doc-build deny
 
 # Build in debug mode
@@ -72,9 +74,9 @@ lint-fix:
 deny:
     cargo deny check
 
-# Run cargo-audit advisory database check
+# Run cargo-audit with the exceptions that security-audit.yml accepts
 audit:
-    cargo audit --deny warnings
+    cargo audit --deny warnings --ignore RUSTSEC-2024-0436 --ignore RUSTSEC-2026-0543
 
 # Generate SBOM in SPDX format
 sbom:
@@ -203,6 +205,6 @@ test-views:
 publish-dry:
     cargo publish --dry-run
 
-# Generate changelog for the latest release
+# Print the commits of the latest release, as a help to write CHANGELOG.md by hand
 changelog:
     git-cliff --latest --strip header

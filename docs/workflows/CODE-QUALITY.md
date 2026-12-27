@@ -2,7 +2,7 @@
 id: 6919cff7-a763-5da9-80ca-b335fd1dc9e8
 type: semantic
 created: '2026-07-02T00:00:00Z'
-modified: '2026-07-02T00:00:00Z'
+modified: '2026-12-27T00:00:00Z'
 namespace: reference/workflows
 title: code-quality.yml — GitHub Actions workflow reference
 tags:
@@ -85,22 +85,22 @@ on:
 
 ## Steps
 
-| Step | Action | Pin | Command / effect |
-| --- | --- | --- | --- |
-| Checkout repository | `actions/checkout` | `9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0` (v7.0.0) | Fetch source |
-| Install Rust toolchain | `dtolnay/rust-toolchain` | `fa04a1451ff1842e2626ccb99004d0195b455a88` | Install `stable` toolchain |
-| Install analysis tools | `taiki-e/install-action` | `16b05812d776ae1dfaabc8277e421fb6d2506419` (v2.67.18) | Install `cargo-geiger`, `cargo-bloat` |
-| Cache cargo registry | `actions/cache` | `55cc8345863c7cc4c66a329aec7e433d2d1c52a9` (v5.0.3) | Cache `~/.cargo/registry`, `~/.cargo/git`, `target`, keyed on `hashFiles('**/Cargo.lock')` |
-| Scan for unsafe code | (inline `run`) | — | `cargo geiger --all-features`, appended under `## Unsafe Code Analysis` |
-| Analyze binary size | (inline `run`) | — | `cargo build --release` then `cargo bloat --release --crates`, appended under `## Binary Size Analysis` |
-| Check documentation coverage | (inline `run`) | — | `cargo doc --no-deps --all-features 2>&1 \| grep -E "Documenting\|warning"`, appended under `## Documentation Coverage` |
-| Upload metrics report | `actions/upload-artifact` | `47309c993abb98030a35d55ef7ff34b7fa1074b5` (v4.6.2) | Upload `metrics-report.md` |
+| Step | Action | Command / effect |
+| --- | --- | --- |
+| Checkout repository | `actions/checkout` | Fetch source |
+| Install Rust toolchain | `dtolnay/rust-toolchain` | Install `stable` toolchain |
+| Install analysis tools | `taiki-e/install-action` | Install `cargo-geiger`, `cargo-bloat` |
+| Cache cargo registry | `actions/cache` | Cache `~/.cargo/registry`, `~/.cargo/git`, `target`, keyed on `hashFiles('**/Cargo.lock')` |
+| Scan for unsafe code | (inline `run`) | `cargo geiger --all-features`, appended under `## Unsafe Code Analysis` |
+| Analyze binary size | (inline `run`) | `cargo build --release` then `cargo bloat --release --crates`, appended under `## Binary Size Analysis` |
+| Check documentation coverage | (inline `run`) | `cargo doc --no-deps --all-features 2>&1 \| grep -E "Documenting\|warning"`, appended under `## Documentation Coverage` |
+| Upload metrics report | `actions/upload-artifact` | Upload `metrics-report.md` |
 
 ## Metrics collected
 
 | Metric | Tool | Detects |
 | --- | --- | --- |
-| Unsafe code analysis | `cargo-geiger` | Unsafe functions, expressions, trait impls, and unsafe usage transitively through dependencies |
+| Unsafe code analysis | `cargo-geiger` | **Nothing today.** It stops with an error, because the root `Cargo.toml` is a virtual manifest. The step ignores the error, so the job passes and this section of the report is empty |
 | Binary size analysis | `cargo-bloat` | Binary size contribution by crate and by function |
 | Documentation coverage | `rustdoc` (via `cargo doc`) | Missing doc comments, broken intra-doc links, doc-test failures |
 
@@ -116,8 +116,6 @@ Access: **Actions → Code Quality Metrics → Artifacts → code-quality-metric
 
 ```markdown
 ## Unsafe Code Analysis
-Functions  Expressions  Impls  Traits  Methods  Dependency
-0/10       0/100        0/5    0/2     0/20     mif_core
 
 ## Binary Size Analysis
 File   .text   Size    Crate
@@ -132,10 +130,9 @@ warning: missing documentation for public function
 
 ## Examples
 
-Run the same three checks locally:
+Run the two checks that work locally:
 
 ```bash
-cargo geiger --all-features
 cargo build --release && cargo bloat --release --crates
 cargo doc --no-deps --all-features
 ```

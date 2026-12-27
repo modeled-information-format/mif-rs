@@ -2,7 +2,7 @@
 id: c6931588-1eb2-558b-abc7-9ff6509264aa
 type: semantic
 created: '2026-07-02T00:00:00Z'
-modified: '2026-07-02T00:00:00Z'
+modified: '2026-12-27T00:00:00Z'
 namespace: reference/workflows
 title: Container vulnerability scanning (Trivy) — GitHub Actions workflow reference
 tags:
@@ -81,11 +81,11 @@ targets (see "Current repository state" below for why this differs from the
 
 ## Reusable workflow invocations
 
-| Job | Reusable | Pin | `with:` |
-| --- | --- | --- | --- |
-| `trivy` (quality-gates.yml) | `reusable-trivy.yml` | `e50b004cbdcf2b3258d223b1f6a4d98ff7938abf` | `scan-iac: true` (no `image-ref`; filesystem mode) |
-| `gate-image` (pipeline.yml) | `reusable-trivy.yml` | `e50b004cbdcf2b3258d223b1f6a4d98ff7938abf` | `image-ref: ghcr.io/${{ github.repository }}/${{ fromJson(needs.docker.outputs.bins)[0] }}@<that bin's digest>`, `scan-iac: false` |
-| `attest-container-scan` (pipeline.yml) | `reusable-attest-scan.yml` | `e50b004cbdcf2b3258d223b1f6a4d98ff7938abf` | `subject-name: ghcr.io/${{ github.repository }}/<same first bin>`, `subject-digest: <that bin's digest>`, `predicate-type: https://modeled-information-format.github.io/attestations/container-scan/v1` |
+| Job | Reusable | `with:` |
+| --- | --- | --- |
+| `trivy` (quality-gates.yml) | `reusable-trivy.yml` | `scan-iac: true` (no `image-ref`; filesystem mode) |
+| `gate-image` (pipeline.yml) | `reusable-trivy.yml` | `image-ref: ghcr.io/${{ github.repository }}/${{ fromJson(needs.docker.outputs.bins)[0] }}@<that bin's digest>`, `scan-iac: false` |
+| `attest-container-scan` (pipeline.yml) | `reusable-attest-scan.yml` | `subject-name: ghcr.io/${{ github.repository }}/<same first bin>`, `subject-digest: <that bin's digest>`, `predicate-type: https://modeled-information-format.github.io/attestations/container-scan/v1` |
 
 ## Permissions
 
@@ -106,6 +106,13 @@ targets (see "Current repository state" below for why this differs from the
 
 Severity levels: `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `UNKNOWN`.
 
+## Failure behavior
+
+| Scan | When it finds something |
+| --- | --- |
+| Filesystem (`trivy`) | The job passes, and reports to code scanning. It looks at misconfiguration and licenses |
+| Image (`gate-image`) | The job fails if a finding is at or above the `severity` input, `HIGH,CRITICAL` by default. The image is already pushed by then |
+
 ## Current repository state
 
 `docker`, `gate-image`, and `attest-container-scan` are gated on
@@ -114,10 +121,8 @@ Severity levels: `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `UNKNOWN`.
 and `mif-mcp` are real binaries from day one in this workspace, so this gate
 is `true` immediately — the container chain is **active**, not dormant. This
 is a deliberate split from the separate `crates-publishable` gate (any
-member with `publish != false`), which governs crates.io/Homebrew instead:
-the libraries (`mif-core`, `mif-schema`, `mif-ontology`) can go
-`publish = true` long before that has any bearing on whether there's a
-binary to containerize, and vice versa.
+member with `publish != false`), which governs crates.io and Homebrew
+instead. All 9 crates are published today.
 
 `gate-image`/`attest-container-scan` deliberately scan and attest only the
 **first** resolved bin (`fromJson(needs.docker.outputs.bins)[0]`), not both
@@ -158,7 +163,7 @@ a `container-scan/v1` attestation bound to the image digest — verifiable with
 Reproduce the filesystem scan locally:
 
 ```bash
-trivy fs --scanners vuln,misconfig,secret .
+trivy fs --scanners misconfig,license .
 ```
 
 Reproduce the image scan locally, against a locally built image (the

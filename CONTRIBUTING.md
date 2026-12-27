@@ -4,8 +4,12 @@ Thank you for your interest in contributing to mif-rs!
 
 ## Prerequisites
 
-- [Rust](https://rustup.rs/) 1.95 or later — install via `rustup`, **not** Homebrew
+- [Rust](https://rustup.rs/) stable, 1.99 or later — install via `rustup`, **not** Homebrew.
+  The crates build with 1.95, but the lint settings need clippy 1.99
+- A C compiler
+- [just](https://just.systems/man/en/packages.html), which runs the project's checks. `just` alone lists them
 - [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) for supply chain checks
+- [Lefthook](https://lefthook.dev/install/), which runs checks before you commit and push
 
 ## Getting Started
 
@@ -27,18 +31,26 @@ Thank you for your interest in contributing to mif-rs!
 4. Create a feature branch:
 
    ```bash
-   git checkout -b feat/your-feature
+   git switch -c feat/your-feature
    ```
 
 5. Make your changes and verify:
 
    ```bash
-   cargo fmt -- --check
-   cargo clippy --all-targets --all-features -- -D warnings
-   cargo test --all-features
-   cargo doc --no-deps
-   cargo deny check
+   just check
+   RUSTDOCFLAGS="-D warnings" just doc-build
    ```
+
+   The first test run downloads the embedding model. CI runs a few more checks:
+   [CI Troubleshooting](docs/runbooks/CI-TROUBLESHOOTING.md#quick-reference-ci-jobs-and-local-equivalents)
+   lists each one with its local command.
+
+6. Add what a user would notice to [CHANGELOG.md](CHANGELOG.md), under
+   `## [Unreleased]`.
+
+7. Push the branch to your fork, and open a pull request against `main`. It needs
+   one approving review, and the checks `CI Checks / All Checks Pass` and
+   `pin-check / pin-check`.
 
 ## Commit Conventions
 
@@ -52,8 +64,8 @@ This project uses [Conventional Commits](https://www.conventionalcommits.org/):
 - `chore:` maintenance tasks
 - `ci:` CI/CD changes
 
-The changelog is generated from these prefixes via
-[git-cliff](https://git-cliff.org/).
+The prefixes say what kind of change a commit is. The changelog is written by
+hand: add your own entry to `CHANGELOG.md`.
 
 ## Commit Signing
 
@@ -95,15 +107,13 @@ manage.
 
 Before submitting a PR, ensure:
 
-- [ ] Code compiles without warnings (`cargo clippy -- -D warnings`)
-- [ ] All tests pass (`cargo test --all-features`)
-- [ ] Code is formatted (`cargo fmt -- --check`)
-- [ ] Documentation builds (`cargo doc --no-deps`)
-- [ ] Supply chain checks pass (`cargo deny check`)
+- [ ] `just check` passes
+- [ ] Documentation builds without warnings (`RUSTDOCFLAGS="-D warnings" just doc-build`)
+- [ ] `CHANGELOG.md` has an entry under `## [Unreleased]`, if a user would notice the change
 - [ ] Public items have documentation with `# Examples` and `# Errors`
 - [ ] No `unwrap()`, `expect()`, or `panic!()` in library code
-- [ ] Error types use `thiserror`
-- [ ] Commits are signed (see [Commit Signing](#commit-signing))
+- [ ] Error types use `thiserror`, and a new error has its page (see [Adding an error](#adding-an-error))
+- [ ] Recommended: commits are signed (see [Commit Signing](#commit-signing))
 - [ ] `lefthook install` has been run, so the pre-commit/pre-push hooks caught
       the above locally before pushing
 
@@ -119,6 +129,16 @@ lint groups. Key rules:
 - **Line length**: 100 characters maximum
 
 See [CLAUDE.md](CLAUDE.md) for detailed coding patterns and examples.
+
+## Adding an Error
+
+Each error has a page that its `type` URI leads to, and a test fails without it:
+
+1. Add the variant to the crate's error enum, and its arms in `to_problem()` and
+   `meta()`.
+2. Add the page `docs/references/errors/<slug>/v1.md`, in the form of its
+   neighbors, and list it in `docs/references/errors/index.md`.
+3. Run `cargo test -p mif-problem`, which checks that every error has a page.
 
 ## Operational Runbooks
 
