@@ -7,7 +7,7 @@
 //! This is the deterministic half of the `doc-set-planner` skill's
 //! validate step. It reads documents and writes nothing.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Component, Path, PathBuf};
 
 use mif_problem::ToProblem;
@@ -48,6 +48,11 @@ pub(crate) struct CheckDocumentSetParams {
     /// it reads folders outside the set.
     #[serde(default)]
     pub(crate) resolve_links: bool,
+    /// The shape a JSON-LD document is read in. Ignored for markdown, whose
+    /// shape is auto-detected. `"v1-canonical"` (default, the MIF v1.0
+    /// authoring convention) or `"pre-projected"`.
+    #[serde(default)]
+    pub(crate) shape: Option<String>,
 }
 
 /// A relationship whose target is no member and is a concept of a linked
@@ -96,10 +101,10 @@ struct Link {
 struct Unresolved {
     /// The document that declares the relationship.
     file: String,
-    /// The relationship type.
+    /// The relationship type; empty when the entry has none.
     #[serde(rename = "type")]
     relationship: String,
-    /// The target as written.
+    /// The target as written; empty when the entry has none.
     target: String,
 }
 
@@ -114,10 +119,14 @@ struct Unreadable {
 /// The answer of `check_document_set`.
 #[derive(Debug, serde::Serialize)]
 pub(crate) struct DocumentSetReport {
-    /// Whether every member was read and every target resolves.
+    /// Whether there are members, all were read, and every target resolves.
     complete: bool,
     /// Members read.
     documents: usize,
+    /// The `.md` files in `dir` that are no members, because they do not
+    /// open with frontmatter.
+    #[serde(skip_serializing_if = "crate::batch::is_zero")]
+    skipped: usize,
     /// Relationships declared across the members.
     relationships: usize,
     /// Targets that are no member, as many as fit in a bounded answer.
@@ -129,7 +138,8 @@ pub(crate) struct DocumentSetReport {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     resolved_elsewhere: Vec<Elsewhere>,
     /// Linked bundles that were not read, or not read in full, when
-    /// `resolve_links` was asked for.
+    /// `resolve_links` was asked for; and that a configuration was not read
+    /// which an unresolved path may depend on.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     linked_bundle_notes: Vec<String>,
     /// Ids more than one member has, each with the files that have it, as
@@ -150,6 +160,9 @@ pub(crate) struct DocumentSetReport {
     /// the list of an id that is there.
     #[serde(skip_serializing_if = "Option::is_none")]
     duplicates_omitted: Option<usize>,
+    /// How many files were left out of the list of each id that is there.
+    #[serde(skip)]
+    files_left_out: BTreeMap<String, usize>,
     /// Every member, up to a bounded number, when `links` was asked for.
     #[serde(skip_serializing_if = "Option::is_none")]
     members: Option<Vec<MemberEntry>>,
@@ -162,9 +175,13 @@ pub(crate) struct DocumentSetReport {
     graph_omitted: Option<usize>,
 }
 
+#[derive(Debug)]
 struct Member {
     /// The path as it was given, for the report.
     file: PathBuf,
+    /// The other paths it was given by, for comparing: a file may be reached
+    /// by a link as well as by its own name.
+    others: Vec<PathBuf>,
     /// The path with links and `.` and `..` resolved, for comparing.
     resolved: PathBuf,
     id: Option<String>,
@@ -172,15 +189,90 @@ struct Member {
     relationships: Vec<(String, String)>,
 }
 
-/// Checks that the set `params` names is link-complete.
+impl Member {
+    /// The absolute paths it was given by, with links as they were written.
+    fn names(&self) -> impl Iterator<Item = PathBuf> {
+        std::iter::once(&self.file)
+            .chain(&self.others)
+            .filter_map(|name| Some(normalize(&std::path::absolute(name).ok()?)))
+    }
+
+    /// The folder of each of its names, with links to folders resolved.
+    #[must_use]
+    fn given_folders(&self) -> Vec<PathBuf> {
+        let mut folders = Vec::new();
+        for name in self.names() {
+            let folder = name.parent().and_then(|folder| folder.canonicalize().ok());
+            if let Some(folder) = folder.filter(|folder| !folders.contains(folder)) {
+                folders.push(folder);
+            }
+        }
+        folders
+    }
+
+    /// [`Self::given_folders`], and the one it is in.
+    #[must_use]
+    fn folders(&self) -> Vec<PathBuf> {
+        let mut folders = self.given_folders();
+        if let Some(folder) = self.resolved.parent().map(Path::to_path_buf)
+            && !folders.contains(&folder)
+        {
+            folders.push(folder);
+        }
+        folders
+    }
+
+    #[must_use]
+    fn has_path_target(&self) -> bool {
+        let mut targets = self.relationships.iter();
+        targets.any(|(_, target)| !target.starts_with("urn:"))
+    }
+}
+
+/// Checks that the set `params` names is link-complete. `None` when `stop`
+/// ended the check, which is asked before each folder entry and document.
 ///
 /// # Errors
 ///
 /// Returns [`crate::McpError`] if `dir` cannot be walked. A member that
 /// cannot be read is listed in the report instead.
-pub(crate) fn check(params: &CheckDocumentSetParams) -> Result<DocumentSetReport, crate::McpError> {
+pub(crate) fn check(
+    params: &CheckDocumentSetParams,
+    stop: &dyn Fn() -> bool,
+) -> Result<Option<DocumentSetReport>, crate::McpError> {
     let project = crate::project::current().map(|project| project.folder.as_path());
-    check_within(params, project)
+    check_within(params, project, stop)
+}
+
+/// The ids that more than one of `members` has, with the files.
+#[must_use]
+fn duplicates(members: &[Member]) -> BTreeMap<String, Vec<String>> {
+    let mut ids: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for member in members {
+        if let Some(id) = &member.id {
+            ids.entry(mif_core::comparable_id(id))
+                .or_default()
+                .push(member.file.display().to_string());
+        }
+    }
+    ids.retain(|_, files| files.len() > 1);
+    ids
+}
+
+/// The names each file was given by, by where the file is.
+#[must_use]
+fn distinct(files: impl Iterator<Item = PathBuf>) -> BTreeMap<PathBuf, Vec<PathBuf>> {
+    // One file can be named twice under different spellings (`docs/a.md`,
+    // `./docs/a.md`, an absolute path): it is one member.
+    let mut by_resolved: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
+    for file in files {
+        let resolved = std::fs::canonicalize(&file).unwrap_or_else(|_| file.clone());
+        let names = by_resolved.entry(resolved).or_default();
+        if !names.contains(&file) {
+            names.push(file);
+        }
+    }
+    by_resolved
 }
 
 /// [`check`], with the folder that `resolve_links` may read bundles in:
@@ -188,26 +280,30 @@ pub(crate) fn check(params: &CheckDocumentSetParams) -> Result<DocumentSetReport
 fn check_within(
     params: &CheckDocumentSetParams,
     limit: Option<&Path>,
-) -> Result<DocumentSetReport, crate::McpError> {
-    let mut files = params.files.clone();
+    stop: &dyn Fn() -> bool,
+) -> Result<Option<DocumentSetReport>, crate::McpError> {
+    let shape = crate::parse_shape(params.shape.as_deref())?;
+    let mut found = crate::batch::Found::default();
     if let Some(dir) = &params.dir {
-        let mut found = Vec::new();
-        crate::batch::walk_documents(dir, &mut found)?;
-        files.extend(found);
+        crate::batch::walk_documents(dir, &mut found, stop)?;
     }
-    // One file can be named twice under different spellings (`docs/a.md`,
-    // `./docs/a.md`, an absolute path): it is one member.
-    let mut by_resolved: BTreeMap<PathBuf, PathBuf> = BTreeMap::new();
-    for file in files {
-        let resolved = std::fs::canonicalize(&file).unwrap_or_else(|_| file.clone());
-        by_resolved.entry(resolved).or_insert(file);
-    }
+    let files = params.files.iter().cloned().chain(found.documents);
+    let by_resolved = distinct(files);
 
     let mut members = Vec::new();
     let mut unreadable = Vec::new();
-    for (resolved, file) in by_resolved {
-        match read(&file, resolved) {
-            Ok(member) => members.push(member),
+    for (resolved, mut names) in by_resolved {
+        if stop() {
+            return Ok(None);
+        }
+        let file = names.remove(0);
+        let unread = found.unread.remove(&file);
+        let member = unread.map_or_else(|| read(&file, resolved, shape), Err);
+        match member {
+            Ok(member) => members.push(Member {
+                others: names,
+                ..member
+            }),
             Err(error) => {
                 let problem = error.to_problem();
                 unreadable.push(Unreadable {
@@ -219,27 +315,30 @@ fn check_within(
         }
     }
 
-    let mut ids: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for member in &members {
-        if let Some(id) = &member.id {
-            ids.entry(id.clone())
-                .or_default()
-                .push(member.file.display().to_string());
-        }
-    }
+    let mut ids = duplicates(&members);
 
     let Followed {
         relationships,
         mut unresolved,
         mut links,
         mut resolved_elsewhere,
-        mut bundles,
-    } = follow(&members, params, limit);
-    ids.retain(|_, files| files.len() > 1);
-    unreadable.append(&mut bundles.unusable);
-    let mut linked_bundle_notes = bundles.notes();
+        bundles,
+        mut unusable,
+        note,
+    } = follow(&members, params, limit, stop);
+    // Whatever was cut short, in the walk or since, is no report.
+    if stop() {
+        return Ok(None);
+    }
+    // A configuration may be why much else is wrong, so it comes first: the
+    // end of a long list is left out.
+    unusable.append(&mut unreadable);
+    let mut unreadable = unusable;
+    let mut linked_bundle_notes: Vec<_> = note.into_iter().chain(bundles.notes()).collect();
 
-    let complete = unresolved.is_empty() && unreadable.is_empty() && ids.is_empty();
+    // A set with nothing in it was not checked, whatever the reason.
+    let complete =
+        !members.is_empty() && unresolved.is_empty() && unreadable.is_empty() && ids.is_empty();
     let omitted =
         unresolved.len().saturating_sub(LIST_LIMIT) + unreadable.len().saturating_sub(LIST_LIMIT);
     let elsewhere_omitted = resolved_elsewhere.len().saturating_sub(LIST_LIMIT)
@@ -248,7 +347,8 @@ fn check_within(
     unreadable.truncate(LIST_LIMIT);
     resolved_elsewhere.truncate(LIST_LIMIT);
     linked_bundle_notes.truncate(LIST_LIMIT);
-    let duplicates_omitted = bound_duplicates(&mut ids);
+    let (ids_left_out, files_left_out) = bound_duplicates(&mut ids);
+    let duplicates_omitted = ids_left_out + files_left_out.values().sum::<usize>();
     let in_graph = members.len() + links.len();
     links.truncate(GRAPH_LIMIT);
     let listed: Vec<MemberEntry> = members
@@ -263,6 +363,7 @@ fn check_within(
     let mut report = DocumentSetReport {
         complete,
         documents: members.len(),
+        skipped: mif_core::distinct_files(found.skipped).len(),
         relationships,
         unresolved,
         resolved_elsewhere,
@@ -272,23 +373,25 @@ fn check_within(
         omitted: (omitted > 0).then_some(omitted),
         elsewhere_omitted: (elsewhere_omitted > 0).then_some(elsewhere_omitted),
         duplicates_omitted: (duplicates_omitted > 0).then_some(duplicates_omitted),
+        files_left_out,
         members: None,
         links: None,
         graph_omitted: None,
     };
     // The check's own lists come first: the members and links, which only
     // draw the picture, get what room is left.
-    fit_lists(&mut report);
+    let room = if params.links { GRAPH_FIELDS } else { 0 };
+    fit_lists(&mut report, crate::batch::REPORT_LIMIT - room);
     if params.links {
         report.members = Some(listed);
         report.links = Some(links);
         fit(&mut report, in_graph);
     }
-    Ok(report)
+    Ok(Some(report))
 }
 
 /// What following every relationship of every member found.
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct Followed {
     /// Relationships declared across the members.
     relationships: usize,
@@ -298,17 +401,36 @@ struct Followed {
     /// Filled when `resolve_links` was asked for.
     resolved_elsewhere: Vec<Elsewhere>,
     bundles: Bundles,
+    /// The bundle configurations that cannot be used.
+    unusable: Vec<Unreadable>,
+    /// Why a path may be unresolved although its document is there.
+    note: Option<String>,
 }
 
 /// Follows each relationship of each member: to a member, to a concept of a
 /// linked bundle when `resolve_links` was asked for, or nowhere.
-fn follow(members: &[Member], params: &CheckDocumentSetParams, limit: Option<&Path>) -> Followed {
+#[must_use]
+fn follow(
+    members: &[Member],
+    params: &CheckDocumentSetParams,
+    limit: Option<&Path>,
+    stop: &dyn Fn() -> bool,
+) -> Followed {
     let mut found = Followed::default();
     found.bundles.limit = limit.map(Path::to_path_buf);
+    let mut roots = Roots::new(members, params.dir.as_deref(), limit);
+    let index = Index::new(members, &mut roots, params.resolve_links);
+    found.unusable = std::mem::take(&mut roots.unusable);
     for member in members {
+        if stop() {
+            break;
+        }
         for (relationship, target) in &member.relationships {
+            if stop() {
+                break;
+            }
             found.relationships += 1;
-            match resolves(target, member, members) {
+            match index.resolves(target, member) {
                 Some(to) if params.links => found.links.push(Link {
                     from: member.file.display().to_string(),
                     relationship: relationship.clone(),
@@ -318,7 +440,7 @@ fn follow(members: &[Member], params: &CheckDocumentSetParams, limit: Option<&Pa
                 None => {
                     let elsewhere = params
                         .resolve_links
-                        .then(|| found.bundles.linked(member, target))
+                        .then(|| found.bundles.linked(member, target, stop))
                         .flatten();
                     match elsewhere {
                         Some((bundle, to)) => found.resolved_elsewhere.push(Elsewhere {
@@ -338,38 +460,56 @@ fn follow(members: &[Member], params: &CheckDocumentSetParams, limit: Option<&Pa
             }
         }
     }
+    let mut lost = found.unresolved.iter();
+    if roots.unread && lost.any(|link| !link.target.starts_with("urn:")) {
+        found.note = Some(
+            "a .mif/config.yaml outside the project folder was not read, so a path may start at \
+             the wrong folder: name the folder that holds the bundle with `--project`"
+                .to_owned(),
+        );
+    }
     found
 }
 
 /// Keeps at most [`LIST_LIMIT`] of the duplicated `ids` and at most
-/// [`DUPLICATE_FILES_LIMIT`] files of each, and returns how many ids and
-/// files were left out.
-fn bound_duplicates(ids: &mut BTreeMap<String, Vec<String>>) -> usize {
+/// [`DUPLICATE_FILES_LIMIT`] files of each, and returns how many ids were
+/// left out, and how many files of each id that is still there.
+#[must_use]
+fn bound_duplicates(ids: &mut BTreeMap<String, Vec<String>>) -> (usize, BTreeMap<String, usize>) {
     let mut left_out = 0;
     while ids.len() > LIST_LIMIT && ids.pop_last().is_some() {
         left_out += 1;
     }
-    for files in ids.values_mut() {
-        left_out += files.len().saturating_sub(DUPLICATE_FILES_LIMIT);
-        files.truncate(DUPLICATE_FILES_LIMIT);
+    let mut files_left_out = BTreeMap::new();
+    for (id, files) in ids {
+        let more = files.len().saturating_sub(DUPLICATE_FILES_LIMIT);
+        if more > 0 {
+            files.truncate(DUPLICATE_FILES_LIMIT);
+            files_left_out.insert(id.clone(), more);
+        }
     }
-    left_out
+    (left_out, files_left_out)
 }
 
+/// The room the members and links take when both lists are empty: their
+/// names, and that of `graph_omitted` with its count.
+const GRAPH_FIELDS: usize = 80;
+
 /// How long `report` is as the tool answers it.
+#[must_use]
 fn length(report: &DocumentSetReport) -> usize {
     serde_json::to_string(report).map_or(0, |text| text.len())
 }
 
 /// Shortens the check's own lists (`unresolved`, `unreadable` and
 /// `duplicate_ids`, after the two lists of `resolve_links`, which give way
-/// first) until `report` is no longer than the longest answer a
-/// tool gives, and counts each entry left out in `omitted` or, for a
+/// first) until `report` is no longer than `limit`, and counts each entry left out in `omitted` or,
+/// for a
 /// duplicated id, `duplicates_omitted`. The count of entries bounds them
 /// already; this bounds their length, since a path, a target or an id may
 /// be as long as its author made it.
-fn fit_lists(report: &mut DocumentSetReport) {
-    while length(report) > crate::batch::REPORT_LIMIT {
+fn fit_lists(report: &mut DocumentSetReport, limit: usize) {
+    while length(report) > limit {
         // What was found elsewhere is not a fault of the set, so it gives
         // way before the lists that say what is wrong.
         if report.resolved_elsewhere.pop().is_some() || report.linked_bundle_notes.pop().is_some() {
@@ -388,10 +528,17 @@ fn fit_lists(report: &mut DocumentSetReport) {
         } else if sizes[1] >= sizes[2] {
             (report.unreadable.pop().is_some(), &mut report.omitted)
         } else {
-            (
-                report.duplicate_ids.pop_last().is_some(),
-                &mut report.duplicates_omitted,
-            )
+            let dropped = report.duplicate_ids.pop_last();
+            // An id that is no longer there counts once, whatever was left
+            // out of its files before.
+            let files = dropped
+                .as_ref()
+                .and_then(|(id, _)| report.files_left_out.remove(id))
+                .unwrap_or(0);
+            if let Some(count) = &mut report.duplicates_omitted {
+                *count = count.saturating_sub(files);
+            }
+            (dropped.is_some(), &mut report.duplicates_omitted)
         };
         if !dropped {
             return;
@@ -423,13 +570,11 @@ fn fit(report: &mut DocumentSetReport, in_graph: usize) {
 }
 
 /// The bundles of the members, each read once, for `resolve_links`.
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct Bundles {
     /// By bundle root. `None` for a bundle whose configuration cannot be
     /// used.
     read: BTreeMap<PathBuf, Option<mif_core::BundleLinks>>,
-    /// The configurations that cannot be used, for the `unreadable` list.
-    unusable: Vec<Unreadable>,
     /// The members whose bundle is not read because its folder is outside
     /// the project folder, for the note. The folder itself is not named:
     /// that would tell what lies outside the project folder.
@@ -446,24 +591,44 @@ impl Bundles {
     /// names. `None` when it names no concept of a linked bundle: a concept
     /// of the member's own bundle that is no member of the set is missing
     /// from the set, and stays unresolved.
-    fn linked(&mut self, member: &Member, target: &str) -> Option<(String, String)> {
+    fn linked(
+        &mut self,
+        member: &Member,
+        target: &str,
+        stop: &dyn Fn() -> bool,
+    ) -> Option<(String, String)> {
         if !target.starts_with(mif_core::CONCEPT_URN_PREFIX) {
             return None;
         }
+        // A member reached by a link is in the bundle of the link as well.
+        for folder in member.folders() {
+            let Some(root) = self.bundle_root(member, &folder) else {
+                continue;
+            };
+            match self.links(&root, stop).map(|links| links.resolve(target)) {
+                Some(mif_core::Resolution::Linked { bundle, file, .. }) => {
+                    return Some((bundle.to_owned(), file.display().to_string()));
+                },
+                Some(mif_core::Resolution::Own(_)) => return None,
+                _ => {},
+            }
+        }
+        None
+    }
+
+    /// The root of the bundle that `folder`, one of those of `member`, is
+    /// in, if its links can be read. What stands in the way is noted.
+    fn bundle_root(&mut self, member: &Member, folder: &Path) -> Option<PathBuf> {
         // The limit comes first: the nearest configuration above a member
         // may be far above the project folder (a home folder), and nothing
         // of it is read, not even which bundles it declares.
-        let nearest = mif_core::config_root(&member.resolved)?;
-        if self
-            .limit
-            .as_ref()
-            .is_some_and(|folder| !nearest.starts_with(folder))
-        {
+        let nearest = mif_core::config_root_of_folder(folder)?;
+        if !may_read_in(self.limit.as_deref(), &nearest) {
             self.outside.insert(member.resolved.clone());
             return None;
         }
-        let root = match mif_core::bundle_of(&member.resolved) {
-            mif_core::BundlePlace::Root(root) => root,
+        match mif_core::bundle_of_folder(folder) {
+            mif_core::BundlePlace::Root(root) => Some(root),
             mif_core::BundlePlace::InLinkedBundle { declared_by, name } => {
                 // The member's own bundle has no configuration to read. Say
                 // so once, or the caller cannot tell why nothing was found.
@@ -475,49 +640,54 @@ impl Bundles {
                 if !self.nested.contains(&note) {
                     self.nested.push(note);
                 }
-                return None;
+                None
             },
             // A member in no bundle declares no linked bundle.
-            _ => return None,
-        };
-        if !self.read.contains_key(&root) {
+            _ => None,
+        }
+    }
+
+    /// The links of the bundle at `root`, read on first use. `None` when it
+    /// declares no linked bundle, or its configuration cannot be used.
+    fn links(&mut self, root: &Path, stop: &dyn Fn() -> bool) -> Option<&mif_core::BundleLinks> {
+        if !self.read.contains_key(root) {
             // A bundle that declares none is not read: nothing can be found.
-            let links = match mif_core::linked_bundles(&root) {
+            let links = match mif_core::linked_bundles(root) {
                 Ok(declared) if declared.is_empty() => None,
                 // A configuration is not written by whoever calls the tool,
                 // so a linked bundle outside the project folder is not read.
                 Ok(declared) => Some(mif_core::BundleLinks::with_declared(
-                    &root,
+                    root,
                     declared,
                     self.limit.as_deref(),
-                    &concept_id,
+                    // The rest of the reading is dropped with the report.
+                    &|file| if stop() { Ok(None) } else { concept_id(file) },
                 )),
-                Err(error) => {
-                    let problem = error.to_problem();
-                    self.unusable.push(Unreadable {
-                        file: root.join(mif_core::BUNDLE_CONFIG).display().to_string(),
-                        problem: problem.problem_type,
-                        detail: problem.detail.chars().take(300).collect(),
-                    });
-                    None
-                },
+                // [`Roots`] has read it before, and lists it.
+                Err(_) => None,
             };
-            self.read.insert(root.clone(), links);
+            self.read.insert(root.to_path_buf(), links);
         }
-        match self.read.get(&root)?.as_ref()?.resolve(target) {
-            mif_core::Resolution::Linked { bundle, file, .. } => {
-                Some((bundle.to_owned(), file.display().to_string()))
-            },
-            _ => None,
-        }
+        self.read.get(root)?.as_ref()
     }
 
     /// One line for each linked bundle that was not read, or not read in
     /// full, with the bundle that declares it, and one for a bundle whose
     /// own files could not all be read.
+    #[must_use]
     fn notes(&self) -> Vec<String> {
         let mut notes = Vec::new();
-        if !self.outside.is_empty() {
+        let no_project = self
+            .limit
+            .as_ref()
+            .is_some_and(|limit| limit.parent().is_none());
+        if !self.outside.is_empty() && no_project {
+            notes.push(
+                "no bundle is read while the project folder is the root of the file system: \
+                 start the server with `--project <folder>`"
+                    .to_owned(),
+            );
+        } else if !self.outside.is_empty() {
             notes.push(format!(
                 "a bundle whose folder is outside the project folder is not read, nor are its \
                  linked bundles; documents of the set in such a bundle: {}",
@@ -552,40 +722,43 @@ fn concept_id(path: &Path) -> std::io::Result<Option<String>> {
     let Ok((frontmatter, _)) = mif_frontmatter::parse_markdown(&text) else {
         return Ok(None);
     };
-    Ok(["id", "@id"]
+    Ok(["@id", "id"]
         .iter()
-        .find_map(|key| frontmatter.get(*key)?.as_str())
+        .find_map(|key| frontmatter.get(*key))
+        .and_then(|id| id.as_str())
         .map(str::to_owned))
 }
 
-fn read(file: &Path, resolved: PathBuf) -> Result<Member, crate::McpError> {
+fn read(
+    file: &Path,
+    resolved: PathBuf,
+    shape: mif_frontmatter::FrontmatterShape,
+) -> Result<Member, crate::McpError> {
     let contents = std::fs::read_to_string(file).map_err(|source| crate::McpError::Io {
         path: file.display().to_string(),
         source,
     })?;
-    let jsonld = crate::project_to_jsonld(
-        file,
-        &contents,
-        mif_frontmatter::FrontmatterShape::V1Canonical,
-    )?;
+    let jsonld = crate::project_to_jsonld(file, &contents, shape)?;
     let text = |value: &serde_json::Value, key: &str| {
         value
             .get(key)
             .and_then(serde_json::Value::as_str)
             .map(str::to_owned)
     };
-    let relationships = jsonld
-        .get("relationships")
-        .and_then(serde_json::Value::as_array)
-        .map(|entries| {
-            entries
-                .iter()
-                .filter_map(|entry| Some((text(entry, "type")?, text(entry, "target")?)))
-                .collect()
-        })
-        .unwrap_or_default();
+    // An entry with no usable type or target is kept, with that part empty:
+    // an empty target is no member, so the set is not called complete.
+    let part = |entry: &serde_json::Value, key: &str| text(entry, key).unwrap_or_default();
+    let relationships = match jsonld.get("relationships") {
+        None | Some(serde_json::Value::Null) => Vec::new(),
+        Some(serde_json::Value::Array(entries)) => entries
+            .iter()
+            .map(|entry| (part(entry, "type"), part(entry, "target")))
+            .collect(),
+        Some(other) => vec![(part(other, "type"), part(other, "target"))],
+    };
     Ok(Member {
         file: file.to_path_buf(),
+        others: Vec::new(),
         resolved,
         id: text(&jsonld, "@id"),
         title: text(&jsonld, "title"),
@@ -593,50 +766,292 @@ fn read(file: &Path, resolved: PathBuf) -> Result<Member, crate::McpError> {
     })
 }
 
-/// The member `target`, declared by `from`, names, if it names one.
-///
-/// A `urn:` target is a member's id. A path target is a member when it names
-/// one relative to the declaring document's folder, or, written without
-/// `..`, when another member's path ends with it: the set's root is not
-/// known, so a root-relative path such as `/spec/b.md` is matched from the
-/// end. The declaring document never satisfies its own target that way,
-/// which would hide a missing file of the same name elsewhere.
-fn resolves<'a>(target: &str, from: &Member, members: &'a [Member]) -> Option<&'a Member> {
-    if target.starts_with("urn:") {
-        return members
+/// What a path leads to.
+#[derive(Debug, Clone, Copy)]
+enum Place<'a> {
+    Member(&'a Member),
+    /// A file or folder that is there and is no member.
+    Other,
+    Nothing,
+}
+
+/// The members by the names a relationship can give them.
+#[derive(Debug)]
+struct Index<'a> {
+    by_id: HashMap<String, Vec<&'a Member>>,
+    /// By each absolute path a member was given by, and by where it is.
+    by_path: HashMap<PathBuf, &'a Member>,
+    /// The roots of each member's bundle-relative paths, by where it is.
+    /// Folders in one list are equals; the lists are tried in order.
+    roots: HashMap<PathBuf, Vec<Vec<PathBuf>>>,
+}
+
+impl<'a> Index<'a> {
+    #[must_use]
+    fn new(members: &'a [Member], roots: &mut Roots, resolve_links: bool) -> Self {
+        let mut by_id = HashMap::new();
+        let mut by_path = HashMap::new();
+        // The first member of an id stands for it, as it is listed first.
+        for member in members {
+            if let Some(id) = &member.id {
+                let holders: &mut Vec<_> = by_id.entry(mif_core::comparable_id(id)).or_default();
+                holders.push(member);
+            }
+            by_path.insert(member.resolved.clone(), member);
+        }
+        for member in members {
+            for name in member.names() {
+                by_path.entry(name).or_insert(member);
+            }
+        }
+        let roots = members
             .iter()
-            .find(|member| member.id.as_deref() == Some(target));
-    }
-    let path = Path::new(target);
-    if path.is_relative()
-        && let Some(folder) = from.resolved.parent()
-    {
-        let beside = normalize(&folder.join(path));
-        if let Some(member) = members.iter().find(|member| member.resolved == beside) {
-            return Some(member);
+            // A configuration that nothing here depends on is not read.
+            .filter(|member| resolve_links || member.has_path_target())
+            .map(|member| (member.resolved.clone(), roots.of(member)))
+            .collect();
+        Self {
+            by_id,
+            by_path,
+            roots,
         }
     }
-    if path.components().any(|part| part == Component::ParentDir) {
-        return None;
+
+    #[must_use]
+    fn at(&self, path: &Path) -> Place<'a> {
+        if let Some(member) = self.by_path.get(&normalize(path)) {
+            return Place::Member(member);
+        }
+        // A member is known by where its links lead, so a target that is a
+        // link is followed too. A file system that ignores case also finds
+        // one written in another case, which is broken everywhere else.
+        match std::fs::canonicalize(path) {
+            Ok(resolved) if is_spelled_so(path) => self
+                .by_path
+                .get(&resolved)
+                .map_or(Place::Other, |member| Place::Member(member)),
+            _ => Place::Nothing,
+        }
     }
-    let wanted: Vec<Component<'_>> = path
-        .components()
-        .filter(|part| matches!(part, Component::Normal(_)))
-        .collect();
-    if wanted.is_empty() {
-        return None;
+
+    /// The member `target`, declared by `from`, names, if it names one.
+    ///
+    /// A `urn:` target is a member's id. A path is bundle-relative (MIF
+    /// specification, section 8), so it starts at a root ([`Roots`]). One
+    /// written without a leading `/` may also be meant from the folder of
+    /// the declaring document, as in any markdown link, and is looked for
+    /// there first; one with a `.` or `..` step is meant only from there. A
+    /// document reached by a link has a folder for each of its names. The
+    /// first file met is the one that is named, member or not. The declaring
+    /// document itself is never the answer: a relationship is to another.
+    #[must_use]
+    fn resolves(&self, target: &str, from: &Member) -> Option<&'a Member> {
+        if target.starts_with("urn:") {
+            let holders = self.by_id.get(&mif_core::comparable_id(target))?;
+            let mut others = holders.iter().copied();
+            return others.find(|member| member.resolved != from.resolved);
+        }
+        let path = Path::new(target);
+        // On Windows, `/a` is relative too: it names no drive.
+        if path.is_relative() && !target.starts_with('/') {
+            match self.among(&from.folders(), path, from) {
+                Place::Member(member) => return Some(member),
+                Place::Other => return None,
+                Place::Nothing => {},
+            }
+        }
+        // `Path::components` drops a `.` that is not the first step, which
+        // changes nothing about where the path leads.
+        let steps = |part| matches!(part, Component::ParentDir | Component::CurDir);
+        if path.components().any(steps) {
+            return None;
+        }
+        let wanted: PathBuf = path
+            .components()
+            .filter(|part| matches!(part, Component::Normal(_)))
+            .collect();
+        if wanted.as_os_str().is_empty() {
+            return None;
+        }
+        for roots in self.roots.get(&from.resolved)? {
+            match self.among(roots, &wanted, from) {
+                Place::Member(member) => return Some(member),
+                Place::Other => return None,
+                Place::Nothing => {},
+            }
+        }
+        None
     }
-    members
-        .iter()
-        .filter(|member| member.resolved != from.resolved)
-        .find(|member| {
-            let have: Vec<Component<'_>> = member.resolved.components().collect();
-            have.ends_with(&wanted)
+
+    /// What is at `path` in `folders`, which are equals: a member in any of
+    /// them comes before a file that is no member. The declaring document
+    /// does not count: a document is no target of its own.
+    #[must_use]
+    fn among(&self, folders: &[PathBuf], path: &Path, from: &Member) -> Place<'a> {
+        let mut found = Place::Nothing;
+        for folder in folders {
+            match self.at(&folder.join(path)) {
+                Place::Member(member) if member.resolved == from.resolved => {},
+                Place::Member(member) => return Place::Member(member),
+                Place::Other => found = Place::Other,
+                Place::Nothing => {},
+            }
+        }
+        found
+    }
+}
+
+/// Finds the roots that the bundle-relative paths of a member may start at.
+///
+/// The root of a bundle is the folder with its configuration. A bundle may
+/// have none; then the set is taken to lie in one bundle, whose root is the
+/// folder that holds the whole set or one above it, the nearest first. It is
+/// never one inside the set: `guide/index.md` is not `/index.md`.
+#[derive(Debug)]
+struct Roots {
+    /// The folder that holds the whole set, and each one above it but the
+    /// root of the file system: a path from there is one of this computer.
+    around: Vec<PathBuf>,
+    /// The folders the members are in.
+    folders: BTreeSet<PathBuf>,
+    /// See [`Self::linked`]. `None` until a member is asked about.
+    linked: Option<Vec<PathBuf>>,
+    /// The folder a configuration may be read in, when there is a limit.
+    limit: Option<PathBuf>,
+    /// The configurations that cannot be used, for the `unreadable` list.
+    unusable: Vec<Unreadable>,
+    /// Whether a configuration was not read because of the limit.
+    unread: bool,
+}
+
+impl Roots {
+    #[must_use]
+    fn new(members: &[Member], dir: Option<&Path>, limit: Option<&Path>) -> Self {
+        let mut folders = members
+            .iter()
+            .flat_map(Member::given_folders)
+            .chain(dir.and_then(|dir| dir.canonicalize().ok()));
+        let first = folders.next().unwrap_or_default();
+        let holds_all = folders.fold(first, |common, folder| {
+            let shared = common.components().zip(folder.components());
+            shared
+                .take_while(|(one, other)| one == other)
+                .map(|(one, _)| one)
+                .collect()
+        });
+        Self {
+            around: holds_all
+                .ancestors()
+                .filter(|folder| folder.parent().is_some())
+                .map(Path::to_path_buf)
+                .collect(),
+            folders: members.iter().flat_map(Member::folders).collect(),
+            linked: None,
+            limit: limit.map(Path::to_path_buf),
+            unusable: Vec::new(),
+            unread: false,
+        }
+    }
+
+    /// The roots of `member`'s paths. Folders in one list are equals; the
+    /// lists are tried in order.
+    fn of(&mut self, member: &Member) -> Vec<Vec<PathBuf>> {
+        let given = member.given_folders();
+        let mut roots = Vec::new();
+        let mut in_none = false;
+        for folder in member.folders() {
+            match self.root_of(&folder) {
+                Some(root) if roots.contains(&root) => {},
+                Some(root) => roots.push(root),
+                None => in_none |= given.contains(&folder),
+            }
+        }
+        // A name of the member in no bundle has the roots of the set.
+        if roots.is_empty() || in_none {
+            let mut around = self.around.iter().cloned();
+            roots.extend(around.next());
+            let further = around.map(|root| vec![root]);
+            return std::iter::once(roots).chain(further).collect();
+        }
+        vec![roots]
+    }
+
+    /// The root of the bundle `folder` is in: the nearest folder above it with
+    /// a configuration, or that a configuration declares as a linked bundle,
+    /// which has a root of its own also when it has no configuration.
+    fn root_of(&mut self, folder: &Path) -> Option<PathBuf> {
+        let configured = mif_core::config_root_of_folder(folder);
+        let linked = self.linked().iter();
+        linked
+            .filter(|linked| folder.starts_with(linked))
+            .cloned()
+            .chain(configured)
+            .max_by_key(|root| root.components().count())
+    }
+
+    /// The folders of the linked bundles that the bundles of the set declare.
+    fn linked(&mut self) -> &[PathBuf] {
+        if self.linked.is_none() {
+            let folders = self.folders.iter();
+            let bundles: BTreeSet<PathBuf> = folders
+                .filter_map(|folder| mif_core::config_root_of_folder(folder))
+                .collect();
+            let linked = bundles.iter().flat_map(|root| self.linked_in(root));
+            self.linked = Some(linked.collect());
+        }
+        self.linked.as_deref().unwrap_or_default()
+    }
+
+    fn linked_in(&mut self, root: &Path) -> Vec<PathBuf> {
+        // As for `Bundles`: nothing of a configuration outside is read.
+        if !may_read_in(self.limit.as_deref(), root) {
+            self.unread = true;
+            return Vec::new();
+        }
+        match mif_core::linked_bundles(root) {
+            Ok(declared) => declared
+                .iter()
+                .filter_map(|bundle| root.join(&bundle.location).canonicalize().ok())
+                .filter(|folder| folder != root)
+                .collect(),
+            Err(error) => {
+                let problem = error.to_problem();
+                self.unusable.push(Unreadable {
+                    file: root.join(mif_core::BUNDLE_CONFIG).display().to_string(),
+                    problem: problem.problem_type,
+                    detail: problem.detail.chars().take(300).collect(),
+                });
+                Vec::new()
+            },
+        }
+    }
+}
+
+/// Whether each part of `path`, which is there, has the name it is written
+/// with. A folder that cannot be listed is given the benefit of the doubt.
+#[must_use]
+fn is_spelled_so(path: &Path) -> bool {
+    normalize(path).ancestors().all(|part| {
+        let (Some(folder), Some(name)) = (part.parent(), part.file_name()) else {
+            return true;
+        };
+        std::fs::read_dir(folder).map_or(true, |mut entries| {
+            entries.any(|entry| entry.is_ok_and(|entry| entry.file_name() == name))
         })
+    })
+}
+
+/// Whether a bundle configuration in `folder` may be read, given the
+/// `limit`. The root of the file system is no limit at all, since
+/// everything is inside it, so with that nothing may.
+#[must_use]
+fn may_read_in(limit: Option<&Path>, folder: &Path) -> bool {
+    limit.is_none_or(|limit| limit.parent().is_some() && folder.starts_with(limit))
 }
 
 /// `path` with `.` dropped and each `..` taking back the part before it,
 /// without reading the file system.
+#[must_use]
 fn normalize(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for part in path.components() {
@@ -653,7 +1068,7 @@ fn normalize(path: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use super::{CheckDocumentSetParams, check};
+    use super::CheckDocumentSetParams;
 
     fn document(id: &str, relationships: &str) -> String {
         format!(
@@ -667,6 +1082,7 @@ mod tests {
 
     fn report(dir: &std::path::Path) -> serde_json::Value {
         let report = check(&CheckDocumentSetParams {
+            shape: None,
             files: Vec::new(),
             dir: Some(dir.to_path_buf()),
             links: false,
@@ -674,6 +1090,30 @@ mod tests {
         })
         .unwrap();
         serde_json::to_value(report).unwrap()
+    }
+
+    fn check(params: &CheckDocumentSetParams) -> Result<super::DocumentSetReport, crate::McpError> {
+        super::check(params, &|| false).map(|report| report.expect("nothing stops it"))
+    }
+
+    #[test]
+    fn a_check_that_is_stopped_gives_no_report() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.md"), document(A, "")).unwrap();
+        let params = CheckDocumentSetParams {
+            shape: None,
+            files: Vec::new(),
+            dir: Some(dir.path().to_path_buf()),
+            links: false,
+            resolve_links: false,
+        };
+        // Stopped at each point in turn, until it is not asked again.
+        for allowed in 0..20 {
+            let asked = std::cell::Cell::new(0);
+            let stop = || asked.replace(asked.get() + 1) >= allowed;
+            let report = super::check(&params, &stop).unwrap();
+            assert_eq!(report.is_none(), asked.get() > allowed);
+        }
     }
 
     #[test]
@@ -709,6 +1149,115 @@ mod tests {
     }
 
     #[test]
+    fn a_relationship_with_no_type_or_no_target_is_not_passed_over() {
+        let dir = tempfile::tempdir().unwrap();
+        for (entries, count) in [
+            ("  - target: /spec/missing.md\n", 1),
+            ("  - type: relates-to\n", 1),
+            ("  - /spec/missing.md\n", 1),
+            ("  target: /spec/missing.md\n", 1),
+            ("  - target: /spec/missing.md\n  - type: relates-to\n", 2),
+        ] {
+            let text = document(A, &format!("relationships:\n{entries}"));
+            std::fs::write(dir.path().join("a.md"), text).unwrap();
+            let report = report(dir.path());
+            assert_eq!(report["complete"], false, "{entries}: {report}");
+            assert_eq!(report["relationships"], count, "{entries}: {report}");
+        }
+    }
+
+    #[test]
+    fn a_target_that_is_a_file_outside_the_set_is_not_another_member_of_that_name() {
+        let dir = tempfile::tempdir().unwrap();
+        for folder in ["docs", "other"] {
+            std::fs::create_dir(dir.path().join(folder)).unwrap();
+        }
+        let linked = "relationships:\n  - type: relates-to\n    target: b.md\n";
+        let a = dir.path().join("docs").join("a.md");
+        let other = dir.path().join("other").join("b.md");
+        std::fs::write(&a, document(A, linked)).unwrap();
+        std::fs::write(&other, document(B, "")).unwrap();
+        let params = CheckDocumentSetParams {
+            shape: None,
+            files: vec![a, other],
+            dir: None,
+            links: false,
+            resolve_links: false,
+        };
+        // Neither while the file is missing, nor once it is there.
+        assert!(!check(&params).unwrap().complete);
+        std::fs::write(dir.path().join("docs").join("b.md"), document(B, "")).unwrap();
+        assert!(!check(&params).unwrap().complete);
+    }
+
+    #[test]
+    fn an_id_dropped_from_a_long_answer_counts_once() {
+        let mut ids: std::collections::BTreeMap<String, Vec<String>> = (0..20)
+            .map(|n| (format!("{n:02}"), vec!["x".repeat(400); 30]))
+            .collect();
+        let (left_out, files_left_out) = super::bound_duplicates(&mut ids);
+        assert_eq!(left_out, 0);
+        let mut report = check(&CheckDocumentSetParams {
+            shape: None,
+            files: Vec::new(),
+            dir: None,
+            links: false,
+            resolve_links: false,
+        })
+        .unwrap();
+        report.duplicates_omitted = Some(files_left_out.values().sum());
+        report.duplicate_ids = ids;
+        report.files_left_out = files_left_out;
+        super::fit_lists(&mut report, crate::batch::REPORT_LIMIT);
+
+        let there = report.duplicate_ids.len();
+        assert!(there > 0 && there < 20, "{there}");
+        assert_eq!(report.duplicates_omitted, Some((20 - there) + there * 20));
+    }
+
+    #[test]
+    fn an_id_is_the_same_in_upper_and_lower_case() {
+        let dir = tempfile::tempdir().unwrap();
+        let upper = A.to_ascii_uppercase();
+        let linked = format!("relationships:\n  - type: relates-to\n    target: urn:mif:{A}\n");
+        std::fs::write(dir.path().join("a.md"), document(&upper, "")).unwrap();
+        std::fs::write(dir.path().join("b.md"), document(B, &linked)).unwrap();
+        let whole = report(dir.path());
+        assert_eq!(whole["complete"], true, "{whole}");
+
+        std::fs::write(dir.path().join("copy.md"), document(A, "")).unwrap();
+        let shared = report(dir.path());
+        assert_eq!(shared["complete"], false, "{shared}");
+        assert_eq!(
+            shared["duplicate_ids"][format!("urn:mif:{A}")]
+                .as_array()
+                .unwrap()
+                .len(),
+            2,
+            "{shared}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_target_that_is_a_symbolic_link_to_a_member_is_that_member() {
+        let dir = tempfile::tempdir().unwrap();
+        for folder in ["docs", "shared"] {
+            std::fs::create_dir(dir.path().join(folder)).unwrap();
+        }
+        let docs = dir.path().join("docs");
+        let shared = dir.path().join("shared").join("c.md");
+        std::fs::write(&shared, document(B, "")).unwrap();
+        std::os::unix::fs::symlink(&shared, docs.join("b.md")).unwrap();
+        for target in ["b.md", "/docs/b.md"] {
+            let linked = format!("relationships:\n  - type: relates-to\n    target: {target}\n");
+            std::fs::write(docs.join("a.md"), document(A, &linked)).unwrap();
+            let report = report(&docs);
+            assert_eq!(report["complete"], true, "{target}: {report}");
+        }
+    }
+
+    #[test]
     fn members_and_links_are_listed_only_when_asked_for() {
         let dir = tempfile::tempdir().unwrap();
         let linked = format!("relationships:\n  - type: relates-to\n    target: urn:mif:{B}\n");
@@ -720,6 +1269,7 @@ mod tests {
         assert!(plain.get("links").is_none(), "{plain}");
 
         let asked = check(&CheckDocumentSetParams {
+            shape: None,
             files: Vec::new(),
             dir: Some(dir.path().to_path_buf()),
             links: true,
@@ -753,6 +1303,7 @@ mod tests {
             std::fs::write(dir.path().join(name(n)), document(&id, &linked)).unwrap();
         }
         let asked = check(&CheckDocumentSetParams {
+            shape: None,
             files: Vec::new(),
             dir: Some(dir.path().to_path_buf()),
             links: true,
@@ -811,6 +1362,7 @@ mod tests {
         pathological(dir.path());
         for links in [false, true] {
             let asked = check(&CheckDocumentSetParams {
+                shape: None,
                 files: Vec::new(),
                 dir: Some(dir.path().to_path_buf()),
                 links,
@@ -864,6 +1416,7 @@ mod tests {
         std::fs::write(dir.path().join("a.md"), document(A, &lost)).unwrap();
 
         let asked = check(&CheckDocumentSetParams {
+            shape: None,
             files: Vec::new(),
             dir: Some(dir.path().to_path_buf()),
             links: false,
@@ -911,6 +1464,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("gone.md");
         let report = check(&CheckDocumentSetParams {
+            shape: None,
             files: vec![file],
             dir: None,
             links: false,
@@ -930,6 +1484,7 @@ mod tests {
         std::fs::write(&file, document(A, "")).unwrap();
 
         let report = check(&CheckDocumentSetParams {
+            shape: None,
             files: vec![file],
             dir: Some(dir.path().join("docs").join("..").join("docs")),
             links: false,
@@ -956,6 +1511,356 @@ mod tests {
         let report = report(dir.path());
         assert_eq!(report["complete"], false, "{report}");
         assert_eq!(report["unresolved"][0]["target"], "/index.md");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_member_given_by_two_names_is_found_by_either() {
+        let dir = tempfile::tempdir().unwrap();
+        let [first, second] = ["first", "second"].map(|name| dir.path().join(name));
+        std::fs::create_dir(&first).unwrap();
+        std::fs::create_dir_all(second.join("spec")).unwrap();
+        let by_path = "relationships:\n  - type: derived-from\n    target: /spec/alias.md\n";
+        std::fs::write(second.join("a.md"), document(A, by_path)).unwrap();
+        std::fs::write(first.join("b.md"), document(B, "")).unwrap();
+        // The set lies in two folders, so the bundle has to say its root.
+        std::fs::create_dir(second.join(".mif")).unwrap();
+        std::fs::write(second.join(mif_core::BUNDLE_CONFIG), "").unwrap();
+        let alias = second.join("spec").join("alias.md");
+        std::os::unix::fs::symlink(first.join("b.md"), &alias).unwrap();
+
+        for files in [
+            vec![second.join("a.md"), first.join("b.md"), alias.clone()],
+            vec![second.join("a.md"), alias, first.join("b.md")],
+        ] {
+            let report = check(&CheckDocumentSetParams {
+                shape: None,
+                files,
+                dir: None,
+                links: false,
+                resolve_links: false,
+            })
+            .unwrap();
+            let report = serde_json::to_value(report).unwrap();
+            assert_eq!(report["documents"], 2, "{report}");
+            assert_eq!(report["complete"], true, "{report}");
+        }
+    }
+
+    #[test]
+    fn a_root_relative_target_is_not_an_archived_copy_of_the_same_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("archive").join("spec")).unwrap();
+        std::fs::create_dir(root.join("spec")).unwrap();
+        let by_path = "relationships:\n  - type: derived-from\n    target: /spec/b.md\n";
+        std::fs::write(root.join("a.md"), document(A, by_path)).unwrap();
+        std::fs::write(root.join("archive/spec/b.md"), document(B, "")).unwrap();
+        // The copy alone does not stand for the document that is gone.
+        assert_eq!(report(root)["complete"], false);
+
+        let other = "6d8b3e1a-4f5c-4a7b-8c9d-1e2f3a4b5c6d";
+        std::fs::write(root.join("spec/b.md"), document(other, "")).unwrap();
+        let report = check(&CheckDocumentSetParams {
+            files: Vec::new(),
+            dir: Some(root.to_path_buf()),
+            links: true,
+            resolve_links: false,
+            shape: None,
+        })
+        .unwrap();
+        let report = serde_json::to_value(report).unwrap();
+        assert_eq!(report["complete"], true, "{report}");
+        let to = report["links"][0]["to"].as_str().unwrap();
+        assert_eq!(std::path::Path::new(to), root.join("spec/b.md"));
+    }
+
+    #[test]
+    fn a_bundle_relative_target_starts_at_the_root_and_not_nearer() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("docs").join("guide")).unwrap();
+        let docs = root.join("docs");
+        let up =
+            |target: &str| format!("relationships:\n  - type: relates-to\n    target: {target}\n");
+        let write = |file: &str, id: &str, links: &str| {
+            std::fs::write(docs.join(file), document(id, links)).unwrap();
+        };
+        write("guide/a.md", A, &up("/index.md"));
+        write("guide/index.md", B, "");
+        // The index of the guide is not that of the bundle.
+        assert_eq!(report(&docs)["complete"], false);
+        // One of that name beside the declaring document is not it either.
+        std::fs::write(docs.join("guide/index.md"), "# No document\n").unwrap();
+        write("index.md", B, "");
+        let found = report(&docs);
+        assert_eq!(found["complete"], true, "{found}");
+
+        // The set is a part of a bundle that starts above it.
+        write("guide/a.md", A, &up("/docs/index.md"));
+        assert_eq!(report(&docs)["complete"], true);
+        // Its configuration says where the bundle starts.
+        std::fs::create_dir(docs.join(".mif")).unwrap();
+        std::fs::write(docs.join(mif_core::BUNDLE_CONFIG), "").unwrap();
+        assert_eq!(report(&docs)["complete"], false);
+        write("guide/a.md", A, &up("index.md"));
+        std::fs::remove_file(docs.join("guide/index.md")).unwrap();
+        assert_eq!(report(&docs)["complete"], true);
+        write("guide/a.md", A, &up("./index.md"));
+        assert_eq!(report(&docs)["complete"], false);
+    }
+
+    #[test]
+    fn a_linked_bundle_inside_another_has_its_own_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("lore").join("semantic")).unwrap();
+        std::fs::create_dir(root.join(".mif")).unwrap();
+        let config = "linked_bundles:\n  - name: lore\n    location: lore\n";
+        std::fs::write(root.join(mif_core::BUNDLE_CONFIG), config).unwrap();
+        let by_path = "relationships:\n  - type: relates-to\n    target: /semantic/b.md\n";
+        let lore = root.join("lore").join("semantic");
+        std::fs::write(lore.join("a.md"), document(A, by_path)).unwrap();
+        std::fs::write(lore.join("b.md"), document(B, "")).unwrap();
+        let report = report(root);
+        assert_eq!(report["complete"], true, "{report}");
+    }
+
+    fn to(target: &str) -> String {
+        format!("relationships:\n  - type: relates-to\n    target: {target}\n")
+    }
+
+    #[test]
+    fn a_set_with_nothing_in_it_is_not_complete_and_says_what_was_skipped() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.md"), "No document.\n").unwrap();
+        let empty = report(dir.path());
+        assert_eq!(empty["complete"], false, "{empty}");
+        assert_eq!(empty["skipped"], 1, "{empty}");
+    }
+
+    #[test]
+    fn a_path_in_another_case_is_not_the_member() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("spec")).unwrap();
+        std::fs::write(dir.path().join("spec/b.md"), document(B, "")).unwrap();
+        for (target, complete) in [
+            ("/spec/b.md", true),
+            ("/Spec/b.md", false),
+            ("spec/B.md", false),
+        ] {
+            std::fs::write(dir.path().join("a.md"), document(A, &to(target))).unwrap();
+            assert_eq!(report(dir.path())["complete"], complete, "{target}");
+        }
+    }
+
+    #[test]
+    fn a_path_from_the_root_of_the_disk_is_of_this_computer_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::write(root.join("b.md"), document(B, "")).unwrap();
+        let full = root.join("b.md").display().to_string();
+        for (target, complete) in [("/b.md", true), (full.as_str(), false)] {
+            std::fs::write(root.join("a.md"), document(A, &to(target))).unwrap();
+            assert_eq!(report(&root)["complete"], complete, "{target}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_in_no_bundle_to_a_document_in_one_has_the_roots_of_both() {
+        let dir = tempfile::tempdir().unwrap();
+        let (docs, shared) = (dir.path().join("docs"), dir.path().join("shared"));
+        std::fs::create_dir(&docs).unwrap();
+        std::fs::create_dir_all(shared.join(".mif")).unwrap();
+        std::fs::write(shared.join(mif_core::BUNDLE_CONFIG), "").unwrap();
+        std::fs::write(shared.join("a.md"), document(A, &to("/b.md"))).unwrap();
+        std::fs::write(shared.join("b.md"), document(B, "")).unwrap();
+        std::os::unix::fs::symlink(shared.join("a.md"), docs.join("a.md")).unwrap();
+        assert_eq!(report(&docs)["complete"], false);
+        std::fs::write(docs.join("b.md"), document(B, "")).unwrap();
+        assert_eq!(report(&docs)["complete"], true);
+    }
+
+    #[test]
+    fn a_linked_bundle_beside_the_one_that_declares_it_has_its_own_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let (story, universe) = (dir.path().join("story"), dir.path().join("universe"));
+        std::fs::create_dir_all(story.join(".mif")).unwrap();
+        std::fs::create_dir(&universe).unwrap();
+        std::fs::write(story.join("c.md"), document(C, "")).unwrap();
+        std::fs::write(universe.join("a.md"), document(A, &to("/b.md"))).unwrap();
+        std::fs::write(universe.join("b.md"), document(B, "")).unwrap();
+        for (config, complete) in [
+            ("", false),
+            (
+                "linked_bundles:\n  - name: universe\n    location: ../universe\n",
+                true,
+            ),
+        ] {
+            std::fs::write(story.join(mif_core::BUNDLE_CONFIG), config).unwrap();
+            assert_eq!(report(dir.path())["complete"], complete, "{config}");
+        }
+    }
+
+    #[test]
+    fn a_link_to_an_id_that_two_members_have_is_resolved() {
+        let dir = tempfile::tempdir().unwrap();
+        let link = document(A, &to(&format!("urn:mif:{A}")));
+        std::fs::write(dir.path().join("a.md"), link).unwrap();
+        std::fs::write(dir.path().join("b.md"), document(A, "")).unwrap();
+        let twice = report(dir.path());
+        assert!(twice["unresolved"].is_null(), "{twice}");
+        assert_eq!(twice["complete"], false, "{twice}");
+    }
+
+    #[test]
+    fn a_configuration_outside_the_project_is_named_when_a_path_is_lost() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let inner = root.join("inner");
+        std::fs::create_dir(&inner).unwrap();
+        std::fs::create_dir(root.join(".mif")).unwrap();
+        std::fs::write(root.join(mif_core::BUNDLE_CONFIG), "").unwrap();
+        std::fs::write(inner.join("b.md"), document(B, "")).unwrap();
+        for (target, notes) in [("/b.md", 1), ("/inner/b.md", 0)] {
+            std::fs::write(inner.join("a.md"), document(A, &to(target))).unwrap();
+            let params = CheckDocumentSetParams {
+                shape: None,
+                files: Vec::new(),
+                dir: Some(inner.clone()),
+                links: false,
+                resolve_links: false,
+            };
+            let found = super::check_within(&params, Some(&inner), &|| false);
+            assert_eq!(found.unwrap().unwrap().linked_bundle_notes.len(), notes);
+        }
+    }
+
+    #[test]
+    fn a_document_is_no_target_of_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let guide = dir.path().join("guide");
+        std::fs::create_dir(&guide).unwrap();
+        for target in [
+            format!("urn:mif:{A}"),
+            "index.md".into(),
+            "/guide/index.md".into(),
+        ] {
+            std::fs::write(guide.join("index.md"), document(A, &to(&target))).unwrap();
+            let alone = report(dir.path());
+            assert_eq!(alone["complete"], false, "{target}: {alone}");
+        }
+        // The one of that name at the root is meant.
+        std::fs::write(guide.join("index.md"), document(A, &to("index.md"))).unwrap();
+        std::fs::write(dir.path().join("index.md"), document(B, "")).unwrap();
+        assert_eq!(report(dir.path())["complete"], true);
+    }
+
+    #[test]
+    fn a_path_starts_at_the_innermost_linked_bundle() {
+        let dir = tempfile::tempdir().unwrap();
+        let deep = dir.path().join("lore").join("deep");
+        std::fs::create_dir_all(&deep).unwrap();
+        std::fs::create_dir(dir.path().join(".mif")).unwrap();
+        let config = dir.path().join(mif_core::BUNDLE_CONFIG);
+        let declared = "linked_bundles:\n  - name: lore\n    location: lore\n  - name: deep\n    \
+                        location: lore/deep\n";
+        std::fs::write(&config, declared).unwrap();
+        std::fs::write(deep.join("a.md"), document(A, &to("/b.md"))).unwrap();
+        std::fs::write(deep.join("b.md"), document(B, "")).unwrap();
+        let nested = report(dir.path());
+        assert_eq!(nested["complete"], true, "{nested}");
+
+        // A configuration that a path depends on, and that cannot be used.
+        std::fs::write(&config, "linked_bundles: [").unwrap();
+        let broken = report(dir.path());
+        assert_eq!(
+            broken["unreadable"].as_array().unwrap().len(),
+            1,
+            "{broken}"
+        );
+        std::fs::write(deep.join("a.md"), document(A, &to(&format!("urn:mif:{B}")))).unwrap();
+        assert_eq!(report(dir.path())["complete"], true);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_path_starts_at_the_root_of_each_bundle_a_document_is_in() {
+        let dir = tempfile::tempdir().unwrap();
+        let [x, y] = ["x", "y"].map(|name| dir.path().join(name));
+        for bundle in [&x, &y] {
+            std::fs::create_dir_all(bundle.join(".mif")).unwrap();
+            std::fs::create_dir(bundle.join("spec")).unwrap();
+            std::fs::write(bundle.join(mif_core::BUNDLE_CONFIG), "").unwrap();
+        }
+        std::fs::write(y.join("a.md"), document(A, &to("/spec/b.md"))).unwrap();
+        std::fs::write(y.join("spec/b.md"), document(B, "")).unwrap();
+        std::os::unix::fs::symlink(y.join("a.md"), x.join("a.md")).unwrap();
+        // One that is no member does not hide the member in the other.
+        std::fs::write(x.join("spec/b.md"), "# No document\n").unwrap();
+        for files in [
+            vec![x.join("a.md"), y.join("spec/b.md")],
+            vec![y.join("spec/b.md"), y.join("a.md"), x.join("a.md")],
+        ] {
+            let both = check(&CheckDocumentSetParams {
+                shape: None,
+                files,
+                dir: None,
+                links: false,
+                resolve_links: false,
+            });
+            assert!(both.unwrap().complete);
+        }
+    }
+
+    #[test]
+    fn no_bundle_is_read_when_the_limit_is_the_root_of_the_file_system() {
+        let root = std::path::Path::new("/");
+        assert!(!super::may_read_in(Some(root), std::path::Path::new("/a")));
+        assert!(super::may_read_in(None, std::path::Path::new("/a")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_target_is_looked_for_beside_the_link_that_leads_to_the_document() {
+        let dir = tempfile::tempdir().unwrap();
+        let docs = dir.path().join("docs");
+        for folder in ["shared", "docs/guide", "docs/api"] {
+            std::fs::create_dir_all(dir.path().join(folder)).unwrap();
+        }
+        let by_path = "relationships:\n  - type: relates-to\n    target: ../api/overview.md\n";
+        let real = dir.path().join("shared").join("a.md");
+        std::fs::write(&real, document(A, by_path)).unwrap();
+        std::os::unix::fs::symlink(&real, docs.join("guide").join("a.md")).unwrap();
+        std::fs::write(docs.join("api").join("overview.md"), document(B, "")).unwrap();
+        let report = report(&docs);
+        assert_eq!(report["complete"], true, "{report}");
+    }
+
+    #[test]
+    fn the_empty_lists_of_a_full_answer_have_room() {
+        let dir = tempfile::tempdir().unwrap();
+        // Targets one character longer each time come to every length.
+        for extra in 0..60 {
+            let target = "x".repeat(2_000 + extra);
+            let entries: Vec<String> = (0..40)
+                .map(|n| format!("  - type: relates-to\n    target: /{n}/{target}.md\n"))
+                .collect();
+            let entries = entries.concat();
+            let text = document(A, &format!("relationships:\n{entries}"));
+            std::fs::write(dir.path().join("a.md"), text).unwrap();
+            let report = check(&CheckDocumentSetParams {
+                shape: None,
+                files: Vec::new(),
+                dir: Some(dir.path().to_path_buf()),
+                links: true,
+                resolve_links: false,
+            })
+            .unwrap();
+            let length = serde_json::to_string(&report).unwrap().len();
+            assert!(length <= crate::batch::REPORT_LIMIT, "{extra}: {length}");
+        }
     }
 
     #[test]
@@ -1007,6 +1912,7 @@ mod tests {
 
     fn resolved(dir: &std::path::Path, resolve_links: bool) -> serde_json::Value {
         let report = check(&CheckDocumentSetParams {
+            shape: None,
             files: Vec::new(),
             dir: Some(dir.to_path_buf()),
             links: false,
@@ -1014,6 +1920,20 @@ mod tests {
         })
         .unwrap();
         serde_json::to_value(report).unwrap()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_member_reached_by_a_link_has_the_linked_bundles_of_the_links_folder() {
+        let dir = story();
+        let set = dir.path().join("story").join("set");
+        let shared = dir.path().join("shared");
+        std::fs::create_dir(&shared).unwrap();
+        std::fs::rename(set.join("a.md"), shared.join("a.md")).unwrap();
+        std::os::unix::fs::symlink(shared.join("a.md"), set.join("a.md")).unwrap();
+        let report = resolved(&set, true);
+        let elsewhere = &report["resolved_elsewhere"][0];
+        assert_eq!(elsewhere["bundle"], "universe", "{report}");
     }
 
     #[test]
@@ -1126,13 +2046,15 @@ mod tests {
         )
         .unwrap();
         let params = CheckDocumentSetParams {
+            shape: None,
             files: Vec::new(),
             dir: Some(set.clone()),
             links: false,
             resolve_links: true,
         };
         let report =
-            serde_json::to_value(super::check_within(&params, Some(&set)).unwrap()).unwrap();
+            serde_json::to_value(super::check_within(&params, Some(&set), &|| false).unwrap())
+                .unwrap();
         assert!(report.get("unreadable").is_none(), "{report}");
         let notes = report["linked_bundle_notes"].as_array().unwrap();
         assert_eq!(notes.len(), 1, "{report}");
@@ -1153,7 +2075,8 @@ mod tests {
         .unwrap();
         let around = std::fs::canonicalize(dir.path()).unwrap();
         let report =
-            serde_json::to_value(super::check_within(&params, Some(&around)).unwrap()).unwrap();
+            serde_json::to_value(super::check_within(&params, Some(&around), &|| false).unwrap())
+                .unwrap();
         assert_eq!(
             report["resolved_elsewhere"].as_array().unwrap().len(),
             1,

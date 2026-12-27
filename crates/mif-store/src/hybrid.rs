@@ -17,8 +17,8 @@ use rusqlite::{OptionalExtension, params};
 
 use crate::{
     PassageSpan, RootedSearchMatch, SEARCH_SQL, SEARCH_V0_SQL, SEARCH_V1_SQL, SearchFilter,
-    SearchMatch, StoreError, VectorStore, checked_vector, cosine_similarity, norm, query_error,
-    wrap_root_error,
+    SearchMatch, StoreError, VectorStore, checked_vector, cosine_similarity, norm, open_root,
+    query_error, wrap_root_error,
 };
 
 /// The constant of reciprocal rank fusion: how much a rank counts falls off
@@ -118,6 +118,7 @@ struct Ranked {
 /// makes a hyphenated identifier (`ADR-007`) match as the adjacent tokens
 /// it is indexed as. Control characters are dropped: FTS5 reads a NUL as
 /// the end of the query.
+#[must_use]
 fn fts_phrases(text: &str) -> Vec<String> {
     text.split_whitespace()
         .filter(|word| word.chars().any(char::is_alphanumeric))
@@ -133,17 +134,20 @@ fn fts_phrases(text: &str) -> Vec<String> {
 }
 
 /// The FTS5 query matching any of `phrases`. `None` when there are none.
+#[must_use]
 fn fts_query(phrases: &[String]) -> Option<String> {
     Some(phrases.join(" OR ")).filter(|query| !query.is_empty())
 }
 
 /// Whether a stored type passes an include list and an exclude list.
+#[must_use]
 fn type_passes(stored: Option<&str>, include: &[String], exclude: &[String]) -> bool {
     let listed = |list: &[String]| stored.is_some_and(|stored| list.iter().any(|t| t == stored));
     (include.is_empty() || listed(include)) && !listed(exclude)
 }
 
 /// What a rank is worth under reciprocal rank fusion.
+#[must_use]
 fn reciprocal(rank: usize) -> f32 {
     // A rank is a position in a list held in memory; any rounding this far
     // up changes nothing that could reorder two documents.
@@ -160,6 +164,7 @@ fn reciprocal(rank: usize) -> f32 {
 /// computed in, so each document keeps the lexical rank it has in its own
 /// store. Ties go to the higher cosine, then the lower id, then the
 /// earlier store.
+#[must_use]
 fn fuse(candidates: Vec<(usize, Candidate)>, mode: SearchMode, limit: usize) -> Vec<Ranked> {
     let mut by_cosine = candidates;
     by_cosine.sort_by(|(root_a, a), (root_b, b)| {
@@ -270,6 +275,8 @@ impl VectorStore {
     /// # }
     /// ```
     pub fn query(&self, query: &SearchQuery<'_>) -> Result<Vec<SearchMatch>, StoreError> {
+        // One view of the store, from the scores to the text of each match.
+        let _view = self.conn.unchecked_transaction().map_err(query_error)?;
         let candidates = self
             .candidates(query)?
             .into_iter()
@@ -600,6 +607,10 @@ impl VectorStore {
         id: &str,
         heading: Option<&str>,
     ) -> Result<Option<Vec<StoredSection>>, StoreError> {
+        // One view of the document, from the first statement to the last.
+        let _view = self.conn.unchecked_transaction().map_err(query_error)?;
+        let id = self.stored_id(id)?;
+        let id = id.as_str();
         let stored: bool = self
             .conn
             .query_row(
@@ -653,7 +664,7 @@ impl VectorStore {
                 "SELECT t.text FROM embeddings e
                  JOIN passages p ON p.doc_id = e.id AND p.content_hash = e.content_hash
                  JOIN passage_text t ON t.rowid = p.text_rowid
-                 WHERE e.id = ?1 AND p.ord = 0",
+                 WHERE e.id = ?1 AND p.ord = 0 AND p.heading IS NULL",
                 [id],
                 |row| row.get::<_, String>(0),
             )
@@ -736,24 +747,28 @@ pub fn multi_root_query(
 ) -> Result<Vec<RootedSearchMatch>, StoreError> {
     let mut stores = Vec::with_capacity(roots.len());
     let mut candidates = Vec::new();
-    for (index, root) in roots.iter().enumerate() {
-        let store = VectorStore::open(root)?;
+    for root in roots {
+        let Some(store) = open_root(root)? else {
+            continue;
+        };
+        let index = stores.len();
+        // One view of the store, until it is closed at the end.
+        wrap_root_error(root, store.conn.execute_batch("BEGIN").map_err(query_error))?;
         candidates.extend(
             wrap_root_error(root, store.candidates(query))?
                 .into_iter()
                 .map(|candidate| (index, candidate)),
         );
-        stores.push(store);
+        stores.push((root, store));
     }
     let mut matches = Vec::new();
     for ranked in fuse(candidates, query.mode, query.limit) {
-        let index = ranked.root;
-        let (Some(store), Some(root)) = (stores.get(index), roots.get(index)) else {
+        let Some((root, store)) = stores.get(ranked.root) else {
             continue;
         };
         matches.push(RootedSearchMatch {
             document: wrap_root_error(root, store.hydrate(ranked))?,
-            root: root.clone(),
+            root: (*root).clone(),
         });
     }
     Ok(matches)
@@ -774,7 +789,9 @@ pub fn multi_root_sections(
     heading: Option<&str>,
 ) -> Result<Option<(PathBuf, Vec<StoredSection>)>, StoreError> {
     for root in roots {
-        let store = VectorStore::open(root)?;
+        let Some(store) = open_root(root)? else {
+            continue;
+        };
         if let Some(sections) = wrap_root_error(root, store.sections(id, heading))? {
             return Ok(Some((root.clone(), sections)));
         }

@@ -23,21 +23,32 @@ else
 fi
 excluded=$(jq -c '.excluded' "$lock")
 omitted=$(jq -c '.omitted' "$lock")
-find "$dest" -mindepth 1 -maxdepth 1 -type d -exec rm -rf {} +
+# The new tree is built beside the old one, which is replaced only at the end.
+new=$dest.new
+rm -rf "$new"
+trap 'rm -rf "$work" "$new"' EXIT
+mkdir "$new"
 for skill in "$work"/skills/*/; do
     name=$(basename "$skill")
     if jq -e --arg n "$name" 'has($n)' <<<"$excluded" >/dev/null; then
         echo "  excluded: $name"; continue
     fi
-    cp -R "$skill" "$dest/$name"
-    for part in $(jq -r '.[]' <<<"$omitted"); do rm -rf "${dest:?}/${name:?}/${part:?}"; done
+    cp -R "$skill" "$new/$name"
+    for part in $(jq -r '.[]' <<<"$omitted"); do rm -rf "${new:?}/${name:?}/${part:?}"; done
 done
-files=$(cd "$dest" && find . -type f ! -name VENDOR.json | sed 's|^\./||' | LC_ALL=C sort \
+if [ -n "$(find "$new" -type l)" ]; then
+    echo "error: the skills of $tag hold symbolic links, which the lock file cannot pin" >&2
+    exit 1
+fi
+files=$(cd "$new" && find . -type f ! -name VENDOR.json | sed 's|^\./||' | LC_ALL=C sort \
     | while read -r f; do printf '%s\t%s\n' "$f" "$(shasum -a 256 "$f" | cut -d' ' -f1)"; done \
     | jq -Rn '[inputs | split("\t") | {key: .[0], value: .[1]}] | from_entries')
 jq -n --arg tag "$tag" --arg commit "$commit" --arg repo "$repo" \
     --argjson excluded "$excluded" --argjson omitted "$omitted" --argjson files "$files" \
     '{pluginVersion: ($tag | ltrimstr("v")), tag: $tag, commit: $commit, source: $repo,
-      excluded: $excluded, omitted: $omitted, files: $files}' > "$lock.new"
-mv "$lock.new" "$lock"
+      excluded: $excluded, omitted: $omitted, files: $files}' > "$new/VENDOR.json"
+rm -rf "$dest.old"
+mv "$dest" "$dest.old"
+mv "$new" "$dest"
+rm -rf "$dest.old"
 echo "vendored $(jq '.files | length' "$lock") files from $tag ($commit)"

@@ -17,7 +17,7 @@ tags:
   - architecture
 status: accepted
 created: 2026-12-17
-updated: 2026-12-18
+updated: 2026-12-26
 author: zircote
 project: mif-rs
 audience:
@@ -123,7 +123,8 @@ that are counted, not listed.
 **Writes.** `ingest_mif_corpus` writes the store by default, as
 `ingest_mif_document` does, and appends one line per document to
 `audit.log` in the data folder: the time, the client, the action, the
-document, and the outcome.
+document, the store, and the outcome. A document that `changed_only` leaves
+alone gets no line.
 
 **Document sets.** `check_document_set` is a plain tool: it says whether
 every `relationships[]` target of a set is a member of it. A document-set
@@ -225,5 +226,22 @@ remains excluded for the reason this record gives.
 2026-12-24 with the owner's approval: "the `mif-docs` Claude Code plugin"
 became "the `mif-docs` plugin", and "the route for Claude Code" became "the
 route for a client that loads plugins". The decision did not change.
+
+**Action Required:** None.
+
+### 2026-12-26
+
+**Status:** Compliant
+
+**Findings:**
+
+| Finding | Files | Lines | Assessment |
+| --- | --- | --- | --- |
+| Each line of the audit log names the store | crates/mif-mcp/src/audit.rs, docs/adr/ADR-024-mif-mcp-serves-skills-and-tasks.md | `AuditLog`, Writes | compliant |
+| A document that `changed_only` leaves alone gets no line, since nothing is written | crates/mif-mcp/src/batch.rs, docs/adr/ADR-024-mif-mcp-serves-skills-and-tasks.md | Writes | compliant |
+
+**Summary:** The list of what a line of `audit.log` holds now has "the
+store", because one log is kept for every project. The decision did not
+change.
 
 **Action Required:** None.

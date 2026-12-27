@@ -11,8 +11,8 @@
 //! marker on every suggested fix and code action.
 //!
 //! This workspace deliberately has **no shared top-level error type** (see
-//! this repo's `CLAUDE.md`, "Why `thiserror` for Errors") — `mif-schema`,
-//! `mif-ontology`, `mif-frontmatter`, `mif-embed`, and `mif-store` each fail
+//! this repo's `CLAUDE.md`, "Why `thiserror` for Errors") — `mif-core`,
+//! `mif-schema`, `mif-ontology`, `mif-frontmatter`, `mif-embed`, and `mif-store` each fail
 //! in genuinely different ways and keep their own `thiserror` enum. This
 //! crate does not change that: instead of one central `Error` enum with a
 //! `meta()` match (the pattern this crate adapts from
@@ -130,6 +130,36 @@ impl CodeAction {
     }
 }
 
+/// Classifies the error of a write that failed: the status that
+/// [`classify_io_error`] gives, and what to do about it.
+///
+/// # Examples
+///
+/// ```rust
+/// let full = std::io::Error::from(std::io::ErrorKind::StorageFull);
+/// assert_eq!(mif_problem::classify_write_error(&full).0, 500);
+/// let folder = std::io::Error::from(std::io::ErrorKind::IsADirectory);
+/// let (status, fix) = mif_problem::classify_write_error(&folder);
+/// assert_eq!(status, 400);
+/// assert!(fix.description.contains("names a folder"));
+/// ```
+#[must_use]
+pub fn classify_write_error(error: &std::io::Error) -> (u16, SuggestedFix) {
+    let (status, fix, _) = classify_io_error(error);
+    if matches!(
+        error.kind(),
+        std::io::ErrorKind::IsADirectory | std::io::ErrorKind::NotADirectory
+    ) {
+        return (status, fix);
+    }
+    let advice = "Check that the folder exists and can be written to, and that the disk is not \
+                  full, then retry.";
+    (
+        status,
+        SuggestedFix::new(advice, Applicability::MaybeIncorrect),
+    )
+}
+
 /// Classifies a `std::io::Error` for RFC 9457 rendering.
 ///
 /// Every crate wrapping a bare I/O failure (reading an input file, an
@@ -139,7 +169,11 @@ impl CodeAction {
 /// [`std::io::ErrorKind::NotFound`] and [`std::io::ErrorKind::PermissionDenied`]
 /// are treated as probably-caller-input mistakes — a 4xx status
 /// (404/403 respectively) with [`Applicability::MaybeIncorrect`] and a
-/// "verify the path" suggested fix. Every other kind is treated as a
+/// "verify the path" suggested fix. [`std::io::ErrorKind::InvalidData`],
+/// which is what reading a file as text gives when it is not UTF-8, is a
+/// fault of the file: status 422, and a fix that says so. [`std::io::ErrorKind::IsADirectory`] and
+/// [`std::io::ErrorKind::NotADirectory`] are a mistaken path: status 400, and a
+/// fix to check it. Every other kind is treated as a
 /// genuine I/O fault — status 500 with [`Applicability::Unspecified`] and a
 /// fix that does not imply user error, since an agent branching on the
 /// numeric `status` field must not misclassify a disk/permissions failure as
@@ -172,6 +206,32 @@ pub fn classify_io_error(error: &std::io::Error) -> (u16, SuggestedFix, CodeActi
             ),
             CodeAction::new(
                 "Correct the file permissions or path",
+                "quickfix",
+                Applicability::MaybeIncorrect,
+            ),
+        ),
+        std::io::ErrorKind::IsADirectory | std::io::ErrorKind::NotADirectory => (
+            400,
+            SuggestedFix::new(
+                "Check the path: it names a folder where a file is needed, or a file where a \
+                 folder is.",
+                Applicability::MaybeIncorrect,
+            ),
+            CodeAction::new(
+                "Correct the path",
+                "quickfix",
+                Applicability::MaybeIncorrect,
+            ),
+        ),
+        std::io::ErrorKind::InvalidData => (
+            422,
+            SuggestedFix::new(
+                "Save the file as UTF-8 text, then retry. Retrying with the file as it is \
+                 fails again.",
+                Applicability::MaybeIncorrect,
+            ),
+            CodeAction::new(
+                "Save the file as UTF-8",
                 "quickfix",
                 Applicability::MaybeIncorrect,
             ),
@@ -688,6 +748,30 @@ mod tests {
     }
 
     #[test]
+    fn classify_io_error_treats_a_file_that_is_not_text_as_a_fault_of_the_file() {
+        let file = std::env::temp_dir().join(format!("mif-problem-{}.md", std::process::id()));
+        std::fs::write(&file, b"caf\xe9\n").unwrap();
+        let error = std::fs::read_to_string(&file).unwrap_err();
+        std::fs::remove_file(&file).unwrap();
+        let (status, fix, action) = classify_io_error(&error);
+        assert_eq!(status, 422);
+        assert!(fix.description.contains("UTF-8"), "{}", fix.description);
+        assert_eq!(action.applicability, Applicability::MaybeIncorrect);
+    }
+
+    #[test]
+    fn classify_io_error_takes_a_folder_for_a_file_as_a_mistaken_path() {
+        for kind in [
+            std::io::ErrorKind::IsADirectory,
+            std::io::ErrorKind::NotADirectory,
+        ] {
+            let (status, fix, _) = classify_io_error(&std::io::Error::from(kind));
+            assert_eq!(status, 400);
+            assert_eq!(fix.applicability, Applicability::MaybeIncorrect);
+        }
+    }
+
+    #[test]
     fn classify_io_error_keeps_a_genuine_io_fault_at_500_and_does_not_imply_user_error() {
         let error = std::io::Error::from(std::io::ErrorKind::Other);
         let (status, fix, action) = classify_io_error(&error);
@@ -696,15 +780,7 @@ mod tests {
         assert_eq!(action.applicability, Applicability::Unspecified);
     }
 
-    /// `type_uri()` is `{ERROR_TYPE_BASE_URI}/{slug}/{version}` with no crate
-    /// name in it, so a `slug` reused across two crates' `ProblemMeta`
-    /// literals collides into one shared, indistinguishable problem type.
-    /// Walks every crate's `src/` tree (workspace root two levels up from
-    /// this crate's own manifest dir) and asserts every `slug: "..."`
-    /// literal is workspace-unique, except entries explicitly allow-listed
-    /// as intentionally-shared dead code that `to_problem()` never reaches
-    /// (delegating match arms whose real problem comes from an inner
-    /// error's own `to_problem()` instead of this crate's `meta()`).
+    /// Adds each `.rs` file beneath `dir` to `out`.
     fn collect_rs_files(
         dir: &std::path::Path,
         out: &mut Vec<std::path::PathBuf>,
@@ -829,8 +905,8 @@ mod tests {
         Ok(pairs)
     }
 
-    /// `type_uri()`'s dereferenceable claim (this crate's own doc comment
-    /// on `type_uri()`: "That URI is dereferenceable: it resolves to the
+    /// `type_uri()`'s dereferenceable claim (in
+    /// `docs/references/errors/index.md`: "That URI is dereferenceable: it resolves to the
     /// reference page documenting that exact problem type") is only true if
     /// every emitted `{slug}/{version}` pair actually has a matching page at
     /// `docs/references/errors/{slug}/{version}.md`. This is exactly the
@@ -844,7 +920,7 @@ mod tests {
     /// never reach `type_uri()` at runtime and have no page of their own.
     ///
     /// Scoped to `DOCUMENTED_CRATES` -- the crates this workspace's
-    /// `errors/index.md` actually has a section for today (`mif-schema`,
+    /// `errors/index.md` actually has a section for today (`mif-core`, `mif-schema`,
     /// `mif-ontology`, `mif-frontmatter`, `mif-embed`, `mif-store`,
     /// `mif-cli`, `mif-mcp`), matching this repo's own
     /// `CLAUDE.md` "Error Handling" list of `ToProblem` implementors the
@@ -853,6 +929,7 @@ mod tests {
     fn every_problem_meta_slug_has_a_doc_page() {
         const ALLOWED_SHARED: &[&str] = &["delegated"];
         const DOCUMENTED_CRATES: &[&str] = &[
+            "mif-core",
             "mif-schema",
             "mif-ontology",
             "mif-frontmatter",

@@ -22,7 +22,7 @@ original.
 
 `parse_markdown` and `roundtrip_lossless` read a document through
 `normalize_text`, which drops a leading UTF-8 byte order mark and writes
-every `\r\n` line ending as `\n`. A document saved with Windows line
+every `\r\n` line ending as `\n`, and `\r\r\n` too. A document saved with Windows line
 endings, or checked out by a git with `core.autocrlf=true`, therefore gives
 the same frontmatter, body, JSON-LD and round trip as the same document
 saved with `\n`. `serialize_markdown` always writes `\n`.
@@ -30,9 +30,9 @@ saved with `\n`. `serialize_markdown` always writes `\n`.
 | In the file | Read as |
 | --- | --- |
 | `\n` | a line ending |
-| `\r\n` | a line ending, the same as `\n` |
+| `\r\n`, `\r\r\n` | a line ending, the same as `\n` |
 | a leading U+FEFF | nothing |
-| `\r` with no `\n` after it | the character itself, not a line ending |
+| any other `\r` | the character itself, not a line ending |
 
 A file whose line endings are all bare `\r` has no frontmatter block and
 fails with `FrontmatterError::MissingFrontmatter`. Call `normalize_text`
@@ -80,6 +80,9 @@ frontmatter block through YAML/JSON conversion failures to
   `serde_norway` has no such implicit timestamp resolution — every scalar
   deserializes as a plain string already — so this crate has no equivalent
   step.
+- `mif_convert.py` strips all white space around a body, and with it the
+  indentation of a code block that opens it. This crate keeps that indentation
+  in `content`.
 - `mif_convert.py`'s `jsonld_to_md` only recovers a fixed list of
   passthrough fields, silently dropping any other frontmatter key on the
   full round trip even though `serialize_markdown` alone preserves it. This

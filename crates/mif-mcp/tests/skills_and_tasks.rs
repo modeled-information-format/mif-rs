@@ -127,6 +127,16 @@ fn text_of(result: &Value) -> Value {
     serde_json::from_str(text).unwrap()
 }
 
+/// How many skills are vendored, by the list that pins them.
+fn vendored() -> usize {
+    let list: Value = serde_json::from_str(include_str!("../skills/VENDOR.json")).unwrap();
+    let files = list["files"].as_object().unwrap();
+    files
+        .keys()
+        .filter(|file| file.ends_with("/SKILL.md"))
+        .count()
+}
+
 fn corpus(base: &Path) {
     let dir = base.join("corpus");
     std::fs::create_dir(&dir).unwrap();
@@ -204,7 +214,8 @@ fn every_tool_says_when_to_use_it_and_carries_all_four_annotations() {
     };
     assert_eq!(hint("search_documents", "readOnlyHint"), true);
     assert_eq!(hint("ingest_mif_document", "readOnlyHint"), false);
-    assert_eq!(hint("ingest_mif_document", "destructiveHint"), false);
+    // It takes the place of what the store holds under the same id.
+    assert_eq!(hint("ingest_mif_document", "destructiveHint"), true);
     assert_eq!(hint("remove_document", "destructiveHint"), true);
 }
 
@@ -218,7 +229,7 @@ fn the_built_in_skills_are_listed_and_their_files_are_read() {
 
     let listed = session.call("skills/list", &json!({}));
     let skills = listed["result"]["skills"].as_array().unwrap();
-    assert_eq!(skills.len(), 43, "{}", listed["result"]);
+    assert_eq!(skills.len(), vendored(), "{}", listed["result"]);
     let adr = skills
         .iter()
         .find(|skill| skill["uri"] == "skill://adr/SKILL.md")
@@ -321,6 +332,9 @@ fn a_client_with_tasks_gets_a_task_that_completes_with_the_same_report() {
         &json!({"name": "validate_mif_corpus", "arguments": {"dir": "corpus"}}),
     );
     assert_eq!(created["result"]["resultType"], "task", "{created}");
+    // A job may take long, and one that outlives its task counts as failed.
+    let lifetime = created["result"]["ttlMs"].as_u64().unwrap();
+    assert!(lifetime >= 24 * 60 * 60 * 1000, "{created}");
     let task_id = created["result"]["taskId"].as_str().unwrap().to_owned();
 
     let settled = session.settle(&task_id);
@@ -403,7 +417,12 @@ fn a_cancelled_task_keeps_its_counts_as_its_status_message() {
     if settled["status"] == "cancelled" {
         let message = settled["statusMessage"].as_str().unwrap();
         assert!(message.starts_with("cancelled: "), "{message}");
-        assert!(message.ends_with("not reached"), "{message}");
+        // It may be stopped before it has found every document, or after.
+        let stopped = ["not reached", "none reached"];
+        assert!(
+            stopped.iter().any(|end| message.ends_with(end)),
+            "{message}"
+        );
     } else {
         assert_eq!(settled["status"], "completed", "{settled}");
     }
@@ -491,7 +510,7 @@ fn a_client_of_revision_2026_07_28_is_served_the_skills_without_a_handshake() {
     assert!(listed["ttlMs"].is_number());
     assert!(listed["cacheScope"].is_string());
     let skills = listed["skills"].as_array().unwrap();
-    assert_eq!(skills.len(), 43);
+    assert_eq!(skills.len(), vendored());
     let adr = skills
         .iter()
         .find(|skill| skill["frontmatter"]["name"] == "adr")
@@ -527,6 +546,74 @@ fn a_client_of_revision_2026_07_28_is_served_the_skills_without_a_handshake() {
     );
 
     assert_eq!(answers[4]["error"]["code"], -32602, "{}", answers[4]);
+}
+
+#[test]
+fn arguments_a_tool_does_not_have_are_a_problem_like_any_other_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut session = Session::start(dir.path(), &[], &json!({}));
+    for (name, arguments) in [
+        (
+            "validate_mif_corpus",
+            json!({"dir": ".", "recursive": true}),
+        ),
+        ("validate_mif_document", json!({"path": "a.md"})),
+        ("get_job_progress", json!({"tool": "x"})),
+    ] {
+        let call = json!({"name": name, "arguments": arguments});
+        let result = &session.call("tools/call", &call)["result"];
+        assert_eq!(result["isError"], true, "{name}: {result}");
+        let problem = text_of(result);
+        let uri = problem["type"].as_str().unwrap();
+        assert!(uri.ends_with("/mif-mcp-invalid-arguments/v1"), "{problem}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn nothing_is_written_while_the_project_folder_is_the_root() {
+    let dir = tempfile::tempdir().unwrap();
+    corpus(dir.path());
+    let mut session = Session::start(dir.path(), &["--project", "/"], &json!({}));
+    let instructions = session.hello["result"]["instructions"].as_str().unwrap();
+    assert!(instructions.contains("are refused until"), "{instructions}");
+    let file = dir.path().join("corpus").join("good.md");
+    let out = dir.path().join("out.json");
+    let call = json!({"name": "emit_jsonld_document", "arguments": {"file": file, "out": out}});
+    let answer = text_of(&session.call("tools/call", &call)["result"]);
+    let uri = answer["type"].as_str().unwrap();
+    assert!(uri.ends_with("/mif-mcp-no-project/v1"), "{answer}");
+    assert!(!out.exists());
+}
+
+#[test]
+fn the_audit_log_names_a_client_that_made_no_handshake() {
+    let dir = tempfile::tempdir().unwrap();
+    corpus(dir.path());
+    std::fs::remove_file(dir.path().join("corpus").join("good.md")).unwrap();
+    // As an earlier release left it: open to others.
+    let logs = dir.path().join("data").join("mif");
+    std::fs::create_dir_all(&logs).unwrap();
+    std::fs::write(logs.join("audit.log"), "").unwrap();
+    let call = json!({"name": "ingest_mif_corpus", "arguments": {"dir": "corpus"}});
+    let answers = modern(dir.path(), &[("tools/call", call)]);
+    assert_eq!(text_of(&answers[0]["result"])["failed"], 1, "{answers:?}");
+
+    let log = dir.path().join("data").join("mif").join("audit.log");
+    let line: Value = serde_json::from_str(std::fs::read_to_string(&log).unwrap().trim()).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&log).unwrap().permissions().mode();
+        assert_eq!(mode & 0o077, 0, "others may read the log");
+    }
+    assert_eq!(line["client"], "test-client", "{line}");
+    assert_eq!(line["outcome"], "failed", "{line}");
+    // The log is one for every project, so it names the file and the store.
+    for (field, end) in [("target", "corpus/bad.md"), ("store", "vectors.db")] {
+        let path = Path::new(line[field].as_str().unwrap());
+        assert!(path.is_absolute() && path.ends_with(end), "{line}");
+    }
 }
 
 #[test]
@@ -649,6 +736,17 @@ fn a_write_outside_the_project_folder_is_refused_and_a_read_is_not() {
     );
     assert!(said(&write).contains("mif-mcp-outside-project"), "{write}");
     assert!(!target.exists());
+
+    // A link to nothing is neither inside nor outside, and is named.
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("absent", project.path().join("gone")).unwrap();
+        let lost = session.call(
+            "tools/call",
+            &json!({"name": "emit_jsonld_document", "arguments": {"file": "doc.md", "out": "gone/a.json"}}),
+        );
+        assert!(said(&lost).contains("mif-mcp-io"), "{lost}");
+    }
 
     // Neither is ingesting a document from elsewhere.
     let ingest = session.call(

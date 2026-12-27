@@ -1839,6 +1839,7 @@ dependencies = [
  "mif-schema",
  "mif-store",
  "rmcp",
+ "rusqlite",
  "serde",
  "serde_json",
  "sha2",
@@ -1887,6 +1888,7 @@ dependencies = [
 name = "mif-store"
 version = "0.19.1"
 dependencies = [
+ "mif-core",
  "mif-problem",
  "rusqlite",
  "tempfile",

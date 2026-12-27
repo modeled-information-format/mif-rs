@@ -173,6 +173,7 @@ pub fn linked_bundles(root: &Path) -> Result<Vec<LinkedBundle>, BundleError> {
 
 /// Whether `name` has the form the configuration schema asks for:
 /// `^[a-z0-9][a-z0-9-]*$`.
+#[must_use]
 fn is_bundle_name(name: &str) -> bool {
     let allowed = |ch: char| ch.is_ascii_lowercase() || ch.is_ascii_digit();
     name.chars().next().is_some_and(allowed) && name.chars().all(|ch| allowed(ch) || ch == '-')
@@ -225,9 +226,16 @@ pub enum BundlePlace {
 /// it calls [`bundle_of`] or [`linked_bundles`], which do read it.
 #[must_use]
 pub fn config_root(file: &Path) -> Option<PathBuf> {
-    let file = std::fs::canonicalize(file).ok()?;
-    file.ancestors()
-        .skip(1)
+    config_root_of_folder(std::fs::canonicalize(file).ok()?.parent()?)
+}
+
+/// [`config_root`] for what is in `folder`: that folder, or the nearest one
+/// above it, that has a bundle configuration.
+#[must_use]
+pub fn config_root_of_folder(folder: &Path) -> Option<PathBuf> {
+    let folder = std::fs::canonicalize(folder).ok()?;
+    folder
+        .ancestors()
         .find(|folder| folder.join(BUNDLE_CONFIG).is_file())
         .map(Path::to_path_buf)
 }
@@ -235,21 +243,35 @@ pub fn config_root(file: &Path) -> Option<PathBuf> {
 /// Where `file` stands among bundles: see [`bundle_root`] for the rule.
 #[must_use]
 pub fn bundle_of(file: &Path) -> BundlePlace {
-    let Ok(file) = std::fs::canonicalize(file) else {
+    std::fs::canonicalize(file)
+        .ok()
+        .and_then(|file| file.parent().map(bundle_of_folder))
+        .unwrap_or(BundlePlace::NoBundle)
+}
+
+/// [`bundle_of`] for what is in `folder`. A file reached by a symbolic link
+/// is also in the folder of the link, which `bundle_of` does not look at.
+#[must_use]
+pub fn bundle_of_folder(folder: &Path) -> BundlePlace {
+    let Ok(folder) = std::fs::canonicalize(folder) else {
         return BundlePlace::NoBundle;
     };
-    let Some(root) = config_root(&file) else {
+    let Some(root) = config_root_of_folder(&folder) else {
         return BundlePlace::NoBundle;
     };
     let root = root.as_path();
     let holder = linked_bundles(root)
         .unwrap_or_default()
         .into_iter()
-        .find(|bundle| {
-            linked_folder(root, &bundle.location).is_ok_and(|folder| file.starts_with(folder))
-        });
+        .filter_map(|bundle| {
+            let linked = linked_folder(root, &bundle.location).ok()?;
+            let depth = linked.components().count();
+            folder.starts_with(linked).then_some((depth, bundle))
+        })
+        // The innermost, and of two for one folder the first declared.
+        .min_by_key(|(depth, _)| std::cmp::Reverse(*depth));
     match holder {
-        Some(bundle) => BundlePlace::InLinkedBundle {
+        Some((_, bundle)) => BundlePlace::InLinkedBundle {
             declared_by: root.to_path_buf(),
             name: bundle.name,
         },
@@ -259,6 +281,7 @@ pub fn bundle_of(file: &Path) -> BundlePlace {
 
 /// Whether `location` is a URI and not a path. A scheme has at least two
 /// characters, so `C:\bundles` stays a path.
+#[must_use]
 fn is_uri(location: &str) -> bool {
     let Some((scheme, _)) = location.split_once(':') else {
         return false;
@@ -274,11 +297,13 @@ fn is_uri(location: &str) -> bool {
 /// system's own identifiers, which also recognize another spelling (other
 /// letter case where the file system ignores case). A folder that cannot be
 /// examined, or a file system that reports no identifiers, is no match.
+#[must_use]
 fn same_folder(a: &Path, b: &Path) -> bool {
     a == b || same_identifiers(a, b)
 }
 
 #[cfg(unix)]
+#[must_use]
 fn same_identifiers(a: &Path, b: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
 
@@ -289,6 +314,7 @@ fn same_identifiers(a: &Path, b: &Path) -> bool {
 }
 
 #[cfg(not(unix))]
+#[must_use]
 fn same_identifiers(_a: &Path, _b: &Path) -> bool {
     false
 }
@@ -309,6 +335,7 @@ impl Index {
     ///
     /// The folders in `apart` are not entered: they are the linked bundles
     /// that lie inside this one, whose concepts are theirs.
+    #[must_use]
     fn read(
         root: &Path,
         apart: &[PathBuf],
@@ -358,10 +385,11 @@ impl Index {
             };
             // A folder with a configuration of its own is another bundle,
             // whether or not this one declares it.
-            let entered = (name == ".mif" || !(name.starts_with('.') || name == "node_modules"))
+            let entered = kind.is_dir()
+                && (name == ".mif" || !(name.starts_with('.') || name == "node_modules"))
                 && !apart.iter().any(|other| same_folder(other, &path))
                 && !path.join(BUNDLE_CONFIG).is_file();
-            if kind.is_dir() && entered {
+            if entered {
                 self.walk(&path, apart, files);
             } else if kind.is_dir() {
                 // A hidden folder, `node_modules`, or another bundle.
@@ -373,6 +401,7 @@ impl Index {
 }
 
 /// Whether the file at `path`, named `name`, may be a concept.
+#[must_use]
 fn is_concept_file(path: &Path, name: &str) -> bool {
     path.extension().is_some_and(|ext| ext == "md") && !RESERVED_FILES.contains(&name)
 }
@@ -947,12 +976,12 @@ mod tests {
     }
 
     #[test]
-    fn the_root_of_a_bundle_is_the_nearest_folder_with_a_mif_folder() {
+    fn the_root_of_a_bundle_is_the_nearest_folder_with_a_configuration() {
         let dir = bundles();
         let story = dir.path().join("story");
         let file = story.join("semantic").join("scene.md");
         assert_eq!(bundle_root(&file), Some(fs::canonicalize(&story).unwrap()));
-        // `universe` has no `.mif` folder, and no folder above it has one.
+        // `universe` has no `.mif/config.yaml`, and no folder above it has one.
         let outside = dir.path().join("universe").join("harbor.md");
         assert_eq!(bundle_root(&outside), None);
         assert_eq!(bundle_root(&dir.path().join("no-such-file.md")), None);
@@ -1251,6 +1280,21 @@ mod tests {
         assert_eq!(
             bundle_of(&dir.path().join("missing.md")),
             BundlePlace::NoBundle
+        );
+
+        // Of a bundle within a bundle, the inner one holds the file.
+        concept(&dir.path().join("universe/characters"), "ada.md", NOWHERE);
+        config(
+            dir.path(),
+            "linked_bundles:\n  - name: universe\n    location: ./universe\n  \
+             - name: chars\n    location: ./universe/characters\n",
+        );
+        assert_eq!(
+            bundle_of(&dir.path().join("universe/characters/ada.md")),
+            BundlePlace::InLinkedBundle {
+                declared_by: fs::canonicalize(dir.path()).unwrap(),
+                name: "chars".to_owned(),
+            }
         );
     }
 

@@ -66,7 +66,7 @@ that exact problem type, one page per `{slug}/{version}` pair below.
 
 ## Embedding (`mif-embed`)
 
-- [no-cache-dir/v1](/mif-rs/references/errors/no-cache-dir/v1/)
+- [no-cache-dir/v1](/mif-rs/references/errors/no-cache-dir/v1/) (retired: 0.15.x and earlier; now `no-home-folder/v1`)
 - [hub-client-init-failure/v1](/mif-rs/references/errors/hub-client-init-failure/v1/)
 - [model-fetch-failure/v1](/mif-rs/references/errors/model-fetch-failure/v1/)
 - [read-cached-model-file-failure/v1](/mif-rs/references/errors/read-cached-model-file-failure/v1/)
@@ -79,22 +79,23 @@ that exact problem type, one page per `{slug}/{version}` pair below.
 ## Vector store (`mif-store`)
 
 - [missing-parent-dir/v1](/mif-rs/references/errors/missing-parent-dir/v1/)
+- [store-not-found/v1](/mif-rs/references/errors/store-not-found/v1/)
 - [open-database-failure/v1](/mif-rs/references/errors/open-database-failure/v1/)
 - [sqlite-query-failure/v1](/mif-rs/references/errors/sqlite-query-failure/v1/)
 - [dimension-too-large/v1](/mif-rs/references/errors/dimension-too-large/v1/)
 - [corrupt-dimension/v1](/mif-rs/references/errors/corrupt-dimension/v1/)
 - [vector-blob-mismatch/v1](/mif-rs/references/errors/vector-blob-mismatch/v1/)
+- [multi-root-operation-failure/v1](/mif-rs/references/errors/multi-root-operation-failure/v1/)
 
 ## CLI and MCP server (`mif-cli`, `mif-mcp`)
 
-`invalid-json`, `document-not-found`, and `io` are each problem types
-unique to `mif-cli`/`mif-mcp`, and each is defined **per binary** with its
-own `mif-cli-*`/`mif-mcp-*` prefixed slug — `mif-cli` and `mif-mcp` never
+The problem types listed here are unique to `mif-cli`/`mif-mcp`, and each is
+defined **per binary** with its own `mif-cli-*`/`mif-mcp-*` prefixed slug — `mif-cli` and `mif-mcp` never
 share a slug with each other or with `mif-ontology` (which defines its own
-separate `mif-ontology-io` problem type for the identical conceptual
-failure; see [mif-ontology-io/v1](/mif-rs/references/errors/mif-ontology-io/v1/)
+separate `mif-ontology-io` problem type for a file that cannot be read; see [mif-ontology-io/v1](/mif-rs/references/errors/mif-ontology-io/v1/)
 above). Every other failure they report delegates verbatim to the wrapped
-library crate's own problem type.
+library crate's own problem type. One adds to the detail: an error that ends
+`ingest_mif_corpus` also says what had become of the documents before it.
 
 - [mif-cli-invalid-json/v1](/mif-rs/references/errors/mif-cli-invalid-json/v1/)
 - [mif-mcp-invalid-json/v1](/mif-rs/references/errors/mif-mcp-invalid-json/v1/)
@@ -102,12 +103,19 @@ library crate's own problem type.
 - [mif-mcp-document-not-found/v1](/mif-rs/references/errors/mif-mcp-document-not-found/v1/)
 - [mif-cli-io/v1](/mif-rs/references/errors/mif-cli-io/v1/)
 - [mif-mcp-io/v1](/mif-rs/references/errors/mif-mcp-io/v1/)
+- [mif-cli-write-failure/v1](/mif-rs/references/errors/mif-cli-write-failure/v1/)
+- [mif-mcp-write-failure/v1](/mif-rs/references/errors/mif-mcp-write-failure/v1/)
 - [mif-cli-json-serialize-failure/v1](/mif-rs/references/errors/mif-cli-json-serialize-failure/v1/)
 - [mif-mcp-json-serialize-failure/v1](/mif-rs/references/errors/mif-mcp-json-serialize-failure/v1/)
+- [mif-cli-duplicate-id/v1](/mif-rs/references/errors/mif-cli-duplicate-id/v1/)
+- [mif-mcp-duplicate-id/v1](/mif-rs/references/errors/mif-mcp-duplicate-id/v1/)
 - [mif-cli-ingest-batch-failed/v1](/mif-rs/references/errors/mif-cli-ingest-batch-failed/v1/)
 - [mif-cli-prune-empty-root/v1](/mif-rs/references/errors/mif-cli-prune-empty-root/v1/)
+- [mif-cli-unclear-document/v1](/mif-rs/references/errors/mif-cli-unclear-document/v1/)
 - [mif-cli-section-not-found/v1](/mif-rs/references/errors/mif-cli-section-not-found/v1/)
 - [mif-mcp-section-not-found/v1](/mif-rs/references/errors/mif-mcp-section-not-found/v1/)
+- [mif-mcp-invalid-arguments/v1](/mif-rs/references/errors/mif-mcp-invalid-arguments/v1/)
+- [mif-mcp-no-project/v1](/mif-rs/references/errors/mif-mcp-no-project/v1/)
 - [mif-mcp-outside-project/v1](/mif-rs/references/errors/mif-mcp-outside-project/v1/)
 - [mif-cli-invalid-ignore-pattern/v1](/mif-rs/references/errors/mif-cli-invalid-ignore-pattern/v1/)
 
@@ -123,6 +131,7 @@ delegated verbatim to `mif-ontology`/`mif-frontmatter`/`mif-embed`'s own
 problem types rather than defining their own — those wrapped variants are
 not listed again below.
 
+- [git-command-failed/v1](/mif-rs/references/errors/git-command-failed/v1/)
 - [finding-io/v1](/mif-rs/references/errors/finding-io/v1/)
 - [finding-invalid-json/v1](/mif-rs/references/errors/finding-invalid-json/v1/)
 - [mif-rh-io/v1](/mif-rs/references/errors/mif-rh-io/v1/)

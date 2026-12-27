@@ -35,6 +35,9 @@
 //!   does the `\r\n` half itself (see [`normalize_text`]), and also drops a
 //!   leading UTF-8 byte order mark, which Python keeps. It leaves a bare `\r`
 //!   alone, which is what the mif-docs Node engine does.
+//! - `mif_convert.py` strips all white space around a body, and with it the
+//!   indentation of a code block that opens it. This crate keeps that
+//!   indentation in `content`.
 //! - Where Python would raise an unhandled exception on malformed input
 //!   (e.g. frontmatter that parses to a YAML scalar instead of a mapping,
 //!   or an `id` field that isn't a string), this crate returns a
@@ -157,6 +160,7 @@ pub enum FrontmatterError {
 }
 
 impl FrontmatterError {
+    #[must_use]
     const fn meta(&self) -> ProblemMeta {
         match self {
             Self::MissingFrontmatter => ProblemMeta {
@@ -268,7 +272,8 @@ impl ToProblem for FrontmatterError {
 
         let (fix, action) = match self {
             Self::MissingFrontmatter => correctable_input(
-                "Add a `---\\n...\\n---` YAML frontmatter block to the top of the document.",
+                "Begin the document with a line that is exactly `---`, with nothing above it and \
+                 no space after it, and end the frontmatter with another such line.",
             ),
             Self::Yaml { .. } => correctable_input("Fix the YAML syntax error in the frontmatter."),
             Self::NotAMapping => correctable_input(
@@ -283,7 +288,8 @@ impl ToProblem for FrontmatterError {
                 correctable_input("Supply a JSON-LD document whose top level is a JSON object.")
             },
             Self::RoundTripDrift { .. } => correctable_input(
-                "The document uses a frontmatter key or structure that does not survive the \
+                "For a JSON-LD document, try the `pre-projected` shape first. Otherwise the \
+                 document uses a frontmatter key or structure that does not survive the \
                  markdown -> JSON-LD -> markdown round trip; simplify it or report the drift \
                  upstream if it should be supported.",
             ),
@@ -328,17 +334,144 @@ impl ToProblem for FrontmatterError {
 #[must_use]
 pub fn normalize_text(text: &str) -> Cow<'_, str> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    if text.contains("\r\n") {
-        Cow::Owned(text.replace("\r\n", "\n"))
-    } else {
-        Cow::Borrowed(text)
+    unix_endings(text)
+}
+
+/// `text` with each `\r\n` as `\n`. So is `\r\r\n`, which converting the
+/// endings twice leaves behind.
+#[must_use]
+fn unix_endings(text: &str) -> Cow<'_, str> {
+    let mut text = Cow::Borrowed(text);
+    while text.contains("\r\n") {
+        text = Cow::Owned(text.replace("\r\n", "\n"));
     }
+    text
+}
+
+/// How many bytes of a file to give [`opens_with_frontmatter`], counted from
+/// the first that is not white space (see [`opening_of`]).
+pub const OPENING_BYTES: usize = 256;
+
+/// As much of a file as [`opens_with_frontmatter`] needs, without the blank
+/// lines above it. Any indentation of the first line is cut to one space.
+///
+/// ```
+/// use mif_frontmatter::{opening_of, opens_with_frontmatter};
+///
+/// let text = format!("{}---\nid: a\n", " \n".repeat(500));
+/// assert!(opens_with_frontmatter(&opening_of(text.as_bytes())?));
+/// let indented = format!("\n{}---\nText\n", " ".repeat(70));
+/// assert!(!opens_with_frontmatter(&opening_of(indented.as_bytes())?));
+/// # Ok::<(), std::io::Error>(())
+/// ```
+///
+/// # Errors
+///
+/// Returns the error of `file` if it cannot be read.
+pub fn opening_of(file: impl std::io::Read) -> std::io::Result<Vec<u8>> {
+    let mut start = Vec::with_capacity(OPENING_BYTES + 1);
+    let mut indented = false;
+    for byte in std::io::Read::bytes(std::io::BufReader::new(file)) {
+        let byte = byte?;
+        // A byte order mark is no white space, but may stand above some.
+        let above = start.is_empty() || start == "\u{feff}".as_bytes();
+        if above && byte.is_ascii_whitespace() {
+            indented = !matches!(byte, b'\n' | b'\r');
+            continue;
+        }
+        if std::mem::take(&mut indented) {
+            start.push(b' ');
+        }
+        start.push(byte);
+        if start.len() >= OPENING_BYTES {
+            break;
+        }
+    }
+    Ok(start)
+}
+
+/// Whether a file that starts with `start` is meant to open with
+/// frontmatter: its first line that is not blank is `---`.
+///
+/// A byte order mark may come first. Blank lines above the dashes, and
+/// spaces or tabs after them, count, though [`parse_markdown`] refuses them: the file is a document with a
+/// mistake, and not some other file. They may go on past the end of `start`,
+/// if that is at least [`OPENING_BYTES`] long. A line may end in `\r` alone,
+/// which [`parse_markdown`] refuses too. A longer rule, such as `----------`,
+/// does not count, unless the next line gives a key such as `id`. An indented
+/// one never does. A file in UTF-16 counts, though it cannot be read.
+///
+/// ```
+/// use mif_frontmatter::opens_with_frontmatter;
+///
+/// assert!(opens_with_frontmatter(b"---\r\nid: a\r\n"));
+/// assert!(opens_with_frontmatter(b"--- \nid: a\n"));
+/// assert!(opens_with_frontmatter(b"\n---\nid: a\n"));
+/// assert!(opens_with_frontmatter(format!("---{:253}", "").as_bytes()));
+/// assert!(opens_with_frontmatter(b"---\rid: a\r"));
+/// assert!(!opens_with_frontmatter(b"  ---\nText\n"));
+/// assert!(opens_with_frontmatter(b"--- # comment\nid: a\n"));
+/// assert!(opens_with_frontmatter(b"----\n'@id': a\n"));
+/// assert!(opens_with_frontmatter(b"\xff\xfe-\0-\0-\0\n\0"));
+/// assert!(!opens_with_frontmatter(b"----------\nNote: a rule.\n"));
+/// assert!(!opens_with_frontmatter(b"---"));
+/// ```
+#[must_use]
+pub fn opens_with_frontmatter(start: &[u8]) -> bool {
+    let cut = start.len() >= OPENING_BYTES;
+    if UTF_16.iter().any(|dashes| start.starts_with(dashes)) {
+        return true;
+    }
+    let start = start.strip_prefix("\u{feff}".as_bytes()).unwrap_or(start);
+    let mut lines = start.split(|byte| matches!(byte, b'\n' | b'\r')).peekable();
+    while let Some(line) = lines.next() {
+        let ended = lines.peek().is_some();
+        if !(ended && line.trim_ascii().is_empty()) {
+            let Some(rest) = line.strip_prefix(b"---") else {
+                return false;
+            };
+            // `--- # comment` and `----` open nothing, but above a key of a
+            // document they are a mistake.
+            return (cut || ended)
+                && (rest.trim_ascii().is_empty()
+                    || lines
+                        .find(|line| !line.trim_ascii().is_empty())
+                        .is_some_and(is_document_key));
+        }
+    }
+    false
+}
+
+/// A byte order mark and `---` in UTF-16, in both orders.
+const UTF_16: [&[u8]; 2] = [b"\xff\xfe-\0-\0-\0", b"\xfe\xff\0-\0-\0-"];
+
+/// Whether `line` gives a key that a MIF document has, and few others do.
+#[must_use]
+fn is_document_key(line: &[u8]) -> bool {
+    let quote = |byte: &u8| matches!(byte, b'"' | b'\'');
+    let key: Vec<u8> = line
+        .iter()
+        .copied()
+        .take_while(|byte| *byte != b':')
+        .filter(|byte| !quote(byte))
+        .collect();
+    line.contains(&b':')
+        && [
+            &b"id"[..],
+            b"type",
+            b"@id",
+            b"@type",
+            b"@context",
+            b"conceptType",
+        ]
+        .contains(&key.trim_ascii_end())
 }
 
 /// Splits a concept file into (frontmatter, body).
 ///
 /// Mirrors `mif_convert.py`'s `FRONTMATTER_RE` (`^---\n(.*?)\n---\n?(.*)$`,
-/// `re.DOTALL`): the frontmatter block runs from just after the opening
+/// `re.DOTALL`). As there, what follows the closing dashes on their line is
+/// read as text. The frontmatter block runs from just after the opening
 /// `---\n` to the first subsequent `\n---`, and one following newline (if
 /// present) is consumed before the body begins.
 ///
@@ -433,9 +566,23 @@ pub fn serialize_markdown(
     let ordered = ordered_frontmatter(frontmatter);
     let yaml_text = serde_norway::to_string(&Value::Mapping(ordered))
         .map_err(|source| FrontmatterError::YamlSerialize { source })?;
-    let yaml_text = yaml_text.trim();
-    let body = body.trim_start_matches('\n').trim_end();
+    let short = yaml_text.trim();
+    // A last value that ends in line breaks needs them.
+    let same = serde_norway::from_str::<Value>(short)
+        .is_ok_and(|value| value.as_mapping() == Some(frontmatter));
+    let yaml_text = if same { short } else { &yaml_text };
+    let body = unix_endings(trimmed_body(body));
     Ok(format!("---\n{yaml_text}\n---\n\n{body}\n"))
+}
+
+/// `body` without the blank lines above it and the white space after it. The
+/// indentation of its first line stays: it may open a code block.
+#[must_use]
+fn trimmed_body(body: &str) -> &str {
+    let body = body.trim_end();
+    let text = body.len() - body.trim_start().len();
+    let line = body[..text].rfind('\n').map_or(0, |end| end + 1);
+    &body[line..]
 }
 
 /// Frontmatter keys with their own special JSON-LD mapping in
@@ -631,7 +778,7 @@ pub fn md_to_jsonld(
         }
     }
 
-    jsonld.insert("content".to_string(), serde_json::json!(body.trim()));
+    jsonld.insert("content".to_string(), serde_json::json!(trimmed_body(body)));
     Ok(serde_json::Value::Object(jsonld))
 }
 
@@ -797,7 +944,9 @@ pub fn roundtrip_lossless(md_text: &str) -> Result<(), FrontmatterError> {
 /// [`FrontmatterError::YamlConversion`] per [`jsonld_to_md`], the analogous
 /// [`md_to_jsonld`] errors on the reverse projection, or
 /// [`FrontmatterError::RoundTripDrift`] if a field present in `jsonld` is
-/// missing or holds a different value in the reconstruction.
+/// missing or holds a different value in the reconstruction. The text is
+/// written and read back, so the errors of [`serialize_markdown`] and
+/// [`parse_markdown`] are possible too.
 ///
 /// # Examples
 ///
@@ -821,7 +970,9 @@ pub fn jsonld_roundtrip_lossless(
     shape: FrontmatterShape,
 ) -> Result<(Frontmatter, String), FrontmatterError> {
     let (frontmatter, body) = jsonld_to_md(jsonld, shape)?;
-    let reconstructed = md_to_jsonld(&frontmatter, &body)?;
+    // Through the text, which is what is kept.
+    let (read_back, text) = parse_markdown(&serialize_markdown(&frontmatter, &body)?)?;
+    let reconstructed = md_to_jsonld(&read_back, &text)?;
     if let Some(missing) = first_field_lost_in_reconstruction(jsonld, &reconstructed) {
         return Err(FrontmatterError::RoundTripDrift {
             expected: format!(
@@ -839,10 +990,12 @@ pub fn jsonld_roundtrip_lossless(
 
 /// The name of the first top-level field present in `original` that is
 /// either absent from `reconstructed` or holds a different value there, or
-/// `None` if every original field survived. A field the reconstruction
+/// `None` if every original field survived. White space around `content`, and
+/// whether its lines end in `\r\n`, are no part of it. A field the reconstruction
 /// gains that the original never had (e.g. `md_to_jsonld`'s always-derived
 /// `timestamp` mirror) is not reported — nothing was lost. Falls back to
 /// plain equality if either value is not a JSON object.
+#[must_use]
 fn first_field_lost_in_reconstruction(
     original: &serde_json::Value,
     reconstructed: &serde_json::Value,
@@ -853,7 +1006,15 @@ fn first_field_lost_in_reconstruction(
     };
     original
         .iter()
-        .find(|(key, value)| reconstructed.get(key.as_str()) != Some(*value))
+        .find(|(key, value)| {
+            let now = reconstructed.get(key.as_str());
+            let text = value.as_str().filter(|_| key.as_str() == "content");
+            let same_text = text.is_some_and(|text| {
+                let text = unix_endings(text);
+                now.and_then(|now| now.as_str()) == Some(trimmed_body(&text))
+            });
+            now != Some(*value) && !same_text
+        })
         .map(|(key, _)| key.clone())
 }
 
@@ -873,6 +1034,62 @@ fn json_value_to_yaml(field: &str, value: &serde_json::Value) -> Result<Value, F
         field: field.to_string(),
         source,
     })
+}
+
+/// Said when a file is neither markdown that opens with frontmatter nor
+/// JSON: the usual cause is a markdown file with no frontmatter block.
+const NO_FRONTMATTER_HINT: &str = ". The file does not open with a `---` frontmatter block, so it \
+                                   was read as JSON-LD. A markdown MIF document must open with \
+                                   frontmatter holding at least `id`, `type` and `created`: add \
+                                   that block and validate again";
+
+/// What to add to the message that `contents`, read from `path`, is no JSON:
+/// that frontmatter is missing, if the file may be meant as markdown. Empty
+/// for JSON with a mistake.
+#[must_use]
+pub fn no_frontmatter_hint(path: &std::path::Path, contents: &str) -> &'static str {
+    let markdown = path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("md"));
+    if markdown || !contents.trim_start().starts_with(['{', '[']) {
+        NO_FRONTMATTER_HINT
+    } else {
+        ""
+    }
+}
+
+/// The id that the document `contents` names, as its JSON-LD has it, if one
+/// can be read. The rest of the document may have any mistake.
+///
+/// # Examples
+///
+/// ```rust
+/// let text = "---\nid: a\ntype: no such type\n---\n";
+/// assert_eq!(mif_frontmatter::named_id(text).as_deref(), Some("urn:mif:a"));
+/// assert_eq!(mif_frontmatter::named_id("A page."), None);
+/// ```
+#[must_use]
+pub fn named_id(contents: &str) -> Option<String> {
+    let contents = contents.strip_prefix('\u{feff}').unwrap_or(contents);
+    let (literal, short) = if contents.trim_start().starts_with("---") {
+        let (frontmatter, _body) = parse_markdown(contents).ok()?;
+        let text = |key| {
+            frontmatter
+                .get(key)
+                .map(|id| id.as_str().map(str::to_owned))
+        };
+        (text("@id"), text("id"))
+    } else {
+        let value: serde_json::Value = serde_json::from_str(contents).ok()?;
+        let id = value.get("@id").map(|id| id.as_str().map(str::to_owned));
+        (id, None)
+    };
+    let id = match literal {
+        Some(id) => id?,
+        None => format!("urn:mif:{}", short??),
+    };
+    let bare = id.strip_prefix("urn:mif:").unwrap_or(&id);
+    (!bare.trim().is_empty()).then_some(id)
 }
 
 #[cfg(test)]
@@ -1114,6 +1331,41 @@ legitimate batch consumers against gateway saturation.
         });
         let (_, body) = jsonld_roundtrip_lossless(&jsonld, FrontmatterShape::V1Canonical).unwrap();
         assert_eq!(body, "Test content.");
+    }
+
+    #[test]
+    fn white_space_around_a_body_is_no_drift() {
+        let id = "89886348-4773-5732-88b5-84366da76468";
+        let text = format!("---\nid: {id}\n---\n  \n\n    code\n\nText.\n\n");
+        roundtrip_lossless(&text).unwrap();
+        let (frontmatter, body) = parse_markdown(&text).unwrap();
+        let jsonld = md_to_jsonld(&frontmatter, &body).unwrap();
+        assert_eq!(jsonld["content"], "    code\n\nText.");
+        for content in [
+            "Text.\n",
+            "\n    code\n",
+            "",
+            "One.\r\nTwo.\r\n",
+            "One.\r\r\nTwo.",
+        ] {
+            let jsonld = serde_json::json!({
+                "@id": format!("urn:mif:{id}"),
+                "content": content,
+                "summary": "Ends in line breaks.\n\n",
+            });
+            let (frontmatter, body) =
+                jsonld_roundtrip_lossless(&jsonld, FrontmatterShape::V1Canonical).unwrap();
+            let text = serialize_markdown(&frontmatter, &body).unwrap();
+            assert!(!text.contains('\r'), "{text:?}");
+        }
+        let (one, other) = (
+            serde_json::json!({"content": "Text."}),
+            serde_json::json!({"content": "Tex"}),
+        );
+        assert_eq!(
+            super::first_field_lost_in_reconstruction(&one, &other).as_deref(),
+            Some("content")
+        );
     }
 
     #[test]
@@ -1641,5 +1893,13 @@ This exec-summary synthesis covers example findings.
         let (_frontmatter, body) =
             parse_markdown("---\r\nid: x\r\n---\r\n\r\nkept\rhere\r\n").unwrap();
         assert_eq!(body, "\nkept\rhere\n");
+    }
+
+    #[test]
+    fn only_a_file_that_may_be_markdown_is_told_to_add_frontmatter() {
+        let hint = |file: &str, text: &str| super::no_frontmatter_hint(file.as_ref(), text);
+        assert_eq!(hint("note.json", "\n{\"a\": 1,}"), "");
+        assert!(!hint("note.json", "# A heading").is_empty());
+        assert!(!hint("note.md", "[a link](b.md)").is_empty());
     }
 }

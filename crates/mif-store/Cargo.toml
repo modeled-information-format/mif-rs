@@ -15,6 +15,7 @@ categories = ["data-structures"]
 workspace = true
 
 [dependencies]
+mif-core.workspace = true
 mif-problem.workspace = true
 thiserror.workspace = true
 rusqlite.workspace = true

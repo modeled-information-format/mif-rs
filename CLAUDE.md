@@ -121,7 +121,8 @@ cargo fmt --all -- --check && cargo clippy --workspace --all-targets --all-featu
 2. Include a `#[error("...")]` format string with meaningful context.
 3. Prefer structured variants (named fields, e.g. `{ path: String, source: ... }`) over tuple variants when there are multiple pieces of context.
 4. If the crate's error enum implements `ToProblem` (`mif-core`, `mif-schema`, `mif-ontology`, `mif-frontmatter`, `mif-embed`, `mif-store`, `mif-cli`'s `CliError`, and `mif-mcp`'s `McpError` all do), you must also add a corresponding match arm in `to_problem()` (and typically `meta()`) for the new variant — the match is exhaustive, so omitting this fails to compile.
-5. Add a test exercising the new failure path.
+5. Add the page `docs/references/errors/<slug>/v1.md`, declared as Reference, and list it in `docs/references/errors/index.md`. A test in `mif-problem` fails without the page.
+6. Add a test exercising the new failure path, and run `just check`.
 
 ---
 
@@ -134,18 +135,19 @@ cargo fmt --all -- --check && cargo clippy --workspace --all-targets --all-featu
 | Path | Purpose |
 |---|---|
 | `crates/mif-core/src/{concept,entity,ontology}.rs` | `ConceptType`; `EntityReference`/`EntityId`/`EntityType`/`KnownEntityType`; `OntologyReference` |
-| `crates/mif-core/src/bundle.rs` | Links between bundles (MIF 1.6.0, section 5.3.1): `linked_bundles` (the declaration in `.mif/config.yaml`), `bundle_root`, `config_root`, `bundle_of` (`BundlePlace`), `BundleLinks` (`read`, `with_declared`, `resolve`, `notes`, `unread`, `declared`), `Resolution`, `LinkedBundleNote`/`LinkedBundleProblem`, `BundleError` |
-| `crates/mif-core/src/folders.rs` | `Folders`: where the tools keep a user's vector stores and models (XDG defaults, then `config.toml`, then the command line) |
+| `crates/mif-core/src/bundle.rs` | Links between bundles (MIF 1.6.0, section 5.3.1): `linked_bundles` (the declaration in `.mif/config.yaml`), `bundle_root`, `config_root`, `config_root_of_folder`, `bundle_of_folder`, `bundle_of` (`BundlePlace`), `BundleLinks` (`read`, `with_declared`, `resolve`, `notes`, `unread`, `declared`), `Resolution`, `LinkedBundleNote`/`LinkedBundleProblem`, `BundleError` |
+| `crates/mif-core/src/folders.rs` | `Folders`: where the tools keep a user's vector stores and models (XDG defaults, then `config.toml`, then the command line); `distinct_files` (paths without those that lead to the same file) |
 | `crates/mif-schema/src/lib.rs` | Vendored-schema validators (`validate_document`, `validate_citation`, `validate_ontology_definition`) |
 | `crates/mif-schema/src/schemas/` | Vendored copies of `mif.schema.json`, `citation.schema.json`, `ontology.schema.json`, `definitions/entity-reference.schema.json`, taken from one MIF release's `https://mif-spec.dev/schema/<version>/` mirror; `VENDOR.json` pins the version (`mif_schema::MIF_SPEC_VERSION`) and each file's sha256 |
-| `crates/mif-core/src/urn.rs` | Concept URNs: `concept_urn`/`concept_uuid` (deterministic UUIDv5 in the MIF namespace, matching the MIF repo's `scripts/migrate_0_1_to_1_0.py`) and `is_concept_urn` |
+| `crates/mif-core/src/urn.rs` | Concept URNs: `concept_urn`/`concept_uuid` (deterministic UUIDv5 in the MIF namespace, matching the MIF repo's `scripts/migrate_0_1_to_1_0.py`) and `is_concept_urn`; `comparable_id`/`id_spellings` (one id in upper and lower case) |
+| `crates/mif-core/src/files.rs` | `replace_file` (writes into a file, and restores it if that fails), `can_create` |
 | `crates/mif-ontology/src/lib.rs` | `OntologyMetadata`, `parse_definition`, `load_corpus_from_dir`, `resolve_chain`; `OntologyDefinition`, `parse_full_definition`, `load_definitions_from_dir`; `OntologyError` |
 | `crates/mif-ontology/src/resolved.rs` | `ResolvedOntology` (`resolve`, `id`, `version`, `chain`, `entity_type`, `entity_types`, `relationship`, `relationships`, `is_self_or_extended_by`, `check_entity`) |
 | `crates/mif-problem/src/lib.rs` | `ProblemDetails`, `Applicability`, `SuggestedFix`, `CodeAction`, `ProblemMeta`, `OutputFormat`, the `ToProblem` trait |
-| `crates/mif-frontmatter/src/lib.rs` | `normalize_text` (a document's text without a byte order mark, `\r\n` as `\n`), `parse_markdown`, `serialize_markdown`, `md_to_jsonld`, `jsonld_to_md`, `roundtrip_lossless` |
+| `crates/mif-frontmatter/src/lib.rs` | `normalize_text` (a document's text without a byte order mark, `\r\n` as `\n`), `parse_markdown`, `serialize_markdown`, `md_to_jsonld`, `jsonld_to_md`, `roundtrip_lossless`, `jsonld_roundtrip_lossless`; `opens_with_frontmatter` with `opening_of`/`OPENING_BYTES` (whether a file is meant as a document) |
 | `crates/mif-embed/src/lib.rs` | `Embedder` (`load`, `embed`, `embed_document`, `embed_passages`, `passages`, `token_count`), `EmbeddedPassage`, `EMBEDDING_DIM` |
 | `crates/mif-embed/src/passages.rs` | `passages` (a document's JSON-LD to the `Passage`s embedded for it, each with its own text and body `Span`), `sections` (the body sections as written), `PASSAGE_MAX_TOKENS` |
-| `crates/mif-store/src/lib.rs` | `VectorStore` (`open`, `upsert`, `upsert_document`, `get`, `count`, `stats`, `passage_stats`, `ids`, `is_current`, `top_k_similar`, `search`, `remove`, `prune`), `StoredVector`, `DocumentVectors`/`PassageVector`, `SearchFilter`/`SearchMatch`, `document_source`, and the `multi_root_top_k_similar`/`multi_root_search`/`multi_root_get`/`multi_root_stats` cross-corpus functions |
+| `crates/mif-store/src/lib.rs` | `VectorStore` (`open`, which creates a store; `open_existing` to read and `open_existing_to_write` to remove, which do not; `require_writable`, `listing`/`remove_listed` with `ListedDocument`, `replaces`, `upsert`, `upsert_document`, `get`, `count`, `stats`, `passage_stats`, `ids`, `is_current`, `top_k_similar`, `search`, `remove`, `prune`), `StoredVector`, `DocumentVectors`/`PassageVector`, `SearchFilter`/`SearchMatch`, `document_source`, and the `multi_root_top_k_similar`/`multi_root_search`/`multi_root_get`/`multi_root_stats` cross-corpus functions |
 | `crates/mif-store/src/hybrid.rs` | `VectorStore::query` (`SearchQuery`, `SearchMode`: semantic, or hybrid by reciprocal rank fusion with FTS5 `bm25`), `VectorStore::sections` (`StoredSection`), `multi_root_query`, `multi_root_sections` |
 | `crates/mif-ontology/src/{confidence,entity_type}.rs` | The MIF-level classification model (ADR-020): `EntityType` with `embedding_doc()`, confidence tiers, `CalibrationConfig`, `assign_tier`. `entity_type.rs` also holds `EntityType::entity_schema`/`check_entity`/`properties` and `EntityViolation` |
 | `crates/mif-cli/src/main.rs`, `crates/mif-mcp/src/main.rs` | Thin binaries calling straight into the library crates' public functions |
@@ -159,9 +161,9 @@ cargo fmt --all -- --check && cargo clippy --workspace --all-targets --all-featu
 
 - Each library crate owns its own error enum, derived with `thiserror::Error` (`FoldersError`, `BundleError`, `MifSchemaError`, `OntologyError`, `FrontmatterError`, `EmbedError`, `StoreError`). No shared top-level error type across the workspace — each crate's errors are scoped to what it actually does.
 - **Propagation**: use `?`. Never `unwrap()`, `expect()`, or `panic!()` in library code (`crates/mif-core`, `mif-schema`, `mif-ontology`, `mif-problem`, `mif-frontmatter`, `mif-embed`, `mif-store`) — all are `deny`d workspace-wide via `[workspace.lints.clippy]`.
-- **RFC 9457 Problem Details**: every library error enum implements `mif_problem::ToProblem` (`to_problem(&self) -> ProblemDetails`), mapping each variant to a stable, versioned problem-type URI via a per-variant `ProblemMeta` (see `mif-problem`'s doc comments for the pattern). `mif-cli`'s and `mif-mcp`'s own error enums (`CliError`, `McpError`) delegate to the wrapped library error's `to_problem()` for variants that wrap one, and define their own `ProblemMeta` only for binary-local variants (`Io`, `Json`).
-- **`mif-cli`**: `main()` returns `ExitCode`, selects `mif_problem::OutputFormat` via an explicit `--format pretty|json` flag (falling back to stderr TTY detection), and renders errors with `error.render(format)` — pretty text or a compact `application/problem+json` envelope. Exempts itself from `print_stdout`/`print_stderr` via `#![allow(...)]` at the crate root (a CLI naturally needs to print — see "Lint Configuration" below).
-- **`mif-mcp`**: `main()` returns `anyhow::Result<()>`, but its `#[tool]` methods return `String` values through the MCP protocol rather than printing. An MCP client is inherently a machine consumer, so every tool failure always renders as `error.to_problem().to_json()` (no pretty/JSON format choice) — it needs no `print_stdout`/`print_stderr` allow, since it never calls `println!`/`eprintln!`.
+- **RFC 9457 Problem Details**: every library error enum implements `mif_problem::ToProblem` (`to_problem(&self) -> ProblemDetails`), mapping each variant to a stable, versioned problem-type URI via a per-variant `ProblemMeta` (see `mif-problem`'s doc comments for the pattern). `mif-cli`'s and `mif-mcp`'s own error enums (`CliError`, `McpError`) delegate to the wrapped library error's `to_problem()` for variants that wrap one, and define their own `ProblemMeta` only for binary-local variants, such as `Io`, `Json`, `Write` and `DuplicateId`.
+- **`mif-cli`**: `main()` returns `ExitCode`, selects `mif_problem::OutputFormat` via an explicit `--format pretty|json` flag (falling back to stderr TTY detection), and renders errors with `error.render(format)` — pretty text or a compact `application/problem+json` envelope. All output goes through `say` and `complain`, which survive a reader that has gone; `println!` does not, and stays denied.
+- **`mif-mcp`**: `main()` returns `anyhow::Result<()>`, but its `#[tool]` methods return `String` values through the MCP protocol rather than printing. An MCP client is inherently a machine consumer, so every tool failure always renders as `error.to_problem().to_json()` (no pretty/JSON format choice).
 
 ### Ownership and Borrowing
 
@@ -217,8 +219,8 @@ Set in the workspace root `Cargo.toml`'s `[workspace.lints]` (not per-crate); ev
 | `todo` | No placeholder code |
 | `unimplemented` | No placeholder code |
 | `dbg_macro` | No debug prints in production |
-| `print_stdout` | Use logging; binaries exempt themselves with `#![allow(...)]` at the crate root |
-| `print_stderr` | Use logging; binaries exempt themselves with `#![allow(...)]` at the crate root |
+| `print_stdout` | Use logging; `mif-cli` prints with `say` |
+| `print_stderr` | Use logging; `mif-cli` prints with `complain` |
 
 **Allowed lints** (set explicitly in `[workspace.lints.clippy]`):
 
@@ -298,7 +300,7 @@ All public items require doc comments (`missing_docs = "warn"` workspace-wide). 
 |---|---|
 | Unit tests | `#[cfg(test)] mod tests` inside each crate's source files |
 | Doc tests | `///` examples on public items |
-| Integration tests | `crates/{mif-cli,mif-mcp}/tests/` — binary-level and cross-module behavior; prefer these over in-file `#[cfg(test)]` blocks for binary behavior. `mif-cli`'s `retrieval.rs` is the search-ranking regression test: documents that share a long boilerplate opening must each be found by text past the model's input window. Its `hybrid.rs` covers hybrid ranking, the JSON match payload, the type filters, `get-passage`, and `--ignore` |
+| Integration tests | `crates/{mif-cli,mif-mcp}/tests/` — binary-level and cross-module behavior; prefer these over in-file `#[cfg(test)]` blocks for binary behavior. `mif-cli`'s `retrieval.rs` is the search-ranking regression test: documents that share a long boilerplate opening must each be found by text past the model's input window. Its `hybrid.rs` covers hybrid ranking, the JSON match payload, the type filters, `get-passage`, and `--ignore`. Its `output.rs` covers a reader of the output that ends early |
 
 **Property test pattern** (if adding `proptest` to a crate that needs it — not currently a workspace dependency):
 

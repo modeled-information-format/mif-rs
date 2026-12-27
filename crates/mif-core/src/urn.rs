@@ -45,6 +45,54 @@ pub fn is_concept_urn(id: &str) -> bool {
         .is_some_and(|rest| rest.len() == 36 && Uuid::try_parse(rest).is_ok())
 }
 
+/// `id` in the one spelling to compare ids in: the hex digits of a concept
+/// URN's UUID may be in either case and name the same concept. Any other id
+/// is returned as it is.
+///
+/// ```
+/// let upper = "urn:mif:550E8400-E29B-41D4-A716-446655440000";
+/// let lower = "urn:mif:550e8400-e29b-41d4-a716-446655440000";
+/// assert_eq!(mif_core::comparable_id(upper), lower);
+/// assert_eq!(mif_core::comparable_id("urn:mif:entity:Person"), "urn:mif:entity:Person");
+/// ```
+#[must_use]
+pub fn comparable_id(id: &str) -> String {
+    if is_concept_urn(id) {
+        id.to_ascii_lowercase()
+    } else {
+        id.to_owned()
+    }
+}
+
+/// The spellings `id` may have been stored under: `id` itself, then, for a
+/// concept URN, the UUID's hex digits all in lower case and all in upper
+/// case. See [`comparable_id`].
+///
+/// ```
+/// let id = "urn:mif:550e8400-e29b-41d4-a716-446655440000";
+/// assert_eq!(
+///     mif_core::id_spellings(id),
+///     [id, "urn:mif:550E8400-E29B-41D4-A716-446655440000"]
+/// );
+/// assert_eq!(mif_core::id_spellings("a.md"), ["a.md"]);
+/// ```
+#[must_use]
+pub fn id_spellings(id: &str) -> Vec<String> {
+    let mut spellings = vec![id.to_owned()];
+    if let Some(uuid) = id
+        .strip_prefix(CONCEPT_URN_PREFIX)
+        .filter(|_| is_concept_urn(id))
+    {
+        for uuid in [uuid.to_ascii_lowercase(), uuid.to_ascii_uppercase()] {
+            let other = format!("{CONCEPT_URN_PREFIX}{uuid}");
+            if !spellings.contains(&other) {
+                spellings.push(other);
+            }
+        }
+    }
+    spellings
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

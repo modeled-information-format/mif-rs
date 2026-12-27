@@ -109,7 +109,14 @@ function asks(): Asks {
     // Searching again keeps the call's filters and changes the query alone.
     // Only a search has a query; the host need not say which tool this was.
     search: typeof input["query"] === "string" ? (query) => matches("search_documents", { ...input, query }) : null,
-    similar: (id, root) => matches("find_similar_documents", { id, ...storesFrom(root) }),
+    similar: async (id, root) => {
+      const from = storesFrom(root);
+      const found = await matches("find_similar_documents", { id, ...from });
+      // An answer from one store does not name it, but the next question
+      // about one of its matches has to.
+      if (root && from["extra_db_paths"] === undefined) for (const match of found.matches) match.root ??= root;
+      return found;
+    },
     section: async (id, heading, root) => {
       // A match from one of several stores is read from that store: two
       // stores may hold a document of the same id.
@@ -134,8 +141,8 @@ function asks(): Asks {
  * The second answer is drawn only when it describes the set the first one
  * did: as many documents, and the same verdict. A host that did not pass on
  * the call's arguments, or files that changed in between, would otherwise
- * put another set's report, such as an empty and so complete one, in place
- * of the tool's own. The first report then stands, without the picture.
+ * put another set's report, such as an empty one, in place of the tool's
+ * own. The first report then stands, without the picture.
  */
 function drawSet(report: Parameters<typeof renderSet>[1]): void {
   drawing += 1;
@@ -159,8 +166,11 @@ let drawing = 0;
 /** How often a running job is asked how far it has come. */
 const POLL_MS = 1000;
 
-/** How many times a job the server does not know yet is asked after. */
-const UNKNOWN_TRIES = 5;
+/** How often a job is asked after that has not started after a few times. */
+const SLOW_POLL_MS = 5000;
+
+/** How many times it is asked after before that. The user may still have to allow the call. */
+const START_TRIES = 5;
 
 /** The timer that polls a running job; `undefined` when none is waiting. */
 let polling: ReturnType<typeof setTimeout> | undefined;
@@ -180,24 +190,23 @@ function stopPolling(): void {
  * the tool's own answer arrives. A host that will not make the call, or a
  * server without the tool, ends it quietly: the report still comes.
  */
-async function poll(tool: string, dir: string, call: number, unknown = 0): Promise<void> {
+async function poll(job: Record<string, string>, call: number, tried = 0, started = false): Promise<void> {
   try {
-    const result = await app.callServerTool({ name: "get_job_progress", arguments: { tool, dir } });
+    const result = await app.callServerTool({ name: "get_job_progress", arguments: job });
     const progress = parse(textOf(result));
     if (call !== following || result.isError || !isJobProgress(progress)) return;
     // A job that has ended has nothing more to say: its report, or the
-    // host's word that it was cancelled, is what comes next. One the server
-    // does not know may not have started, so it is asked after a few times.
-    let tries = unknown;
-    if (progress.state === "working") {
-      renderProgress(root, dir, progress);
-      tries = 0;
-    } else if (progress.state === "unknown" && unknown < UNKNOWN_TRIES) {
-      tries = unknown + 1;
-    } else {
+    // host's word that it was cancelled, is what comes next. Until it was
+    // seen working it may not have started, and an end is that of an earlier
+    // run over the same folder, so it is asked after again.
+    const working = progress.state === "working";
+    if (working) {
+      renderProgress(root, job["dir"] ?? "", progress);
+    } else if (started && progress.state !== "unknown") {
       return;
     }
-    polling = setTimeout(() => void poll(tool, dir, call, tries), POLL_MS);
+    const tries = working ? 0 : tried + 1;
+    polling = setTimeout(() => void poll(job, call, tries, started || working), tries > START_TRIES ? SLOW_POLL_MS : POLL_MS);
   } catch {
     // No progress to show.
   }
@@ -213,7 +222,8 @@ app.ontoolinput = (params) => {
   const tool = app.getHostContext()?.toolInfo?.tool.name;
   // Only the batch jobs report how far they have come.
   const batch = tool === "validate_mif_corpus" || tool === "ingest_mif_corpus";
-  if (batch && dir) void poll(tool, dir, following);
+  const store = input["db_path"];
+  if (batch && dir) void poll({ tool, dir, ...(typeof store === "string" ? { db_path: store } : {}) }, following);
 };
 
 app.ontoolresult = (result) => {

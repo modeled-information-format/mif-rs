@@ -26,6 +26,7 @@ pub enum Source {
 
 impl Source {
     /// How to name this source to a reader.
+    #[must_use]
     pub const fn describe(self) -> &'static str {
         match self {
             Self::Argument => "--project",
@@ -44,11 +45,21 @@ pub struct Project {
     pub source: Source,
 }
 
+impl Project {
+    /// Whether the folder is the root of a file system. A desktop often
+    /// starts a program there; every path is inside it.
+    #[must_use]
+    pub fn is_root(&self) -> bool {
+        self.folder.parent().is_none()
+    }
+}
+
 static PROJECT: OnceLock<Project> = OnceLock::new();
 
 /// Chooses between the argument, the variable and the working directory.
 /// An empty variable counts as unset, so a client that fills it from a
 /// value it does not have falls back to the working directory.
+#[must_use]
 fn choose(
     argument: Option<PathBuf>,
     variable: Option<std::ffi::OsString>,
@@ -97,6 +108,7 @@ pub fn settle(argument: Option<PathBuf>) -> anyhow::Result<&'static Project> {
 
 /// The settled project, or `None` before [`settle`] has run, as in a unit
 /// test that calls a tool's function directly.
+#[must_use]
 pub fn current() -> Option<&'static Project> {
     PROJECT.get()
 }
@@ -105,6 +117,7 @@ pub fn current() -> Option<&'static Project> {
 /// about to be written can still be placed. `None` if it cannot be placed:
 /// what does not exist yet climbs with `..`, or is a link whose target is
 /// not there, which a write would follow to wherever it points.
+#[must_use]
 fn resolved(path: &Path, base: &Path) -> Option<PathBuf> {
     let absolute = if path.is_absolute() {
         path.to_path_buf()
@@ -133,7 +146,18 @@ fn resolved(path: &Path, base: &Path) -> Option<PathBuf> {
     }
 }
 
+/// The link to nothing that `path` is, or leads through, and why it cannot be
+/// followed. A relative path starts at `base`.
+#[must_use]
+pub fn broken_link(path: &Path, base: &Path) -> Option<(PathBuf, std::io::Error)> {
+    base.join(path)
+        .ancestors()
+        .filter(|part| part.is_symlink())
+        .find_map(|link| Some((link.to_path_buf(), std::fs::metadata(link).err()?)))
+}
+
 /// Whether `path` is inside `project`, which must have its links resolved.
+#[must_use]
 fn inside(path: &Path, project: &Path) -> bool {
     resolved(path, project).is_some_and(|placed| placed.starts_with(project))
 }
@@ -153,8 +177,9 @@ pub fn allows(path: &Path) -> Result<(), &'static Path> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Source, choose, inside};
     use std::path::PathBuf;
+
+    use super::{Source, choose, inside};
 
     #[test]
     fn the_argument_wins_over_the_variable() {
@@ -209,6 +234,19 @@ mod tests {
             .unwrap();
         assert!(!inside(&project.join("link.json"), &project));
         assert!(!inside(std::path::Path::new("link.json"), &project));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_link_that_leads_nowhere_is_named() {
+        let dir = tempfile::tempdir().unwrap();
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink("absent", &link).unwrap();
+        for path in ["link", "link/new.json"] {
+            let (named, _) = super::broken_link(std::path::Path::new(path), dir.path()).unwrap();
+            assert_eq!(named, link, "{path}");
+        }
+        assert!(super::broken_link(std::path::Path::new("../new.json"), dir.path()).is_none());
     }
 
     #[cfg(unix)]
