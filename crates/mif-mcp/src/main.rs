@@ -906,6 +906,14 @@ fn ingest_with(
     // A store the caller named is their say on where the documents go, so
     // only the project's own store is kept to the project's documents.
     if db_path.is_none() {
+        // A link to nothing has no place inside or outside the project; what
+        // is wrong with it is that it cannot be read.
+        if file.is_symlink() {
+            std::fs::metadata(file).map_err(|source| McpError::Io {
+                path: file.display().to_string(),
+                source,
+            })?;
+        }
         in_project(file)?;
     }
     let contents = std::fs::read_to_string(file).map_err(|source| McpError::Io {

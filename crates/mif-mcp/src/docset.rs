@@ -7,7 +7,7 @@
 //! This is the deterministic half of the `doc-set-planner` skill's
 //! validate step. It reads documents and writes nothing.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Component, Path, PathBuf};
 
 use mif_problem::ToProblem;
@@ -165,9 +165,13 @@ pub(crate) struct DocumentSetReport {
     graph_omitted: Option<usize>,
 }
 
+#[derive(Debug)]
 struct Member {
     /// The path as it was given, for the report.
     file: PathBuf,
+    /// The other paths it was given by, for comparing: a file may be reached
+    /// by a link as well as by its own name.
+    others: Vec<PathBuf>,
     /// The path with links and `.` and `..` resolved, for comparing.
     resolved: PathBuf,
     id: Option<String>,
@@ -200,17 +204,24 @@ fn check_within(
     }
     // One file can be named twice under different spellings (`docs/a.md`,
     // `./docs/a.md`, an absolute path): it is one member.
-    let mut by_resolved: BTreeMap<PathBuf, PathBuf> = BTreeMap::new();
+    let mut by_resolved: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
     for file in files {
         let resolved = std::fs::canonicalize(&file).unwrap_or_else(|_| file.clone());
-        by_resolved.entry(resolved).or_insert(file);
+        let names = by_resolved.entry(resolved).or_default();
+        if !names.contains(&file) {
+            names.push(file);
+        }
     }
 
     let mut members = Vec::new();
     let mut unreadable = Vec::new();
-    for (resolved, file) in by_resolved {
+    for (resolved, mut names) in by_resolved {
+        let file = names.remove(0);
         match read(&file, resolved) {
-            Ok(member) => members.push(member),
+            Ok(member) => members.push(Member {
+                others: names,
+                ..member
+            }),
             Err(error) => {
                 let problem = error.to_problem();
                 unreadable.push(Unreadable {
@@ -283,7 +294,8 @@ fn check_within(
     };
     // The check's own lists come first: the members and links, which only
     // draw the picture, get what room is left.
-    fit_lists(&mut report);
+    let room = if params.links { GRAPH_FIELDS } else { 0 };
+    fit_lists(&mut report, crate::batch::REPORT_LIMIT - room);
     if params.links {
         report.members = Some(listed);
         report.links = Some(links);
@@ -293,7 +305,7 @@ fn check_within(
 }
 
 /// What following every relationship of every member found.
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct Followed {
     /// Relationships declared across the members.
     relationships: usize,
@@ -310,10 +322,17 @@ struct Followed {
 fn follow(members: &[Member], params: &CheckDocumentSetParams, limit: Option<&Path>) -> Followed {
     let mut found = Followed::default();
     found.bundles.limit = limit.map(Path::to_path_buf);
+    // The first member of an id stands for it, as it is listed first.
+    let mut by_id: HashMap<String, &Member> = HashMap::new();
+    for member in members {
+        if let Some(id) = &member.id {
+            by_id.entry(mif_core::comparable_id(id)).or_insert(member);
+        }
+    }
     for member in members {
         for (relationship, target) in &member.relationships {
             found.relationships += 1;
-            match resolves(target, member, members) {
+            match resolves(target, member, members, &by_id) {
                 Some(to) if params.links => found.links.push(Link {
                     from: member.file.display().to_string(),
                     relationship: relationship.clone(),
@@ -365,6 +384,10 @@ fn bound_duplicates(ids: &mut BTreeMap<String, Vec<String>>) -> (usize, BTreeMap
     (left_out, files_left_out)
 }
 
+/// The room the members and links take when both lists are empty: their
+/// names, and that of `graph_omitted` with its count.
+const GRAPH_FIELDS: usize = 80;
+
 /// How long `report` is as the tool answers it.
 fn length(report: &DocumentSetReport) -> usize {
     serde_json::to_string(report).map_or(0, |text| text.len())
@@ -372,13 +395,12 @@ fn length(report: &DocumentSetReport) -> usize {
 
 /// Shortens the check's own lists (`unresolved`, `unreadable` and
 /// `duplicate_ids`, after the two lists of `resolve_links`, which give way
-/// first) until `report` is no longer than the longest answer a
-/// tool gives, and counts each entry left out in `omitted` or, for a
+/// first) until `report` is no longer than `limit`, and counts each entry left out in `omitted` or, for a
 /// duplicated id, `duplicates_omitted`. The count of entries bounds them
 /// already; this bounds their length, since a path, a target or an id may
 /// be as long as its author made it.
-fn fit_lists(report: &mut DocumentSetReport) {
-    while length(report) > crate::batch::REPORT_LIMIT {
+fn fit_lists(report: &mut DocumentSetReport, limit: usize) {
+    while length(report) > limit {
         // What was found elsewhere is not a fault of the set, so it gives
         // way before the lists that say what is wrong.
         if report.resolved_elsewhere.pop().is_some() || report.linked_bundle_notes.pop().is_some() {
@@ -439,7 +461,7 @@ fn fit(report: &mut DocumentSetReport, in_graph: usize) {
 }
 
 /// The bundles of the members, each read once, for `resolve_links`.
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct Bundles {
     /// By bundle root. `None` for a bundle whose configuration cannot be
     /// used.
@@ -603,6 +625,7 @@ fn read(file: &Path, resolved: PathBuf) -> Result<Member, crate::McpError> {
     };
     Ok(Member {
         file: file.to_path_buf(),
+        others: Vec::new(),
         resolved,
         id: text(&jsonld, "@id"),
         title: text(&jsonld, "title"),
@@ -618,15 +641,14 @@ fn read(file: &Path, resolved: PathBuf) -> Result<Member, crate::McpError> {
 /// known, so a root-relative path such as `/spec/b.md` is matched from the
 /// end. The declaring document never satisfies its own target that way,
 /// which would hide a missing file of the same name elsewhere.
-fn resolves<'a>(target: &str, from: &Member, members: &'a [Member]) -> Option<&'a Member> {
+fn resolves<'a>(
+    target: &str,
+    from: &Member,
+    members: &'a [Member],
+    by_id: &HashMap<String, &'a Member>,
+) -> Option<&'a Member> {
     if target.starts_with("urn:") {
-        let wanted = mif_core::comparable_id(target);
-        return members.iter().find(|member| {
-            member
-                .id
-                .as_deref()
-                .is_some_and(|id| mif_core::comparable_id(id) == wanted)
-        });
+        return by_id.get(&mif_core::comparable_id(target)).copied();
     }
     let path = Path::new(target);
     if path.is_relative()
@@ -663,7 +685,8 @@ fn resolves<'a>(target: &str, from: &Member, members: &'a [Member]) -> Option<&'
         .iter()
         .filter(|member| member.resolved != from.resolved)
         .find(|member| {
-            [&member.resolved, &member.file].into_iter().any(|path| {
+            let names = [&member.resolved, &member.file];
+            names.into_iter().chain(&member.others).any(|path| {
                 let have: Vec<Component<'_>> = path.components().collect();
                 have.ends_with(&wanted)
             })
@@ -801,7 +824,7 @@ mod tests {
         report.duplicates_omitted = Some(files_left_out.values().sum());
         report.duplicate_ids = ids;
         report.files_left_out = files_left_out;
-        super::fit_lists(&mut report);
+        super::fit_lists(&mut report, crate::batch::REPORT_LIMIT);
 
         let there = report.duplicate_ids.len();
         assert!(there > 0 && there < 20, "{there}");
@@ -1098,6 +1121,60 @@ mod tests {
         let report = report(dir.path());
         assert_eq!(report["complete"], false, "{report}");
         assert_eq!(report["unresolved"][0]["target"], "/index.md");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_member_given_by_two_names_is_found_by_either() {
+        let dir = tempfile::tempdir().unwrap();
+        let [first, second] = ["first", "second"].map(|name| dir.path().join(name));
+        std::fs::create_dir_all(first.join("spec")).unwrap();
+        std::fs::create_dir(&second).unwrap();
+        let by_path = "relationships:\n  - type: derived-from\n    target: /spec/alias.md\n";
+        std::fs::write(second.join("a.md"), document(A, by_path)).unwrap();
+        std::fs::write(second.join("b.md"), document(B, "")).unwrap();
+        let alias = first.join("spec").join("alias.md");
+        std::os::unix::fs::symlink(second.join("b.md"), &alias).unwrap();
+
+        for files in [
+            vec![second.join("a.md"), second.join("b.md"), alias.clone()],
+            vec![second.join("a.md"), alias, second.join("b.md")],
+        ] {
+            let report = check(&CheckDocumentSetParams {
+                files,
+                dir: None,
+                links: false,
+                resolve_links: false,
+            })
+            .unwrap();
+            let report = serde_json::to_value(report).unwrap();
+            assert_eq!(report["documents"], 2, "{report}");
+            assert_eq!(report["complete"], true, "{report}");
+        }
+    }
+
+    #[test]
+    fn the_empty_lists_of_a_full_answer_have_room() {
+        let dir = tempfile::tempdir().unwrap();
+        // Targets one character longer each time come to every length.
+        for extra in 0..60 {
+            let target = "x".repeat(2_000 + extra);
+            let entries: Vec<String> = (0..40)
+                .map(|n| format!("  - type: relates-to\n    target: /{n}/{target}.md\n"))
+                .collect();
+            let entries = entries.concat();
+            let text = document(A, &format!("relationships:\n{entries}"));
+            std::fs::write(dir.path().join("a.md"), text).unwrap();
+            let report = check(&CheckDocumentSetParams {
+                files: Vec::new(),
+                dir: Some(dir.path().to_path_buf()),
+                links: true,
+                resolve_links: false,
+            })
+            .unwrap();
+            let length = serde_json::to_string(&report).unwrap().len();
+            assert!(length <= crate::batch::REPORT_LIMIT, "{extra}: {length}");
+        }
     }
 
     #[test]
