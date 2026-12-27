@@ -70,7 +70,9 @@ use std::path::{Path, PathBuf};
 use mif_problem::{
     Applicability, CodeAction, ProblemDetails, ProblemMeta, SuggestedFix, ToProblem,
 };
-use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
+use rusqlite::{
+    Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params,
+};
 
 pub use crate::hybrid::{
     SearchMode, SearchQuery, StoredSection, multi_root_query, multi_root_sections,
@@ -819,6 +821,20 @@ impl VectorStore {
         Ok(())
     }
 
+    /// Starts a transaction that writes. It takes the write lock at once, and
+    /// so waits for another process that is writing: `SQLite` does not wait
+    /// when a transaction that has read first goes on to write.
+    ///
+    /// A store on the oldest schema was opened to be read, and is refused.
+    fn write(&self) -> Result<Transaction<'_>, StoreError> {
+        if !self.has_passages {
+            let code = rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_READONLY);
+            let detail = Some("the store has an old schema and was opened to be read".to_owned());
+            return Err(query_error(rusqlite::Error::SqliteFailure(code, detail)));
+        }
+        Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate).map_err(query_error)
+    }
+
     /// The spelling `id` is stored under: `id` itself, or, for a concept URN
     /// that is not, the same URN with its hex digits in another case. `id`
     /// when neither is stored.
@@ -874,7 +890,7 @@ impl VectorStore {
             .map_err(|_| StoreError::DimensionTooLarge { len: vector.len() })?;
         let blob = encode_vector(vector);
 
-        let tx = self.conn.unchecked_transaction().map_err(query_error)?;
+        let tx = self.write()?;
         delete_other_spellings(&tx, id)?;
         tx.execute(
             "INSERT INTO embeddings (id, dim, vector, content_hash, updated_at)
@@ -943,7 +959,7 @@ impl VectorStore {
     /// # }
     /// ```
     pub fn upsert_document(&self, document: &DocumentVectors<'_>) -> Result<(), StoreError> {
-        let tx = self.conn.unchecked_transaction().map_err(query_error)?;
+        let tx = self.write()?;
         delete_other_spellings(&tx, document.id)?;
         tx.execute(
             "INSERT INTO embeddings (id, dim, vector, content_hash, updated_at, source, namespace)
@@ -1007,7 +1023,7 @@ impl VectorStore {
     /// Returns [`StoreError::Query`] if an underlying `SQLite` statement
     /// fails.
     pub fn remove(&self, id: &str) -> Result<bool, StoreError> {
-        let tx = self.conn.unchecked_transaction().map_err(query_error)?;
+        let tx = self.write()?;
         let mut removed = false;
         for spelling in spellings(&tx, id)? {
             removed |= delete_document(&tx, &spelling)?;
@@ -1027,7 +1043,7 @@ impl VectorStore {
         &self,
         keep: &HashSet<String, S>,
     ) -> Result<Vec<String>, StoreError> {
-        let tx = self.conn.unchecked_transaction().map_err(query_error)?;
+        let tx = self.write()?;
         let stale = {
             let mut stmt = tx
                 .prepare("SELECT id FROM embeddings UNION SELECT doc_id FROM passages ORDER BY 1")
@@ -1300,20 +1316,26 @@ impl VectorStore {
         file: &Path,
         id_in: impl Fn(&Path) -> Option<String>,
     ) -> Result<Option<PathBuf>, StoreError> {
-        let Some(source) = self.origin(id)?.and_then(|origin| origin.source) else {
-            return Ok(None);
-        };
-        if source == document_source(path, file) {
-            return Ok(None);
-        }
+        let own = document_source(path, file);
         let file = file.canonicalize().ok();
-        let id = mif_core::comparable_id(id);
-        Ok(source_bases(path)
-            .map(|base| base.join(&source))
-            .find(|other| {
-                other.canonicalize().ok() != file
-                    && id_in(other).is_some_and(|other| mif_core::comparable_id(&other) == id)
-            }))
+        let wanted = mif_core::comparable_id(id);
+        // An ingest replaces what is stored under every spelling of the id.
+        for spelling in spellings(&self.conn, id)? {
+            let source = self.origin(&spelling)?.and_then(|origin| origin.source);
+            let Some(source) = source.filter(|source| *source != own) else {
+                continue;
+            };
+            let other = source_bases(path)
+                .map(|base| base.join(&source))
+                .find(|other| {
+                    other.canonicalize().ok() != file
+                        && id_in(other).is_some_and(|id| mif_core::comparable_id(&id) == wanted)
+                });
+            if other.is_some() {
+                return Ok(other);
+            }
+        }
+        Ok(None)
     }
 
     /// Returns the total number of embeddings in the store.
@@ -3417,6 +3439,57 @@ mod tests {
         // Any other id is compared as it is written.
         store.upsert("A.md", &[1.0, 0.0], "h", "t").unwrap();
         assert!(store.get("a.md").unwrap().is_none());
+    }
+
+    #[test]
+    fn a_write_waits_for_another_process_that_is_writing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vectors.db");
+        let store = VectorStore::open(&path).unwrap();
+        let id = "urn:mif:550e8400-e29b-41d4-a716-446655440000";
+        let while_writing = |write: &dyn Fn()| {
+            let other = Connection::open(&path).unwrap();
+            other.execute_batch("BEGIN IMMEDIATE").unwrap();
+            let ends = std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+                other.execute_batch("COMMIT").unwrap();
+            });
+            write();
+            ends.join().unwrap();
+        };
+        while_writing(&|| store.upsert(id, &[1.0, 0.0], "h", "t").unwrap());
+        while_writing(&|| {
+            store
+                .upsert_document(&document(id, &[1.0, 0.0], &[]))
+                .unwrap();
+        });
+        while_writing(&|| assert!(store.remove(id).unwrap()));
+        store.upsert("a", &[1.0, 0.0], "h", "t").unwrap();
+        let keep = std::collections::HashSet::<String>::new();
+        while_writing(&|| assert_eq!(store.prune(&keep).unwrap(), ["a"]));
+    }
+
+    #[test]
+    fn a_copy_under_another_spelling_is_replaced_and_named() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vectors.db");
+        let store = VectorStore::open(&path).unwrap();
+        let lower = "urn:mif:550e8400-e29b-41d4-a716-446655440000";
+        let (a, b) = (dir.path().join("a.md"), dir.path().join("b.md"));
+        for (id, file) in [(lower, &a), (&lower.replace("550e", "550E"), &b)] {
+            std::fs::write(file, id).unwrap();
+            store
+                .conn
+                .execute(
+                    "INSERT INTO embeddings (id, dim, vector, content_hash, updated_at, source)
+                     VALUES (?1, 0, x'', 'h', 't', ?2)",
+                    params![id, document_source(&path, file)],
+                )
+                .unwrap();
+        }
+        let id_in = |file: &Path| std::fs::read_to_string(file).ok();
+        let other = store.replaces(&path, lower, &a, id_in).unwrap().unwrap();
+        assert_eq!(other.canonicalize().unwrap(), b.canonicalize().unwrap());
     }
 
     #[test]

@@ -86,6 +86,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`mif-mcp`**: no more tool calls run at once than there are processor cores,
   and no more than two corpus ingests, since each may load the model. `skills/list` and `resources/list` refuse a
   cursor, as `tools/list` does.
+- **`mif-store`**: `prune` waits for another process that is writing to the
+  store, as the other writes do. It failed at once.
 - **`mif-store`**: a store that may not be looked at, among several to read,
   is an error. It counted as empty.
 - **`mif-mcp`**: a call that is cancelled while it waits for its turn does not

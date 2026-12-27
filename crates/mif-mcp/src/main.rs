@@ -1532,25 +1532,16 @@ fn find_similar_documents_inner(
     limit: usize,
 ) -> Result<SearchResult, McpError> {
     let wanted = mif_core::comparable_id(id);
-    // A store of an earlier release may hold the anchor under each spelling.
-    let spellings = mif_core::id_spellings(id).len();
-    // Request extra matches so excluding the anchor document itself still
-    // leaves up to `limit` genuinely-similar results. `saturating_add` avoids
-    // an overflow panic (debug builds) / silent wraparound (release builds)
-    // if a caller passes `limit = usize::MAX` (MCP `limit` deserializes
-    // straight from an untrusted tool call with no bounds check).
-    //
-    // Single-root: the anchor occupies at most one slot per spelling of its
-    // id in the fetched window.
+    // The whole ranking is asked for, and cut to `limit` once the anchor is
+    // out of it: each root may hold the anchor, under more than one spelling.
     if extra_db_paths.is_empty() {
-        let over_fetch = limit.saturating_add(spellings);
         let db_path = resolve_db_path(db_path)?;
         let store = mif_store::VectorStore::open_existing(&db_path)?;
         let anchor = store
             .get(id)?
             .ok_or_else(|| McpError::DocumentNotFound(id.to_string()))?;
         let matches: Vec<_> = store
-            .top_k_similar(&anchor.vector, over_fetch)?
+            .top_k_similar(&anchor.vector, usize::MAX)?
             .into_iter()
             .filter(|m| mif_core::comparable_id(&m.id) != wanted)
             .take(limit)
@@ -1562,18 +1553,10 @@ fn find_similar_documents_inner(
         return Ok(result);
     }
 
-    // Multi-root: the anchor id can independently exist in every queried
-    // root (see `RootedMatch`'s doc comment), so it can occupy that many
-    // slots for each root in the merged window, not just one. Sizing the
-    // over-fetch as `limit + 1` here would let those extra anchor copies
-    // crowd out genuinely-better matches before the exclusion filter below
-    // ever runs, silently returning fewer than `limit` results even when
-    // enough real matches exist.
     let roots = resolve_db_paths(db_path, extra_db_paths)?;
-    let over_fetch = limit.saturating_add(roots.len().saturating_mul(spellings));
     let (_root, anchor) = mif_store::multi_root_get(&roots, id)?
         .ok_or_else(|| McpError::DocumentNotFound(id.to_string()))?;
-    let matches: Vec<_> = mif_store::multi_root_top_k_similar(&roots, &anchor.vector, over_fetch)?
+    let matches: Vec<_> = mif_store::multi_root_top_k_similar(&roots, &anchor.vector, usize::MAX)?
         .into_iter()
         .filter(|m| mif_core::comparable_id(&m.id) != wanted)
         .take(limit)
@@ -3271,7 +3254,7 @@ No type field.
     #[test]
     fn find_similar_documents_still_returns_a_real_match_when_the_anchor_id_collides_across_every_root()
      {
-        // Regression test, mirroring mif-cli's equivalent: over_fetch used
+        // Regression test, mirroring mif-cli's equivalent: the ranking asked for used
         // to be sized as `limit + 1` regardless of root count, on the
         // assumption that the anchor id occupies exactly one slot. Once the
         // same id is ingested into every queried root, the anchor occupies
