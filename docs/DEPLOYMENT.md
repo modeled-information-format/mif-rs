@@ -1,5 +1,5 @@
 ---
-id: how-to-deploy-mif-rs-release
+id: d0b79f2d-ebc0-53bf-9b9d-8cb2522dfa26
 type: procedural
 created: '2026-07-02T00:00:00Z'
 modified: '2026-07-02T00:00:00Z'

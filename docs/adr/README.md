@@ -1,5 +1,5 @@
 ---
-id: how-to-manage-mif-rs-adr-lifecycle
+id: cbf66e8e-343d-4866-aa32-eac9fce7470c
 type: procedural
 created: '2026-07-02T00:00:00Z'
 modified: '2026-07-02T00:00:00Z'

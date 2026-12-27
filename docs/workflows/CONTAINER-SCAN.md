@@ -1,5 +1,5 @@
 ---
-id: reference-container-scan-workflow
+id: c6931588-1eb2-558b-abc7-9ff6509264aa
 type: semantic
 created: '2026-07-02T00:00:00Z'
 modified: '2026-07-02T00:00:00Z'

@@ -1,5 +1,5 @@
 ---
-id: how-to-release-mif-rs
+id: 22da2271-7e9c-5675-aa5c-ccefd15a8161
 type: procedural
 created: '2026-07-02T00:00:00Z'
 modified: '2026-07-17T12:48:45.845Z'
@@ -17,9 +17,9 @@ temporal:
   ttl: P1Y
 relationships:
   - type: relates-to
-    target: docs/runbooks/CI-TROUBLESHOOTING.md
+    target: /runbooks/CI-TROUBLESHOOTING.md
   - type: relates-to
-    target: SECURITY.md
+    target: /security/SIGNED-RELEASES.md
 ontology:
   '@type': OntologyReference
   id: mif-docs

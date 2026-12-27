@@ -1,5 +1,5 @@
 ---
-id: explanation-signed-releases-and-slsa-provenance
+id: 9cc71e93-a23a-50e0-9ba5-c479f77319f8
 type: semantic
 created: '2026-07-02T00:00:00Z'
 modified: '2026-07-02T00:00:00Z'

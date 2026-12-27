@@ -1,5 +1,5 @@
 ---
-id: how-to-generate-shell-completions-mif-cli
+id: c405d93c-2127-59e8-8b4e-bd0a67a5b967
 type: procedural
 created: '2026-07-02T00:00:00Z'
 modified: '2026-07-02T00:00:00Z'

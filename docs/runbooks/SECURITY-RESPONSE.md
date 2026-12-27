@@ -1,5 +1,5 @@
 ---
-id: how-to-respond-to-security-vulnerability
+id: fbe26efc-16c6-5863-823f-45662c37b039
 type: procedural
 created: '2026-07-02T00:00:00Z'
 modified: '2026-07-02T00:00:00Z'
@@ -16,9 +16,9 @@ temporal:
   ttl: P1Y
 relationships:
   - type: relates-to
-    target: SECURITY.md
+    target: /security/SIGNED-RELEASES.md
   - type: relates-to
-    target: docs/runbooks/RELEASING.md
+    target: /runbooks/RELEASING.md
 ontology:
   '@type': OntologyReference
   id: mif-docs

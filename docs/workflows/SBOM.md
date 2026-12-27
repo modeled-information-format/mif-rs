@@ -1,5 +1,5 @@
 ---
-id: reference-sbom-workflow
+id: 48fc4891-74ec-5540-bf92-875b79532107
 type: semantic
 created: '2026-07-02T00:00:00Z'
 modified: '2026-07-02T00:00:00Z'
