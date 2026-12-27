@@ -1,22 +1,18 @@
 //! Writing a file without losing the one that was there.
 
-use std::fs::OpenOptions;
-use std::io::Write;
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
 
-/// Told apart in the names of the files being written.
-static NEXT: AtomicU64 = AtomicU64::new(0);
-
-/// Writes `contents` to `path`, and keeps the file that was there if that
+/// Writes `contents` to `path`, and puts back the text that was there if that
 /// fails.
 ///
 /// [`std::fs::write`] empties a file before it writes, so a full disk loses
-/// the old text and the new. Here the text goes to a new file beside the old
-/// one, which then takes its place and its permissions. A link is followed,
-/// and what it leads to is replaced. A path with no file there, or with
-/// something other than a file, such as a device, is written directly, and
-/// so is a file whose place no other can take.
+/// the old text and the new. Here the old text is kept in memory and written
+/// back, into the room it had. The file stays the same one, with its owner,
+/// its permissions, and every link to it. If the program is killed while it
+/// writes, the file may be cut short, as with [`std::fs::write`].
+///
+/// A path with no file there, with one that may not be read, or with something
+/// other than a file, such as a device, is written directly.
 ///
 /// # Errors
 ///
@@ -35,72 +31,46 @@ static NEXT: AtomicU64 = AtomicU64::new(0);
 /// # }
 /// ```
 pub fn replace_file(path: &Path, contents: &[u8]) -> std::io::Result<()> {
-    let Some((target, old)) = path
-        .canonicalize()
-        .ok()
-        .and_then(|target| Some((target.clone(), target.metadata().ok()?)))
-        .filter(|(_, old)| old.is_file())
-    else {
-        return std::fs::write(path, contents);
-    };
-    // A file that may not be written is refused, as a direct write would:
-    // taking its place needs leave from the folder alone.
-    drop(OpenOptions::new().write(true).open(&target)?);
+    write_or_restore(path, || std::fs::write(path, contents))
+}
 
-    let mut name = std::ffi::OsString::from(".");
-    name.push(target.file_name().unwrap_or_default());
-    name.push(format!(
-        ".{}-{}.tmp",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    let beside = target.with_file_name(name);
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    // For the user alone until it has the permissions of the old file.
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let Ok(mut file) = options.open(&beside) else {
-        return std::fs::write(&target, contents);
+/// Runs `write`, which writes to `path`, and restores the file if it fails.
+fn write_or_restore(
+    path: &Path,
+    write: impl FnOnce() -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    // Reading a device could take forever.
+    let old = if path.is_file() {
+        std::fs::read(path).ok()
+    } else {
+        None
     };
-    if file.set_permissions(old.permissions()).is_ok() {
-        let written = file.write_all(contents).and_then(|()| file.sync_all());
-        drop(file);
-        if written.is_err() {
+    let written = write();
+    if let (Err(_), Some(old)) = (&written, old) {
+        // One that could not be opened still has its text.
+        if std::fs::read(path).ok().as_ref() != Some(&old) {
             // The first error is the one to report.
-            let _ = std::fs::remove_file(&beside);
-            return written;
-        }
-        if std::fs::rename(&beside, &target).is_ok() {
-            return Ok(());
+            let _ = std::fs::write(path, old);
         }
     }
-    // Its place cannot be taken, as that of a file mounted by itself.
-    let _ = std::fs::remove_file(&beside);
-    std::fs::write(&target, contents)
+    written
 }
 
 #[cfg(test)]
 mod tests {
-    use super::replace_file;
-
-    fn names(dir: &std::path::Path) -> Vec<String> {
-        let mut names: Vec<String> = std::fs::read_dir(dir)
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
-            .collect();
-        names.sort();
-        names
-    }
+    use super::{replace_file, write_or_restore};
 
     #[test]
-    fn a_file_is_replaced_and_nothing_is_left_beside_it() {
+    fn a_write_that_fails_halfway_leaves_the_old_text() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a.md");
-        replace_file(&path, b"one").unwrap();
-        replace_file(&path, b"two").unwrap();
-        assert_eq!(std::fs::read(&path).unwrap(), b"two");
-        assert_eq!(names(dir.path()), ["a.md"]);
+        replace_file(&path, b"the old text").unwrap();
+        let full = write_or_restore(&path, || {
+            std::fs::write(&path, "the n")?;
+            Err(std::io::ErrorKind::StorageFull.into())
+        });
+        assert_eq!(full.unwrap_err().kind(), std::io::ErrorKind::StorageFull);
+        assert_eq!(std::fs::read(&path).unwrap(), b"the old text");
     }
 
     #[test]
@@ -110,28 +80,30 @@ mod tests {
         std::fs::create_dir(&folder).unwrap();
         assert!(replace_file(&folder, b"one").is_err());
         assert!(folder.is_dir());
-        assert_eq!(names(dir.path()), ["folder"]);
     }
 
     #[cfg(unix)]
     #[test]
-    fn a_new_file_takes_the_place_of_the_old_one_and_not_of_a_link_to_it() {
+    fn a_file_stays_the_same_one_with_its_links_and_permissions() {
         use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
         let dir = tempfile::tempdir().unwrap();
-        let (path, link) = (dir.path().join("a.md"), dir.path().join("link.md"));
+        let at = |name: &str| dir.path().join(name);
+        let (path, link, twin) = (at("a.md"), at("link.md"), at("twin.md"));
         std::fs::write(&path, "one").unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o640)).unwrap();
         std::os::unix::fs::symlink(&path, &link).unwrap();
-        let before = std::fs::metadata(&path).unwrap().ino();
+        std::fs::hard_link(&path, &twin).unwrap();
+        let before = std::fs::metadata(&path).unwrap();
 
         replace_file(&link, b"two").unwrap();
         assert!(link.is_symlink());
-        assert_eq!(std::fs::read(&path).unwrap(), b"two");
+        assert_eq!(std::fs::read(&twin).unwrap(), b"two");
         let after = std::fs::metadata(&path).unwrap();
-        // Another file, so the old one was whole until the new one was.
-        assert_ne!(after.ino(), before);
-        assert_eq!(after.permissions().mode() & 0o777, 0o640);
+        assert_eq!(after.ino(), before.ino());
+        assert_eq!(after.mode(), before.mode());
+        assert_eq!((after.uid(), after.gid()), (before.uid(), before.gid()));
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 3);
     }
 
     #[cfg(unix)]
