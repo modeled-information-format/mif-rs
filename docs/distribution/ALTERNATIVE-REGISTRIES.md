@@ -2,7 +2,7 @@
 id: 536aefcf-194b-5367-bdbb-3d606daa1ba0
 type: procedural
 created: '2026-07-02T00:00:00Z'
-modified: '2026-07-02T00:00:00Z'
+modified: '2026-12-27T00:00:00Z'
 namespace: how-to/distribution
 title: How to Publish an mif-rs Crate to an Alternative Cargo Registry
 tags:
@@ -30,8 +30,7 @@ entity:
 Publish one of the workspace's library crates (`mif-core`, `mif-schema`,
 `mif-ontology`, `mif-problem`, `mif-frontmatter`, `mif-embed`, or `mif-store`)
 to a private or internal sparse-index registry instead of, or in addition to,
-crates.io — for example, when running an internal fork that cannot depend on
-the public registry. This guide uses `mif-core` and a registry named
+crates.io — for example, when running an internal fork. This guide uses `mif-core` and a registry named
 `internal` as the concrete example; substitute your own crate and registry
 name throughout.
 
@@ -40,7 +39,9 @@ name throughout.
 - A running Cargo sparse-index registry (any implementation — the registry
   index URL and an auth token are all Cargo needs) and its sparse index URL.
 - A publish token for that registry.
-- Write access to the crate's `Cargo.toml` and to `~/.cargo/config.toml` or
+- Access to crates.io, or a mirror of it, for the third-party dependencies such
+  as `serde`.
+- Write access to the workspace's `Cargo.toml` and to `~/.cargo/config.toml` or
   the project's `.cargo/config.toml`.
 
 ## Step 1 — Register the alternative registry with Cargo
@@ -65,7 +66,7 @@ credential store; it is never checked into `Cargo.toml`.
 ## Step 3 — (Optional) Restrict which registries the crate may publish to
 
 None of the workspace's crates set a `publish` field in their `[package]`
-table today — all 9 have already published to crates.io at version 0.1.0.
+table today, and all 9 are on crates.io.
 With `publish` unset, Cargo's default (`publish = true`) leaves every crate
 free to publish to any registry, including `internal`, with no `Cargo.toml`
 change required — skip straight to Step 4.
@@ -83,25 +84,43 @@ include `"crates-io"` to avoid blocking future public releases:
 publish = ["crates-io", "internal"]
 ```
 
-**Note on republishing to crates.io itself:** crates.io versions are
-immutable — `mif-cli`, `mif-mcp`, `mif-schema`, and `mif-ontology` have each
-gained functionality since their initial 0.1.0 publish (new CLI subcommands
-and MCP tools, for example). Getting that new functionality onto crates.io is
-not a `publish`-field change at all; it requires bumping `version` in the
-workspace's `Cargo.toml` and running the normal release/publish pipeline (see
-[RELEASING.md](../runbooks/RELEASING.md)) — a new version, not a new flag.
+To publish new code to crates.io itself, release a new version: see
+[RELEASING.md](../runbooks/RELEASING.md).
 
-## Step 4 — Publish
+## Step 4 — Point the workspace's own dependencies at the registry
 
-Run from the workspace root, targeting the crate by name:
+The crates depend on each other. Without this step, a crate in your registry
+still takes the other `mif-*` crates from crates.io. In the root `Cargo.toml`,
+add `registry` to each of the 7 `[workspace.dependencies.mif-*]` entries:
 
-```bash
-cargo publish -p mif-core --registry internal
+```toml
+[workspace.dependencies.mif-problem]
+path = "crates/mif-problem"
+version = "X.Y.Z"
+registry = "internal"
 ```
 
-Cargo verifies the package builds in isolation before uploading it.
+Keep this change in your fork.
 
-## Step 5 — Verify the crate is resolvable from the registry
+## Step 5 — Publish
+
+Publish the crate together with the workspace crates that it needs. From Cargo
+1.90, one command publishes them in the right order:
+
+```bash
+cargo publish -p mif-problem -p mif-core --registry internal
+```
+
+| Crate | Also needs |
+| --- | --- |
+| `mif-problem` | nothing |
+| `mif-core` | `mif-problem` |
+| `mif-schema`, `mif-embed`, `mif-store` | `mif-problem`, `mif-core` |
+| `mif-ontology`, `mif-frontmatter` | `mif-problem`, `mif-core`, `mif-schema` |
+
+Cargo checks that each package builds by itself before it uploads it.
+
+## Step 6 — Verify the crate is resolvable from the registry
 
 From a separate project configured with the same `[registries.internal]`
 entry:
@@ -110,5 +129,8 @@ entry:
 cargo add mif-core --registry internal
 ```
 
-The crate resolves and downloads from the alternative registry, confirming
-the publish succeeded.
+`Cargo.lock` then names your registry as the source of both crates:
+
+```bash
+grep -A2 'name = "mif-' Cargo.lock
+```

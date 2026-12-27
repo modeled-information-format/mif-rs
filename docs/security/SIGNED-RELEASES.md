@@ -2,7 +2,7 @@
 id: 9cc71e93-a23a-50e0-9ba5-c479f77319f8
 type: semantic
 created: '2026-07-02T00:00:00Z'
-modified: '2026-07-02T00:00:00Z'
+modified: '2026-12-27T00:00:00Z'
 namespace: explanation/security
 title: Signed Releases & SLSA Provenance
 tags:
@@ -55,7 +55,10 @@ entity:
 
 Every release artifact this project produces carries a cryptographic
 attestation, and a fail-closed verification job runs **before** the GitHub
-Release exists — nothing publishes unverified. This document explains why
+Release exists, so no file reaches a GitHub Release unverified. crates.io and the
+container registry work the other way round: each crate or image is published
+first, then attested and verified, so a failed run there means "published, but
+not verified". This document explains why
 attestation is worth the CI cost, why the mechanism is keyless Sigstore signing
 rather than a managed key, and why a few specific design choices (re-attesting
 the registry-served `.crate`, signing container images under a separate
@@ -90,8 +93,9 @@ fail-closed job then re-verifies every attestation before the `release` job is
 allowed to run — so a broken attestation blocks the release outright, rather
 than shipping and being caught later. This ordering only works because the
 verification step and the release-creation step are separate jobs with a hard
-dependency between them: the pipeline cannot accidentally race ahead and
-publish first.
+dependency between them: `release.yml` cannot race ahead and create the
+release first. It covers the GitHub Release only: `publish.yml` and `pipeline.yml`
+start from the same tag and run beside it, not after it.
 
 ## Why keyless signing over a managed key
 
@@ -130,8 +134,8 @@ that's a real problem worth failing loudly on, not a discrepancy to paper over.
 
 Container images are not signed by `mif-rs`'s own workflow. They're signed and
 attested by the centralized `modeled-information-format/.github` signer
-workflow (`sign-and-attest.yml`), then verified fail-closed by this
-repository's `docker-verify` job. This is the one place the attestation
+workflow (`sign-and-attest.yml`) once they are pushed, then verified by this
+repository's `docker-verify` job, which fails the run if a check fails. This is the one place the attestation
 architecture deliberately gives up local control in exchange for a stronger
 guarantee: under SLSA Build L3, provenance is only non-falsifiable if the
 entity making the claim is isolated from the entity being claimed about. If
@@ -149,12 +153,12 @@ everything else.
 
 ## SLSA levels, and where this pipeline sits
 
-SLSA (Supply-chain Levels for Software Artifacts) grades build integrity from
-documentation-only (Level 1) through hermetic, fully reproducible builds
-(Level 4). Release binaries and the published crate are attested by this
-repository's own workflow at roughly Level 2/3 — version-controlled, built on
-a hosted build service, with non-falsifiable provenance for the parts that go
-through the central seam. Container images specifically claim **Build L3**,
+SLSA (Supply-chain Levels for Software Artifacts) v1.0 grades builds in three
+levels: provenance exists (Build L1), a hosted build service signs it (Build L2),
+and the build service keeps the signing out of reach of the build itself (Build
+L3). Release binaries and the published crates claim **Build L2**: GitHub's hosted
+runners build them, and this repository's own workflow asks for the signature.
+Container images claim **Build L3**,
 because that's the one artifact type where the signer identity is fully
 isolated from the repository that triggered the build — the isolation
 described above is precisely what SLSA L3 requires and what distinguishes it
