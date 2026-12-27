@@ -15,9 +15,10 @@
 //! A single [`VectorStore`] is always rooted at one database file. Querying
 //! *across* several roots at once (e.g. a project-local store layered with
 //! a shared central one) is not a method on [`VectorStore`] itself — it is
-//! the free functions [`multi_root_top_k_similar`], [`multi_root_get`], and
-//! [`multi_root_stats`], which each open every given root independently and
-//! merge the results. See their doc comments for the merge and failure
+//! the free functions [`multi_root_query`], [`multi_root_search`],
+//! [`multi_root_top_k_similar`], [`multi_root_get`],
+//! [`multi_root_sections`] and [`multi_root_stats`], which each open the
+//! given roots independently and merge the results. See their doc comments for the merge and failure
 //! semantics.
 //!
 //! # Documents and Passages
@@ -39,7 +40,8 @@
 //! older database in place, in one transaction, without rewriting any row.
 //! A database that cannot be written (a read-only file or mount) is left on
 //! version 0 and opened anyway: every read works on its document vectors,
-//! and it holds no passages.
+//! and it holds no passages. [`VectorStore::open_existing`], which only
+//! reads, upgrades nothing and reads an older database in the same way.
 //!
 //! Version 2 adds each passage's text (in `passage_text`, an FTS5 table a
 //! passage row points into), its span and section, the `sections` table,
@@ -148,14 +150,13 @@ pub enum StoreError {
         /// blob.
         actual_len: usize,
     },
-    /// A multi-root operation ([`multi_root_top_k_similar`],
-    /// [`multi_root_get`], [`multi_root_stats`]) failed while querying one
+    /// A multi-root operation, such as [`multi_root_query`], failed while querying one
     /// specific, already-opened root. Wraps the underlying [`StoreError`]
     /// with the root path that produced it, so a [`Self::Query`] failure
     /// (which carries no path of its own) is still diagnosable in a
-    /// multi-root context, matching the diagnosability [`Self::Open`]/
-    /// [`Self::MissingParentDir`] already have on their own — those two
-    /// variants are returned unwrapped from a multi-root call, since they
+    /// multi-root context, matching the diagnosability [`Self::Open`],
+    /// [`Self::MissingParentDir`] and [`Self::StoreNotFound`] already have on
+    /// their own — those variants are returned unwrapped from a multi-root call, since they
     /// already name the failing root's path directly.
     #[error("multi-root operation failed at root {root}: {source}")]
     RootFailure {
@@ -169,6 +170,7 @@ pub enum StoreError {
 }
 
 impl StoreError {
+    #[must_use]
     const fn meta(&self) -> ProblemMeta {
         match self {
             Self::MissingParentDir { .. } => ProblemMeta {
@@ -233,17 +235,18 @@ impl StoreError {
 
 impl StoreError {
     /// What to do about it: the fix, and the action that makes it.
+    #[must_use]
     fn advice(&self) -> (SuggestedFix, CodeAction) {
         match self {
             Self::MissingParentDir { .. } => (
                 SuggestedFix::new(
-                    "Create the parent directory of the database path, then retry.",
-                    Applicability::MachineApplicable,
+                    "Check the path for a typo. If it is right, create the folder, then retry.",
+                    Applicability::MaybeIncorrect,
                 ),
                 CodeAction::new(
-                    "Create the missing parent directory",
+                    "Correct the path, or create the folder",
                     "quickfix",
-                    Applicability::MachineApplicable,
+                    Applicability::MaybeIncorrect,
                 ),
             ),
             Self::StoreNotFound { .. } => (
@@ -273,7 +276,7 @@ impl StoreError {
             Self::CorruptDimension { .. } | Self::VectorBlobMismatch { .. } => (
                 SuggestedFix::new(
                     "This indicates a corrupt or inaccessible database file. Verify the file's \
-                     permissions and integrity, or delete it to let mif-store recreate it.",
+                     permissions and integrity, or delete it and ingest the documents again.",
                     Applicability::Unspecified,
                 ),
                 CodeAction::new(
@@ -301,6 +304,7 @@ impl ToProblem for StoreError {
 /// What to do about a `SQLite` failure. Only for a file that is damaged or no
 /// database is it to delete it: a store that is in use, or on a full disk, is
 /// whole.
+#[must_use]
 fn sqlite_advice(error: &rusqlite::Error) -> (SuggestedFix, CodeAction) {
     use rusqlite::ErrorCode;
 
@@ -646,6 +650,20 @@ pub struct DocumentOrigin {
     pub title: Option<String>,
 }
 
+/// The hash and the time a document was stored with, if it has a row.
+type Version = Option<(Option<String>, Option<String>)>;
+
+/// A stored document as [`VectorStore::listing`] found it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ListedDocument {
+    /// The document's id, as it is stored.
+    pub id: String,
+    /// The hash and the time it was stored with. `None` if only passages are
+    /// stored for it.
+    version: Version,
+}
+
 /// One ranked result from [`VectorStore::top_k_similar`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct SimilarityMatch {
@@ -716,13 +734,13 @@ pub struct MultiRootStats {
 #[derive(Debug)]
 pub struct VectorStore {
     conn: Connection,
-    /// Whether the database has the `passages` table. `false` only for a
-    /// version-0 database that could not be upgraded because it is
-    /// read-only.
+    /// Whether the database has the `passages` table. `false` for a
+    /// version-0 database that was not upgraded: it is read-only, or was
+    /// opened with [`Self::open_existing`].
     has_passages: bool,
     /// Whether the database has passage text, sections, and document
-    /// types. `false` only for an older database that could not be
-    /// upgraded because it is read-only.
+    /// types. `false` for an older database that was not upgraded: it is
+    /// read-only, or was opened with [`Self::open_existing`].
     has_text: bool,
 }
 
@@ -749,7 +767,7 @@ impl VectorStore {
             path: path.display().to_string(),
             source,
         };
-        let mut conn = Connection::open(path).map_err(open_error)?;
+        let mut conn = Connection::open(plain(path)).map_err(open_error)?;
         // In this order: a store that another process creates in between is
         // seen as one.
         if has_tables(&conn).map_err(open_error)? && !is_store(&conn).map_err(open_error)? {
@@ -818,7 +836,7 @@ impl VectorStore {
         // Not opened read-only: `SQLite` has to write to recover a database
         // whose last writer was stopped halfway.
         let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-        let conn = Connection::open_with_flags(path, flags).map_err(open_error)?;
+        let conn = Connection::open_with_flags(plain(path), flags).map_err(open_error)?;
         if !is_store(&conn).map_err(open_error)? {
             return Err(not_found());
         }
@@ -907,6 +925,7 @@ impl VectorStore {
     }
 
     /// A store over a database whose schema is at `version`.
+    #[must_use]
     const fn at_version(conn: Connection, version: i64) -> Self {
         Self {
             conn,
@@ -1034,9 +1053,8 @@ impl VectorStore {
         .map_err(query_error)?;
         tx.execute("DELETE FROM passages WHERE doc_id = ?1", [document.id])
             .map_err(query_error)?;
-        if self.has_text {
-            write_text(&tx, document)?;
-        }
+        // `write` refuses a store that has no place for the text.
+        write_text(&tx, document)?;
         {
             let mut insert = tx
                 .prepare(
@@ -1057,10 +1075,8 @@ impl VectorStore {
                     .map_err(query_error)?;
             }
         }
-        if self.has_text {
-            for (ord, passage) in document.passages.iter().enumerate() {
-                write_passage_text(&tx, document.id, ord, passage)?;
-            }
+        for (ord, passage) in document.passages.iter().enumerate() {
+            write_passage_text(&tx, document.id, ord, passage)?;
         }
         tx.commit().map_err(query_error)
     }
@@ -1077,6 +1093,43 @@ impl VectorStore {
         let mut removed = false;
         for spelling in spellings(&tx, id)? {
             removed |= delete_document(&tx, &spelling)?;
+        }
+        tx.commit().map_err(query_error)?;
+        Ok(removed)
+    }
+
+    /// Everything the store holds, for [`VectorStore::remove_listed`], in
+    /// ascending order of the ids.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError::Query`] if the underlying `SQLite` statement
+    /// fails.
+    pub fn listing(&self) -> Result<Vec<ListedDocument>, StoreError> {
+        self.ids()?
+            .into_iter()
+            .map(|id| {
+                let version = version_of(&self.conn, &id)?;
+                Ok(ListedDocument { id, version })
+            })
+            .collect()
+    }
+
+    /// Removes each document of `listed`, with its passages, in one
+    /// transaction, unless it was stored again since it was listed. Returns
+    /// the removed ids.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError::Query`] if an underlying `SQLite` statement
+    /// fails. Nothing is removed then.
+    pub fn remove_listed(&self, listed: &[ListedDocument]) -> Result<Vec<String>, StoreError> {
+        let tx = self.write()?;
+        let mut removed = Vec::new();
+        for ListedDocument { id, version } in listed {
+            if version_of(&tx, id)? == *version && delete_document(&tx, id)? {
+                removed.push(id.clone());
+            }
         }
         tx.commit().map_err(query_error)?;
         Ok(removed)
@@ -1744,7 +1797,31 @@ fn open_root(root: &Path) -> Result<Option<VectorStore>, StoreError> {
     }
 }
 
+/// Whether each of `roots` can be read by a multi-root operation, for a
+/// caller that has much work to do before that. One that is not there counts
+/// as empty.
+///
+/// # Errors
+///
+/// Returns the first failure to open one, as [`multi_root_query`] does.
+///
+/// # Examples
+///
+/// ```rust
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// let dir = tempfile::tempdir()?;
+/// mif_store::check_roots(&[dir.path().join("none.db")])?;
+/// let mistyped = dir.path().join("typo").join("shared.db");
+/// assert!(mif_store::check_roots(&[mistyped]).is_err());
+/// # Ok(())
+/// # }
+/// ```
+pub fn check_roots(roots: &[PathBuf]) -> Result<(), StoreError> {
+    roots.iter().try_for_each(|root| open_root(root).map(drop))
+}
+
 /// Whether there is no file at `path`, or an empty one.
+#[must_use]
 fn holds_nothing(path: &Path) -> bool {
     std::fs::metadata(path).map_or_else(
         |error| error.kind() == std::io::ErrorKind::NotFound,
@@ -1752,8 +1829,18 @@ fn holds_nothing(path: &Path) -> bool {
     )
 }
 
-/// Refuses a database path whose parent directory does not exist.
+/// Refuses an empty database path, and one whose parent directory does not
+/// exist.
 fn check_parent(path: &Path) -> Result<(), StoreError> {
+    // `SQLite` opens a database of its own for it, and drops that at the end.
+    if path.as_os_str().is_empty() {
+        let code = rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CANTOPEN);
+        let detail = Some("the path of the store is empty".to_owned());
+        return Err(StoreError::Open {
+            path: String::new(),
+            source: rusqlite::Error::SqliteFailure(code, detail),
+        });
+    }
     match path.parent() {
         Some(parent)
             if !parent.as_os_str().is_empty() && matches!(parent.try_exists(), Ok(false)) =>
@@ -1769,8 +1856,9 @@ fn check_parent(path: &Path) -> Result<(), StoreError> {
 /// Wraps a [`VectorStore`] query's error (e.g. [`StoreError::Query`], which
 /// carries no path of its own) in [`StoreError::RootFailure`] naming `root`,
 /// so a multi-root query failure is as diagnosable as a single-root one.
-/// `VectorStore::open`'s own errors ([`StoreError::Open`]/
-/// [`StoreError::MissingParentDir`]) already carry their path and are left
+/// The errors of `VectorStore::open_existing` ([`StoreError::Open`],
+/// [`StoreError::MissingParentDir`] and [`StoreError::StoreNotFound`])
+/// already carry their path and are left
 /// unwrapped — this only covers the class of error that doesn't.
 fn wrap_root_error<T>(root: &Path, result: Result<T, StoreError>) -> Result<T, StoreError> {
     result.map_err(|source| StoreError::RootFailure {
@@ -1823,8 +1911,18 @@ pub fn document_source(db_path: &Path, file: &Path) -> String {
 
 /// The folders a source may be relative to, in the order they are tried (see
 /// [`document_source`]).
-fn source_bases(db_path: &Path) -> impl Iterator<Item = PathBuf> {
-    let store_base = db_path.parent().and_then(Path::parent).map(|base| {
+pub fn source_bases(db_path: &Path) -> impl Iterator<Item = PathBuf> {
+    // The folder above `..` is not the one its path says.
+    let folder = db_path.parent().map(|folder| {
+        if folder.ends_with("..") {
+            folder
+                .canonicalize()
+                .unwrap_or_else(|_| folder.to_path_buf())
+        } else {
+            folder.to_path_buf()
+        }
+    });
+    let store_base = folder.as_deref().and_then(Path::parent).map(|base| {
         if base.as_os_str().is_empty() {
             PathBuf::from(".")
         } else {
@@ -1835,6 +1933,45 @@ fn source_bases(db_path: &Path) -> impl Iterator<Item = PathBuf> {
         .into_iter()
         .chain(std::env::current_dir().ok())
         .filter_map(|base| std::fs::canonicalize(base).ok())
+}
+
+/// `path` as `SQLite` takes for the name of a file. One that starts with
+/// `file:` it would read as an address, and open a file of another name.
+/// `:memory:` it would keep in memory, and lose.
+#[must_use]
+fn plain(path: &Path) -> PathBuf {
+    let name = path.as_os_str().as_encoded_bytes();
+    if name.starts_with(b"file:") || name.starts_with(b":") {
+        Path::new(".").join(path)
+    } else {
+        path.to_path_buf()
+    }
+}
+
+/// Puts the project's `own` store first, as an empty one if it is not among
+/// the stores that were read. For the statistics of several stores, which
+/// have to say that nothing is stored for the project.
+pub fn own_store_first(per_root: &mut Vec<(PathBuf, CorpusStats)>, own: &Path) {
+    let is_own =
+        |path: &PathBuf| mif_core::distinct_files(vec![own.to_path_buf(), path.clone()]).len() == 1;
+    let at = per_root.iter().position(|(path, _)| is_own(path));
+    let empty = CorpusStats {
+        count: 0,
+        dim: None,
+    };
+    let entry = at.map_or_else(|| (own.to_path_buf(), empty), |at| per_root.remove(at));
+    per_root.insert(0, entry);
+}
+
+/// The hash and the time that the document `id` was stored with.
+fn version_of(conn: &Connection, id: &str) -> Result<Version, StoreError> {
+    conn.query_row(
+        "SELECT content_hash, updated_at FROM embeddings WHERE id = ?1",
+        [id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )
+    .optional()
+    .map_err(query_error)
 }
 
 /// Whether the database holds a vector store: an `embeddings` table with the
@@ -1877,6 +2014,7 @@ fn migrate(conn: &mut Connection) -> rusqlite::Result<()> {
 }
 
 /// Whether a `SQLite` failure means the database cannot be written.
+#[must_use]
 fn is_read_only(error: &rusqlite::Error) -> bool {
     matches!(
         error,
@@ -1891,6 +2029,7 @@ fn schema_version(conn: &Connection) -> rusqlite::Result<i64> {
 }
 
 /// Wraps a `SQLite` failure as [`StoreError::Query`].
+#[must_use]
 const fn query_error(source: rusqlite::Error) -> StoreError {
     StoreError::Query { source }
 }
@@ -2046,6 +2185,7 @@ fn checked_vector(id: &str, dim_raw: i64, blob: &[u8]) -> Result<Vec<f32>, Store
 }
 
 /// The Euclidean norm of `vector`.
+#[must_use]
 fn norm(vector: &[f32]) -> f32 {
     vector
         .iter()
@@ -2058,6 +2198,7 @@ fn norm(vector: &[f32]) -> f32 {
 /// Returns `0.0` if either vector is the zero vector (cosine similarity is
 /// undefined there; treating it as "no similarity" is safer than dividing
 /// by zero).
+#[must_use]
 fn cosine_similarity(a: &[f32], b: &[f32], a_norm: f32) -> f32 {
     let b_norm = norm(b);
     if a_norm == 0.0 || b_norm == 0.0 {
@@ -2069,6 +2210,7 @@ fn cosine_similarity(a: &[f32], b: &[f32], a_norm: f32) -> f32 {
 
 /// Encodes `vector` as a little-endian `f32` blob (see the module
 /// documentation for the exact layout).
+#[must_use]
 fn encode_vector(vector: &[f32]) -> Vec<u8> {
     vector
         .iter()
@@ -2080,6 +2222,7 @@ fn encode_vector(vector: &[f32]) -> Vec<u8> {
 ///
 /// Any trailing bytes that do not form a complete 4-byte component are
 /// dropped, since this crate never writes such a blob itself.
+#[must_use]
 fn decode_vector(bytes: &[u8]) -> Vec<f32> {
     let (chunks, _remainder) = bytes.as_chunks::<4>();
     chunks
@@ -2159,7 +2302,7 @@ mod tests {
         // Simulate external corruption `upsert` itself can never produce:
         // the `dim` column claims 4 components (16 bytes), but the blob is
         // 13 bytes — not a multiple of 4, and short of the claimed length.
-        // `decode_vector`'s `chunks_exact(4)` silently drops the trailing
+        // `decode_vector`'s `as_chunks::<4>()` silently drops the trailing
         // partial component, decoding only 3 floats; `get()` must reject
         // this rather than return a silently wrong-length vector.
         let mut malformed_blob = encode_vector(&[1.0_f32, 2.0, 3.0]);
@@ -2258,7 +2401,7 @@ mod tests {
         assert_eq!(missing.status, 400);
         assert_eq!(
             missing.suggested_fix.as_ref().unwrap().applicability,
-            mif_problem::Applicability::MachineApplicable
+            mif_problem::Applicability::MaybeIncorrect
         );
 
         let too_large = StoreError::DimensionTooLarge { len: usize::MAX }.to_problem();
@@ -3798,5 +3941,72 @@ mod tests {
         // A file that does not exist yet is still given a source.
         let missing = vault.path().join("records").join("missing.md");
         assert!(document_source(&db_path, &missing).ends_with("missing.md"));
+    }
+
+    #[test]
+    fn what_is_stored_after_the_listing_is_not_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = VectorStore::open(&dir.path().join("vectors.db")).unwrap();
+        let put = |id, updated_at| {
+            store
+                .upsert_document(&DocumentVectors {
+                    id,
+                    vector: &[1.0, 0.0],
+                    content_hash: "h",
+                    updated_at,
+                    ..Default::default()
+                })
+                .unwrap();
+        };
+        put("a", "1");
+        put("b", "1");
+        let listed = store.listing().unwrap();
+        put("b", "2");
+        put("c", "2");
+        assert_eq!(store.remove_listed(&listed).unwrap(), ["a"]);
+        assert_eq!(store.ids().unwrap(), ["b", "c"]);
+    }
+
+    #[test]
+    fn a_path_that_looks_like_an_address_is_the_name_of_a_file() {
+        assert_eq!(plain(Path::new("file:x.db")), Path::new("./file:x.db"));
+        assert_eq!(plain(Path::new("a/file:x.db")), Path::new("a/file:x.db"));
+    }
+
+    #[test]
+    fn the_own_store_is_first_in_the_statistics_and_counted_once() {
+        let stats = |count| CorpusStats { count, dim: None };
+        let (own, other) = (PathBuf::from("own.db"), PathBuf::from("other.db"));
+        let mut read = vec![(own.clone(), stats(1))];
+        own_store_first(&mut read, &own);
+        assert_eq!(read.len(), 1);
+        assert_eq!(read[0].1.count, 1);
+        let mut read = vec![(other.clone(), stats(2))];
+        own_store_first(&mut read, &own);
+        let paths: Vec<_> = read.iter().map(|(path, _)| path.clone()).collect();
+        assert_eq!(paths, [own, other]);
+        assert_eq!(read[0].1.count, 0);
+    }
+
+    #[test]
+    fn a_store_has_to_be_a_file_with_a_name() {
+        assert_eq!(plain(Path::new(":memory:")), Path::new("./:memory:"));
+        assert!(matches!(
+            VectorStore::open(Path::new("")),
+            Err(StoreError::Open { .. })
+        ));
+    }
+
+    #[test]
+    fn a_source_is_the_same_for_a_store_named_through_its_parent() {
+        let dir = tempfile::tempdir().unwrap();
+        let below = dir.path().join("x").join("y");
+        std::fs::create_dir_all(&below).unwrap();
+        let file = dir.path().join("x").join("f.md");
+        std::fs::write(&file, "").unwrap();
+        let straight = dir.path().join("x").join("vectors.db");
+        let around = below.join("..").join("vectors.db");
+        assert_eq!(document_source(&straight, &file), "x/f.md");
+        assert_eq!(document_source(&around, &file), "x/f.md");
     }
 }

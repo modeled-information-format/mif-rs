@@ -1,6 +1,6 @@
 //! Writing a file without losing the one that was there.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Writes `contents` to `path`, and puts back the text that was there if that
 /// fails.
@@ -36,6 +36,60 @@ pub fn replace_file(path: &Path, contents: &[u8]) -> std::io::Result<()> {
     write_or_restore(path, || std::fs::write(path, contents))
 }
 
+/// Whether a file can be created at `path`, along with the folders it is to be
+/// in. Nothing is left behind.
+///
+/// # Errors
+///
+/// Returns the error of the file system if not.
+pub fn can_create(path: &Path) -> std::io::Result<()> {
+    if path.as_os_str().is_empty() {
+        let empty = "the path is empty";
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, empty));
+    }
+    // A file is made where a link leads, and the folder has to be there.
+    let end = end_of(path);
+    if end != path {
+        std::fs::metadata(
+            end.parent()
+                .filter(|folder| *folder != Path::new(""))
+                .unwrap_or_else(|| Path::new(".")),
+        )?;
+    }
+    let there = end
+        .ancestors()
+        .skip(1)
+        .find(|folder| std::fs::symlink_metadata(folder).is_ok());
+    let there = there.unwrap_or_else(|| Path::new("."));
+    // It may be a link that leads nowhere.
+    std::fs::metadata(there)?;
+    let probe = there.join(format!(".mif-{}.tmp", std::process::id()));
+    let created = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&probe);
+    match created {
+        Ok(_) => std::fs::remove_file(&probe),
+        // Another thread is asking the same.
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
+/// Where a file written to `path` ends up: `path`, or what it links to, there
+/// or not.
+fn end_of(path: &Path) -> PathBuf {
+    let mut end = path.to_path_buf();
+    // As many links as a system follows. The rest is for it to refuse.
+    for _ in 0..40 {
+        let Ok(target) = std::fs::read_link(&end) else {
+            break;
+        };
+        end = end.parent().unwrap_or(&end).join(target);
+    }
+    end
+}
+
 /// Runs `write`, which writes to `path`, and restores the file if it fails.
 fn write_or_restore(
     path: &Path,
@@ -47,8 +101,9 @@ fn write_or_restore(
     } else {
         None
     };
-    // Not so for a link that leads nowhere, which is to stay.
-    let new = std::fs::symlink_metadata(path)
+    // A link is to stay, and what is made at its end is not.
+    let end = end_of(path);
+    let new = std::fs::symlink_metadata(&end)
         .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound);
     let Err(error) = write() else {
         return Ok(());
@@ -56,7 +111,7 @@ fn write_or_restore(
     let Some(old) = old else {
         if new {
             // The first error is the one to report.
-            let _ = std::fs::remove_file(path);
+            let _ = std::fs::remove_file(&end);
         }
         return Err(error);
     };
@@ -70,7 +125,72 @@ fn write_or_restore(
 
 #[cfg(test)]
 mod tests {
-    use super::{replace_file, write_or_restore};
+    use super::{can_create, replace_file, write_or_restore};
+
+    #[cfg(unix)]
+    #[test]
+    fn nothing_can_be_created_through_a_link_that_leads_nowhere() {
+        let dir = tempfile::tempdir().unwrap();
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink(dir.path().join("gone"), &link).unwrap();
+        assert!(can_create(&link.join("a.db")).is_err());
+        assert!(can_create(&link.join("b/a.db")).is_err());
+        // The path itself is the link.
+        assert!(can_create(&link).is_ok());
+        let lost = dir.path().join("lost.db");
+        std::os::unix::fs::symlink("gone/x.db", &lost).unwrap();
+        assert!(can_create(&lost).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_is_created_where_a_chain_of_links_ends() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        let dir = tempfile::tempdir().unwrap();
+        let [links, data] = ["links", "data"].map(|name| dir.path().join(name));
+        std::fs::create_dir(&links).unwrap();
+        std::fs::create_dir(&data).unwrap();
+        symlink("second.db", links.join("first.db")).unwrap();
+        symlink("../data/real.db", links.join("second.db")).unwrap();
+        let first = links.join("first.db");
+        assert_eq!(super::end_of(&first), links.join("../data/real.db"));
+        let lock = |folder: &std::path::Path, mode| {
+            std::fs::set_permissions(folder, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        // The folder of the links may be one that is only read.
+        lock(&links, 0o500);
+        let made = can_create(&first);
+        lock(&links, 0o700);
+        made.unwrap();
+        lock(&data, 0o500);
+        // The administrator may write there all the same.
+        let refused = std::fs::write(data.join("try"), "").is_err();
+        let made = can_create(&first);
+        lock(&data, 0o700);
+        assert_eq!(made.is_err(), refused);
+        // What is cut short there does not stay, and the links do.
+        let cut = write_or_restore(&first, || {
+            std::fs::write(&first, "par")?;
+            Err(std::io::ErrorKind::StorageFull.into())
+        });
+        assert!(cut.is_err());
+        assert!(!data.join("real.db").exists());
+        assert!(first.is_symlink());
+        // A bare name links to one beside it.
+        assert_eq!(
+            super::end_of(std::path::Path::new("a.db")),
+            std::path::Path::new("a.db")
+        );
+    }
+
+    #[test]
+    fn a_file_can_be_created_in_folders_that_are_still_to_be_made() {
+        let dir = tempfile::tempdir().unwrap();
+        can_create(&dir.path().join("b/a.db")).unwrap();
+        can_create(std::path::Path::new("a.db")).unwrap();
+        assert!(can_create(std::path::Path::new("")).is_err());
+    }
 
     #[test]
     fn a_write_that_fails_halfway_leaves_the_old_text() {

@@ -13,8 +13,11 @@
 //! [`BundleLinks`] resolves a `urn:mif:<uuid>` relationship target against a
 //! bundle and the bundles it declares in `linked_bundles` (MIF 1.6.0, §5.3.1).
 //!
+//! [`replace_file`] writes a file without losing the one that was there, and
+//! [`can_create`] says whether one can be created.
+//!
 //! Validation of MIF documents against the schema itself lives in the
-//! `mif-schema` crate; `mif-core` only defines the shared data shapes.
+//! `mif-schema` crate.
 
 mod bundle;
 mod concept;
@@ -31,7 +34,7 @@ pub use bundle::{
 };
 pub use concept::ConceptType;
 pub use entity::{EntityData, EntityId, EntityReference, EntityType, KnownEntityType};
-pub use files::replace_file;
+pub use files::{can_create, replace_file};
 pub use folders::{
     FolderSettings, Folders, FoldersError, create_folder, distinct_files, set_folder_arguments,
     unused_earlier_store,
