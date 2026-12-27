@@ -97,7 +97,14 @@ impl Kept {
     fn start(&mut self, key: &str) -> u64 {
         self.started += 1;
         if self.jobs.len() >= JOBS_KEPT && !self.jobs.contains_key(key) {
-            self.jobs.retain(|_, (_, job)| job.state == "working");
+            let ended = self
+                .jobs
+                .iter()
+                .filter(|(_, (_, job))| job.state != "working");
+            let oldest = ended.min_by_key(|(_, (run, _))| *run);
+            if let Some(oldest) = oldest.map(|(key, _)| key.clone()) {
+                self.jobs.remove(&oldest);
+            }
         }
         self.jobs.insert(
             key.to_owned(),
@@ -398,6 +405,21 @@ mod tests {
         let asked = serde_json::json!({"tool": "ingest_mif_corpus", "dir": "docs"});
         let answer = jobs.answer(arguments(&asked)).unwrap();
         assert!(answer.contains("working"), "{answer}");
+    }
+
+    #[test]
+    fn only_the_job_that_ended_first_is_forgotten() {
+        let jobs = Jobs::default();
+        for n in 0..=super::JOBS_KEPT {
+            let run = jobs.start(&Jobs::key("x", Path::new(&n.to_string())));
+            jobs.settle(&Jobs::key("x", Path::new(&n.to_string())), run, "completed");
+        }
+        let state = |dir: &str| {
+            let asked = serde_json::json!({"tool": "x", "dir": dir});
+            jobs.answer(arguments(&asked)).unwrap()
+        };
+        assert!(state("0").contains("unknown"));
+        assert!(state("1").contains("completed"));
     }
 
     #[test]

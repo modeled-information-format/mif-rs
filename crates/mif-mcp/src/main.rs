@@ -445,8 +445,9 @@ struct RootStats {
 
 /// The result of a `corpus_stats` query.
 ///
-/// `count`/`dim`/`db` always describe the primary root (`db_path`, or its
-/// default) alone, exactly as they did before `extra_db_paths` existed.
+/// `count`/`dim`/`db` describe the primary root alone: `db_path`, or its
+/// default, or the first of `extra_db_paths` when the store of an earlier
+/// release is among them and there is no default one.
 /// `total_count` and `extra_roots` are populated only when `extra_db_paths`
 /// was non-empty and omitted entirely otherwise, so a single-root query's
 /// JSON output carries no multi-root field.
@@ -565,9 +566,9 @@ enum McpError {
         project: String,
     },
     /// A batch came to a document whose id an earlier file of the same run
-    /// was stored under. A store holds one document per id, so storing it
+    /// has. A store holds one document per id, so storing it
     /// would replace the first.
-    #[error("{path} has the id '{id}' of {first}, which was stored in this run")]
+    #[error("{path} has the id '{id}' of {first}, which this run came to first")]
     DuplicateId {
         /// The id both files have.
         id: String,
@@ -948,29 +949,44 @@ impl IngestRun {
         Ok(self.open.is_some())
     }
 
-    /// The store and the model, each set up on first use. A store that is
-    /// there is opened before the model is loaded, so one that cannot be
-    /// opened costs no wait. One that is not there is created only after: a
-    /// store with nothing in it would pass for a project with no documents.
+    /// Opens the store, if there is one, and loads the model, each once. The
+    /// store comes first, so one that cannot be used costs no wait.
     ///
     /// # Errors
     ///
-    /// Returns [`McpError`] if the store cannot be opened or created, or the
-    /// model cannot be loaded.
-    fn ready(
-        &mut self,
-        db_path: Option<&Path>,
-    ) -> Result<(&OpenStore, &mif_embed::Embedder), McpError> {
+    /// Returns [`McpError`] if the store cannot be opened, or the model
+    /// cannot be loaded.
+    fn ready(&mut self, db_path: Option<&Path>) -> Result<(), McpError> {
         self.open_existing(db_path)?;
+        self.model().map(drop)
+    }
+
+    /// The model, loaded on first use.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`McpError::Embed`] if it cannot be loaded.
+    fn model(&mut self) -> Result<&mif_embed::Embedder, McpError> {
         let embedder = match self.embedder.take() {
             Some(embedder) => embedder,
             None => mif_embed::Embedder::load()?,
         };
+        Ok(self.embedder.insert(embedder))
+    }
+
+    /// Opens the store, and creates it if it is not there. This comes last,
+    /// when there is something to write: a store with nothing in it would
+    /// pass for a project with no documents.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`McpError`] if the store cannot be opened or created.
+    fn create(&mut self, db_path: Option<&Path>) -> Result<&OpenStore, McpError> {
         let open = match self.open.take() {
             Some(open) => open,
             None => open_ingest_store(db_path)?,
         };
-        Ok((self.open.insert(open), self.embedder.insert(embedder)))
+        Ok(self.open.insert(open))
     }
 
     /// Whether the open store holds `document` with the same content and current
@@ -1007,6 +1023,7 @@ fn open_ingest_store(db_path: Option<&Path>) -> Result<OpenStore, McpError> {
         })?;
     }
     let store = mif_store::VectorStore::open(&path)?;
+    store.require_writable(&path)?;
     Ok(OpenStore { path, note, store })
 }
 
@@ -1041,6 +1058,18 @@ struct Prepared {
     id: String,
 }
 
+/// Refuses a link to nothing as what it is: a path that cannot be read. It
+/// has no place inside or outside the project.
+fn check_link(path: &Path) -> Result<(), McpError> {
+    if path.is_symlink() {
+        std::fs::metadata(path).map_err(|source| McpError::Io {
+            path: path.display().to_string(),
+            source,
+        })?;
+    }
+    Ok(())
+}
+
 /// Reads and validates `file`, and checks that it may be stored in `run`.
 /// It needs neither the store nor the model.
 fn prepare(
@@ -1052,14 +1081,7 @@ fn prepare(
     // A store the caller named is their say on where the documents go, so
     // only the project's own store is kept to the project's documents.
     if db_path.is_none() {
-        // A link to nothing has no place inside or outside the project; what
-        // is wrong with it is that it cannot be read.
-        if file.is_symlink() {
-            std::fs::metadata(file).map_err(|source| McpError::Io {
-                path: file.display().to_string(),
-                source,
-            })?;
-        }
+        check_link(file)?;
         in_project(file)?;
     }
     let contents = std::fs::read_to_string(file).map_err(|source| McpError::Io {
@@ -1084,7 +1106,7 @@ fn prepare(
 }
 
 impl IngestRun {
-    /// Embeds `document` and stores it (see [`Self::ready`]).
+    /// Embeds `document` and stores it.
     ///
     /// # Errors
     ///
@@ -1095,18 +1117,55 @@ impl IngestRun {
         document: Prepared,
         db_path: Option<&Path>,
     ) -> Result<IngestReport, McpError> {
-        let (open, embedder) = self.ready(db_path)?;
-        let report = embed_and_store(&document, open, embedder)?;
+        self.ready(db_path)?;
+        let embedded = self.embed(&document)?;
+        self.write(document, &embedded, db_path)
+    }
+
+    /// The passages of `document`, embedded with the model.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`McpError::Embed`] if the model cannot be loaded or run.
+    fn embed(&mut self, document: &Prepared) -> Result<Embedded, McpError> {
+        let embedder = self.model()?;
+        Ok(Embedded {
+            passages: embedder.embed_document(&document.jsonld)?,
+            model: embedder.model_id(),
+            model_version: embedder.model_revision().map(str::to_owned),
+        })
+    }
+
+    /// Writes `document` with what [`Self::embed`] made of it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`McpError`] if the store cannot be opened or written.
+    fn write(
+        &mut self,
+        document: Prepared,
+        embedded: &Embedded,
+        db_path: Option<&Path>,
+    ) -> Result<IngestReport, McpError> {
+        let report = write_document(&document, embedded, self.create(db_path)?)?;
         self.stored
             .insert(mif_core::comparable_id(&document.id), document.file);
         Ok(report)
     }
 }
 
-fn embed_and_store(
+/// A document as the model gives it.
+#[derive(Debug)]
+struct Embedded {
+    passages: Vec<mif_embed::EmbeddedPassage>,
+    model: &'static str,
+    model_version: Option<String>,
+}
+
+fn write_document(
     document: &Prepared,
+    embedded: &Embedded,
     open: &OpenStore,
-    embedder: &mif_embed::Embedder,
 ) -> Result<IngestReport, McpError> {
     let Prepared {
         file,
@@ -1114,7 +1173,7 @@ fn embed_and_store(
         jsonld,
         id,
     } = document;
-    let stored = embedder.embed_document(jsonld)?;
+    let stored = &embedded.passages;
     let summary = stored.first().map_or(&[][..], |p| p.vector.as_slice());
     let passages: Vec<mif_store::PassageVector<'_>> = stored
         .iter()
@@ -1161,8 +1220,8 @@ fn embed_and_store(
         roundtrip: "lossless",
         embedding_dim: summary.len(),
         passages: passages.len(),
-        model: embedder.model_id(),
-        model_version: embedder.model_revision().map(str::to_owned),
+        model: embedded.model,
+        model_version: embedded.model_version.clone(),
         normalized: mif_embed::NORMALIZED,
         stored: true,
         id: id.clone(),
@@ -1544,8 +1603,8 @@ fn corpus_stats_inner(
     let roots = resolve_db_paths(db_path, extra_db_paths)?;
     let multi = mif_store::multi_root_stats(&roots)?;
     // The default store is left out when it is not there. If the store of an
-    // earlier release stands in for it, that is the primary one; if not,
-    // nothing is stored for this project, and the answer has to say so.
+    // earlier release is among the others, the first of them is the primary
+    // one; if not, nothing is stored for this project, and the answer has to say so.
     let mut per_root = multi.per_root;
     let left_out = db_path.is_none() && roots.len() == extra_db_paths.len();
     if left_out && mif_core::unused_earlier_store(&[]).is_none() {

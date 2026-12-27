@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   creates a store. `StoreError` gains the variant `StoreNotFound`.
 - **`mif-frontmatter`**: `opens_with_frontmatter` says whether a file is meant
   to be a markdown document.
+- **`mif-store`**: `VectorStore::require_writable` refuses a store that may
+  only be read.
 - **`mif-core`**: `comparable_id` gives the one spelling to compare ids in: a
   concept URN's UUID may be written in either case. `id_spellings` gives the
   spellings an id may have been stored under, and `replace_file` writes a file
@@ -66,6 +68,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   count the `.md` files they passed over, for want of frontmatter, in
   `skipped`, and a `.mif/config.yaml` that a path depends on and that cannot
   be used is listed as unreadable.
+- **`mif-cli`, `mif-mcp`**: an ingest that is cut off or fails before its
+  first document is written leaves no empty store behind, one into a store
+  that may only be read stops at once, and the mark Emacs keeps for an unsaved
+  file is no longer a failed document.
+- **`mif-mcp`**: `check_document_set` does not take a path in another letter
+  case for the member on a file system that ignores case.
+- **`mif-mcp`**: no more tool calls run at once than there are processor cores,
+  since each may load the model. `skills/list` and `resources/list` refuse a
+  cursor, as `tools/list` does.
 - **`mif-mcp`**: the instructions name a linked folder of several skills, and
   a broken link, in the folder given with `--skills-dir`.
 - **`mif-mcp`**: `check_document_set` stops when the client cancels it or the

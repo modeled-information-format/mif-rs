@@ -230,6 +230,7 @@ impl Job {
     ///
     /// Returns the deserialization error if the arguments are not the
     /// tool's, an argument the tool does not have included.
+    #[must_use]
     pub(crate) fn parse(
         name: &str,
         arguments: Option<&serde_json::Map<String, serde_json::Value>>,
@@ -309,6 +310,7 @@ fn ingest(
     progress: &dyn Progress,
 ) -> Result<BatchReport, McpError> {
     if params.db_path.is_none() {
+        crate::check_link(&params.dir)?;
         crate::in_project(&params.dir)?;
     }
     let found = documents(&params.dir, progress)?;
@@ -384,7 +386,14 @@ fn ingest_one(
         }
     }
     run.ready(db_path)?;
-    Ok(run.store(document, db_path).map(|_| Outcome::Stored))
+    let embedded = match run.embed(&document) {
+        Ok(embedded) => embedded,
+        Err(error) => return Ok(Err(error)),
+    };
+    run.create(db_path)?;
+    Ok(run
+        .write(document, &embedded, db_path)
+        .map(|_| Outcome::Stored))
 }
 
 #[must_use]
@@ -501,9 +510,15 @@ pub(crate) fn walk_documents(
         let path = entry.path();
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        let file_type = entry.file_type().map_err(io_error)?;
+        // An entry that cannot be examined fails by itself, when it is read.
+        let Ok(file_type) = entry.file_type() else {
+            out.documents.push(path);
+            continue;
+        };
         // A `.md` link that leads nowhere is a document that cannot be read.
-        let broken = path.extension().is_some_and(|ext| ext == "md")
+        // Emacs marks a file with unsaved changes with one named `.#`.
+        let broken = !name.starts_with(".#")
+            && path.extension().is_some_and(|ext| ext == "md")
             && file_type.is_symlink()
             && std::fs::metadata(&path).is_err();
         if broken || file_type.is_file() || (file_type.is_symlink() && path.is_file()) {
@@ -672,6 +687,40 @@ mod tests {
             report.summary(),
             "cancelled: still looking for documents; at least 0 found, none reached"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_mark_of_an_unsaved_file_is_no_document() {
+        let dir = corpus(1, 0);
+        for (mark, failed) in [(".#ok-000.md", 0), ("gone.md", 1)] {
+            std::os::unix::fs::symlink("user@host.123", dir.path().join(mark)).unwrap();
+            let report = validate(dir.path(), None);
+            assert_eq!(report["failed"], failed, "{report}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_store_that_may_only_be_read_ends_the_job_with_that_one_problem() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = corpus(3, 0);
+        let store = tempfile::tempdir().unwrap();
+        let db = store.path().join("vectors.db");
+        drop(mif_store::VectorStore::open(&db).unwrap());
+        std::fs::set_permissions(&db, std::fs::Permissions::from_mode(0o444)).unwrap();
+        // Whoever may write to it all the same, as root, cannot see this.
+        if std::fs::OpenOptions::new().append(true).open(&db).is_ok() {
+            return;
+        }
+        let job = Job::Ingest(super::IngestCorpusParams {
+            dir: dir.path().to_path_buf(),
+            db_path: Some(db),
+            changed_only: false,
+            max_failures: None,
+        });
+        assert!(job.run("test", &Unwatched).is_err());
     }
 
     #[test]

@@ -139,7 +139,8 @@ pub(crate) struct DocumentSetReport {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     resolved_elsewhere: Vec<Elsewhere>,
     /// Linked bundles that were not read, or not read in full, when
-    /// `resolve_links` was asked for.
+    /// `resolve_links` was asked for; and that a configuration was not read
+    /// which an unresolved path may depend on.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     linked_bundle_notes: Vec<String>,
     /// Ids more than one member has, each with the files that have it, as
@@ -322,13 +323,14 @@ fn check_within(
         mut resolved_elsewhere,
         bundles,
         mut unusable,
+        note,
     } = follow(&members, params, limit, stop);
     // Whatever was cut short, in the walk or since, is no report.
     if stop() {
         return Ok(None);
     }
     unreadable.append(&mut unusable);
-    let mut linked_bundle_notes = bundles.notes();
+    let mut linked_bundle_notes: Vec<_> = note.into_iter().chain(bundles.notes()).collect();
 
     // A set with nothing in it was not checked, whatever the reason.
     let complete =
@@ -397,6 +399,8 @@ struct Followed {
     bundles: Bundles,
     /// The bundle configurations that cannot be used.
     unusable: Vec<Unreadable>,
+    /// Why a path may be unresolved although its document is there.
+    note: Option<String>,
 }
 
 /// Follows each relationship of each member: to a member, to a concept of a
@@ -412,7 +416,7 @@ fn follow(
     found.bundles.limit = limit.map(Path::to_path_buf);
     let mut roots = Roots::new(members, params.dir.as_deref(), limit);
     let index = Index::new(members, &mut roots, params.resolve_links);
-    found.unusable = roots.unusable;
+    found.unusable = std::mem::take(&mut roots.unusable);
     for member in members {
         if stop() {
             break;
@@ -448,6 +452,14 @@ fn follow(
                 },
             }
         }
+    }
+    let mut lost = found.unresolved.iter();
+    if roots.unread && lost.any(|link| !link.target.starts_with("urn:")) {
+        found.note = Some(
+            "a .mif/config.yaml outside the project folder was not read, so a path may start at \
+             the wrong folder: name the folder that holds the bundle with `--project`"
+                .to_owned(),
+        );
     }
     found
 }
@@ -757,7 +769,7 @@ enum Place<'a> {
 /// The members by the names a relationship can give them.
 #[derive(Debug)]
 struct Index<'a> {
-    by_id: HashMap<String, &'a Member>,
+    by_id: HashMap<String, Vec<&'a Member>>,
     /// By each absolute path a member was given by, and by where it is.
     by_path: HashMap<PathBuf, &'a Member>,
     /// The roots of each member's bundle-relative paths, by where it is.
@@ -773,7 +785,8 @@ impl<'a> Index<'a> {
         // The first member of an id stands for it, as it is listed first.
         for member in members {
             if let Some(id) = &member.id {
-                by_id.entry(mif_core::comparable_id(id)).or_insert(member);
+                let holders: &mut Vec<_> = by_id.entry(mif_core::comparable_id(id)).or_default();
+                holders.push(member);
             }
             by_path.insert(member.resolved.clone(), member);
         }
@@ -801,12 +814,15 @@ impl<'a> Index<'a> {
             return Place::Member(member);
         }
         // A member is known by where its links lead, so a target that is a
-        // link is followed too.
-        std::fs::canonicalize(path).map_or(Place::Nothing, |resolved| {
-            self.by_path
+        // link is followed too. A file system that ignores case also finds
+        // one written in another case, which is broken everywhere else.
+        match std::fs::canonicalize(path) {
+            Ok(resolved) if is_spelled_so(path) => self
+                .by_path
                 .get(&resolved)
-                .map_or(Place::Other, |member| Place::Member(member))
-        })
+                .map_or(Place::Other, |member| Place::Member(member)),
+            _ => Place::Nothing,
+        }
     }
 
     /// The member `target`, declared by `from`, names, if it names one.
@@ -822,11 +838,13 @@ impl<'a> Index<'a> {
     #[must_use]
     fn resolves(&self, target: &str, from: &Member) -> Option<&'a Member> {
         if target.starts_with("urn:") {
-            let member = self.by_id.get(&mif_core::comparable_id(target)).copied();
-            return member.filter(|member| member.resolved != from.resolved);
+            let holders = self.by_id.get(&mif_core::comparable_id(target))?;
+            let mut others = holders.iter().copied();
+            return others.find(|member| member.resolved != from.resolved);
         }
         let path = Path::new(target);
-        if path.is_relative() {
+        // On Windows, `/a` is relative too: it names no drive.
+        if path.is_relative() && !target.starts_with('/') {
             match self.among(&from.folders(), path, from) {
                 Place::Member(member) => return Some(member),
                 Place::Other => return None,
@@ -890,6 +908,8 @@ struct Roots {
     limit: Option<PathBuf>,
     /// The configurations that cannot be used, for the `unreadable` list.
     unusable: Vec<Unreadable>,
+    /// Whether a configuration was not read because of the limit.
+    unread: bool,
 }
 
 impl Roots {
@@ -912,6 +932,7 @@ impl Roots {
             linked: HashMap::new(),
             limit: limit.map(Path::to_path_buf),
             unusable: Vec::new(),
+            unread: false,
         }
     }
 
@@ -946,6 +967,7 @@ impl Roots {
             let declared = if may_read_in(self.limit.as_deref(), root) {
                 mif_core::linked_bundles(root)
             } else {
+                self.unread = true;
                 Ok(Vec::new())
             };
             let declared = declared.unwrap_or_else(|error| {
@@ -966,6 +988,20 @@ impl Roots {
         }
         self.linked.get(root).map_or(&[], Vec::as_slice)
     }
+}
+
+/// Whether each part of `path`, which is there, has the name it is written
+/// with. A folder that cannot be listed is given the benefit of the doubt.
+#[must_use]
+fn is_spelled_so(path: &Path) -> bool {
+    normalize(path).ancestors().all(|part| {
+        let (Some(folder), Some(name)) = (part.parent(), part.file_name()) else {
+            return true;
+        };
+        std::fs::read_dir(folder).map_or(true, |mut entries| {
+            entries.any(|entry| entry.is_ok_and(|entry| entry.file_name() == name))
+        })
+    })
 }
 
 /// Whether a bundle configuration in `folder` may be read, given the
@@ -1564,6 +1600,55 @@ mod tests {
         let empty = report(dir.path());
         assert_eq!(empty["complete"], false, "{empty}");
         assert_eq!(empty["skipped"], 1, "{empty}");
+    }
+
+    #[test]
+    fn a_path_in_another_case_is_not_the_member() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("spec")).unwrap();
+        std::fs::write(dir.path().join("spec/b.md"), document(B, "")).unwrap();
+        for (target, complete) in [
+            ("/spec/b.md", true),
+            ("/Spec/b.md", false),
+            ("spec/B.md", false),
+        ] {
+            std::fs::write(dir.path().join("a.md"), document(A, &to(target))).unwrap();
+            assert_eq!(report(dir.path())["complete"], complete, "{target}");
+        }
+    }
+
+    #[test]
+    fn a_link_to_an_id_that_two_members_have_is_resolved() {
+        let dir = tempfile::tempdir().unwrap();
+        let link = document(A, &to(&format!("urn:mif:{A}")));
+        std::fs::write(dir.path().join("a.md"), link).unwrap();
+        std::fs::write(dir.path().join("b.md"), document(A, "")).unwrap();
+        let twice = report(dir.path());
+        assert!(twice["unresolved"].is_null(), "{twice}");
+        assert_eq!(twice["complete"], false, "{twice}");
+    }
+
+    #[test]
+    fn a_configuration_outside_the_project_is_named_when_a_path_is_lost() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let inner = root.join("inner");
+        std::fs::create_dir(&inner).unwrap();
+        std::fs::create_dir(root.join(".mif")).unwrap();
+        std::fs::write(root.join(mif_core::BUNDLE_CONFIG), "").unwrap();
+        std::fs::write(inner.join("b.md"), document(B, "")).unwrap();
+        for (target, notes) in [("/b.md", 1), ("/inner/b.md", 0)] {
+            std::fs::write(inner.join("a.md"), document(A, &to(target))).unwrap();
+            let params = CheckDocumentSetParams {
+                shape: None,
+                files: Vec::new(),
+                dir: Some(inner.clone()),
+                links: false,
+                resolve_links: false,
+            };
+            let found = super::check_within(&params, Some(&inner), &|| false);
+            assert_eq!(found.unwrap().unwrap().linked_bundle_notes.len(), notes);
+        }
     }
 
     #[test]

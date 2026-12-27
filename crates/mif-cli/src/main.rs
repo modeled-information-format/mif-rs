@@ -396,7 +396,7 @@ enum CliError {
     /// A batch came to a document whose id an earlier file of the same run
     /// was stored under. A store holds one document per id, so storing it
     /// would replace the first.
-    #[error("{path} has the id '{id}' of {first}, which was stored in this run")]
+    #[error("{path} has the id '{id}' of {first}, which this run came to first")]
     DuplicateId {
         /// The id both files have.
         id: String,
@@ -1236,6 +1236,7 @@ impl IngestContext {
                 })?;
             }
             let store = mif_store::VectorStore::open(&self.db_path)?;
+            store.require_writable(&self.db_path)?;
             if let Some(note) = self.note.take() {
                 eprintln!("{note}");
             }
@@ -1379,13 +1380,11 @@ fn ingest_one(
     }
 
     // A store that is there and cannot be opened is found out before the
-    // model is loaded. One that is not there is created only after: a store
-    // with nothing in it would pass for a project with no documents.
+    // model is loaded. One that is not there is created last, when there is
+    // something to write: a store with nothing in it would pass for a project with no documents.
     if context.db_path.exists() {
         context.store()?;
     }
-    context.embedder()?;
-    context.store()?;
     let embedder = context.embedder()?;
     let stored = embedder.embed_document(&jsonld)?;
     let model = embedder.model_id();
@@ -1550,7 +1549,11 @@ fn walk(
         }
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        let file_type = entry.file_type().map_err(io_error)?;
+        // An entry that cannot be examined fails by itself, when it is read.
+        let Ok(file_type) = entry.file_type() else {
+            out.push(path);
+            continue;
+        };
         // A link to a file is that file; a link to a directory is not
         // entered, since it may lead back into the tree being walked.
         if file_type.is_file()
@@ -1570,9 +1573,13 @@ fn walk(
 
 /// Whether the symbolic link `link` is a `.md` file whose target cannot be
 /// reached. It stands for a document that cannot be read now, which is not
-/// the same as there being none.
+/// the same as there being none. Emacs marks a file with unsaved changes with
+/// a link named `.#`, which stands for nothing.
 fn is_broken_document(link: &Path) -> bool {
-    link.extension().is_some_and(|ext| ext == "md") && std::fs::metadata(link).is_err()
+    let name = link.file_name().unwrap_or_default().to_string_lossy();
+    !name.starts_with(".#")
+        && link.extension().is_some_and(|ext| ext == "md")
+        && std::fs::metadata(link).is_err()
 }
 
 /// Whether `file` is a `.md` file that opens with frontmatter. One that

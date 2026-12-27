@@ -26,6 +26,7 @@ use rmcp::model::{
 use rmcp::service::RequestContext;
 use rmcp::task_manager::{TaskContext, TaskExit, TaskManager, TaskOptions};
 use rmcp::{ErrorData, RoleServer, ServerHandler};
+use tokio::sync::Semaphore;
 
 use crate::Mif;
 use crate::apps::{JobProgress, Jobs};
@@ -48,7 +49,14 @@ pub(crate) struct Server {
     apps: bool,
     /// How far each batch job has come, for a view to show.
     jobs: Jobs,
+    /// One permit for each tool call that may run at once.
+    calls: Arc<Semaphore>,
 }
+
+/// How long a task is kept: this long at most while it runs, since one that
+/// runs out is reported as failed, and this long again once it has ended. A
+/// week is more than any job needs, and finished tasks do not pile up.
+const TASK_LIFETIME_MS: u64 = 7 * 24 * 60 * 60 * 1000;
 
 impl std::fmt::Debug for Server {
     // `TaskManager` does not implement `Debug`, so this is hand-written.
@@ -81,6 +89,10 @@ impl Server {
             skills_problem,
             tasks: TaskManager::new(),
             stopping: Arc::new(AtomicBool::new(false)),
+            // A call may load the model, so no more than there are cores.
+            calls: Arc::new(Semaphore::new(
+                std::thread::available_parallelism().map_or(4, usize::from),
+            )),
         }
     }
 
@@ -407,7 +419,10 @@ impl ServerHandler for Server {
             let runtime = tokio::runtime::Handle::current();
             let mut context = context;
             context.extensions.insert(Stopping(self.stopping()));
+            // Never closed, so there is always a permit in the end.
+            let permit = Arc::clone(&self.calls).acquire_owned().await;
             return tokio::task::spawn_blocking(move || {
+                let _permit = permit;
                 let call = ToolCallContext::new(&Mif, request, context);
                 runtime.block_on(Mif::tool_router().call(call))
             })
@@ -448,13 +463,12 @@ impl ServerHandler for Server {
             return Ok(text_result(text).into());
         }
 
-        // No lifetime: when one runs out, the client is told the job failed
-        // while its thread goes on writing. A job ends when it is done, when
-        // it is cancelled, or with the session.
+        // A job ends when it is done, when it is cancelled, or with the
+        // session.
         let task = self.tasks.spawn(
             TaskOptions::new()
                 .with_status_message("starting")
-                .with_ttl_ms(None),
+                .with_ttl_ms(TASK_LIFETIME_MS),
             move |task| {
                 let watch = Watch {
                     task: Some(task),
@@ -488,7 +502,7 @@ impl ServerHandler for Server {
             meta: None,
             next_cursor: None,
             ttl_ms: cache_hints.then_some(0),
-            cache_scope: cache_hints.then_some(CacheScope::Public),
+            cache_scope: cache_hints.then_some(CacheScope::Private),
         })
     }
 
@@ -531,9 +545,10 @@ impl ServerHandler for Server {
 
     async fn list_skills(
         &self,
-        _request: Option<PaginatedRequestParams>,
+        request: Option<PaginatedRequestParams>,
         _context: RequestContext<RoleServer>,
     ) -> Result<ListSkillsResult, ErrorData> {
+        rmcp::handler::server::common::reject_cursor(request.as_ref())?;
         Ok(self.catalog()?.list_skills())
     }
 
@@ -555,9 +570,10 @@ impl ServerHandler for Server {
 
     async fn list_resources(
         &self,
-        _request: Option<PaginatedRequestParams>,
+        request: Option<PaginatedRequestParams>,
         _context: RequestContext<RoleServer>,
     ) -> Result<ListResourcesResult, ErrorData> {
+        rmcp::handler::server::common::reject_cursor(request.as_ref())?;
         let mut resources = match (&self.skills, self.apps) {
             (Some(catalog), _) => catalog.resources(),
             (None, true) => Vec::new(),

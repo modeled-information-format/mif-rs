@@ -331,12 +331,9 @@ fn a_client_with_tasks_gets_a_task_that_completes_with_the_same_report() {
         &json!({"name": "validate_mif_corpus", "arguments": {"dir": "corpus"}}),
     );
     assert_eq!(created["result"]["resultType"], "task", "{created}");
-    // A job may take longer than any lifetime chosen for it.
-    assert_eq!(
-        created["result"].get("ttlMs"),
-        Some(&Value::Null),
-        "{created}"
-    );
+    // A job may take long, and one that outlives its task counts as failed.
+    let lifetime = created["result"]["ttlMs"].as_u64().unwrap();
+    assert!(lifetime >= 24 * 60 * 60 * 1000, "{created}");
     let task_id = created["result"]["taskId"].as_str().unwrap().to_owned();
 
     let settled = session.settle(&task_id);

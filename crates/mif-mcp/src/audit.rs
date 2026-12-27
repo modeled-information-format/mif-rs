@@ -17,8 +17,8 @@ use std::path::{Path, PathBuf};
 fn path() -> Result<Option<PathBuf>, mif_core::FoldersError> {
     // The tests of this crate must not write to the log of whoever runs them.
     if cfg!(test) {
-        let folder = format!("mif-mcp-tests-{}", std::process::id());
-        return Ok(Some(std::env::temp_dir().join(folder).join("audit.log")));
+        let folder = std::env::temp_dir().join("mif-mcp-tests");
+        return Ok(Some(folder.join("audit.log")));
     }
     let folders = mif_core::Folders::load()?;
     Ok(folders.data.map(|data| data.join("audit.log")))

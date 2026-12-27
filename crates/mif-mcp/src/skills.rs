@@ -85,7 +85,7 @@ const LEFT_OUT_LIMIT: usize = 10;
 pub(crate) fn left_out(dir: &Path, catalog: &SkillCatalog) -> Option<String> {
     let served: Vec<String> = catalog.skills().into_iter().map(|s| s.uri).collect();
     let mut missing = Vec::new();
-    find_skills(dir, "", &mut |folder| {
+    find_skills(dir, "", false, &mut |folder| {
         if !served.contains(&skill_uri(folder)) {
             missing.push(if folder.is_empty() {
                 "the folder itself".to_owned()
@@ -123,18 +123,20 @@ pub(crate) fn left_out(dir: &Path, catalog: &SkillCatalog) -> Option<String> {
 
 /// Calls `found` with the path below the skills folder of each folder that
 /// holds a `SKILL.md` or cannot be opened. As in the catalog, hidden folders are not entered; a
-/// linked folder is looked at, since the catalog leaves it out.
-fn find_skills(dir: &Path, relative: &str, found: &mut dyn FnMut(&str)) {
+/// linked folder is looked at, since the catalog leaves it out. `inside` a
+/// skill, what is wrong is a fault of that skill, which is named already.
+fn find_skills(dir: &Path, relative: &str, inside: bool, found: &mut dyn FnMut(&str)) {
     let is_skill = dir.join("SKILL.md").symlink_metadata().is_ok();
     if is_skill {
         found(relative);
     }
     let Ok(entries) = std::fs::read_dir(dir) else {
-        if !is_skill {
+        if !is_skill && !inside {
             found(relative);
         }
         return;
     };
+    let inside = inside || is_skill;
     let mut entries: Vec<_> = entries.flatten().collect();
     entries.sort_by_key(std::fs::DirEntry::file_name);
     for entry in entries {
@@ -148,9 +150,8 @@ fn find_skills(dir: &Path, relative: &str, found: &mut dyn FnMut(&str)) {
             format!("{relative}/{name}")
         };
         match entry.file_type() {
-            Ok(kind) if kind.is_dir() => find_skills(&entry.path(), &below, found),
-            // Inside a skill, a link is a fault of that skill.
-            Ok(kind) if kind.is_symlink() && !is_skill && hides_skill(&entry.path()) => {
+            Ok(kind) if kind.is_dir() => find_skills(&entry.path(), &below, inside, found),
+            Ok(kind) if kind.is_symlink() && !inside && hides_skill(&entry.path()) => {
                 found(&below);
             },
             _ => {},
@@ -160,10 +161,15 @@ fn find_skills(dir: &Path, relative: &str, found: &mut dyn FnMut(&str)) {
 
 /// Whether the link at `path` leads nowhere, or to a folder that holds a
 /// skill. Links beneath that folder are not followed, and only a few levels
-/// are looked at: it may be any folder of the disk.
+/// and folders are looked at: it may be any folder of the disk, and the
+/// client waits for the server to start.
 #[must_use]
 fn hides_skill(path: &Path) -> bool {
-    fn holds_skill(dir: &Path, levels: usize) -> bool {
+    fn holds_skill(dir: &Path, levels: usize, folders: &mut usize) -> bool {
+        if *folders == 0 {
+            return false;
+        }
+        *folders -= 1;
         if dir.join("SKILL.md").exists() {
             return true;
         }
@@ -172,9 +178,9 @@ fn hides_skill(path: &Path) -> bool {
             && beneath
                 .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
                 .filter(|entry| !entry.file_name().to_string_lossy().starts_with('.'))
-                .any(|entry| holds_skill(&entry.path(), levels - 1))
+                .any(|entry| holds_skill(&entry.path(), levels - 1, folders))
     }
-    !path.exists() || holds_skill(path, 3)
+    !path.exists() || holds_skill(path, 3, &mut 1000)
 }
 
 /// The address the catalog serves the skill in `folder` at.
@@ -230,9 +236,16 @@ mod tests {
         for (name, to) in [("team", "shared"), ("gone", "nowhere"), ("other", "plain")] {
             std::os::unix::fs::symlink(base.path().join(to), skills.join(name)).unwrap();
         }
+        // A link deep inside a skill is not one more skill.
+        let own = skills.join("own").join("docs");
+        std::fs::create_dir_all(&own).unwrap();
+        std::fs::write(skills.join("own").join("SKILL.md"), "").unwrap();
+        std::os::unix::fs::symlink("nowhere", own.join("old")).unwrap();
         let mut named = Vec::new();
-        super::find_skills(&skills, "", &mut |folder| named.push(folder.to_owned()));
-        assert_eq!(named, ["gone", "team"]);
+        super::find_skills(&skills, "", false, &mut |folder| {
+            named.push(folder.to_owned());
+        });
+        assert_eq!(named, ["gone", "own", "team"]);
     }
 
     #[test]

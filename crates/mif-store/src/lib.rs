@@ -795,6 +795,26 @@ impl VectorStore {
         Self::open(path)
     }
 
+    /// Refuses this store, which was opened at `path`, if it may only be
+    /// read. [`Self::open`] opens such a store all the same, so a caller that
+    /// has much work to do before it writes asks first.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError::Open`] if the store may only be read.
+    pub fn require_writable(&self, path: &Path) -> Result<(), StoreError> {
+        let open_error = |source| StoreError::Open {
+            path: path.display().to_string(),
+            source,
+        };
+        if self.conn.is_readonly("main").map_err(open_error)? {
+            let code = rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_READONLY);
+            let detail = Some("the database may only be read".to_owned());
+            return Err(open_error(rusqlite::Error::SqliteFailure(code, detail)));
+        }
+        Ok(())
+    }
+
     /// The spelling `id` is stored under: `id` itself, or, for a concept URN
     /// that is not, the same URN with its hex digits in the other case. `id`
     /// when neither is stored.
