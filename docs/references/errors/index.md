@@ -85,12 +85,12 @@ that exact problem type, one page per `{slug}/{version}` pair below.
 - [dimension-too-large/v1](/mif-rs/references/errors/dimension-too-large/v1/)
 - [corrupt-dimension/v1](/mif-rs/references/errors/corrupt-dimension/v1/)
 - [vector-blob-mismatch/v1](/mif-rs/references/errors/vector-blob-mismatch/v1/)
+- [multi-root-operation-failure/v1](/mif-rs/references/errors/multi-root-operation-failure/v1/)
 
 ## CLI and MCP server (`mif-cli`, `mif-mcp`)
 
-`invalid-json`, `document-not-found`, and `io` are each problem types
-unique to `mif-cli`/`mif-mcp`, and each is defined **per binary** with its
-own `mif-cli-*`/`mif-mcp-*` prefixed slug — `mif-cli` and `mif-mcp` never
+The problem types listed here are unique to `mif-cli`/`mif-mcp`, and each is
+defined **per binary** with its own `mif-cli-*`/`mif-mcp-*` prefixed slug — `mif-cli` and `mif-mcp` never
 share a slug with each other or with `mif-ontology` (which defines its own
 separate `mif-ontology-io` problem type for the identical conceptual
 failure; see [mif-ontology-io/v1](/mif-rs/references/errors/mif-ontology-io/v1/)
