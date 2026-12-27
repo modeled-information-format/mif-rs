@@ -1222,6 +1222,7 @@ fn find_similar_documents_inner(
     extra_db_paths: &[PathBuf],
     limit: usize,
 ) -> Result<SearchResult, McpError> {
+    let wanted = mif_core::comparable_id(id);
     // Request extra matches so excluding the anchor document itself still
     // leaves up to `limit` genuinely-similar results. `saturating_add` avoids
     // an overflow panic (debug builds) / silent wraparound (release builds)
@@ -1241,7 +1242,7 @@ fn find_similar_documents_inner(
         let matches: Vec<_> = store
             .top_k_similar(&anchor.vector, over_fetch)?
             .into_iter()
-            .filter(|m| m.id != id)
+            .filter(|m| mif_core::comparable_id(&m.id) != wanted)
             .take(limit)
             .collect();
         let mut result = to_search_result(matches);
@@ -1264,7 +1265,7 @@ fn find_similar_documents_inner(
         .ok_or_else(|| McpError::DocumentNotFound(id.to_string()))?;
     let matches: Vec<_> = mif_store::multi_root_top_k_similar(&roots, &anchor.vector, over_fetch)?
         .into_iter()
-        .filter(|m| m.id != id)
+        .filter(|m| mif_core::comparable_id(&m.id) != wanted)
         .take(limit)
         .collect();
     // Each match says which root it came from; a root is opened once.

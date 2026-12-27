@@ -600,6 +600,8 @@ impl VectorStore {
         id: &str,
         heading: Option<&str>,
     ) -> Result<Option<Vec<StoredSection>>, StoreError> {
+        let id = self.stored_id(id)?;
+        let id = id.as_str();
         let stored: bool = self
             .conn
             .query_row(

@@ -795,6 +795,25 @@ impl VectorStore {
         Self::open(path)
     }
 
+    /// The spelling `id` is stored under: `id` itself, or, for a concept URN
+    /// that is not, the same URN with its hex digits in the other case. `id`
+    /// when neither is stored.
+    pub(crate) fn stored_id(&self, id: &str) -> Result<String, StoreError> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT EXISTS (SELECT 1 FROM embeddings WHERE id = ?1)")
+            .map_err(query_error)?;
+        for spelling in mif_core::id_spellings(id) {
+            if stmt
+                .query_row([&spelling], |row| row.get(0))
+                .map_err(query_error)?
+            {
+                return Ok(spelling);
+            }
+        }
+        Ok(id.to_owned())
+    }
+
     /// A store over a database whose schema is at `version`.
     const fn at_version(conn: Connection, version: i64) -> Self {
         Self {
@@ -831,6 +850,7 @@ impl VectorStore {
         let blob = encode_vector(vector);
 
         let tx = self.conn.unchecked_transaction().map_err(query_error)?;
+        delete_other_spellings(&tx, id)?;
         tx.execute(
             "INSERT INTO embeddings (id, dim, vector, content_hash, updated_at)
              VALUES (?1, ?2, ?3, ?4, ?5)
@@ -899,6 +919,7 @@ impl VectorStore {
     /// ```
     pub fn upsert_document(&self, document: &DocumentVectors<'_>) -> Result<(), StoreError> {
         let tx = self.conn.unchecked_transaction().map_err(query_error)?;
+        delete_other_spellings(&tx, document.id)?;
         tx.execute(
             "INSERT INTO embeddings (id, dim, vector, content_hash, updated_at, source, namespace)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
@@ -962,7 +983,10 @@ impl VectorStore {
     /// fails.
     pub fn remove(&self, id: &str) -> Result<bool, StoreError> {
         let tx = self.conn.unchecked_transaction().map_err(query_error)?;
-        let removed = delete_document(&tx, id)?;
+        let mut removed = false;
+        for spelling in mif_core::id_spellings(id) {
+            removed |= delete_document(&tx, &spelling)?;
+        }
         tx.commit().map_err(query_error)?;
         Ok(removed)
     }
@@ -988,8 +1012,9 @@ impl VectorStore {
                 .map_err(query_error)?
                 .collect::<Result<Vec<String>, _>>()
                 .map_err(query_error)?;
+            let keep: HashSet<String> = keep.iter().map(|id| mif_core::comparable_id(id)).collect();
             ids.into_iter()
-                .filter(|id| !keep.contains(id))
+                .filter(|id| !keep.contains(&mif_core::comparable_id(id)))
                 .collect::<Vec<_>>()
         };
         for id in &stale {
@@ -1147,6 +1172,8 @@ impl VectorStore {
     /// decoded `vector` blob's component count does not match `dim`, or
     /// [`StoreError::Query`] if the underlying `SQLite` statement fails.
     pub fn get(&self, id: &str) -> Result<Option<StoredVector>, StoreError> {
+        let id = self.stored_id(id)?;
+        let id = id.as_str();
         let mut stmt = self
             .conn
             .prepare("SELECT dim, vector, content_hash, updated_at FROM embeddings WHERE id = ?1")
@@ -1193,6 +1220,7 @@ impl VectorStore {
     /// Returns [`StoreError::Query`] if the underlying `SQLite` statement
     /// fails.
     pub fn origin(&self, id: &str) -> Result<Option<DocumentOrigin>, StoreError> {
+        let id = self.stored_id(id)?;
         // A title is kept with the hash of the content it was read from; a
         // release that predates titles rewrites the content and leaves the
         // title behind, so one that no longer matches is not reported.
@@ -1205,7 +1233,7 @@ impl VectorStore {
             "SELECT NULL, NULL FROM embeddings WHERE id = ?1"
         };
         self.conn
-            .query_row(sql, [id], |row| {
+            .query_row(sql, [&id], |row| {
                 Ok(DocumentOrigin {
                     source: row.get(0)?,
                     title: row.get(1)?,
@@ -1681,6 +1709,15 @@ fn schema_version(conn: &Connection) -> rusqlite::Result<i64> {
 /// Wraps a `SQLite` failure as [`StoreError::Query`].
 const fn query_error(source: rusqlite::Error) -> StoreError {
     StoreError::Query { source }
+}
+
+/// Deletes what is stored under another spelling of `id`, which names the
+/// same concept, so that a store holds one document per concept.
+fn delete_other_spellings(conn: &Connection, id: &str) -> Result<(), StoreError> {
+    for spelling in mif_core::id_spellings(id).iter().skip(1) {
+        delete_document(conn, spelling)?;
+    }
+    Ok(())
 }
 
 /// Deletes a document's row and passages, reporting whether either existed.
@@ -3175,6 +3212,30 @@ mod tests {
         let by_document = store.top_k_similar(&[1.0, 0.0], 10).unwrap();
         assert_eq!(by_document.len(), 1);
         assert_eq!(by_document[0].id, "partly");
+    }
+
+    #[test]
+    fn a_concept_is_one_document_in_either_case_of_its_id() {
+        let upper = "urn:mif:550E8400-E29B-41D4-A716-446655440000";
+        let lower = upper.to_ascii_lowercase();
+        let lower = lower.as_str();
+        let (_dir, store) = open_temp_store();
+        store.upsert(upper, &[1.0, 0.0], "h1", "t").unwrap();
+        assert_eq!(store.get(lower).unwrap().unwrap().content_hash, "h1");
+        assert!(store.origin(lower).unwrap().is_some());
+        assert!(store.sections(lower, None).unwrap().is_some());
+
+        store.upsert(lower, &[1.0, 0.0], "h2", "t").unwrap();
+        assert_eq!(store.ids().unwrap(), [lower]);
+        assert_eq!(store.get(upper).unwrap().unwrap().content_hash, "h2");
+
+        let keep: std::collections::HashSet<String> = [upper.to_owned()].into();
+        assert!(store.prune(&keep).unwrap().is_empty());
+        assert!(store.remove(upper).unwrap());
+        assert_eq!(store.count().unwrap(), 0);
+        // Any other id is compared as it is written.
+        store.upsert("A.md", &[1.0, 0.0], "h", "t").unwrap();
+        assert!(store.get("a.md").unwrap().is_none());
     }
 
     #[test]

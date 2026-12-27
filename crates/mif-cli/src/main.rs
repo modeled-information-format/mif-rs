@@ -1629,7 +1629,11 @@ fn prune(
     };
     let (removed, verb) = if dry_run {
         let stale = store.ids()?;
-        let stale = stale.into_iter().filter(|id| !keep.contains(id)).collect();
+        let keep: HashSet<String> = keep.iter().map(|id| mif_core::comparable_id(id)).collect();
+        let stale = stale
+            .into_iter()
+            .filter(|id| !keep.contains(&mif_core::comparable_id(id)))
+            .collect();
         (stale, "would prune")
     } else {
         (store.prune(&keep)?, "pruned")
@@ -1799,6 +1803,7 @@ fn find_similar(
     extra_db_path: &[PathBuf],
     limit: usize,
 ) -> Result<String, CliError> {
+    let wanted = mif_core::comparable_id(id);
     // Request extra matches so excluding the anchor document itself still
     // leaves up to `limit` genuinely-similar results. `saturating_add` avoids
     // an overflow panic (debug builds) / silent wraparound (release builds)
@@ -1817,7 +1822,7 @@ fn find_similar(
         let matches: Vec<_> = store
             .top_k_similar(&anchor.vector, over_fetch)?
             .into_iter()
-            .filter(|m| m.id != id)
+            .filter(|m| mif_core::comparable_id(&m.id) != wanted)
             .take(limit)
             .collect();
         return Ok(format_matches(&matches));
@@ -1836,7 +1841,7 @@ fn find_similar(
         .ok_or_else(|| CliError::DocumentNotFound(id.to_string()))?;
     let matches: Vec<_> = mif_store::multi_root_top_k_similar(&roots, &anchor.vector, over_fetch)?
         .into_iter()
-        .filter(|m| m.id != id)
+        .filter(|m| mif_core::comparable_id(&m.id) != wanted)
         .take(limit)
         .collect();
     Ok(format_rooted_matches(&matches))
