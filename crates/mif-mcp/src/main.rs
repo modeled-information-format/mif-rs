@@ -732,7 +732,7 @@ impl ToProblem for McpError {
                     mif_problem::Applicability::MaybeIncorrect,
                 ))
                 .with_code_action(mif_problem::CodeAction::new(
-                    "Ingest the document before searching for similar ones",
+                    "Ingest the document first",
                     "quickfix",
                     mif_problem::Applicability::MaybeIncorrect,
                 )),
@@ -1543,9 +1543,19 @@ fn corpus_stats_inner(
 
     let roots = resolve_db_paths(db_path, extra_db_paths)?;
     let multi = mif_store::multi_root_stats(&roots)?;
-    // `roots` is `[primary, ...extra_db_paths]`, or `extra_db_paths` alone
-    // when the store of an earlier release is among them, so
-    // `multi.per_root`'s first entry is always the primary root's own
+    // The default store is left out when it is not there. If the store of an
+    // earlier release stands in for it, that is the primary one; if not,
+    // nothing is stored for this project, and the answer has to say so.
+    let mut per_root = multi.per_root;
+    let left_out = db_path.is_none() && roots.len() == extra_db_paths.len();
+    if left_out && mif_core::unused_earlier_store(&[]).is_none() {
+        let empty = mif_store::CorpusStats {
+            count: 0,
+            dim: None,
+        };
+        per_root.insert(0, (mif_core::Folders::load()?.store_here()?, empty));
+    }
+    // `per_root`'s first entry is always the primary root's own
     // stats — reuse it directly instead of re-querying the database a
     // second time, which would both waste a query and open a race where
     // the primary root's contents could change between the two calls.
@@ -1554,7 +1564,7 @@ fn corpus_stats_inner(
     // case where `per_root` is empty despite `roots` never being — cheaper
     // and just as panic-free as re-querying, without the race or the
     // redundant `SELECT COUNT(*)`.
-    let mut per_root = multi.per_root.into_iter();
+    let mut per_root = per_root.into_iter();
     let (primary_db_path, primary_stats) = per_root.next().unwrap_or_else(|| {
         (
             roots.first().cloned().unwrap_or_default(),

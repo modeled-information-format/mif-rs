@@ -149,12 +149,32 @@ fn find_skills(dir: &Path, relative: &str, found: &mut dyn FnMut(&str)) {
         };
         match entry.file_type() {
             Ok(kind) if kind.is_dir() => find_skills(&entry.path(), &below, found),
-            Ok(kind) if kind.is_symlink() && entry.path().join("SKILL.md").exists() => {
+            // Inside a skill, a link is a fault of that skill.
+            Ok(kind) if kind.is_symlink() && !is_skill && hides_skill(&entry.path()) => {
                 found(&below);
             },
             _ => {},
         }
     }
+}
+
+/// Whether the link at `path` leads nowhere, or to a folder that holds a
+/// skill. Links beneath that folder are not followed, and only a few levels
+/// are looked at: it may be any folder of the disk.
+#[must_use]
+fn hides_skill(path: &Path) -> bool {
+    fn holds_skill(dir: &Path, levels: usize) -> bool {
+        if dir.join("SKILL.md").exists() {
+            return true;
+        }
+        let beneath = std::fs::read_dir(dir).into_iter().flatten().flatten();
+        levels > 0
+            && beneath
+                .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+                .filter(|entry| !entry.file_name().to_string_lossy().starts_with('.'))
+                .any(|entry| holds_skill(&entry.path(), levels - 1))
+    }
+    !path.exists() || holds_skill(path, 3)
 }
 
 /// The address the catalog serves the skill in `folder` at.
@@ -195,6 +215,24 @@ mod tests {
 
     fn lock() -> serde_json::Value {
         serde_json::from_str(include_str!("../skills/VENDOR.json")).unwrap()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_group_of_skills_and_a_broken_link_are_named() {
+        let base = tempfile::tempdir().unwrap();
+        let shared = base.path().join("shared");
+        let skills = base.path().join("skills");
+        std::fs::create_dir_all(shared.join("a")).unwrap();
+        std::fs::create_dir_all(base.path().join("plain")).unwrap();
+        std::fs::create_dir(&skills).unwrap();
+        std::fs::write(shared.join("a").join("SKILL.md"), "").unwrap();
+        for (name, to) in [("team", "shared"), ("gone", "nowhere"), ("other", "plain")] {
+            std::os::unix::fs::symlink(base.path().join(to), skills.join(name)).unwrap();
+        }
+        let mut named = Vec::new();
+        super::find_skills(&skills, "", &mut |folder| named.push(folder.to_owned()));
+        assert_eq!(named, ["gone", "team"]);
     }
 
     #[test]

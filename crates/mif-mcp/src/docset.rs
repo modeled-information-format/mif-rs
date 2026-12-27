@@ -120,10 +120,14 @@ struct Unreadable {
 /// The answer of `check_document_set`.
 #[derive(Debug, serde::Serialize)]
 pub(crate) struct DocumentSetReport {
-    /// Whether every member was read and every target resolves.
+    /// Whether there are members, all were read, and every target resolves.
     complete: bool,
     /// Members read.
     documents: usize,
+    /// The `.md` files in `dir` that are no members, because they do not
+    /// open with frontmatter.
+    #[serde(skip_serializing_if = "crate::batch::is_zero")]
+    skipped: usize,
     /// Relationships declared across the members.
     relationships: usize,
     /// Targets that are no member, as many as fit in a bounded answer.
@@ -193,18 +197,35 @@ impl Member {
             .filter_map(|name| Some(normalize(&std::path::absolute(name).ok()?)))
     }
 
-    /// The folder of each of its names, and the one it is in, with links to
-    /// folders resolved.
+    /// The folder of each of its names, with links to folders resolved.
     #[must_use]
-    fn folders(&self) -> Vec<PathBuf> {
+    fn given_folders(&self) -> Vec<PathBuf> {
         let mut folders = Vec::new();
-        for name in self.names().chain(std::iter::once(self.resolved.clone())) {
+        for name in self.names() {
             let folder = name.parent().and_then(|folder| folder.canonicalize().ok());
             if let Some(folder) = folder.filter(|folder| !folders.contains(folder)) {
                 folders.push(folder);
             }
         }
         folders
+    }
+
+    /// [`Self::given_folders`], and the one it is in.
+    #[must_use]
+    fn folders(&self) -> Vec<PathBuf> {
+        let mut folders = self.given_folders();
+        if let Some(folder) = self.resolved.parent().map(Path::to_path_buf)
+            && !folders.contains(&folder)
+        {
+            folders.push(folder);
+        }
+        folders
+    }
+
+    #[must_use]
+    fn has_path_target(&self) -> bool {
+        let mut targets = self.relationships.iter();
+        targets.any(|(_, target)| !target.starts_with("urn:"))
     }
 }
 
@@ -223,9 +244,24 @@ pub(crate) fn check(
     check_within(params, project, stop)
 }
 
+/// The ids that more than one of `members` has, with the files.
+#[must_use]
+fn duplicates(members: &[Member]) -> BTreeMap<String, Vec<String>> {
+    let mut ids: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for member in members {
+        if let Some(id) = &member.id {
+            ids.entry(mif_core::comparable_id(id))
+                .or_default()
+                .push(member.file.display().to_string());
+        }
+    }
+    ids.retain(|_, files| files.len() > 1);
+    ids
+}
+
 /// The names each file was given by, by where the file is.
 #[must_use]
-fn distinct(files: Vec<PathBuf>) -> BTreeMap<PathBuf, Vec<PathBuf>> {
+fn distinct(files: impl Iterator<Item = PathBuf>) -> BTreeMap<PathBuf, Vec<PathBuf>> {
     // One file can be named twice under different spellings (`docs/a.md`,
     // `./docs/a.md`, an absolute path): it is one member.
     let mut by_resolved: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
@@ -247,12 +283,11 @@ fn check_within(
     stop: &dyn Fn() -> bool,
 ) -> Result<Option<DocumentSetReport>, crate::McpError> {
     let shape = crate::parse_shape(params.shape.as_deref())?;
-    let mut files = params.files.clone();
+    let mut found = crate::batch::Found::default();
     if let Some(dir) = &params.dir {
-        let mut found = Vec::new();
         crate::batch::walk_documents(dir, &mut found, stop)?;
-        files.extend(found);
     }
+    let files = params.files.iter().cloned().chain(found.documents);
     let by_resolved = distinct(files);
 
     let mut members = Vec::new();
@@ -278,31 +313,26 @@ fn check_within(
         }
     }
 
-    let mut ids: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for member in &members {
-        if let Some(id) = &member.id {
-            ids.entry(mif_core::comparable_id(id))
-                .or_default()
-                .push(member.file.display().to_string());
-        }
-    }
+    let mut ids = duplicates(&members);
 
     let Followed {
         relationships,
         mut unresolved,
         mut links,
         mut resolved_elsewhere,
-        mut bundles,
+        bundles,
+        mut unusable,
     } = follow(&members, params, limit, stop);
     // Whatever was cut short, in the walk or since, is no report.
     if stop() {
         return Ok(None);
     }
-    ids.retain(|_, files| files.len() > 1);
-    unreadable.append(&mut bundles.unusable);
+    unreadable.append(&mut unusable);
     let mut linked_bundle_notes = bundles.notes();
 
-    let complete = unresolved.is_empty() && unreadable.is_empty() && ids.is_empty();
+    // A set with nothing in it was not checked, whatever the reason.
+    let complete =
+        !members.is_empty() && unresolved.is_empty() && unreadable.is_empty() && ids.is_empty();
     let omitted =
         unresolved.len().saturating_sub(LIST_LIMIT) + unreadable.len().saturating_sub(LIST_LIMIT);
     let elsewhere_omitted = resolved_elsewhere.len().saturating_sub(LIST_LIMIT)
@@ -327,6 +357,7 @@ fn check_within(
     let mut report = DocumentSetReport {
         complete,
         documents: members.len(),
+        skipped: found.skipped,
         relationships,
         unresolved,
         resolved_elsewhere,
@@ -364,6 +395,8 @@ struct Followed {
     /// Filled when `resolve_links` was asked for.
     resolved_elsewhere: Vec<Elsewhere>,
     bundles: Bundles,
+    /// The bundle configurations that cannot be used.
+    unusable: Vec<Unreadable>,
 }
 
 /// Follows each relationship of each member: to a member, to a concept of a
@@ -377,7 +410,9 @@ fn follow(
 ) -> Followed {
     let mut found = Followed::default();
     found.bundles.limit = limit.map(Path::to_path_buf);
-    let index = Index::new(members, Roots::new(members, params.dir.as_deref(), limit));
+    let mut roots = Roots::new(members, params.dir.as_deref(), limit);
+    let index = Index::new(members, &mut roots, params.resolve_links);
+    found.unusable = roots.unusable;
     for member in members {
         if stop() {
             break;
@@ -394,7 +429,7 @@ fn follow(
                 None => {
                     let elsewhere = params
                         .resolve_links
-                        .then(|| found.bundles.linked(member, target))
+                        .then(|| found.bundles.linked(member, target, stop))
                         .flatten();
                     match elsewhere {
                         Some((bundle, to)) => found.resolved_elsewhere.push(Elsewhere {
@@ -520,8 +555,6 @@ struct Bundles {
     /// By bundle root. `None` for a bundle whose configuration cannot be
     /// used.
     read: BTreeMap<PathBuf, Option<mif_core::BundleLinks>>,
-    /// The configurations that cannot be used, for the `unreadable` list.
-    unusable: Vec<Unreadable>,
     /// The members whose bundle is not read because its folder is outside
     /// the project folder, for the note. The folder itself is not named:
     /// that would tell what lies outside the project folder.
@@ -538,7 +571,12 @@ impl Bundles {
     /// names. `None` when it names no concept of a linked bundle: a concept
     /// of the member's own bundle that is no member of the set is missing
     /// from the set, and stays unresolved.
-    fn linked(&mut self, member: &Member, target: &str) -> Option<(String, String)> {
+    fn linked(
+        &mut self,
+        member: &Member,
+        target: &str,
+        stop: &dyn Fn() -> bool,
+    ) -> Option<(String, String)> {
         if !target.starts_with(mif_core::CONCEPT_URN_PREFIX) {
             return None;
         }
@@ -547,7 +585,7 @@ impl Bundles {
             let Some(root) = self.bundle_root(member, &folder) else {
                 continue;
             };
-            match self.links(&root).map(|links| links.resolve(target)) {
+            match self.links(&root, stop).map(|links| links.resolve(target)) {
                 Some(mif_core::Resolution::Linked { bundle, file, .. }) => {
                     return Some((bundle.to_owned(), file.display().to_string()));
                 },
@@ -591,7 +629,7 @@ impl Bundles {
 
     /// The links of the bundle at `root`, read on first use. `None` when it
     /// declares no linked bundle, or its configuration cannot be used.
-    fn links(&mut self, root: &Path) -> Option<&mif_core::BundleLinks> {
+    fn links(&mut self, root: &Path, stop: &dyn Fn() -> bool) -> Option<&mif_core::BundleLinks> {
         if !self.read.contains_key(root) {
             // A bundle that declares none is not read: nothing can be found.
             let links = match mif_core::linked_bundles(root) {
@@ -602,17 +640,11 @@ impl Bundles {
                     root,
                     declared,
                     self.limit.as_deref(),
-                    &concept_id,
+                    // The rest of the reading is dropped with the report.
+                    &|file| if stop() { Ok(None) } else { concept_id(file) },
                 )),
-                Err(error) => {
-                    let problem = error.to_problem();
-                    self.unusable.push(Unreadable {
-                        file: root.join(mif_core::BUNDLE_CONFIG).display().to_string(),
-                        problem: problem.problem_type,
-                        detail: problem.detail.chars().take(300).collect(),
-                    });
-                    None
-                },
+                // [`Roots`] has read it before, and lists it.
+                Err(_) => None,
             };
             self.read.insert(root.to_path_buf(), links);
         }
@@ -729,12 +761,13 @@ struct Index<'a> {
     /// By each absolute path a member was given by, and by where it is.
     by_path: HashMap<PathBuf, &'a Member>,
     /// The roots of each member's bundle-relative paths, by where it is.
-    roots: HashMap<PathBuf, Vec<PathBuf>>,
+    /// Folders in one list are equals; the lists are tried in order.
+    roots: HashMap<PathBuf, Vec<Vec<PathBuf>>>,
 }
 
 impl<'a> Index<'a> {
     #[must_use]
-    fn new(members: &'a [Member], mut roots: Roots) -> Self {
+    fn new(members: &'a [Member], roots: &mut Roots, resolve_links: bool) -> Self {
         let mut by_id = HashMap::new();
         let mut by_path = HashMap::new();
         // The first member of an id stands for it, as it is listed first.
@@ -751,6 +784,8 @@ impl<'a> Index<'a> {
         }
         let roots = members
             .iter()
+            // A configuration that nothing here depends on is not read.
+            .filter(|member| resolve_links || member.has_path_target())
             .map(|member| (member.resolved.clone(), roots.of(member)))
             .collect();
         Self {
@@ -782,25 +817,20 @@ impl<'a> Index<'a> {
     /// the declaring document, as in any markdown link, and is looked for
     /// there first; one with a `.` or `..` step is meant only from there. A
     /// document reached by a link has a folder for each of its names. The
-    /// first file met is the one that is named, member or not.
+    /// first file met is the one that is named, member or not. The declaring
+    /// document itself is never the answer: a relationship is to another.
     #[must_use]
     fn resolves(&self, target: &str, from: &Member) -> Option<&'a Member> {
         if target.starts_with("urn:") {
-            return self.by_id.get(&mif_core::comparable_id(target)).copied();
+            let member = self.by_id.get(&mif_core::comparable_id(target)).copied();
+            return member.filter(|member| member.resolved != from.resolved);
         }
         let path = Path::new(target);
         if path.is_relative() {
-            let beside: Vec<Place<'a>> = from
-                .folders()
-                .iter()
-                .map(|folder| self.at(&folder.join(path)))
-                .collect();
-            let member = beside.iter().find_map(|place| match place {
-                Place::Member(member) => Some(*member),
-                Place::Other | Place::Nothing => None,
-            });
-            if member.is_some() || beside.iter().any(|place| matches!(place, Place::Other)) {
-                return member;
+            match self.among(&from.folders(), path, from) {
+                Place::Member(member) => return Some(member),
+                Place::Other => return None,
+                Place::Nothing => {},
             }
         }
         // `Path::components` drops a `.` that is not the first step, which
@@ -816,16 +846,31 @@ impl<'a> Index<'a> {
         if wanted.as_os_str().is_empty() {
             return None;
         }
-        let roots = self.roots.get(&from.resolved)?;
-        roots
-            .iter()
-            .map(|root| self.at(&root.join(&wanted)))
-            .find_map(|place| match place {
-                Place::Member(member) => Some(Some(member)),
-                Place::Other => Some(None),
-                Place::Nothing => None,
-            })
-            .flatten()
+        for roots in self.roots.get(&from.resolved)? {
+            match self.among(roots, &wanted, from) {
+                Place::Member(member) => return Some(member),
+                Place::Other => return None,
+                Place::Nothing => {},
+            }
+        }
+        None
+    }
+
+    /// What is at `path` in `folders`, which are equals: a member in any of
+    /// them comes before a file that is no member. The declaring document
+    /// does not count: a document is no target of its own.
+    #[must_use]
+    fn among(&self, folders: &[PathBuf], path: &Path, from: &Member) -> Place<'a> {
+        let mut found = Place::Nothing;
+        for folder in folders {
+            match self.at(&folder.join(path)) {
+                Place::Member(member) if member.resolved == from.resolved => {},
+                Place::Member(member) => return Place::Member(member),
+                Place::Other => found = Place::Other,
+                Place::Nothing => {},
+            }
+        }
+        found
     }
 }
 
@@ -843,6 +888,8 @@ struct Roots {
     linked: HashMap<PathBuf, Vec<PathBuf>>,
     /// The folder a configuration may be read in, when there is a limit.
     limit: Option<PathBuf>,
+    /// The configurations that cannot be used, for the `unreadable` list.
+    unusable: Vec<Unreadable>,
 }
 
 impl Roots {
@@ -850,7 +897,7 @@ impl Roots {
     fn new(members: &[Member], dir: Option<&Path>, limit: Option<&Path>) -> Self {
         let mut folders = members
             .iter()
-            .filter_map(|member| member.folders().into_iter().next())
+            .flat_map(Member::given_folders)
             .chain(dir.and_then(|dir| dir.canonicalize().ok()));
         let first = folders.next().unwrap_or_default();
         let holds_all = folders.fold(first, |common, folder| {
@@ -864,44 +911,60 @@ impl Roots {
             around: holds_all.ancestors().map(Path::to_path_buf).collect(),
             linked: HashMap::new(),
             limit: limit.map(Path::to_path_buf),
+            unusable: Vec::new(),
         }
     }
 
-    fn of(&mut self, member: &Member) -> Vec<PathBuf> {
-        let configured = member.folders().into_iter().find_map(|folder| {
-            let root = folder
-                .ancestors()
-                .find(|root| root.join(mif_core::BUNDLE_CONFIG).is_file())?
-                .to_path_buf();
-            Some((root, folder))
-        });
-        let Some((root, folder)) = configured else {
-            return self.around.clone();
-        };
-        // A linked bundle inside another has a root of its own, also when it
-        // has no configuration.
-        let linked = self
-            .linked_in(&root)
-            .iter()
-            .find(|linked| folder.starts_with(linked));
-        vec![linked.cloned().unwrap_or(root)]
+    fn of(&mut self, member: &Member) -> Vec<Vec<PathBuf>> {
+        let mut roots = Vec::new();
+        for folder in member.folders() {
+            let Some(root) = mif_core::config_root_of_folder(&folder) else {
+                continue;
+            };
+            // A linked bundle inside another has a root of its own, also
+            // when it has no configuration, and may hold one in turn.
+            let linked = self
+                .linked_in(&root)
+                .iter()
+                .filter(|linked| folder.starts_with(linked))
+                .max_by_key(|linked| linked.components().count());
+            let root = linked.cloned().unwrap_or(root);
+            if !roots.contains(&root) {
+                roots.push(root);
+            }
+        }
+        if roots.is_empty() {
+            self.around.iter().cloned().map(|root| vec![root]).collect()
+        } else {
+            vec![roots]
+        }
     }
 
     fn linked_in(&mut self, root: &Path) -> &[PathBuf] {
-        // As for `Bundles`: nothing of a configuration outside is read.
-        let may_read = may_read_in(self.limit.as_deref(), root);
-        self.linked.entry(root.to_path_buf()).or_insert_with(|| {
-            let declared = if may_read {
-                mif_core::linked_bundles(root).unwrap_or_default()
+        if !self.linked.contains_key(root) {
+            // As for `Bundles`: nothing of a configuration outside is read.
+            let declared = if may_read_in(self.limit.as_deref(), root) {
+                mif_core::linked_bundles(root)
             } else {
-                Vec::new()
+                Ok(Vec::new())
             };
-            declared
+            let declared = declared.unwrap_or_else(|error| {
+                let problem = error.to_problem();
+                self.unusable.push(Unreadable {
+                    file: root.join(mif_core::BUNDLE_CONFIG).display().to_string(),
+                    problem: problem.problem_type,
+                    detail: problem.detail.chars().take(300).collect(),
+                });
+                Vec::new()
+            });
+            let folders = declared
                 .iter()
                 .filter_map(|bundle| root.join(&bundle.location).canonicalize().ok())
                 .filter(|folder| folder != root && folder.starts_with(root))
-                .collect()
-        })
+                .collect();
+            self.linked.insert(root.to_path_buf(), folders);
+        }
+        self.linked.get(root).map_or(&[], Vec::as_slice)
     }
 }
 
@@ -1488,6 +1551,96 @@ mod tests {
         std::fs::write(lore.join("b.md"), document(B, "")).unwrap();
         let report = report(root);
         assert_eq!(report["complete"], true, "{report}");
+    }
+
+    fn to(target: &str) -> String {
+        format!("relationships:\n  - type: relates-to\n    target: {target}\n")
+    }
+
+    #[test]
+    fn a_set_with_nothing_in_it_is_not_complete_and_says_what_was_skipped() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.md"), "\n---\nid: a\n---\n").unwrap();
+        let empty = report(dir.path());
+        assert_eq!(empty["complete"], false, "{empty}");
+        assert_eq!(empty["skipped"], 1, "{empty}");
+    }
+
+    #[test]
+    fn a_document_is_no_target_of_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let guide = dir.path().join("guide");
+        std::fs::create_dir(&guide).unwrap();
+        for target in [
+            format!("urn:mif:{A}"),
+            "index.md".into(),
+            "/guide/index.md".into(),
+        ] {
+            std::fs::write(guide.join("index.md"), document(A, &to(&target))).unwrap();
+            let alone = report(dir.path());
+            assert_eq!(alone["complete"], false, "{target}: {alone}");
+        }
+        // The one of that name at the root is meant.
+        std::fs::write(guide.join("index.md"), document(A, &to("index.md"))).unwrap();
+        std::fs::write(dir.path().join("index.md"), document(B, "")).unwrap();
+        assert_eq!(report(dir.path())["complete"], true);
+    }
+
+    #[test]
+    fn a_path_starts_at_the_innermost_linked_bundle() {
+        let dir = tempfile::tempdir().unwrap();
+        let deep = dir.path().join("lore").join("deep");
+        std::fs::create_dir_all(&deep).unwrap();
+        std::fs::create_dir(dir.path().join(".mif")).unwrap();
+        let config = dir.path().join(mif_core::BUNDLE_CONFIG);
+        let declared = "linked_bundles:\n  - name: lore\n    location: lore\n  - name: deep\n    \
+                        location: lore/deep\n";
+        std::fs::write(&config, declared).unwrap();
+        std::fs::write(deep.join("a.md"), document(A, &to("/b.md"))).unwrap();
+        std::fs::write(deep.join("b.md"), document(B, "")).unwrap();
+        let nested = report(dir.path());
+        assert_eq!(nested["complete"], true, "{nested}");
+
+        // A configuration that a path depends on, and that cannot be used.
+        std::fs::write(&config, "linked_bundles: [").unwrap();
+        let broken = report(dir.path());
+        assert_eq!(
+            broken["unreadable"].as_array().unwrap().len(),
+            1,
+            "{broken}"
+        );
+        std::fs::write(deep.join("a.md"), document(A, &to(&format!("urn:mif:{B}")))).unwrap();
+        assert_eq!(report(dir.path())["complete"], true);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_path_starts_at_the_root_of_each_bundle_a_document_is_in() {
+        let dir = tempfile::tempdir().unwrap();
+        let [x, y] = ["x", "y"].map(|name| dir.path().join(name));
+        for bundle in [&x, &y] {
+            std::fs::create_dir_all(bundle.join(".mif")).unwrap();
+            std::fs::create_dir(bundle.join("spec")).unwrap();
+            std::fs::write(bundle.join(mif_core::BUNDLE_CONFIG), "").unwrap();
+        }
+        std::fs::write(y.join("a.md"), document(A, &to("/spec/b.md"))).unwrap();
+        std::fs::write(y.join("spec/b.md"), document(B, "")).unwrap();
+        std::os::unix::fs::symlink(y.join("a.md"), x.join("a.md")).unwrap();
+        // One that is no member does not hide the member in the other.
+        std::fs::write(x.join("spec/b.md"), "# No document\n").unwrap();
+        for files in [
+            vec![x.join("a.md"), y.join("spec/b.md")],
+            vec![y.join("spec/b.md"), y.join("a.md"), x.join("a.md")],
+        ] {
+            let both = check(&CheckDocumentSetParams {
+                shape: None,
+                files,
+                dir: None,
+                links: false,
+                resolve_links: false,
+            });
+            assert!(both.unwrap().complete);
+        }
     }
 
     #[test]

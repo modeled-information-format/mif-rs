@@ -168,7 +168,7 @@ impl Server {
 }
 
 /// The server's `stopping` flag, as a tool finds it in its request.
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 struct Stopping(Arc<AtomicBool>);
 
 /// Whether the call of `context` was cancelled, or the server is stopping:

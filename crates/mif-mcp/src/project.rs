@@ -167,8 +167,9 @@ pub fn allows(path: &Path) -> Result<(), &'static Path> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Source, choose, inside};
     use std::path::PathBuf;
+
+    use super::{Source, choose, inside};
 
     #[test]
     fn the_argument_wins_over_the_variable() {

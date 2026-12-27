@@ -113,6 +113,10 @@ pub(crate) struct BatchReport {
     db: Option<String>,
     /// Documents found.
     total: usize,
+    /// The `.md` files that are not among them, because they do not open with
+    /// frontmatter.
+    #[serde(skip_serializing_if = "is_zero")]
+    skipped: usize,
     /// Documents that passed.
     succeeded: usize,
     /// How many of those were left alone, since the store held them
@@ -147,7 +151,7 @@ pub(crate) struct BatchReport {
 
 #[allow(clippy::trivially_copy_pass_by_ref)] // serde's `skip_serializing_if` passes a reference
 #[must_use]
-const fn is_zero(count: &usize) -> bool {
+pub(crate) const fn is_zero(count: &usize) -> bool {
     *count == 0
 }
 
@@ -285,10 +289,10 @@ fn validate(
     // A level that does not exist is the call's mistake, and not a fault of
     // every document.
     mif_schema::Level::try_from(params.level.unwrap_or(1))?;
-    let files = documents(&params.dir, progress)?;
-    let mut report = start("validate", &params.dir, files.len(), progress);
+    let found = documents(&params.dir, progress)?;
+    let mut report = start("validate", &params.dir, &found, progress);
     let limit = failure_limit(params.max_failures);
-    for (done, file) in files.iter().enumerate() {
+    for (done, file) in found.documents.iter().enumerate() {
         if stop(&mut report, progress, done, file) {
             break;
         }
@@ -307,8 +311,8 @@ fn ingest(
     if params.db_path.is_none() {
         crate::in_project(&params.dir)?;
     }
-    let files = documents(&params.dir, progress)?;
-    let mut report = start("ingest", &params.dir, files.len(), progress);
+    let found = documents(&params.dir, progress)?;
+    let mut report = start("ingest", &params.dir, &found, progress);
     let (db, earlier_store) = crate::resolve_ingest_path(params.db_path.as_deref())?;
     report.db = Some(db.display().to_string());
     if let Some(note) = earlier_store {
@@ -324,7 +328,7 @@ fn ingest(
             None
         },
     };
-    for (done, file) in files.iter().enumerate() {
+    for (done, file) in found.documents.iter().enumerate() {
         if stop(&mut report, progress, done, file) {
             break;
         }
@@ -388,13 +392,15 @@ fn failure_limit(asked: Option<usize>) -> usize {
     asked.unwrap_or(DEFAULT_MAX_FAILURES).min(MAX_FAILURES)
 }
 
-fn start(action: &'static str, dir: &Path, total: usize, progress: &dyn Progress) -> BatchReport {
+fn start(action: &'static str, dir: &Path, found: &Found, progress: &dyn Progress) -> BatchReport {
+    let total = found.documents.len();
     let cut_short = progress.cancelled();
     let mut report = BatchReport {
         action,
         dir: dir.display().to_string(),
         db: None,
         total,
+        skipped: found.skipped,
         succeeded: 0,
         unchanged: None,
         failed: 0,
@@ -450,10 +456,19 @@ fn tally(report: &mut BatchReport, file: &Path, outcome: Result<(), McpError>, l
 }
 
 /// Every MIF markdown document beneath `dir`, in path order.
-fn documents(dir: &Path, progress: &dyn Progress) -> Result<Vec<PathBuf>, McpError> {
-    let mut found = Vec::new();
+fn documents(dir: &Path, progress: &dyn Progress) -> Result<Found, McpError> {
+    let mut found = Found::default();
     walk_documents(dir, &mut found, &|| progress.cancelled())?;
     Ok(found)
+}
+
+/// What a walk found.
+#[derive(Debug, Default)]
+pub(crate) struct Found {
+    pub(crate) documents: Vec<PathBuf>,
+    /// How many `.md` files are no documents: they do not open with
+    /// frontmatter.
+    pub(crate) skipped: usize,
 }
 
 /// Collects every `.md` file beneath `dir` that opens with frontmatter, or
@@ -467,7 +482,7 @@ fn documents(dir: &Path, progress: &dyn Progress) -> Result<Vec<PathBuf>, McpErr
 /// Returns [`McpError::Io`] if `dir` itself cannot be read.
 pub(crate) fn walk_documents(
     dir: &Path,
-    out: &mut Vec<PathBuf>,
+    out: &mut Found,
     stop: &dyn Fn() -> bool,
 ) -> Result<(), McpError> {
     let io_error = |source| McpError::Io {
@@ -493,13 +508,15 @@ pub(crate) fn walk_documents(
             && std::fs::metadata(&path).is_err();
         if broken || file_type.is_file() || (file_type.is_symlink() && path.is_file()) {
             if is_markdown_document(&path) {
-                out.push(path);
+                out.documents.push(path);
+            } else if path.extension().is_some_and(|ext| ext == "md") {
+                out.skipped += 1;
             }
         } else if file_type.is_dir() && name != "node_modules" && !name.starts_with('.') {
             // One folder that cannot be read does not end the walk. It
             // stands in the list for what it holds, and fails to be read.
             if walk_documents(&path, out, stop).is_err() {
-                out.push(path);
+                out.documents.push(path);
             }
         }
     }
@@ -723,7 +740,11 @@ mod tests {
 
     #[test]
     fn a_report_keeps_every_note() {
-        let mut report = super::start("ingest", Path::new("docs"), 1, &Unwatched);
+        let found = super::Found {
+            documents: vec!["a.md".into()],
+            skipped: 0,
+        };
+        let mut report = super::start("ingest", Path::new("docs"), &found, &Unwatched);
         report.remark("The first.");
         report.remark("The second.");
         report.failures_omitted = 1;

@@ -117,4 +117,10 @@ fn a_project_with_nothing_stored_is_told_so() {
     let stats = corpus_stats(dir.path(), dir.path(), &json!({"extra_db_paths": [shared]}));
     assert!(stats["type"].is_null(), "{stats}");
     assert_eq!(stats["total_count"], 0, "{stats}");
+    // The project's own store is told from the shared one.
+    assert!(
+        stats["db"].as_str().unwrap().ends_with("vectors.db"),
+        "{stats}"
+    );
+    assert_eq!(stats["extra_roots"].as_array().unwrap().len(), 1, "{stats}");
 }

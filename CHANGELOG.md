@@ -61,6 +61,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `nothing-stored`, though a shared store was there.
 - **`mif-cli`, `mif-mcp`**: a file that is not UTF-8 text is reported as such,
   with status 422. The advice was to check the disk and retry.
+- **`mif-mcp`**: `check_document_set` no longer calls a set with no members
+  complete, or a document that links only to itself. It and the batch jobs
+  count the `.md` files they passed over, for want of frontmatter, in
+  `skipped`, and a `.mif/config.yaml` that a path depends on and that cannot
+  be used is listed as unreadable.
+- **`mif-mcp`**: the instructions name a linked folder of several skills, and
+  a broken link, in the folder given with `--skills-dir`.
 - **`mif-mcp`**: `check_document_set` stops when the client cancels it or the
   session ends, and with `resolve_links` it reads the linked bundles of the
   folder a symbolic link is in.
