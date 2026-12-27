@@ -5,7 +5,8 @@ name: Release
 # to each, generate + attest a CycloneDX SBOM, attest the SAST + SCA +
 # IaC/license quality-gate verdicts over a published source snapshot, then
 # fail-closed verify every attestation BEFORE the GitHub Release is published.
-# A tag publishes nothing unattested. (Supply-chain posture (Scorecard) is a
+# No GitHub Release is published unattested. Crates and images are published by
+# other workflows, before their attestations. (Supply-chain posture (Scorecard) is a
 # repo-level signal in quality-gates.yml, not an artifact verdict.)
 #
 # Project specificity is resolved at runtime from Cargo.toml (crate name,

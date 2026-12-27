@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Documentation**: the guides, the error pages, and the README files were
   checked against the code and corrected. The quick start has a document that
-  works, and each library's README has an example that compiles.
+  works, and each library's README has an example or a link to one.
 - **`cargo-deny`**: a yanked crate is now an error.
 - **Release workflow**: the step that creates the GitHub Release always uses the
   built-in token, never the Homebrew one.

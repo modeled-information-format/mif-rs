@@ -106,6 +106,9 @@ cargo deny check
 
 </details>
 
+Run `cargo deny check` once more just before you tag. A crate that was yanked after the
+last check stops crates.io publishing, but not the GitHub Release or the images.
+
 ## Step 3 — Merge the version bump, then tag
 
 ```bash

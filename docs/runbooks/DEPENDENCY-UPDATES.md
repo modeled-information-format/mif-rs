@@ -56,7 +56,8 @@ all on the same weekly cadence (Mondays 09:00 America/Chicago):
 | `github-actions` | `org-pins` (this organization's shared workflows), `codeql-action`, `actions-patch`, `actions-minor` |
 | `docker` | `docker` (the base-image digests in the `Dockerfile`) |
 
-A major update is not grouped: each comes as its own pull request. Each ecosystem has
+`org-pins`, `codeql-action`, and `docker` take every update, major ones too. Any other
+major update comes as its own pull request. Each ecosystem has
 at most 10 open pull requests, uses the commit prefix `chore(deps)`, and labels them
 `dependencies`. Those for `cargo` also get `rust`. The file names a label for the
 other two as well, but the repository does not have them. `hf-hub` and `tokenizers` from 1.0.0 on
@@ -148,7 +149,7 @@ cargo deny check bans         # openssl, atty denied; multiple-versions = warn
 cargo deny check sources      # crates.io only
 ```
 
-Vulnerable, unsound, and yanked crates are errors. An unmaintained crate is an error
+Vulnerable and yanked crates are errors. An unsound or unmaintained crate is an error
 only if the workspace depends on it directly.
 
 `[licenses] allow` in [`deny.toml`](https://github.com/modeled-information-format/mif-rs/blob/main/deny.toml)

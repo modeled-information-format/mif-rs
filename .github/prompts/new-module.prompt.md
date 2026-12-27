@@ -17,7 +17,7 @@ Create a new Rust module for this project.
 1. Pick the crate the module belongs to, respecting the workspace's dependency
    chain: every crate but `mif-problem` depends on `mif-problem`; `mif-schema`,
    `mif-embed`, and `mif-store` also depend on `mif-core`; `mif-frontmatter` on
-   `mif-schema`; `mif-ontology` on `mif-core` and `mif-schema`;
+   `mif-schema` for its tests only; `mif-ontology` on `mif-core` and `mif-schema`;
    `mif-cli`/`mif-mcp` on all seven libraries.
 2. Create `crates/{crate_name}/src/{module_name}.rs` with:
    - Module-level doc comment explaining purpose
