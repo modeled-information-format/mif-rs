@@ -17,7 +17,7 @@ tags:
   - architecture
 status: accepted
 created: 2026-12-17
-updated: 2026-12-18
+updated: 2026-12-26
 author: zircote
 project: mif-rs
 audience:
@@ -225,5 +225,21 @@ remains excluded for the reason this record gives.
 2026-12-24 with the owner's approval: "the `mif-docs` Claude Code plugin"
 became "the `mif-docs` plugin", and "the route for Claude Code" became "the
 route for a client that loads plugins". The decision did not change.
+
+**Action Required:** None.
+
+### 2026-12-26
+
+**Status:** Compliant
+
+**Findings:**
+
+| Finding | Files | Lines | Assessment |
+| --- | --- | --- | --- |
+| Each line of the audit log names the store | crates/mif-mcp/src/audit.rs, docs/adr/ADR-024-mif-mcp-serves-skills-and-tasks.md | `AuditLog`, Writes | compliant |
+
+**Summary:** The list of what a line of `audit.log` holds now has "the
+store", because one log is kept for every project. The decision did not
+change.
 
 **Action Required:** None.
