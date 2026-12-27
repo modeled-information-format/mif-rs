@@ -11,8 +11,9 @@ use std::path::Path;
 /// its permissions, and every link to it. If the program is killed while it
 /// writes, the file may be cut short, as with [`std::fs::write`].
 ///
-/// A path with no file there, with one that may not be read, or with something
-/// other than a file, such as a device, is written directly.
+/// Where there was no file, one that cannot be written in full is removed. A
+/// file that may not be read, and something other than a file, such as a
+/// device, is written directly.
 ///
 /// # Errors
 ///
@@ -46,10 +47,17 @@ fn write_or_restore(
     } else {
         None
     };
+    // Not so for a link that leads nowhere, which is to stay.
+    let new = std::fs::symlink_metadata(path)
+        .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound);
     let Err(error) = write() else {
         return Ok(());
     };
     let Some(old) = old else {
+        if new {
+            // The first error is the one to report.
+            let _ = std::fs::remove_file(path);
+        }
         return Err(error);
     };
     // One that could not be opened still has its text.
@@ -85,6 +93,18 @@ mod tests {
         let lost = lost.unwrap_err();
         assert_eq!(lost.kind(), std::io::ErrorKind::StorageFull);
         assert!(lost.to_string().contains("could not be put back"), "{lost}");
+    }
+
+    #[test]
+    fn a_new_file_that_is_cut_short_is_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("new.md");
+        let full = write_or_restore(&path, || {
+            std::fs::write(&path, "the n")?;
+            Err(std::io::ErrorKind::StorageFull.into())
+        });
+        assert!(full.is_err());
+        assert!(!path.exists());
     }
 
     #[test]

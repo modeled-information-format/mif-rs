@@ -834,7 +834,7 @@ fn resolve_db_paths(db_path: Option<&Path>, extra: &[PathBuf]) -> Result<Vec<Pat
     drop(mif_store::VectorStore::open_existing(path)?);
     let mut roots = vec![path.to_path_buf()];
     roots.extend_from_slice(extra);
-    Ok(roots)
+    Ok(mif_core::distinct_files(roots))
 }
 
 /// Formats a ranked similarity result list for display, one line per match.

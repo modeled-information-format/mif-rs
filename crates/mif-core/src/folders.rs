@@ -295,7 +295,11 @@ impl Folders {
     /// The store of an earlier release may be one of them. It then stands in
     /// for the one used now, which is left out because it is not there. So is
     /// that of a project with nothing stored, if a store of `extra` is there:
-    /// a new project can read a store it shares with others.
+    /// a new project can read a store it shares with others. One in which only
+    /// an earlier release stored documents cannot, unless that store is named:
+    /// its own documents would be missing from the answer.
+    ///
+    /// A store named twice is given once (see [`distinct_files`]).
     ///
     /// # Errors
     ///
@@ -308,14 +312,42 @@ impl Folders {
             {
                 Vec::new()
             },
-            Err(FoldersError::NothingStored { .. }) if extra.iter().any(|path| path.is_file()) => {
+            Err(FoldersError::NothingStored { .. })
+                if extra
+                    .iter()
+                    .any(|path| !matches!(path.try_exists(), Ok(false))) =>
+            {
                 Vec::new()
             },
             Err(error) => return Err(error),
         };
         stores.extend_from_slice(extra);
-        Ok(stores)
+        Ok(distinct_files(stores))
     }
+}
+
+/// `paths` without those that lead to the same file as an earlier one. A store
+/// that is read twice gives each of its documents twice.
+///
+/// # Examples
+///
+/// ```rust
+/// # fn main() -> std::io::Result<()> {
+/// let dir = tempfile::tempdir()?;
+/// let store = dir.path().join("vectors.db");
+/// std::fs::write(&store, "")?;
+/// let again = dir.path().join(".").join("vectors.db");
+/// assert_eq!(mif_core::distinct_files(vec![store.clone(), again]), [store]);
+/// # Ok(())
+/// # }
+/// ```
+#[must_use]
+pub fn distinct_files(paths: Vec<PathBuf>) -> Vec<PathBuf> {
+    let mut seen = std::collections::HashSet::new();
+    paths
+        .into_iter()
+        .filter(|path| seen.insert(path.canonicalize().unwrap_or_else(|_| path.clone())))
+        .collect()
 }
 
 /// Whether one of `paths` is the file `file`.

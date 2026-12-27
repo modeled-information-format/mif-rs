@@ -602,6 +602,8 @@ impl VectorStore {
         id: &str,
         heading: Option<&str>,
     ) -> Result<Option<Vec<StoredSection>>, StoreError> {
+        // One view of the document, from the first statement to the last.
+        let _view = self.conn.unchecked_transaction().map_err(query_error)?;
         let id = self.stored_id(id)?;
         let id = id.as_str();
         let stored: bool = self
@@ -657,7 +659,7 @@ impl VectorStore {
                 "SELECT t.text FROM embeddings e
                  JOIN passages p ON p.doc_id = e.id AND p.content_hash = e.content_hash
                  JOIN passage_text t ON t.rowid = p.text_rowid
-                 WHERE e.id = ?1 AND p.ord = 0",
+                 WHERE e.id = ?1 AND p.ord = 0 AND p.heading IS NULL",
                 [id],
                 |row| row.get::<_, String>(0),
             )

@@ -82,6 +82,7 @@ mod hybrid;
 
 /// Errors from opening or operating on a [`VectorStore`].
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum StoreError {
     /// The parent directory of the requested database path does not exist.
     /// This crate never creates it — that is the caller's responsibility.
@@ -230,9 +231,10 @@ impl StoreError {
     }
 }
 
-impl ToProblem for StoreError {
-    fn to_problem(&self) -> ProblemDetails {
-        let (fix, action) = match self {
+impl StoreError {
+    /// What to do about it: the fix, and the action that makes it.
+    fn advice(&self) -> (SuggestedFix, CodeAction) {
+        match self {
             Self::MissingParentDir { .. } => (
                 SuggestedFix::new(
                     "Create the parent directory of the database path, then retry.",
@@ -280,20 +282,15 @@ impl ToProblem for StoreError {
                     Applicability::Unspecified,
                 ),
             ),
-            Self::RootFailure { .. } => (
-                SuggestedFix::new(
-                    "Inspect the wrapped error to see what happened at the named root; fix that \
-                     root specifically (e.g. its permissions, integrity, or missing parent \
-                     directory) rather than assuming every queried root failed.",
-                    Applicability::Unspecified,
-                ),
-                CodeAction::new(
-                    "Inspect the failing root",
-                    "quickfix",
-                    Applicability::Unspecified,
-                ),
-            ),
-        };
+            // The message names the root.
+            Self::RootFailure { source, .. } => source.advice(),
+        }
+    }
+}
+
+impl ToProblem for StoreError {
+    fn to_problem(&self) -> ProblemDetails {
+        let (fix, action) = self.advice();
         self.meta()
             .into_details(env!("CARGO_PKG_NAME"), self.to_string())
             .with_suggested_fix(fix)
@@ -344,6 +341,10 @@ const SCHEMA_SQL: &str = "CREATE TABLE IF NOT EXISTS embeddings (
     content_hash TEXT NOT NULL,
     updated_at TEXT NOT NULL
 )";
+
+/// Finds a concept in any spelling of its id (see [`spellings`]) without a look
+/// at every document.
+const INDEX_SQL: &str = "CREATE INDEX IF NOT EXISTS embeddings_lower_id ON embeddings (lower(id))";
 
 /// The schema version this crate reads and writes (see "Schema Versions"
 /// in the module documentation).
@@ -764,6 +765,8 @@ impl VectorStore {
             Err(error) if is_read_only(&error) => schema_version(&conn).map_err(open_error)?,
             Err(error) => return Err(open_error(error)),
         };
+        // It only saves time, so a store that cannot be given it does without.
+        let _ = conn.execute(INDEX_SQL, []);
         Ok(Self::at_version(conn, version))
     }
 
@@ -1352,6 +1355,10 @@ impl VectorStore {
     /// document has moved. `path` is the store's own, and `id_in` reads the
     /// id of the document in a file.
     ///
+    /// A source is recorded relative to a folder (see [`document_source`]), so
+    /// in a store that several projects share, a file of another project is
+    /// not found, and the answer is `None`.
+    ///
     /// # Errors
     ///
     /// Returns [`StoreError::Query`] if the underlying `SQLite` statement
@@ -1518,7 +1525,7 @@ impl VectorStore {
 /// # Errors
 ///
 /// Returns the first failure encountered opening or querying any root, in
-/// the order `roots` was given: an open failure ([`StoreError::Open`]/
+/// the order `roots` was given: an open failure ([`StoreError::Open`]/[`StoreError::StoreNotFound`]/
 /// [`StoreError::MissingParentDir`]) is returned as-is; a query failure is
 /// wrapped in [`StoreError::RootFailure`] naming the root, since the
 /// wrapped variant (e.g. [`StoreError::Query`]) carries no path of its own.
@@ -1634,7 +1641,7 @@ pub fn multi_root_search(
 /// # Errors
 ///
 /// Returns the first failure encountered opening or querying any root, in
-/// the order `roots` was given: an open failure ([`StoreError::Open`]/
+/// the order `roots` was given: an open failure ([`StoreError::Open`]/[`StoreError::StoreNotFound`]/
 /// [`StoreError::MissingParentDir`]) is returned as-is; a query failure is
 /// wrapped in [`StoreError::RootFailure`] naming the root, since the
 /// wrapped variant (e.g. [`StoreError::Query`]) carries no path of its own.
@@ -1681,7 +1688,7 @@ pub fn multi_root_get(
 /// # Errors
 ///
 /// Returns the first failure encountered opening or querying any root, in
-/// the order `roots` was given: an open failure ([`StoreError::Open`]/
+/// the order `roots` was given: an open failure ([`StoreError::Open`]/[`StoreError::StoreNotFound`]/
 /// [`StoreError::MissingParentDir`]) is returned as-is; a query failure is
 /// wrapped in [`StoreError::RootFailure`] naming the root, since the
 /// wrapped variant (e.g. [`StoreError::Query`]) carries no path of its own.
@@ -2455,7 +2462,7 @@ mod tests {
     }
 
     #[test]
-    fn open_query_corrupt_dimension_and_vector_blob_mismatch_share_the_same_problem_fix() {
+    fn open_query_corrupt_dimension_and_vector_blob_mismatch_have_advice_of_no_certainty() {
         let bogus_error = || {
             let conn = rusqlite::Connection::open_in_memory().unwrap();
             conn.execute("SELECT * FROM no_such_table_at_all", [])
@@ -2591,9 +2598,8 @@ mod tests {
     #[test]
     fn multi_root_top_k_similar_treats_a_not_yet_created_root_as_empty() {
         // The second root's parent directory exists (a fresh tempdir), but
-        // its database file has never been opened. VectorStore::open
-        // creates it on demand, so this must succeed with only root_a's
-        // rows, not error.
+        // its database file has never been created. A read creates none, so
+        // this must succeed with only root_a's rows, not error.
         let (_dir_a, root_a) = open_temp_root();
         VectorStore::open(&root_a)
             .unwrap()
@@ -3490,6 +3496,48 @@ mod tests {
         // Any other id is compared as it is written.
         store.upsert("A.md", &[1.0, 0.0], "h", "t").unwrap();
         assert!(store.get("a.md").unwrap().is_none());
+    }
+
+    #[test]
+    fn a_failure_at_one_of_several_stores_keeps_its_own_advice() {
+        let busy = rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_BUSY);
+        let source = rusqlite::Error::SqliteFailure(busy, None);
+        let failed: Result<(), _> = Err(StoreError::Query { source });
+        let problem = wrap_root_error(Path::new("shared.db"), failed)
+            .unwrap_err()
+            .to_problem();
+        assert!(problem.detail.contains("shared.db"));
+        let fix = problem.suggested_fix.unwrap().description;
+        assert!(fix.contains("Another process"), "{fix}");
+    }
+
+    #[test]
+    fn an_id_is_looked_up_in_any_case_by_an_index() {
+        let (_dir, store) = open_temp_store();
+        let plan: String = store
+            .conn
+            .query_row(
+                "EXPLAIN QUERY PLAN SELECT id FROM embeddings
+                 WHERE substr(id, 1, 8) = 'urn:mif:' AND lower(id) = ?1",
+                ["x"],
+                |row| row.get(3),
+            )
+            .unwrap();
+        assert!(plan.contains("embeddings_lower_id"), "{plan}");
+    }
+
+    #[test]
+    fn a_first_passage_with_a_heading_is_no_summary() {
+        let (_dir, store) = open_temp_store();
+        let vector = [1.0_f32, 0.0];
+        let scope = PassageVector {
+            text: Some("Scope text"),
+            ..passage(Some("Scope"), &vector)
+        };
+        store
+            .upsert_document(&document("a", &vector, &[scope]))
+            .unwrap();
+        assert!(store.sections("a", None).unwrap().unwrap().is_empty());
     }
 
     #[test]

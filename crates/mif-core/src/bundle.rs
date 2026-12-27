@@ -379,10 +379,11 @@ impl Index {
             };
             // A folder with a configuration of its own is another bundle,
             // whether or not this one declares it.
-            let entered = (name == ".mif" || !(name.starts_with('.') || name == "node_modules"))
+            let entered = kind.is_dir()
+                && (name == ".mif" || !(name.starts_with('.') || name == "node_modules"))
                 && !apart.iter().any(|other| same_folder(other, &path))
                 && !path.join(BUNDLE_CONFIG).is_file();
-            if kind.is_dir() && entered {
+            if entered {
                 self.walk(&path, apart, files);
             } else if kind.is_dir() {
                 // A hidden folder, `node_modules`, or another bundle.
@@ -968,12 +969,12 @@ mod tests {
     }
 
     #[test]
-    fn the_root_of_a_bundle_is_the_nearest_folder_with_a_mif_folder() {
+    fn the_root_of_a_bundle_is_the_nearest_folder_with_a_configuration() {
         let dir = bundles();
         let story = dir.path().join("story");
         let file = story.join("semantic").join("scene.md");
         assert_eq!(bundle_root(&file), Some(fs::canonicalize(&story).unwrap()));
-        // `universe` has no `.mif` folder, and no folder above it has one.
+        // `universe` has no `.mif/config.yaml`, and no folder above it has one.
         let outside = dir.path().join("universe").join("harbor.md");
         assert_eq!(bundle_root(&outside), None);
         assert_eq!(bundle_root(&dir.path().join("no-such-file.md")), None);

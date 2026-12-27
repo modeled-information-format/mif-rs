@@ -11,7 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`mif-store`**: `VectorStore::open_existing` opens a store to read it, and
   `VectorStore::open_existing_to_write` opens one to remove from it. Neither
-  creates a store. `StoreError` gains the variant `StoreNotFound`.
+  creates a store. `StoreError` gains the variant `StoreNotFound`, and is now
+  `non_exhaustive`: a `match` on it needs an arm for any other error.
 - **`mif-frontmatter`**: `opens_with_frontmatter` says whether a file is meant
   to be a markdown document.
 - **`mif-store`**: `VectorStore::replaces` names the other file whose document
@@ -23,7 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   spellings an id may have been stored under, and `replace_file` writes a file
   without losing the one that was there. `bundle_of_folder` and
   `config_root_of_folder` answer for a folder what `bundle_of` and
-  `config_root` answer for a file.
+  `config_root` answer for a file, and `distinct_files` leaves out a path that
+  leads to the same file as an earlier one.
 - **`mif-cli`, `mif-mcp`**: `validate` and `ingest`, and the tools
   `validate_mif_document`, `ingest_mif_document` and `check_document_set`, take
   a `shape`, as the round-trip and emit ones do. A JSON-LD document that is
@@ -86,6 +88,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`mif-mcp`**: no more tool calls run at once than there are processor cores,
   and no more than two corpus ingests, since each may load the model. `skills/list` and `resources/list` refuse a
   cursor, as `tools/list` does.
+- **`mif-cli`, `mif-mcp`**: a store that is named twice, or is the project's
+  own, is read once. Each of its documents was found and counted twice.
+- **`mif-store`**: the advice on one failed store of several is that for its
+  own failure. It was the same for all.
+- **`mif-store`**: `sections` reads one state of a document, and gives no
+  passage with a heading as the summary.
 - **`mif-store`**: the advice on a failed store is to delete the file only when
   it is damaged or no database. It was so for one that was in use, too.
 - **`mif-store`**: a search reads one state of the store, also while another
@@ -154,7 +162,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and replaced under either. One concept could be stored twice.
 - **`mif-cli`, `mif-mcp`**: `emit-jsonld`, `emit-markdown` and the tools of
   those names put back the text that was there when the new one cannot be
-  written in full, and say so if they cannot. It was lost.
+  written in full, and say so if they cannot. It was lost. A new file that is
+  cut short is removed.
 - **`mif-cli`, `mif-mcp`**: a subfolder that cannot be read is one failure of
   an ingest, a validation or a document set, and the rest is reached. It
   stopped the whole run. `prune` still refuses, since the documents in it are

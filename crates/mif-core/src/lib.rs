@@ -33,7 +33,7 @@ pub use concept::ConceptType;
 pub use entity::{EntityData, EntityId, EntityReference, EntityType, KnownEntityType};
 pub use files::replace_file;
 pub use folders::{
-    FolderSettings, Folders, FoldersError, create_folder, set_folder_arguments,
+    FolderSettings, Folders, FoldersError, create_folder, distinct_files, set_folder_arguments,
     unused_earlier_store,
 };
 pub use ontology::OntologyReference;
