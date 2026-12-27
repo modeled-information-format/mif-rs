@@ -1,0 +1,29 @@
+name: Question
+description: Ask how to do something, or discuss an idea
+title: "[Question]: "
+labels: ["question"]
+assignees: []
+
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: Your Question
+      description: What do you want to do, or to know?
+    validations:
+      required: true
+
+  - type: textarea
+    id: tried
+    attributes:
+      label: What You Tried
+      description: >-
+        The commands, documents, or code that you tried, and what happened.
+        Leave this empty if it does not apply.
+
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `mif-cli --version` or `mif-mcp --version`, if you use one of them.
+      placeholder: "mif-cli 0.20.0"

@@ -31,7 +31,7 @@ Rust implementation of the [MIF (Modeled Information Format)](https://mif-spec.d
 | [`mif-embed`](crates/mif-embed) | library | Local sentence-embedding inference |
 | [`mif-store`](crates/mif-store) | library | `SQLite` vector store for document embeddings |
 | [`mif-cli`](crates/mif-cli) | binary | Command-line interface (`validate`, `ontology resolve`, `ingest`, `search`, `get-passage`, `find-similar`, `corpus-stats`, `remove`, `prune`, `roundtrip`, `emit-jsonld`, `emit-markdown`) |
-| [`mif-mcp`](crates/mif-mcp) | binary | MCP server exposing the same operations as tools, whole-directory validation and ingestion as tasks, and the mif-docs skills |
+| [`mif-mcp`](crates/mif-mcp) | binary | MCP server exposing most of the same operations as tools (not `prune`), whole-directory validation and ingestion as tasks, and the mif-docs skills |
 
 `mif-rh`, `mif-rh-cli`, and `mif-rh-mcp`, the research-harness engine, are retired. Version
 0.19.1 is their last release: it stays on crates.io and gets no more fixes
@@ -65,18 +65,67 @@ files against that release's immutable mirror at
 
 ## Installation
 
+The tools, with Rust 1.95 or later and a C compiler:
+
 ```bash
-cargo add mif-core mif-schema mif-ontology mif-problem mif-frontmatter mif-embed mif-store   # libraries
-cargo install mif-cli mif-mcp                 # binaries
+cargo install mif-cli mif-mcp
+```
+
+Without Rust, take a ready-made binary for Linux, macOS, or Windows from a
+[GitHub Release](docs/distribution/PACKAGE-MANAGERS.md#from-a-github-release), or
+run a [container image](docs/distribution/DOCKER-REGISTRIES.md).
+
+The libraries, in a Rust project:
+
+```bash
+cargo add mif-core mif-schema mif-ontology mif-problem mif-frontmatter mif-embed mif-store
 ```
 
 ## Quick start
 
-```bash
-mif-cli validate document.json
-mif-cli ontology resolve grazing-plan --ontologies-dir ./ontologies
-mif-cli ingest document.md
+A MIF document is a markdown file that opens with at least an `id` (a UUID), a
+`type` (`semantic`, `episodic`, or `procedural`), and the date it was `created`.
+Save this as `cats.md`. For a document of your own, `uuidgen` prints a new `id`:
+
+```markdown
+---
+id: 3f0b6c1e-8a52-4d7b-9c1f-2e6a4b5d7c80
+type: semantic
+created: 2026-12-27T00:00:00Z
+title: Cats
+---
+
+# Cats
+
+A cat is a small furry animal that people keep as a pet.
 ```
+
+Check it, store it, and find it by meaning:
+
+```console
+$ mif-cli validate cats.md
+cats.md: valid
+$ mif-cli ingest cats.md
+cats.md: lint=ok validate=ok roundtrip=lossless ... stored=true (id=urn:mif:3f0b6c1e-..., db=...)
+$ mif-cli search "a furry pet"
+0.032787  urn:mif:3f0b6c1e-8a52-4d7b-9c1f-2e6a4b5d7c80
+```
+
+The first `ingest` or `search` downloads the embedding model once, from
+`huggingface.co`. After that, everything runs offline.
+
+Next: every command in the [`mif-cli` README](crates/mif-cli/README.md), or give
+the same operations to an AI agent with [`mif-mcp`](crates/mif-mcp/README.md). An
+error names a page in the [error reference](https://mif-spec.dev/mif-rs/references/errors/).
+
+### From Rust
+
+```rust
+let document: serde_json::Value = serde_json::from_str(&contents)?;
+mif_schema::validate_document(&document)?;
+```
+
+This takes a document's JSON-LD form. `mif_frontmatter::md_to_jsonld` makes it from markdown.
 
 ### Folders
 
@@ -85,30 +134,30 @@ Specification](https://specifications.freedesktop.org/basedir-spec/latest/), on
 every platform. `$XDG_CONFIG_HOME/mif/config.toml` overrides the defaults, and
 the command line overrides both.
 
-| Holds | Default | In `config.toml` | Argument |
+| In `config.toml` | Argument | Default | Holds |
 | --- | --- | --- | --- |
-| Vector stores, one per project folder | `$XDG_DATA_HOME/mif/stores/<folder>-<digest>/vectors.db` | `data_dir` | `--data-dir`, or `--db-path` for one store |
-| Downloaded models | `$XDG_CACHE_HOME/mif/models` | `cache_dir` | `--cache-dir` |
+| `data_dir` | `--data-dir` | `$XDG_DATA_HOME/mif` | `stores/<folder>-<digest>/vectors.db`, one vector store for each project folder |
+| `cache_dir` | `--cache-dir` | `$XDG_CACHE_HOME/mif` | `models/`, the downloaded models |
+
+To use one store wherever you are, name its file: `--db-path` for `mif-cli`, or
+`db_path` in a call to `mif-mcp`.
 
 Unless set, `$XDG_CONFIG_HOME` is `~/.config`, `$XDG_DATA_HOME` is
 `~/.local/share`, and `$XDG_CACHE_HOME` is `~/.cache`. A relative path in
 `config.toml` is relative to its folder, and `~` is the home folder. Any other
-setting in the file is an error, so a misspelled one is not missed. The project is the current directory.
+setting in the file is an error, so a misspelled one is not missed. For `mif-cli`,
+the project is the current directory; `mif-mcp` can be
+[given one](crates/mif-mcp/README.md#the-project-folder).
 Files that belong to a project are not affected.
-
-```rust
-let document: serde_json::Value = serde_json::from_str(&contents)?;
-mif_schema::validate_document(&document)?;
-```
 
 ## Development
 
 [`just`](https://github.com/casey/just) is the local task runner. Run `just` to list all recipes.
-Run `lefthook install` once after cloning to set up local git hooks mirroring
-CI (`fmt`/`clippy`/`test` on commit/push).
+Run `lefthook install` once after cloning to set up local git hooks. They check
+the formatting when you commit, and run the main checks when you push.
 
 ```bash
-just check            # Full CI check (fmt + clippy + test + doc + deny)
+just check            # The main checks (fmt + clippy + test + doc + deny)
 just build            # Debug build (workspace)
 just test             # All tests
 ```

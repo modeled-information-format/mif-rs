@@ -49,7 +49,7 @@ function crateSidebarItems() {
 }
 
 export default defineConfig({
-  site: "https://modeled-information-format.github.io",
+  site: "https://mif-spec.dev",
   base: "/mif-rs",
   // The decision records were renamed from NNNN-title to ADR-NNN-title in
   // December 2026. Each old route redirects to the record's new route.
@@ -143,13 +143,13 @@ export default defineConfig({
         {
           label: "MIF ecosystem",
           items: [
-            { label: "MIF home", link: "https://modeled-information-format.github.io/" },
-            { label: "Ecosystem docs", link: "https://modeled-information-format.github.io/docs/" },
-            { label: "mif-release", link: "https://modeled-information-format.github.io/mif-release/" },
-            { label: "mif-retrieval", link: "https://modeled-information-format.github.io/mif-retrieval/" },
-            { label: "mif-docs", link: "https://modeled-information-format.github.io/mif-docs-plugin/" },
-            { label: "Ontology corpus", link: "https://modeled-information-format.github.io/ontologies/" },
-            { label: "Plugin marketplace", link: "https://modeled-information-format.github.io/claude-code-plugins/" },
+            { label: "MIF home", link: "https://mif-spec.dev/" },
+            { label: "Ecosystem docs", link: "https://mif-spec.dev/docs/" },
+            { label: "mif-release", link: "https://mif-spec.dev/mif-release/" },
+            { label: "mif-retrieval", link: "https://mif-spec.dev/mif-retrieval/" },
+            { label: "mif-docs", link: "https://mif-spec.dev/mif-docs-plugin/" },
+            { label: "Ontology corpus", link: "https://mif-spec.dev/ontologies/" },
+            { label: "Plugin marketplace", link: "https://mif-spec.dev/claude-code-plugins/" },
             { label: "Structured MADR", link: "https://smadr.dev/" },
             { label: "Specification (mif-spec.dev)", link: "https://mif-spec.dev/introduction/" },
           ],
