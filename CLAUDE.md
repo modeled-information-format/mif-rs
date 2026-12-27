@@ -61,7 +61,7 @@ All documentation in this project follows the [Diátaxis framework](https://diat
 
 ```bash
 just                  # List all recipes
-just check            # Full CI check (fmt + clippy + test + doc + deny), workspace-wide
+just check            # The main checks (fmt + clippy + test + doc + deny), workspace-wide
 just build            # Debug build (workspace)
 just build-release    # Release build (workspace)
 just test-single NAME # One test by name
@@ -85,18 +85,23 @@ cargo deny check
 cargo doc --workspace --no-deps --all-features
 cargo +nightly miri test -p <crate>
 
-# Full CI check (run before pushing)
-cargo fmt --all -- --check && cargo clippy --workspace --all-targets --all-features -- -D warnings && cargo test --workspace --all-features && cargo doc --workspace --no-deps && cargo deny check
+# The main checks (run before pushing)
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --all-features -- -D warnings && cargo test --workspace --all-features && RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features && cargo deny check
 ```
 
 </details>
 
+CI also requires `schema-drift`, `views`, and `msrv`, and treats a rustdoc
+warning as an error, which `just check` does not. `docs/runbooks/CI-TROUBLESHOOTING.md`
+lists each CI job with its local command.
+
 ### Add a New Public Type or Function
 
 1. Add it in the appropriate crate under `crates/<name>/src/`. Respect the
-   dependency chain — `mif-core` depends only on `mif-problem`; `mif-schema` depends
-   only on `mif-core`; `mif-ontology` depends on both; `mif-cli`/`mif-mcp`
-   depend on whichever libraries they call, directly.
+   dependency chain — every crate but `mif-problem` depends on `mif-problem`;
+   `mif-schema`, `mif-embed`, and `mif-store` also depend on `mif-core`;
+   `mif-frontmatter` on `mif-schema`; `mif-ontology` on `mif-core` and
+   `mif-schema`; `mif-cli`/`mif-mcp` on all seven libraries.
 2. Annotate with `#[must_use]` if it returns a value without side effects.
 3. Use `const fn` only where the compiler actually allows it — see "Why Not
    All Builders Are `const fn`" below; a struct-field reassignment that
@@ -155,7 +160,7 @@ cargo fmt --all -- --check && cargo clippy --workspace --all-targets --all-featu
 | `rustfmt.toml` | Formatter settings (workspace-root) |
 | `deny.toml` | Supply chain policy: licenses, bans, source restrictions (workspace-root) |
 | `justfile` | Local task runner recipes (CI parity) |
-| `lefthook.yml` | Git hooks (pre-commit fmt-check; pre-push full CI parity), activated via `lefthook install` |
+| `lefthook.yml` | Git hooks (pre-commit fmt-check; pre-push the checks of `just check`, with warnings as errors), activated via `lefthook install` |
 
 ### Error Handling
 
@@ -285,10 +290,10 @@ All public items require doc comments (`missing_docs = "warn"` workspace-wide). 
 
 `deny.toml` (workspace-root) enforces:
 
-- **Licenses**: permissive only (MIT, MIT-0, Apache-2.0, BSD-2/3, ISC, Zlib, MPL-2.0, Unicode, CC0, BSL-1.0, 0BSD). When a new dependency's license isn't in the allow-list yet, verify it's genuinely a safe permissive license before adding it (`cargo deny check licenses` names the exact crate/license) — don't blanket-allow.
+- **Licenses**: permissive only; `deny.toml`'s `[licenses] allow` is the list. When a new dependency's license isn't in the allow-list yet, verify it's genuinely a safe permissive license before adding it (`cargo deny check licenses` names the exact crate/license) — don't blanket-allow.
 - **Sources**: crates.io only; unknown registries and git sources denied.
 - **Bans**: `openssl` (use `rustls`), `atty` (use `std::io::IsTerminal`).
-- **Advisories**: all advisory types (vulnerability, unmaintained, unsound, notice, yanked) denied.
+- **Advisories**: a vulnerability, an unsound crate, and a yanked crate are errors. An unmaintained crate is an error only if the workspace depends on it directly. One advisory is ignored: `RUSTSEC-2026-0543` (`chrono`, unmaintained). `osv-scanner.toml` and `security-audit.yml` also ignore `RUSTSEC-2024-0436` (`paste`).
 - **Wildcards**: wildcard version requirements denied.
 - **Multiple versions**: set to `warn`, not `deny` — real-world dependency graphs (this one included: `hashbrown` 0.16 vs 0.17 via `jsonschema` vs `serde_norway`) routinely carry duplicate transitive versions that aren't worth pinning around.
 
@@ -320,11 +325,11 @@ mod property_tests {
 
 ### CI/CD
 
-CI runs through `pipeline.yml`, `ci-checks.yml`, and `quality-gates.yml`; releases run through tag-triggered `release.yml`, `publish.yml`, `package-homebrew.yml`. Every security-gate job across `quality-gates.yml` (`sast`, `sca`, `posture`, `trivy`) and `pipeline.yml` (`pin-check`, `validate-workflows`, `docker-sign`, `docker-verify`, `gate-image`, `attest-container-scan`) calls **`modeled-information-format/.github`**'s reusable workflow catalog, not `attested-delivery/.github` — this repo forked from `attested-delivery/rust-template`, but as a member of the `modeled-information-format` org it uses the org's own security-gate infrastructure, matching every other repo in this workspace's ecosystem. (The two files don't share job *names* beyond `reusable-trivy.yml`, called by both `quality-gates.yml`'s `trivy` job and `pipeline.yml`'s `gate-image` job.)
+CI runs through `pipeline.yml` (which calls `ci-checks.yml`) and `quality-gates.yml`; pull requests also run `style-gate.yml`, `spell-check.yml`, `code-quality.yml`, and `secrets-scan.yml`. Only `CI Checks / All Checks Pass` and `pin-check / pin-check` are required to merge. Releases run through tag-triggered `release.yml` and `publish.yml`. `package-homebrew.yml` starts when `release.yml` completes, and is turned off today. Every security-gate job across `quality-gates.yml` (`sast`, `sca`, `posture`, `trivy`) and `pipeline.yml` (`pin-check`, `validate-workflows`, `docker-sign`, `docker-verify`, `gate-image`, `attest-container-scan`) calls **`modeled-information-format/.github`**'s reusable workflow catalog, not `attested-delivery/.github` — this repo forked from `attested-delivery/rust-template`, but as a member of the `modeled-information-format` org it uses the org's own security-gate infrastructure, matching every other repo in this workspace's ecosystem. (The two files don't share job *names* beyond `reusable-trivy.yml`, called by both `quality-gates.yml`'s `trivy` job and `pipeline.yml`'s `gate-image` job.)
 
-**Multi-crate, multi-binary, not single-package**: `publish.yml`'s guard/publish logic and `release.yml`/`package-homebrew.yml`'s binary-resolution logic are driven dynamically off `cargo metadata` (`.packages[] | select(...)`, never `.packages[0]`) so they scale to any number of workspace members and `[[bin]]` targets — both binaries (`mif-cli`, `mif-mcp`) build on every release, and a future third binary crate needs zero workflow changes to join them. See `docs/runbooks/RELEASING.md` for the full procedure.
+**Multi-crate, multi-binary, not single-package**: `publish.yml`'s guard/publish logic and `release.yml`/`package-homebrew.yml`'s binary-resolution logic are driven dynamically off `cargo metadata` (`.packages[] | select(...)`, never `.packages[0]`) so they scale to any number of workspace members and `[[bin]]` targets — both binaries (`mif-cli`, `mif-mcp`) build on every release, and a future third binary crate joins them with no change, except in `release-docker.yml`, which needs a build step for its image. See `docs/runbooks/RELEASING.md` for the full procedure.
 
-**`environment: release`** gates `publish.yml`/`release.yml`/`package-homebrew.yml` (renamed from the template's `copilot`) — configure real protection rules (required reviewer) on it in repo Settings before arming external publish channels.
+**`environment: release`** gates `publish.yml`/`release.yml`/`package-homebrew.yml` (renamed from the template's `copilot`) — it has no protection rules today, so pushing a version tag publishes at once. A required reviewer on it in repo Settings would add an approval step.
 
 Releases are orchestrated by the `/release` skill at **`.github/skills/release/SKILL.md`** (not `.claude/skills/` — that path doesn't exist in this repo). Artifact verification commands live in `SECURITY.md` § Verifying Release Artifacts.
 
@@ -334,7 +339,7 @@ Set once at the workspace root (`[profile.*]` — not member-level; profiles are
 
 | Profile | Optimization | LTO | Codegen Units | Panic | Strip | Debug |
 |---|---|---|---|---|---|---|
-| `dev` | 0 | off | default | unwind | no | 1 (line tables) |
+| `dev` | 0 | off | default | unwind | no | 1 (limited) |
 | `release` | 3 | thin | 1 | abort | yes | no |
 | `release-debug` | 3 | thin | 1 | abort | no | full |
 
@@ -346,7 +351,7 @@ Set once at the workspace root (`[profile.*]` — not member-level; profiles are
 
 ### Why a Virtual Workspace, Not a Root Package
 
-Nine crates share a dependency chain rooted at `mif-core` and fanning out through `mif-schema`, `mif-ontology`, `mif-problem`, `mif-frontmatter`, `mif-embed`, and `mif-store` to the two binaries (`mif-cli`, `mif-mcp`), and are versioned/released together. A workspace gives real path dependencies during development, one shared `Cargo.lock`, and CI that catches a breaking `mif-core` change in the same PR that introduces it. The root manifest has no `[package]` section (a *virtual* workspace) since no code lives at the workspace root itself — every crate is a real member under `crates/`.
+Nine crates share a dependency chain rooted at `mif-problem`, then `mif-core`, and fanning out through `mif-schema`, `mif-ontology`, `mif-frontmatter`, `mif-embed`, and `mif-store` to the two binaries (`mif-cli`, `mif-mcp`), and are versioned/released together. A workspace gives real path dependencies during development, one shared `Cargo.lock`, and CI that catches a breaking `mif-core` change in the same PR that introduces it. The root manifest has no `[package]` section (a *virtual* workspace) since no code lives at the workspace root itself — every crate is a real member under `crates/`.
 
 ### Why the Libraries Don't Depend on the Binaries
 

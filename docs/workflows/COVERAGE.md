@@ -2,7 +2,7 @@
 id: ce185249-f76f-5318-aaf2-19f91e996345
 type: semantic
 created: '2026-07-02T00:00:00Z'
-modified: '2026-07-02T00:00:00Z'
+modified: '2026-12-27T00:00:00Z'
 namespace: reference/workflows
 title: ci-coverage.yml — GitHub Actions workflow reference
 tags:
@@ -96,18 +96,18 @@ Via `pipeline.yml`, the `coverage` job runs unless the run is a
 
 ## Steps
 
-| Step | Action / command | Pin |
-| --- | --- | --- |
-| Checkout repository | `actions/checkout` | `9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0` (v7.0.0) |
-| Install Rust toolchain | `dtolnay/rust-toolchain`, `toolchain: stable`, `components: llvm-tools-preview` | `fa04a1451ff1842e2626ccb99004d0195b455a88` |
-| Install cargo-llvm-cov | `taiki-e/install-action`, `tool: cargo-llvm-cov@0.9.1` | `3a3daafd3b7f23b8f65d9f5ba2db203fb59b79e2` |
-| Cache cargo registry | `actions/cache` | `55cc8345863c7cc4c66a329aec7e433d2d1c52a9` (v5.0.3) |
-| Generate coverage | `cargo llvm-cov --all-features --workspace --lcov/--html/--json` (three invocations) | — |
-| Parse coverage percentage | `jq '.data[0].totals.lines.percent * 100 \| round / 100' coverage.json` | — |
-| Generate coverage report | Writes `coverage-report.md` (overall %, `cargo llvm-cov --summary-only` embedded) | — |
-| Upload coverage to Codecov | `codecov/codecov-action`, `files: lcov.info`, `fail_ci_if_error: false` | `fb8b3582c8e4def4969c97caa2f19720cb33a72f` (v5.5.2) |
-| Upload coverage artifacts | `actions/upload-artifact` | `47309c993abb98030a35d55ef7ff34b7fa1074b5` (v4.6.2) |
-| Check coverage threshold | Fails if `COVERAGE < 90` (via `bc`) | — |
+| Step | Action / command |
+| --- | --- |
+| Checkout repository | `actions/checkout` |
+| Install Rust toolchain | `dtolnay/rust-toolchain`, `toolchain: stable`, `components: llvm-tools-preview` |
+| Install cargo-llvm-cov | `taiki-e/install-action`, `tool: cargo-llvm-cov@0.9.1` |
+| Cache cargo registry | `actions/cache` |
+| Generate coverage | One instrumented run, `cargo llvm-cov --all-features --workspace --no-report`, then `cargo llvm-cov report` as `--lcov`, `--html`, and `--json` |
+| Parse coverage percentage | `jq '.data[0].totals.lines.percent * 100 \| round / 100' coverage.json` |
+| Generate coverage report | Writes `coverage-report.md` (overall %, `cargo llvm-cov report --summary-only` embedded) |
+| Upload coverage to Codecov | `codecov/codecov-action`, `files: lcov.info`, `fail_ci_if_error: false` |
+| Upload coverage artifacts | `actions/upload-artifact` |
+| Check coverage threshold | Fails if `COVERAGE < 90` (via `bc`) |
 
 ## Inputs
 
@@ -126,8 +126,10 @@ Via `pipeline.yml`, the `coverage` job runs unless the run is a
 | Type | Description |
 | --- | --- |
 | Line coverage | Percent of lines executed |
-| Branch coverage | Percent of conditional branches taken |
+| Region coverage | Percent of code regions executed |
 | Function coverage | Percent of functions called |
+
+Branch coverage is not measured.
 
 ## Artifacts
 

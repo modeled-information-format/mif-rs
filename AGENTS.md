@@ -2,6 +2,10 @@
 
 Instructions for AI coding agents working on this Rust project.
 
+**Read [CLAUDE.md](CLAUDE.md) for the full rules**, whatever agent you are. It has the
+steps to add a type or an error, and the documentation standard. Run `just check`
+before you commit.
+
 ## Project Context
 
 - **Language**: Rust (edition 2024, MSRV 1.95)
@@ -36,7 +40,7 @@ cargo build --workspace                                              # Build
 cargo test --workspace --all-features                                # Run all tests
 cargo clippy --workspace --all-targets --all-features -- -D warnings # Lint
 cargo fmt --all -- --check                                           # Check formatting
-cargo doc --workspace --no-deps                                      # Build docs
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features # Build docs
 cargo deny check                                                     # Supply chain audit
 ```
 

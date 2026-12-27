@@ -1,6 +1,6 @@
-# Lefthook — local git hooks mirroring this repo's own CI parity (see
-# CLAUDE.md's "Full CI check (run before pushing)" sequence and the
-# `justfile`'s `check` recipe). Bypass in an emergency with
+# Lefthook — local git hooks that run the main checks of CI (the `justfile`'s
+# `check` recipe). CI also runs msrv, schema-drift, and views: see
+# docs/runbooks/CI-TROUBLESHOOTING.md. Bypass in an emergency with
 # `git commit --no-verify` / `git push --no-verify`.
 #
 # Team setup after cloning: `lefthook install` (idempotent; safe to re-run).

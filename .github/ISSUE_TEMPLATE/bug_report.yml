@@ -1,7 +1,7 @@
 name: Bug Report
 description: Report a bug or unexpected behavior
 title: "[Bug]: "
-labels: ["bug", "triage"]
+labels: ["bug", "status: needs-triage"]
 assignees: []
 
 body:
@@ -25,8 +25,8 @@ body:
       label: Steps to Reproduce
       description: Steps to reproduce the behavior.
       placeholder: |
-        1. Add dependency with 'cargo add ...'
-        2. Call function '...'
+        1. Save this document as '...'
+        2. Run 'mif-cli ...', or call the function '...'
         3. See error
     validations:
       required: true
@@ -56,30 +56,56 @@ body:
       description: If possible, provide a minimal code example that reproduces the issue.
       render: rust
       placeholder: |
-        use {{crate_name}}::something;
+        use mif_schema::validate_document;
 
         fn main() {
             // Code that triggers the bug
             let result = something();
         }
 
-  - type: input
-    id: rust-version
+  - type: dropdown
+    id: component
     attributes:
-      label: Rust Version
-      description: Output of `rustc --version`
-      placeholder: "rustc 1.80.0 (051478957 2024-07-21)"
+      label: Component
+      description: Which part has the bug?
+      options:
+        - mif-cli
+        - mif-mcp
+        - One of the libraries
+        - Documentation
+        - Not sure
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install
+    attributes:
+      label: How You Installed It
+      options:
+        - cargo install, or as a dependency
+        - Binary from a GitHub Release
+        - Container image
+        - Built from source
     validations:
       required: true
 
   - type: input
-    id: crate-version
+    id: version
     attributes:
-      label: Crate Version
-      description: Version of this crate from Cargo.toml
-      placeholder: "0.1.0"
+      label: Version
+      description: >-
+        Output of `mif-cli --version` or `mif-mcp --version`, or the crate's
+        version in your `Cargo.lock`
+      placeholder: "mif-cli 0.20.0"
     validations:
       required: true
+
+  - type: input
+    id: rust-version
+    attributes:
+      label: Rust Version
+      description: Output of `rustc --version`, if you build with Rust
+      placeholder: "rustc 1.99.0"
 
   - type: dropdown
     id: os
@@ -97,7 +123,7 @@ body:
     id: target
     attributes:
       label: Target Triple
-      description: Output of `rustc -vV | grep host`
+      description: Output of `rustc -vV | grep host`, if you build with Rust
       options:
         - x86_64-unknown-linux-gnu
         - x86_64-unknown-linux-musl
@@ -106,8 +132,6 @@ body:
         - aarch64-apple-darwin
         - x86_64-pc-windows-msvc
         - Other
-    validations:
-      required: true
 
   - type: textarea
     id: logs

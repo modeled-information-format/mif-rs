@@ -16,19 +16,20 @@ This project uses a maintainer-driven governance model.
 1. **Minor changes** (bug fixes, documentation, small features): A single
    maintainer approval is sufficient.
 2. **Significant changes** (new public API, architectural shifts, dependency
-   additions): Require discussion in a GitHub issue or Discussion before
+   additions): Require discussion in a GitHub issue before
    implementation. At least one maintainer must approve.
-3. **Breaking changes**: Require an RFC-style proposal in GitHub Discussions
+3. **Breaking changes**: Require an RFC-style proposal in a GitHub issue
    with a minimum review period of 7 days.
 
 ### RFC Process
 
 For significant changes:
 
-1. Open a GitHub Discussion with the `RFC` category
+1. Open a [feature request](https://github.com/modeled-information-format/mif-rs/issues/new?template=feature_request.yml),
+   and start its title with `RFC:`
 2. Describe the problem, proposed solution, and alternatives considered
 3. Allow at least 7 days for community feedback
-4. A maintainer will summarize the decision and close the discussion
+4. A maintainer will summarize the decision and close the issue
 5. Implementation proceeds via normal PR workflow
 
 ## Contributing
