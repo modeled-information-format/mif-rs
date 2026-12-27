@@ -209,6 +209,20 @@ impl ToProblem for EmbedError {
             .into_details(env!("CARGO_PKG_NAME"), self.to_string());
 
         match self {
+            // The file was downloaded, so it is not for the user to mend.
+            Self::ReadFile { source, .. } if source.kind() == std::io::ErrorKind::InvalidData => {
+                problem
+                    .with_suggested_fix(SuggestedFix::new(
+                        "The downloaded model file is damaged. Delete it, then retry: it is \
+                         downloaded again.",
+                        Applicability::MaybeIncorrect,
+                    ))
+                    .with_code_action(CodeAction::new(
+                        "Delete the damaged model file",
+                        "quickfix",
+                        Applicability::MaybeIncorrect,
+                    ))
+            },
             Self::ReadFile { source, .. } => {
                 let (status, fix, action) = mif_problem::classify_io_error(source);
                 problem.status = status;
@@ -555,6 +569,18 @@ mod tests {
     use mif_problem::{Applicability, ToProblem};
 
     use super::{EMBEDDING_DIM, EmbedError, Embedder};
+
+    #[test]
+    fn a_damaged_model_file_is_to_be_downloaded_again() {
+        let problem = EmbedError::ReadFile {
+            path: "config.json".to_owned(),
+            source: std::io::ErrorKind::InvalidData.into(),
+        }
+        .to_problem();
+        assert_eq!(problem.status, 500);
+        let fix = problem.suggested_fix.unwrap().description;
+        assert!(fix.contains("downloaded again"), "{fix}");
+    }
 
     #[test]
     fn read_file_error_status_is_classified_by_the_underlying_error_kind() {

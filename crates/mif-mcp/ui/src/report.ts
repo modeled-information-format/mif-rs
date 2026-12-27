@@ -19,6 +19,10 @@ export interface BatchReport {
   db?: string;
   total: number;
   succeeded: number;
+  /** Of those that succeeded, how many an ingest left alone. */
+  unchanged?: number;
+  /** The `.md` files that are no documents, and so not in `total`. */
+  skipped?: number;
   failed: number;
   not_reached?: number;
   failures?: Failure[];
@@ -141,9 +145,11 @@ export function renderReport(root: HTMLElement, report: BatchReport, recheck: Re
   const counts = element(document, "ul", undefined, "counts");
   counts.append(
     count(document, report.total, "documents"),
-    count(document, report.succeeded, good, "ok"),
+    count(document, report.succeeded - (report.unchanged ?? 0), good, "ok"),
     count(document, report.failed, "failed", report.failed > 0 ? "bad" : undefined),
   );
+  if (report.unchanged) counts.append(count(document, report.unchanged, "unchanged", "ok"));
+  if (report.skipped) counts.append(count(document, report.skipped, "skipped: no frontmatter"));
   if (report.not_reached) counts.append(count(document, report.not_reached, "not reached", "bad"));
 
   const where = report.db ? `${report.dir} into ${report.db}` : report.dir;
@@ -185,7 +191,9 @@ export function renderReport(root: HTMLElement, report: BatchReport, recheck: Re
     const wanted = filter.value.trim().toLowerCase();
     let visible = 0;
     for (const line of rows) {
-      const match = wanted === "" || (line.textContent ?? "").toLowerCase().includes(wanted);
+      // The button is no part of the failure.
+      const said = [...line.cells].slice(0, 3).map((cell) => cell.textContent ?? "");
+      const match = wanted === "" || said.join(" ").toLowerCase().includes(wanted);
       line.hidden = !match;
       if (match) visible += 1;
     }

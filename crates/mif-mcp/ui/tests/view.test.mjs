@@ -78,6 +78,9 @@ test("the filter narrows the failures", async () => {
   await view.getByRole("searchbox").fill("missing id");
   assert.equal(await view.locator("tbody tr:visible").count(), 1);
   assert.match(await view.locator("p.note").nth(1).innerText(), /1 of 2 listed/);
+  // The label of a row's button is no part of the failure.
+  await view.getByRole("searchbox").fill("check again");
+  assert.equal(await view.locator("tbody tr:visible").count(), 0);
   await page.close();
 });
 
@@ -108,6 +111,19 @@ test("an ingest report names the store, and a problem is shown as one", async ()
   assert.match(await opened.view.locator("#view").innerText(), /Nothing failed/);
   await opened.page.close();
 
+  // What a refresh left alone was not stored, and what it passed over is told.
+  const refresh = { ...ingest, total: 3, succeeded: 3, unchanged: 2, skipped: 1 };
+  opened = await open(`{ input: {}, result: ${JSON.stringify(text(refresh))}, answer: () => ({ content: [] }) }`);
+  await opened.view.getByRole("heading", { name: "Ingest report" }).waitFor();
+  assert.deepEqual(await opened.view.locator(".counts li").allInnerTexts(), [
+    "3documents",
+    "1stored",
+    "0failed",
+    "2unchanged",
+    "1skipped: no frontmatter",
+  ]);
+  await opened.page.close();
+
   const problem = { type: "https://mif-spec.dev/problems/not-found", title: "Not found", detail: "no such directory: nope" };
   opened = await open(`{ input: {}, result: ${JSON.stringify(text(problem))}, answer: () => ({ content: [] }) }`);
   await opened.view.getByRole("heading", { name: "Not found" }).waitFor();
@@ -135,6 +151,20 @@ test("a running job shows its progress until the report arrives", async () => {
   const asked = (await page.evaluate(() => window.calls)).length;
   await page.waitForTimeout(1500);
   assert.equal((await page.evaluate(() => window.calls)).length, asked, "polling stops with the report");
+  await page.close();
+});
+
+test("the progress asked for is that of the store the call names", async () => {
+  const { page, view } = await open(`{
+    hold: true,
+    tool: "ingest_mif_corpus",
+    input: { dir: "docs", db_path: "b.db" },
+    result: ${JSON.stringify(text(REPORT))},
+    answer: () => (${JSON.stringify(text({ state: "working", done: 1, total: 5 }))}),
+  }`);
+  await view.getByText("1 of 5 done").waitFor();
+  const [call] = await page.evaluate(() => window.calls);
+  assert.deepEqual(call.arguments, { tool: "ingest_mif_corpus", dir: "docs", db_path: "b.db" });
   await page.close();
 });
 
@@ -191,6 +221,19 @@ test("a failed ingest cannot be checked again by validating", async () => {
   await view.getByRole("heading", { name: "Ingest report" }).waitFor();
   assert.equal(await view.locator("tbody tr").count(), 2);
   assert.equal(await view.getByRole("button", { name: "Check again" }).count(), 0);
+  await page.close();
+});
+
+test("a job that is allowed late still shows its progress", async () => {
+  const { page, view } = await open(`{
+    hold: true,
+    input: { dir: "docs" },
+    result: ${JSON.stringify(text(REPORT))},
+    answer: () => window.calls.length <= 6
+      ? (${JSON.stringify(text({ state: "unknown", done: 0, total: 0 }))})
+      : (${JSON.stringify(text({ state: "working", done: 1, total: 5 }))}),
+  }`);
+  await view.getByText("1 of 5 done").waitFor({ timeout: 20000 });
   await page.close();
 });
 
@@ -289,7 +332,7 @@ test("a document set is still listed when the links cannot be fetched", async ()
 
 test("a second answer about another set never replaces the tool's own report", async () => {
   // A host that did not pass on the call's arguments: the second call names
-  // no member, and an empty set is complete.
+  // no member.
   const { page, view } = await open(`{
     tool: "check_document_set",
     input: {},
@@ -302,6 +345,19 @@ test("a second answer about another set never replaces the tool's own report", a
   assert.match(await view.locator("p.note").first().innerText(), /Not complete/);
   assert.deepEqual((await view.locator(".counts li").allInnerTexts()).slice(0, 2), ["3documents", "3relationships"]);
   assert.equal(await view.locator("svg.graph").count(), 0);
+  await page.close();
+});
+
+test("a set with no documents says so", async () => {
+  const none = { complete: false, documents: 0, skipped: 1, relationships: 0, members: [], links: [] };
+  const { page, view } = await open(`{
+    tool: "check_document_set",
+    input: { dir: "docs" },
+    result: ${JSON.stringify(text(none))},
+    answer: () => (${JSON.stringify(text(none))}),
+  }`);
+  await view.getByText("Not complete: no documents were found.").waitFor();
+  assert.match(await view.locator(".counts").innerText(), /1\s*skipped/);
   await page.close();
 });
 
@@ -454,7 +510,7 @@ test("targets found in a linked bundle are listed, and are not counted as lost",
   await view.getByText("Complete: every target is a member or a concept of a linked bundle.").waitFor();
   const tiles = await view.locator("ul.counts li").allInnerTexts();
   assert.ok(tiles.some((tile) => /^0\s*not resolved or not readable$/.test(tile)), tiles.join(" | "));
-  assert.ok(tiles.some((tile) => /^1\s*resolved in a linked bundle$/.test(tile)), tiles.join(" | "));
+  assert.ok(tiles.some((tile) => /^1\+\s*resolved in a linked bundle$/.test(tile)), tiles.join(" | "));
   await view.getByRole("heading", { name: "Targets that are a concept of a linked bundle" }).waitFor();
   // The file name from the report is shown as text.
   assert.match(await view.locator("table").last().innerText(), /universe\/<b>c<\/b>\.md/);
@@ -537,5 +593,27 @@ test("a late answer to an earlier question never replaces a later one's matches"
   await page.waitForTimeout(150);
   assert.equal(await view.getByRole("heading", { name: "Search: dogs" }).count(), 1);
   assert.deepEqual(await view.locator("li.match h2").allInnerTexts(), ["Dogs"]);
+  await page.close();
+});
+
+test("a match found in one store alone is asked after in that store", async () => {
+  const from = (id, root) => ({ matches: [{ id, score: 0.5, path: `docs/${id}.md`, title: id, ...(root ? { root } : {}) }] });
+  // An answer from one store does not name it.
+  const { page, view } = await open(`{
+    tool: "search_documents",
+    input: { query: "cats", extra_db_paths: ["b.db"] },
+    result: ${JSON.stringify(text(from("first", "b.db")))},
+    answer: () => (${JSON.stringify(text(from("second")))}),
+  }`);
+  await view.getByRole("heading", { name: "Search: cats" }).waitFor();
+  await view.getByRole("button", { name: "Find similar documents" }).first().click();
+  await view.getByText("docs/second.md").waitFor();
+  await view.getByRole("button", { name: "Find similar documents" }).first().click();
+  await page.waitForFunction(() => window.calls.length === 2);
+  const asked = await page.evaluate(() => window.calls.map((call) => call.arguments));
+  assert.deepEqual(asked, [
+    { id: "first", db_path: "b.db" },
+    { id: "second", db_path: "b.db" },
+  ]);
   await page.close();
 });

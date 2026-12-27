@@ -50,6 +50,9 @@ pub(crate) struct JobProgressParams {
     tool: String,
     /// The `dir` that call was given, spelled the same way.
     dir: PathBuf,
+    /// The `db_path` it was given, if any, spelled the same way.
+    #[serde(default)]
+    db_path: Option<PathBuf>,
 }
 
 /// How far a batch job has come.
@@ -80,8 +83,8 @@ impl JobProgress {
     }
 }
 
-/// The progress of the latest run of each batch job, by tool and directory,
-/// with that run's number. Held in memory, as the tasks are.
+/// The progress of the latest run of each batch job, by tool, directory and
+/// store, with that run's number. Held in memory, as the tasks are.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Jobs(Arc<Mutex<Kept>>);
 
@@ -90,35 +93,60 @@ struct Kept {
     /// How many runs were started, of any job. A run is numbered by it, so
     /// that no number comes back once a job is forgotten.
     started: u64,
-    jobs: BTreeMap<String, (u64, JobProgress)>,
+    /// How many of them have ended.
+    ended: u64,
+    jobs: BTreeMap<String, Run>,
+}
+
+/// The latest run of a job.
+#[derive(Debug)]
+struct Run {
+    number: u64,
+    /// The how-manieth run to end it was; `None` while it is working.
+    ended: Option<u64>,
+    progress: JobProgress,
 }
 
 impl Kept {
     fn start(&mut self, key: &str) -> u64 {
         self.started += 1;
         if self.jobs.len() >= JOBS_KEPT && !self.jobs.contains_key(key) {
-            let ended = self
-                .jobs
-                .iter()
-                .filter(|(_, (_, job))| job.state != "working");
-            let oldest = ended.min_by_key(|(_, (run, _))| *run);
+            let ended = self.jobs.iter().filter(|(_, run)| run.ended.is_some());
+            let oldest = ended.min_by_key(|(_, run)| run.ended);
             if let Some(oldest) = oldest.map(|(key, _)| key.clone()) {
                 self.jobs.remove(&oldest);
             }
         }
-        self.jobs.insert(
-            key.to_owned(),
-            (self.started, JobProgress::in_state("working")),
-        );
+        let run = Run {
+            number: self.started,
+            ended: None,
+            progress: JobProgress::in_state("working"),
+        };
+        self.jobs.insert(key.to_owned(), run);
         self.started
+    }
+
+    /// Changes the progress of the run `number` of the job `key`, if it is the
+    /// latest.
+    fn change(&mut self, key: &str, number: u64, change: impl FnOnce(&mut JobProgress)) {
+        let Some(run) = self.jobs.get_mut(key).filter(|run| run.number == number) else {
+            return;
+        };
+        change(&mut run.progress);
+        if run.ended.is_none() && run.progress.state != "working" {
+            self.ended += 1;
+            run.ended = Some(self.ended);
+        }
     }
 }
 
 impl Jobs {
-    /// The key of the job `tool` runs over `dir`.
+    /// The key of the job `tool` runs over `dir`, into `store` if one is
+    /// named.
     #[must_use]
-    pub(crate) fn key(tool: &str, dir: &Path) -> String {
-        format!("{tool}\n{}", dir.display())
+    pub(crate) fn key(tool: &str, dir: &Path, store: Option<&Path>) -> String {
+        let store = store.map(|path| path.display().to_string());
+        format!("{tool}\n{}\n{}", dir.display(), store.unwrap_or_default())
     }
 
     /// Records that a run of the job `key` starts, and returns its number.
@@ -133,19 +161,17 @@ impl Jobs {
     /// Records where the run `run` of the job `key` is, if it is the latest.
     pub(crate) fn set(&self, key: &str, run: u64, progress: JobProgress) {
         let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((_, job)) = kept.jobs.get_mut(key).filter(|(latest, _)| *latest == run) {
-            *job = progress;
-        }
+        kept.change(key, run, |job| *job = progress);
     }
 
     /// Changes only the state of the run `run` of the job `key`, keeping its
     /// counts, if it is the latest.
     pub(crate) fn settle(&self, key: &str, run: u64, state: &'static str) {
         let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((_, job)) = kept.jobs.get_mut(key).filter(|(latest, _)| *latest == run) {
+        kept.change(key, run, |job| {
             job.state = state;
             job.working_on = None;
-        }
+        });
     }
 
     /// The answer of `get_job_progress` for `arguments`.
@@ -160,14 +186,17 @@ impl Jobs {
     ) -> Result<String, serde_json::Error> {
         let arguments = serde_json::Value::Object(arguments.cloned().unwrap_or_default());
         let params: JobProgressParams = serde_json::from_value(arguments)?;
-        let key = Self::key(&params.tool, &params.dir);
+        let key = Self::key(&params.tool, &params.dir, params.db_path.as_deref());
         let progress = self
             .0
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .jobs
             .get(&key)
-            .map_or_else(|| JobProgress::in_state("unknown"), |(_, job)| job.clone());
+            .map_or_else(
+                || JobProgress::in_state("unknown"),
+                |run| run.progress.clone(),
+            );
         serde_json::to_string(&progress)
     }
 }
@@ -342,7 +371,7 @@ mod tests {
     #[test]
     fn progress_is_kept_by_tool_and_directory_and_is_unknown_for_no_job() {
         let jobs = Jobs::default();
-        let key = Jobs::key("validate_mif_corpus", Path::new("docs"));
+        let key = Jobs::key("validate_mif_corpus", Path::new("docs"), None);
         let run = jobs.start(&key);
         jobs.set(
             &key,
@@ -376,7 +405,7 @@ mod tests {
     #[test]
     fn a_run_that_was_followed_by_another_says_nothing_more() {
         let jobs = Jobs::default();
-        let key = Jobs::key("validate_mif_corpus", Path::new("docs"));
+        let key = Jobs::key("validate_mif_corpus", Path::new("docs"), None);
         let first = jobs.start(&key);
         let second = jobs.start(&key);
         jobs.settle(&key, first, "cancelled");
@@ -392,7 +421,12 @@ mod tests {
     #[test]
     fn a_forgotten_job_does_not_give_an_old_run_its_number_back() {
         let jobs = Jobs::default();
-        let key = Jobs::key("ingest_mif_corpus", Path::new("docs"));
+        let key = Jobs::key("ingest_mif_corpus", Path::new("docs"), None);
+        let other = Some(Path::new("other.db"));
+        assert_ne!(
+            key,
+            Jobs::key("ingest_mif_corpus", Path::new("docs"), other)
+        );
         let old = jobs.start(&key);
         let latest = jobs.start(&key);
         jobs.settle(&key, latest, "cancelled");
@@ -410,16 +444,20 @@ mod tests {
     #[test]
     fn only_the_job_that_ended_first_is_forgotten() {
         let jobs = Jobs::default();
-        for n in 0..=super::JOBS_KEPT {
-            let run = jobs.start(&Jobs::key("x", Path::new(&n.to_string())));
-            jobs.settle(&Jobs::key("x", Path::new(&n.to_string())), run, "completed");
+        let key = |n: usize| Jobs::key("x", Path::new(&n.to_string()), None);
+        let runs: Vec<u64> = (0..super::JOBS_KEPT).map(|n| jobs.start(&key(n))).collect();
+        // The first to start is the last to end.
+        for (n, run) in runs.iter().enumerate().skip(1) {
+            jobs.settle(&key(n), *run, "completed");
         }
+        jobs.settle(&key(0), runs[0], "completed");
+        jobs.start(&key(super::JOBS_KEPT));
         let state = |dir: &str| {
             let asked = serde_json::json!({"tool": "x", "dir": dir});
             jobs.answer(arguments(&asked)).unwrap()
         };
-        assert!(state("0").contains("unknown"));
-        assert!(state("1").contains("completed"));
+        assert!(state("1").contains("unknown"));
+        assert!(state("0").contains("completed"));
     }
 
     #[test]

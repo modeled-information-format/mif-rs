@@ -136,7 +136,8 @@ fn find_skills(dir: &Path, relative: &str, inside: bool, found: &mut dyn FnMut(&
         }
         return;
     };
-    let inside = inside || is_skill;
+    // The folder itself is none that the catalog serves, so nothing is inside it.
+    let inside = inside || (is_skill && !relative.is_empty());
     let mut entries: Vec<_> = entries.flatten().collect();
     entries.sort_by_key(std::fs::DirEntry::file_name);
     for entry in entries {
@@ -236,6 +237,8 @@ mod tests {
         for (name, to) in [("team", "shared"), ("gone", "nowhere"), ("other", "plain")] {
             std::os::unix::fs::symlink(base.path().join(to), skills.join(name)).unwrap();
         }
+        // A `SKILL.md` in the folder itself hides nothing beneath it.
+        std::fs::write(skills.join("SKILL.md"), "").unwrap();
         // A link deep inside a skill is not one more skill.
         let own = skills.join("own").join("docs");
         std::fs::create_dir_all(&own).unwrap();
@@ -245,7 +248,7 @@ mod tests {
         super::find_skills(&skills, "", false, &mut |folder| {
             named.push(folder.to_owned());
         });
-        assert_eq!(named, ["gone", "own", "team"]);
+        assert_eq!(named, ["", "gone", "own", "team"]);
     }
 
     #[test]

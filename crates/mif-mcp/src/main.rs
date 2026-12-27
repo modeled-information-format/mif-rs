@@ -43,8 +43,7 @@ struct ValidateParams {
     /// the default is a plain schema validation. MIF 1.4.0 Level 1 also
     /// requires an OKF bundle, which this per-file check does not cover.
     level: Option<u8>,
-    /// Frontmatter shape to use for standalone JSON-LD input whose identity
-    /// fields don't already unambiguously indicate one. Ignored for
+    /// The shape a JSON-LD document is read in. Ignored for
     /// markdown, whose shape is auto-detected. `"v1-canonical"` (default,
     /// the MIF v1.0 authoring convention) or `"pre-projected"`.
     #[serde(default)]
@@ -72,8 +71,7 @@ struct IngestParams {
     /// the store kept for the project in the current directory, under
     /// `$XDG_DATA_HOME/mif/stores`, created if absent.
     db_path: Option<PathBuf>,
-    /// Frontmatter shape to use for standalone JSON-LD input whose identity
-    /// fields don't already unambiguously indicate one. Ignored for
+    /// The shape a JSON-LD document is read in. Ignored for
     /// markdown, whose shape is auto-detected. `"v1-canonical"` (default,
     /// the MIF v1.0 authoring convention) or `"pre-projected"`.
     #[serde(default)]
@@ -110,7 +108,8 @@ struct IngestReport {
     id: String,
     /// The vector store database path used.
     db: String,
-    /// Says that the store of an earlier release is there and not used.
+    /// Says that the store of an earlier release is there and not used, or
+    /// that the document replaced that of another file with the same id.
     #[serde(skip_serializing_if = "Option::is_none")]
     note: Option<String>,
 }
@@ -131,19 +130,20 @@ struct SearchParams {
     /// are ranked together and each document keeps the lexical rank it has
     /// in its own store. Empty or omitted means single-root search. A root listed more
     /// than once (the same path given as both `db_path` and in
-    /// `extra_db_paths`, or repeated within `extra_db_paths`) is not
-    /// deduplicated, so its rows are counted and ranked once per
-    /// occurrence.
+    /// `extra_db_paths`, or repeated within `extra_db_paths`) is read
+    /// once.
     #[serde(default)]
     extra_db_paths: Vec<PathBuf>,
     /// Maximum number of ranked results to return. Defaults to 10.
     limit: Option<usize>,
-    /// Only documents whose id starts with this.
+    /// Only documents whose id starts with this, in the letter case it was
+    /// stored with.
     id_prefix: Option<String>,
     /// Only documents whose source path, as recorded at ingest, starts with
     /// this. The path is relative to the directory that holds the store's
-    /// own directory (for `vault/.mif/vectors.db`, `vault`); for the default store, to the current directory at ingest. Documents
-    /// ingested before sources were recorded never match.
+    /// own directory (for `vault/.mif/vectors.db`, `vault`); for the
+    /// default store, and one named `vectors.db` or `./vectors.db`, to the
+    /// current directory at ingest. Documents ingested before sources were recorded never match.
     source_prefix: Option<String>,
     /// Only documents whose MIF namespace starts with this.
     namespace_prefix: Option<String>,
@@ -323,8 +323,7 @@ struct RoundtripParams {
     /// Path to the MIF document (markdown with frontmatter, or a JSON-LD
     /// projection) to check.
     file: PathBuf,
-    /// Frontmatter shape to use for standalone JSON-LD input whose
-    /// identity fields don't already unambiguously indicate one. Ignored
+    /// The shape a JSON-LD document is read in. Ignored
     /// for markdown input, whose shape is auto-detected. `"v1-canonical"`
     /// (default, the MIF v1.0 authoring convention) or `"pre-projected"`.
     #[serde(default)]
@@ -338,12 +337,11 @@ struct EmitJsonldParams {
     /// Path to the MIF document (markdown with frontmatter, or a JSON-LD
     /// projection) to project.
     file: PathBuf,
-    /// Write the JSON-LD projection to this path instead of returning it
-    /// inline.
+    /// Write the JSON-LD projection to this path, inside the project folder,
+    /// instead of returning it inline.
     #[serde(default)]
     out: Option<PathBuf>,
-    /// Frontmatter shape to use for standalone JSON-LD input whose
-    /// identity fields don't already unambiguously indicate one. Ignored
+    /// The shape a JSON-LD document is read in. Ignored
     /// for markdown input, whose shape is auto-detected. `"v1-canonical"`
     /// (default, the MIF v1.0 authoring convention) or `"pre-projected"`.
     #[serde(default)]
@@ -356,11 +354,11 @@ struct EmitJsonldParams {
 struct EmitMarkdownParams {
     /// Path to the JSON-LD MIF document to project.
     file: PathBuf,
-    /// Write the markdown to this path instead of returning it inline.
+    /// Write the markdown to this path, inside the project folder, instead of
+    /// returning it inline.
     #[serde(default)]
     out: Option<PathBuf>,
-    /// Frontmatter shape to use when the JSON-LD's identity fields don't
-    /// already unambiguously indicate one: `"v1-canonical"` (default, the
+    /// The shape a JSON-LD document is read in: `"v1-canonical"` (default, the
     /// MIF v1.0 authoring convention) or `"pre-projected"`.
     #[serde(default)]
     shape: Option<String>,
@@ -397,10 +395,10 @@ struct MatchEntry {
     /// The document's title.
     #[serde(skip_serializing_if = "Option::is_none")]
     title: Option<String>,
-    /// The document's ontology entity type.
+    /// The document's ontology entity type, from `search_documents`.
     #[serde(skip_serializing_if = "Option::is_none")]
     entity_type: Option<String>,
-    /// The document's concept type.
+    /// The document's concept type, from `search_documents`.
     #[serde(skip_serializing_if = "Option::is_none")]
     concept_type: Option<String>,
     /// The matching passage's own text, from `search_documents`. Pass
@@ -568,7 +566,9 @@ enum McpError {
     /// A batch came to a document whose id an earlier file of the same run
     /// has. A store holds one document per id, so storing it
     /// would replace the first.
-    #[error("{path} has the id '{id}' of {first}, which this run came to first")]
+    #[error(
+        "the id '{id}' is that of {first} too, which this run came to first: {path} is not stored"
+    )]
     DuplicateId {
         /// The id both files have.
         id: String,
@@ -577,21 +577,31 @@ enum McpError {
         /// The file that was.
         first: String,
     },
-    /// A `find_similar_documents` query named an id that has never been
+    /// `find_similar_documents` or `get_passage` named an id that was never
     /// ingested.
     #[error("no document with id '{0}' has been ingested into this vector store")]
     DocumentNotFound(String),
     /// `get_passage` found the document but nothing stored for it under the
     /// heading asked for.
     #[error(
-        "no section {} is stored for document '{id}'",
-        heading.as_ref().map_or_else(|| "summary".to_string(), |heading| format!("headed '{heading}'"))
+        "no {} is stored for document '{id}'",
+        heading.as_ref().map_or_else(|| "summary".to_string(), |heading| format!("section headed '{heading}'"))
     )]
     SectionNotFound {
         /// The document that was found.
         id: String,
         /// The heading asked for; `None` for the summary.
         heading: Option<String>,
+    },
+    /// An error of the store or the model ended a corpus ingest that had
+    /// already come to some documents.
+    #[error("{source}. {so_far}")]
+    Ended {
+        /// What ended it.
+        #[source]
+        source: Box<Self>,
+        /// What had become of the documents before that.
+        so_far: String,
     },
     /// A JSON-LD projection could not be serialized to JSON text.
     #[error("failed to serialize JSON-LD: {source}")]
@@ -603,6 +613,17 @@ enum McpError {
 }
 
 impl McpError {
+    /// This error as a problem that says what to do about it.
+    #[must_use]
+    fn advise(&self, advice: &str) -> mif_problem::ProblemDetails {
+        self.meta()
+            .into_details(env!("CARGO_PKG_NAME"), self.to_string())
+            .with_suggested_fix(mif_problem::SuggestedFix::new(
+                advice,
+                mif_problem::Applicability::MaybeIncorrect,
+            ))
+    }
+
     #[must_use]
     const fn meta(&self) -> ProblemMeta {
         match self {
@@ -684,7 +705,8 @@ impl McpError {
             | Self::Frontmatter(_)
             | Self::Embed(_)
             | Self::Folders(_)
-            | Self::Store(_) => ProblemMeta {
+            | Self::Store(_)
+            | Self::Ended { .. } => ProblemMeta {
                 slug: "delegated",
                 version: "v1",
                 title: "Delegated error",
@@ -705,16 +727,12 @@ impl ToProblem for McpError {
             Self::Folders(inner) => inner.to_problem(),
             Self::Store(inner) => inner.to_problem(),
             Self::Write { source, .. } => {
-                let (status, _, _) = mif_problem::classify_io_error(source);
+                let (status, fix) = mif_problem::classify_write_error(source);
                 let mut problem = self
                     .meta()
                     .into_details(env!("CARGO_PKG_NAME"), self.to_string());
                 problem.status = status;
-                problem.with_suggested_fix(mif_problem::SuggestedFix::new(
-                    "Check that the folder exists and can be written to, and that the disk is \
-                     not full, then retry.",
-                    mif_problem::Applicability::MaybeIncorrect,
-                ))
+                problem.with_suggested_fix(fix)
             },
             Self::Io { source, .. } => {
                 let (status, fix, action) = mif_problem::classify_io_error(source);
@@ -725,63 +743,54 @@ impl ToProblem for McpError {
                 problem.with_suggested_fix(fix).with_code_action(action)
             },
             Self::DocumentNotFound(_) => self
-                .meta()
-                .into_details(env!("CARGO_PKG_NAME"), self.to_string())
-                .with_suggested_fix(mif_problem::SuggestedFix::new(
+                .advise(
                     "Ingest the document first with the `ingest_mif_document` tool, or check \
                      the id for a typo.",
-                    mif_problem::Applicability::MaybeIncorrect,
-                ))
+                )
                 .with_code_action(mif_problem::CodeAction::new(
                     "Ingest the document first",
                     "quickfix",
                     mif_problem::Applicability::MaybeIncorrect,
                 )),
-            Self::DuplicateId { .. } => self
-                .meta()
-                .into_details(env!("CARGO_PKG_NAME"), self.to_string())
-                .with_suggested_fix(mif_problem::SuggestedFix::new(
-                    "Give one of the two documents an id of its own, or leave the copy out, \
+            Self::DuplicateId { .. } => self.advise(
+                "Give one of the two documents an id of its own, or leave the copy out, \
                      then ingest again.",
-                    mif_problem::Applicability::MaybeIncorrect,
-                )),
-            Self::OutsideProject { .. } => self
-                .meta()
-                .into_details(env!("CARGO_PKG_NAME"), self.to_string())
-                .with_suggested_fix(mif_problem::SuggestedFix::new(
-                    "Use a path inside the project folder. To ingest documents from elsewhere, \
+            ),
+            Self::OutsideProject { .. } => self.advise(
+                "Use a path inside the project folder. To ingest documents from elsewhere, \
                      name the store to put them in with `db_path`. To work on another folder, \
                      start the server with `--project <folder>` or `MIF_PROJECT_DIR` naming \
                      it. Tools that only read, such as `validate_mif_document`, take any path.",
-                    mif_problem::Applicability::MaybeIncorrect,
-                )),
-            Self::Arguments(_) => self
-                .meta()
-                .into_details(env!("CARGO_PKG_NAME"), self.to_string())
-                .with_suggested_fix(mif_problem::SuggestedFix::new(
-                    "Call the tool again with the arguments its input schema lists in \
+            ),
+            Self::Arguments(_) => self.advise(
+                "Call the tool again with the arguments its input schema lists in \
                      `tools/list`, each of the type given there.",
-                    mif_problem::Applicability::MaybeIncorrect,
-                )),
-            Self::NoProject { .. } => self
-                .meta()
-                .into_details(env!("CARGO_PKG_NAME"), self.to_string())
-                .with_suggested_fix(mif_problem::SuggestedFix::new(
-                    "Start the server with `--project <folder>` or `MIF_PROJECT_DIR` naming the \
+            ),
+            Self::NoProject { .. } => self.advise(
+                "Start the server with `--project <folder>` or `MIF_PROJECT_DIR` naming the \
                      folder to work on. To ingest documents without one, name the store to put \
                      them in with `db_path`.",
-                    mif_problem::Applicability::MaybeIncorrect,
-                )),
-            Self::SectionNotFound { .. } => self
-                .meta()
-                .into_details(env!("CARGO_PKG_NAME"), self.to_string())
-                .with_suggested_fix(mif_problem::SuggestedFix::new(
-                    "Use a heading exactly as `search_documents` reports it. A document \
+            ),
+            Self::SectionNotFound { heading: None, .. } => self.advise(
+                "Name a heading that `search_documents` reports. A document ingested by a \
+                     release before 0.13.0 has no summary until it is ingested again.",
+            ),
+            Self::SectionNotFound { .. } => self.advise(
+                "Use a heading exactly as `search_documents` reports it. A document \
                      ingested by a release before 0.13.0 has no sections until it is ingested \
                      again.",
-                    mif_problem::Applicability::MaybeIncorrect,
-                )),
-            Self::Json { .. } | Self::JsonSerialize { .. } => self
+            ),
+            Self::Json { .. } => self.advise(
+                "For JSON-LD, correct the syntax. `emit_markdown_document` takes nothing \
+                     else. For another tool, open a markdown document with a block of YAML \
+                     frontmatter between two lines that are exactly `---`.",
+            ),
+            Self::Ended { source, .. } => {
+                let mut problem = source.to_problem();
+                problem.detail = self.to_string();
+                problem
+            },
+            Self::JsonSerialize { .. } => self
                 .meta()
                 .into_details(env!("CARGO_PKG_NAME"), self.to_string()),
         }
@@ -827,27 +836,6 @@ fn resolve_ontology_reference_inner(id: &str, ontologies_dir: &Path) -> Result<S
         .join(" -> "))
 }
 
-/// Said when a file is neither markdown that opens with frontmatter nor
-/// JSON: the usual cause is a markdown file with no frontmatter block.
-const NO_FRONTMATTER_HINT: &str = ". The file does not open with a `---` frontmatter block, so it \
-                                   was read as JSON-LD. A markdown MIF document must open with \
-                                   frontmatter holding at least `id`, `type` and `created`: add \
-                                   that block and validate again";
-
-/// [`NO_FRONTMATTER_HINT`] for a file that may be meant as markdown; nothing
-/// for one that is JSON with a mistake.
-#[must_use]
-fn no_frontmatter_hint(path: &Path, contents: &str) -> &'static str {
-    let markdown = path
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("md"));
-    if markdown || !contents.trim_start().starts_with(['{', '[']) {
-        NO_FRONTMATTER_HINT
-    } else {
-        ""
-    }
-}
-
 /// Projects `contents` to a JSON-LD document and proves the markdown <->
 /// JSON-LD round trip is lossless, dispatching on whether `contents` is
 /// markdown-with-frontmatter (starts with `---`) or already JSON-LD. A
@@ -867,7 +855,7 @@ fn project_to_jsonld(
         let jsonld: serde_json::Value =
             serde_json::from_str(contents).map_err(|source| McpError::Json {
                 path: path.display().to_string(),
-                hint: no_frontmatter_hint(path, contents),
+                hint: mif_frontmatter::no_frontmatter_hint(path, contents),
                 source,
             })?;
         // mif_frontmatter::jsonld_roundtrip_lossless proves the JSON-LD ->
@@ -933,6 +921,8 @@ struct IngestRun {
     embedder: Option<mif_embed::Embedder>,
     /// The file each id of this run was stored from, or found unchanged in.
     stored: HashMap<String, PathBuf>,
+    /// One line for each document that took the place of another file's.
+    replaced: Vec<String>,
 }
 
 impl IngestRun {
@@ -957,7 +947,17 @@ impl IngestRun {
     /// Returns [`McpError`] if the store cannot be opened, or the model
     /// cannot be loaded.
     fn ready(&mut self, db_path: Option<&Path>) -> Result<(), McpError> {
-        self.open_existing(db_path)?;
+        if self.open_existing(db_path)?
+            && let Some(open) = &self.open
+        {
+            open.store.require_writable(&open.path)?;
+        } else {
+            let path = resolve_ingest_path(db_path)?.0;
+            mif_core::can_create(&path).map_err(|source| McpError::Write {
+                path: path.display().to_string(),
+                source,
+            })?;
+        }
         self.model().map(drop)
     }
 
@@ -989,8 +989,9 @@ impl IngestRun {
         Ok(self.open.insert(open))
     }
 
-    /// Whether the open store holds `document` with the same content and current
-    /// passages. If so, its id counts as stored in this run.
+    /// Whether the open store holds `document` with the same content, the
+    /// same recorded path and current passages. If so, its id counts as
+    /// stored in this run.
     ///
     /// # Errors
     ///
@@ -1023,7 +1024,6 @@ fn open_ingest_store(db_path: Option<&Path>) -> Result<OpenStore, McpError> {
         })?;
     }
     let store = mif_store::VectorStore::open(&path)?;
-    store.require_writable(&path)?;
     Ok(OpenStore { path, note, store })
 }
 
@@ -1058,18 +1058,6 @@ struct Prepared {
     id: String,
 }
 
-/// Refuses a link to nothing as what it is: a path that cannot be read. It
-/// has no place inside or outside the project.
-fn check_link(path: &Path) -> Result<(), McpError> {
-    if path.is_symlink() {
-        std::fs::metadata(path).map_err(|source| McpError::Io {
-            path: path.display().to_string(),
-            source,
-        })?;
-    }
-    Ok(())
-}
-
 /// Reads and validates `file`, and checks that it may be stored in `run`.
 /// It needs neither the store nor the model.
 fn prepare(
@@ -1081,7 +1069,6 @@ fn prepare(
     // A store the caller named is their say on where the documents go, so
     // only the project's own store is kept to the project's documents.
     if db_path.is_none() {
-        check_link(file)?;
         in_project(file)?;
     }
     let contents = std::fs::read_to_string(file).map_err(|source| McpError::Io {
@@ -1147,7 +1134,22 @@ impl IngestRun {
         embedded: &Embedded,
         db_path: Option<&Path>,
     ) -> Result<IngestReport, McpError> {
-        let report = write_document(&document, embedded, self.create(db_path)?)?;
+        let open = self.create(db_path)?;
+        let other = open
+            .store
+            .replaces(&open.path, &document.id, &document.file, id_named_in)?;
+        let mut report = write_document(&document, embedded, open)?;
+        if let Some(other) = other {
+            let replaced = format!(
+                "{} replaced {} in the store, which is still there and has the same id.",
+                document.file.display(),
+                other.display()
+            );
+            let note = report.note.take();
+            report.note =
+                Some(note.map_or_else(|| replaced.clone(), |note| format!("{note} {replaced}")));
+            self.replaced.push(replaced);
+        }
         self.stored
             .insert(mif_core::comparable_id(&document.id), document.file);
         Ok(report)
@@ -1230,6 +1232,13 @@ fn write_document(
     })
 }
 
+/// The id named in `file`, if one can be read. The rest of the document may
+/// have any mistake.
+#[must_use]
+fn id_named_in(file: &Path) -> Option<String> {
+    mif_frontmatter::named_id(&std::fs::read_to_string(file).ok()?)
+}
+
 /// A string field of a JSON object.
 #[must_use]
 fn text_at<'a>(value: &'a serde_json::Value, key: &str) -> Option<&'a str> {
@@ -1259,7 +1268,8 @@ fn remove_document_inner(id: &str, db_path: Option<&Path>) -> Result<RemoveRepor
 }
 
 /// Refuses a path a tool would write to, or ingest, that is outside the
-/// project folder.
+/// project folder. A link to nothing has no place inside or outside it, so
+/// a path through one is refused as what it is: one that cannot be read.
 fn in_project(path: &Path) -> Result<(), McpError> {
     if let Some(project) = project::current().filter(|project| project.is_root()) {
         return Err(McpError::NoProject {
@@ -1267,9 +1277,17 @@ fn in_project(path: &Path) -> Result<(), McpError> {
             project: project.folder.display().to_string(),
         });
     }
-    project::allows(path).map_err(|project| McpError::OutsideProject {
-        path: path.display().to_string(),
-        project: project.display().to_string(),
+    project::allows(path).map_err(|project| {
+        if let Some((link, source)) = project::broken_link(path, project) {
+            return McpError::Io {
+                path: link.display().to_string(),
+                source,
+            };
+        }
+        McpError::OutsideProject {
+            path: path.display().to_string(),
+            project: project.display().to_string(),
+        }
     })
 }
 
@@ -1317,17 +1335,15 @@ fn resolve_db_paths(db_path: Option<&Path>, extra: &[PathBuf]) -> Result<Vec<Pat
     drop(mif_store::VectorStore::open_existing(path)?);
     let mut roots = vec![path.to_path_buf()];
     roots.extend_from_slice(extra);
-    Ok(roots)
+    Ok(mif_core::distinct_files(roots))
 }
 
 /// Converts `mif-store`'s single-root similarity matches into this tool's
 /// result shape. `root` is always omitted from the output (see
 /// [`MatchEntry::root`]).
 ///
-/// A non-finite score (NaN/±inf, only reachable from a corrupt or
-/// zero-magnitude stored vector) is clamped to `0.0` — `serde_json` cannot
-/// represent non-finite floats, and letting one through would fail the
-/// whole tool call's JSON serialization instead of just that one match.
+/// A non-finite score (NaN/±inf) is clamped to `0.0`, as a safeguard: the
+/// store leaves out a match with one, and JSON cannot hold it.
 #[must_use]
 fn to_search_result(matches: Vec<mif_store::SimilarityMatch>) -> SearchResult {
     SearchResult {
@@ -1388,7 +1404,10 @@ fn search_documents_inner(
     };
     let single = match roots.as_slice() {
         [root] if extra_db_paths.is_empty() => Some(mif_store::VectorStore::open_existing(root)?),
-        _ => None,
+        roots => {
+            mif_store::check_roots(roots)?;
+            None
+        },
     };
     let embedder = mif_embed::Embedder::load()?;
     let vector = embedder.embed(query)?;
@@ -1494,25 +1513,16 @@ fn find_similar_documents_inner(
     limit: usize,
 ) -> Result<SearchResult, McpError> {
     let wanted = mif_core::comparable_id(id);
-    // A store of an earlier release may hold the anchor under each spelling.
-    let spellings = mif_core::id_spellings(id).len();
-    // Request extra matches so excluding the anchor document itself still
-    // leaves up to `limit` genuinely-similar results. `saturating_add` avoids
-    // an overflow panic (debug builds) / silent wraparound (release builds)
-    // if a caller passes `limit = usize::MAX` (MCP `limit` deserializes
-    // straight from an untrusted tool call with no bounds check).
-    //
-    // Single-root: the anchor occupies at most one slot per spelling of its
-    // id in the fetched window.
+    // The whole ranking is asked for, and cut to `limit` once the anchor is
+    // out of it: each root may hold the anchor, under more than one spelling.
     if extra_db_paths.is_empty() {
-        let over_fetch = limit.saturating_add(spellings);
         let db_path = resolve_db_path(db_path)?;
         let store = mif_store::VectorStore::open_existing(&db_path)?;
         let anchor = store
             .get(id)?
             .ok_or_else(|| McpError::DocumentNotFound(id.to_string()))?;
         let matches: Vec<_> = store
-            .top_k_similar(&anchor.vector, over_fetch)?
+            .top_k_similar(&anchor.vector, usize::MAX)?
             .into_iter()
             .filter(|m| mif_core::comparable_id(&m.id) != wanted)
             .take(limit)
@@ -1524,18 +1534,10 @@ fn find_similar_documents_inner(
         return Ok(result);
     }
 
-    // Multi-root: the anchor id can independently exist in every queried
-    // root (see `RootedMatch`'s doc comment), so it can occupy that many
-    // slots for each root in the merged window, not just one. Sizing the
-    // over-fetch as `limit + 1` here would let those extra anchor copies
-    // crowd out genuinely-better matches before the exclusion filter below
-    // ever runs, silently returning fewer than `limit` results even when
-    // enough real matches exist.
     let roots = resolve_db_paths(db_path, extra_db_paths)?;
-    let over_fetch = limit.saturating_add(roots.len().saturating_mul(spellings));
     let (_root, anchor) = mif_store::multi_root_get(&roots, id)?
         .ok_or_else(|| McpError::DocumentNotFound(id.to_string()))?;
-    let matches: Vec<_> = mif_store::multi_root_top_k_similar(&roots, &anchor.vector, over_fetch)?
+    let matches: Vec<_> = mif_store::multi_root_top_k_similar(&roots, &anchor.vector, usize::MAX)?
         .into_iter()
         .filter(|m| mif_core::comparable_id(&m.id) != wanted)
         .take(limit)
@@ -1552,8 +1554,11 @@ fn find_similar_documents_inner(
             stores.len() - 1
         };
         let mut result = to_rooted_search_result(vec![found]);
-        if let (Some(mut entry), Some((_, store))) = (result.matches.pop(), stores.get(at)) {
-            name_match(store, &mut entry)?;
+        if let (Some(mut entry), Some((root, store))) = (result.matches.pop(), stores.get(at)) {
+            name_match(store, &mut entry).map_err(|source| mif_store::StoreError::RootFailure {
+                root: root.display().to_string(),
+                source: Box::new(source),
+            })?;
             entries.push(entry);
         }
     }
@@ -1562,7 +1567,10 @@ fn find_similar_documents_inner(
 
 /// Fills in the path and title of a match that came with its id alone, so
 /// the answer names the document as a search's does.
-fn name_match(store: &mif_store::VectorStore, entry: &mut MatchEntry) -> Result<(), McpError> {
+fn name_match(
+    store: &mif_store::VectorStore,
+    entry: &mut MatchEntry,
+) -> Result<(), mif_store::StoreError> {
     if let Some(origin) = store.origin(&entry.id)? {
         entry.path = origin.source;
         entry.title = origin.title;
@@ -1606,13 +1614,8 @@ fn corpus_stats_inner(
     // earlier release is among the others, the first of them is the primary
     // one; if not, nothing is stored for this project, and the answer has to say so.
     let mut per_root = multi.per_root;
-    let left_out = db_path.is_none() && roots.len() == extra_db_paths.len();
-    if left_out && mif_core::unused_earlier_store(&[]).is_none() {
-        let empty = mif_store::CorpusStats {
-            count: 0,
-            dim: None,
-        };
-        per_root.insert(0, (mif_core::Folders::load()?.store_here()?, empty));
+    if db_path.is_none() && mif_core::unused_earlier_store(&[]).is_none() {
+        mif_store::own_store_first(&mut per_root, &mif_core::Folders::load()?.store_here()?);
     }
     // `per_root`'s first entry is always the primary root's own
     // stats — reuse it directly instead of re-querying the database a
@@ -1821,8 +1824,8 @@ impl Mif {
         description = "Resolve an ontology's `extends` chain from a directory of ontology \
                         definition files. Use it to see which ontologies a document's ontology \
                         inherits from, or to check that an ontology id exists. Answers with the \
-                        chain as `id (version) -> id (version)`, the base first and the ontology asked for last, or a problem \
-                        naming the id that is not there. Reads only.",
+                        chain as `id (version) -> id (version)`, the base first and the \
+                        ontology asked for last, or a problem naming the id that is not there. Reads only.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,
@@ -1848,7 +1851,7 @@ impl Mif {
                         directory use `ingest_mif_corpus`; follow with `search_documents`.",
         annotations(
             read_only_hint = false,
-            destructive_hint = false,
+            destructive_hint = true,
             idempotent_hint = true,
             open_world_hint = false
         )
@@ -2118,13 +2121,15 @@ impl Mif {
                         store, as `ingest_mif_document` does for one, loading the embedding \
                         model once. Use it to index or refresh a whole corpus in place of one \
                         call per file; with `changed_only`, documents that did not change are \
-                        left alone. Answers with counts and the failures. A client that \
+                        left alone. Answers with counts and the failures. An error of the \
+                        store or the model ends it, and says how far it got. A client that \
                         supports MCP tasks gets a task to poll and may cancel it. Writes the \
-                        store, and one line per document to the audit log. Follow with \
+                        store, and one line to the audit log for each document it stores or \
+                        fails to store. Follow with \
                         `search_documents` or `corpus_stats`.",
         annotations(
             read_only_hint = false,
-            destructive_hint = false,
+            destructive_hint = true,
             idempotent_hint = true,
             open_world_hint = false
         )
@@ -2198,8 +2203,9 @@ struct Arguments {
     #[arg(long)]
     no_skills: bool,
     /// The project folder: relative paths resolve against it, its store is
-    /// the default, and tools that write refuse paths outside it. Defaults
-    /// to `MIF_PROJECT_DIR`, or else the folder the server was started in.
+    /// the default, and tools that write refuse paths outside it, except an
+    /// ingest that names its store with `db_path`, which takes documents
+    /// from anywhere. Defaults to `MIF_PROJECT_DIR`, or else the folder the server was started in.
     #[arg(long, value_name = "DIR")]
     project: Option<PathBuf>,
     /// Serve no interactive views (MCP Apps). Every tool answers in text
@@ -2456,16 +2462,10 @@ mod tests {
     }
 
     #[test]
-    fn validate_tool_reports_a_directory_io_fault_at_500() {
-        // Reading a directory as if it were a file is a genuine I/O fault,
-        // not a mistaken path — on Unix this must stay at 500, not be
-        // misclassified as the same 4xx "wrong path" case as a missing
-        // file. Windows genuinely reports this differently: opening a
-        // directory for read access fails at the OS level with "access
-        // denied", which `std::io` surfaces as `ErrorKind::PermissionDenied`
-        // — the same kind a real permissions fault would produce — so
-        // `classify_io_error` cannot tell the two apart there and correctly
-        // classifies it as the 403 "maybe incorrect" case instead.
+    fn validate_tool_takes_a_directory_given_for_a_file_as_a_mistaken_path() {
+        // Windows refuses to open a directory with "access denied", which
+        // `std::io` gives as `ErrorKind::PermissionDenied`, so there it is the
+        // status of a file that may not be read.
         let dir = tempfile::tempdir().unwrap();
         let result = Mif.validate_mif_document(Parameters(ValidateParams {
             shape: None,
@@ -2479,8 +2479,8 @@ mod tests {
         );
         #[cfg(not(windows))]
         {
-            assert_eq!(value["status"], 500);
-            assert_eq!(value["suggested_fix"]["applicability"], "unspecified");
+            assert_eq!(value["status"], 400);
+            assert_eq!(value["suggested_fix"]["applicability"], "maybe_incorrect");
         }
         #[cfg(windows)]
         {
@@ -2889,14 +2889,6 @@ No type field.
     }
 
     #[test]
-    fn only_a_file_that_may_be_markdown_is_told_to_add_frontmatter() {
-        let hint = |file: &str, text: &str| crate::no_frontmatter_hint(file.as_ref(), text);
-        assert_eq!(hint("note.json", "\n{\"a\": 1,}"), "");
-        assert!(!hint("note.json", "# A heading").is_empty());
-        assert!(!hint("note.md", "[a link](b.md)").is_empty());
-    }
-
-    #[test]
     fn a_batch_does_not_replace_a_document_with_another_of_the_same_id() {
         warm_embedding_model_cache();
         let dir = tempfile::tempdir().unwrap();
@@ -3022,7 +3014,9 @@ No type field.
             mif_frontmatter::FrontmatterShape::V1Canonical,
         )
         .unwrap_err();
-        assert_eq!(error.to_problem().status, 500);
+        assert!(error.to_string().starts_with("failed to write"), "{error}");
+        #[cfg(not(windows))]
+        assert_eq!(error.to_problem().status, 400);
     }
 
     #[test]
@@ -3232,7 +3226,7 @@ No type field.
     #[test]
     fn find_similar_documents_still_returns_a_real_match_when_the_anchor_id_collides_across_every_root()
      {
-        // Regression test, mirroring mif-cli's equivalent: over_fetch used
+        // Regression test, mirroring mif-cli's equivalent: the ranking asked for used
         // to be sized as `limit + 1` regardless of root count, on the
         // assumption that the anchor id occupies exactly one slot. Once the
         // same id is ingested into every queried root, the anchor occupies

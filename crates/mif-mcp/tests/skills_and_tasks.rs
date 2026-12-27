@@ -214,7 +214,8 @@ fn every_tool_says_when_to_use_it_and_carries_all_four_annotations() {
     };
     assert_eq!(hint("search_documents", "readOnlyHint"), true);
     assert_eq!(hint("ingest_mif_document", "readOnlyHint"), false);
-    assert_eq!(hint("ingest_mif_document", "destructiveHint"), false);
+    // It takes the place of what the store holds under the same id.
+    assert_eq!(hint("ingest_mif_document", "destructiveHint"), true);
     assert_eq!(hint("remove_document", "destructiveHint"), true);
 }
 
@@ -735,6 +736,17 @@ fn a_write_outside_the_project_folder_is_refused_and_a_read_is_not() {
     );
     assert!(said(&write).contains("mif-mcp-outside-project"), "{write}");
     assert!(!target.exists());
+
+    // A link to nothing is neither inside nor outside, and is named.
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("absent", project.path().join("gone")).unwrap();
+        let lost = session.call(
+            "tools/call",
+            &json!({"name": "emit_jsonld_document", "arguments": {"file": "doc.md", "out": "gone/a.json"}}),
+        );
+        assert!(said(&lost).contains("mif-mcp-io"), "{lost}");
+    }
 
     // Neither is ingesting a document from elsewhere.
     let ingest = session.call(

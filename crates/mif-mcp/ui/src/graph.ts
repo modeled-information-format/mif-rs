@@ -32,6 +32,8 @@ export interface Unresolved {
 export interface SetReport {
   complete: boolean;
   documents: number;
+  /** The `.md` files that are no documents, and so no members. */
+  skipped?: number;
   relationships: number;
   unresolved?: Unresolved[];
   duplicate_ids?: Record<string, string[]>;
@@ -39,7 +41,7 @@ export interface SetReport {
   omitted?: number;
   /** Targets that are no member and name a concept of a linked bundle. */
   resolved_elsewhere?: { file: string; type: string; target: string; bundle: string; to: string }[];
-  /** Linked bundles that were not read, or not read in full. */
+  /** Bundles that were not read, or not read in full. */
   linked_bundle_notes?: string[];
   elsewhere_omitted?: number;
   duplicates_omitted?: number;
@@ -191,7 +193,7 @@ export function renderSet(root: HTMLElement, report: SetReport): void {
   const notes = report.linked_bundle_notes ?? [];
 
   const counts = element(document, "ul", undefined, "counts");
-  const tile = (value: number, label: string, className?: string): void => {
+  const tile = (value: number | string, label: string, className?: string): void => {
     const item = element(document, "li", undefined, className);
     item.append(element(document, "b", String(value)), label);
     counts.append(item);
@@ -201,8 +203,12 @@ export function renderSet(root: HTMLElement, report: SetReport): void {
   // The lists are bounded; `omitted` says how many more there are.
   const missing = unresolved.length + unreadable.length + (report.omitted ?? 0);
   tile(missing, "not resolved or not readable", missing > 0 ? "bad" : "ok");
-  if (duplicates.length > 0) tile(duplicates.length, "ids used twice", "bad");
-  if (elsewhere.length > 0) tile(elsewhere.length, "resolved in a linked bundle", "ok");
+  if (report.skipped) tile(report.skipped, "skipped: no frontmatter");
+  // What was left out of these two lists is not all of their kind, so it
+  // cannot be added: "50+" is at least 50.
+  const least = (listed: number, more?: number): string => `${listed}${more ? "+" : ""}`;
+  if (duplicates.length > 0) tile(least(duplicates.length, report.duplicates_omitted), "ids used twice", "bad");
+  if (elsewhere.length > 0) tile(least(elsewhere.length, report.elsewhere_omitted), "resolved in a linked bundle", "ok");
 
   root.replaceChildren(
     element(document, "h1", "Document set"),
@@ -210,7 +216,9 @@ export function renderSet(root: HTMLElement, report: SetReport): void {
       document,
       "p",
       !report.complete
-        ? "Not complete: see what is listed below."
+        ? report.documents === 0 && missing === 0
+          ? "Not complete: no documents were found."
+          : "Not complete: see what is listed below."
         : elsewhere.length > 0
           ? "Complete: every target is a member or a concept of a linked bundle."
           : "Complete: every target is a member.",
@@ -326,7 +334,7 @@ export function renderSet(root: HTMLElement, report: SetReport): void {
   }
   if (unreadable.length > 0) {
     root.append(
-      element(document, "h2", "Files that are not readable MIF documents"),
+      element(document, "h2", "Files that could not be used"),
       table(
         document,
         ["File", "Problem", "Detail"],
@@ -346,7 +354,7 @@ export function renderSet(root: HTMLElement, report: SetReport): void {
     );
   }
   if (notes.length > 0) {
-    root.append(element(document, "h2", "Linked bundles that were not read"));
+    root.append(element(document, "h2", "Bundles that were not read"));
     for (const note of notes) root.append(element(document, "p", note, "note"));
   }
   if (report.elsewhere_omitted) {
