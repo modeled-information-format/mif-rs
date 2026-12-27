@@ -53,7 +53,7 @@ cargo deny check
 - [ ] My code follows the project's code style (rustfmt)
 - [ ] I have run `cargo clippy` and fixed all warnings
 - [ ] I have run `cargo fmt` to format my code
-- [ ] No unsafe code is added (or it is properly documented and justified)
+- [ ] No unsafe code is added (every crate forbids it)
 - [ ] No `unwrap()`, `expect()`, or `panic!()` in library code
 
 ### Testing

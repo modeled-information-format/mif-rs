@@ -2,7 +2,7 @@
 id: 04d1e02a-e2c8-5974-9a15-0d64b7121499
 type: semantic
 created: '2026-07-02T00:00:00Z'
-modified: '2026-07-02T00:00:00Z'
+modified: '2026-12-27T00:00:00Z'
 namespace: explanation/security
 title: Attested Delivery, End to End
 tags:
@@ -53,8 +53,8 @@ verification logic — it calls central reusables pinned to a full commit SHA, a
 each gate's verdict normalizes on SARIF. This document explains *why* the pipeline
 is shaped the way it is: why evidence gets produced at two separate points rather
 than one, why the release machinery is built to honor a per-crate `publish =
-false` switch even though none of the workspace's crates currently sets one, and why a tag
-publishes nothing that hasn't already been verified. For the verification commands
+false` switch even though none of the workspace's crates currently sets one, and why the
+GitHub Release is created only from files that have been verified. For the verification commands
 themselves, see [`SIGNED-RELEASES.md`](https://modeled-information-format.github.io/mif-rs/security/signed-releases/) and `SECURITY.md` §
 Verifying Release Artifacts; for the operational sequence of cutting a release,
 see [`RELEASING.md`](https://modeled-information-format.github.io/mif-rs/runbooks/releasing/).
@@ -66,15 +66,17 @@ a subject, and keeping them conceptually separate is the key to understanding th
 whole system.
 
 The first is **merge-time**: every push or pull request to `main` runs SAST
-(CodeQL), SCA (OSV-Scanner), supply-chain posture (OpenSSF Scorecard), and an
-IaC/license scan (Trivy) over the source tree. Each emits SARIF, uploaded to the
-repository's code-scanning hub, and the *Code scanning results* required check is
-what actually gates the merge. This is a **repository-level** signal — it says
+(CodeQL), SCA (OSV-Scanner), and an IaC/license scan (Trivy) over the source tree.
+Supply-chain posture (OpenSSF Scorecard) runs on pushes to `main` and once a week,
+not on pull requests. Each emits SARIF, uploaded to the repository's code-scanning
+hub. **These scans report; they do not block a merge.** Branch protection requires
+only `CI Checks / All Checks Pass` and `pin-check / pin-check`, so a reviewer has to
+look at the scan results. This is a **repository-level** signal — it says
 "this commit, as a body of source, passed these scans" — and it is cheap to run
 often.
 
 The second is **deploy-time**: on a tag push (release binaries, crates.io) or a
-push to `main` once external publishing is armed (the container image), a subset
+push to `main` (the container image), a subset
 of those same scanners re-runs, but this time their SARIF output is not merely
 uploaded — it is signed as an in-toto attestation, keyless via Sigstore, and bound
 by digest to a specific published artifact. This is an **artifact-level** claim:
@@ -82,7 +84,7 @@ by digest to a specific published artifact. This is an **artifact-level** claim:
 
 The reason these can't collapse into a single pass is that they answer different
 questions for different audiences. A merge-time SARIF upload tells a reviewer
-"don't merge this." A deploy-time attestation tells a consumer, potentially
+"look at this before you merge." A deploy-time attestation tells a consumer, potentially
 downloading the binary months later on an unrelated machine, "this specific
 artifact was scanned, and here is cryptographic proof of what the scan found." The
 first is ephemeral CI state; the second has to outlive the CI run and be
@@ -101,7 +103,7 @@ concern, not a single artifact.
 None of the 9 workspace members — `mif-core`, `mif-problem`, `mif-schema`,
 `mif-frontmatter`, `mif-ontology`, `mif-embed`, `mif-store`, `mif-cli`, `mif-mcp`
 — carries `publish = false` in its `crates/<name>/Cargo.toml` today; all 9 are
-already live on crates.io at `0.1.0`. But `publish.yml` and
+on crates.io. But `publish.yml` and
 `package-homebrew.yml` both still resolve a `publishable` boolean from `cargo
 metadata` (`select(.publish != [])`) at runtime rather than hardcoding a crate
 list, precisely so a *future* workspace member could ship `publish = false` and
@@ -112,7 +114,8 @@ attested GitHub Release — binaries, SBOM, and a source snapshot, each carrying
 signed provenance — provided the fail-closed `verify` job passes, *regardless*
 of whether any crate is publishable. What a per-crate `publish = false` would
 withhold is specifically the **external distribution channels**: crates.io
-(`publish.yml`) and the Homebrew tap (`package-homebrew.yml`). The container
+(`publish.yml`) and the Homebrew tap (`package-homebrew.yml`, which is turned off
+today). The container
 registry (`pipeline.yml`'s `docker` chain) is gated on a separate boolean,
 `has-bin-target` — whether any workspace member has a `[[bin]]` target — not on
 crate publish status; `mif-cli` and `mif-mcp` have carried `[[bin]]` targets
@@ -160,8 +163,10 @@ workflow re-derives that guarantee itself instead of trusting the tag.
 ## Why the container chain is a separate deploy path
 
 `pipeline.yml`'s container jobs (`docker`, `docker-sign`, `docker-verify`,
-`gate-image`, `attest-container-scan`) follow the same shape — build, sign,
-verify, fail-closed — but with one structural difference: the signing identity is
+`gate-image`, `attest-container-scan`) build, sign, and verify too, but the image is
+pushed **before** it is signed and verified: a failed run means that the image is
+public and not verified. The scan covers the `mif-cli` image, which shares its base
+and dependencies with `mif-mcp`. The other structural difference is that the signing identity is
 the **central** `sign-and-attest.yml` workflow, not this repository's own. Under
 SLSA Build L3, that separation is what makes the provenance non-falsifiable — if
 this repository's own workflow could sign its own build claims, a compromised
@@ -204,17 +209,20 @@ to describe the artifact that was actually released, not the latest state of
 that produces no diff is a no-op — since `workflow_run` and `release` firing
 together for the same event is expected, not a bug to guard against.
 
-## Two details that are already in place
+## Two details of the setup
 
 The environment gate on `publish.yml`, `release.yml`, and `package-homebrew.yml`
 is named `release`, not the upstream template's `copilot` — this repository
-renamed it, so protection rules configured under **Settings > Environments >
-release** apply to all three gated workflows. Separately, `release.yml`'s
+renamed it. The environment has no protection rules today, so a tag publishes
+without approval. Rules set under **Settings > Environments > release** would
+apply to all three workflows. Separately, `release.yml`'s
 metadata-resolution `meta` job reads *every* `[[bin]]` target workspace-wide via
 `cargo metadata`'s `.packages[].targets[]`, never `.packages[0]` — it already
 builds both binary crates in this workspace (`mif-cli` and `mif-mcp`)
 across every platform, and a future binary
-crate would need zero workflow changes to join them.
+crate would join them with no change to `release.yml`. Its container image does need
+one: `release-docker.yml` has one build step for each binary, and fails if a binary
+has none.
 
 ## In short
 
@@ -224,7 +232,7 @@ questions to different audiences. The dynamic, per-crate `publish = false` check
 keeps attestation unconditional while leaving external distribution a
 deliberate, reversible-until-irreversible decision — even though, today, all 9
 crates opt into distribution. Re-signing gate verdicts over a published source snapshot,
-verifying fail-closed before the release exists, authenticating to crates.io via
+verifying fail-closed before the GitHub Release exists, authenticating to crates.io via
 OIDC instead of a stored secret, and re-attesting the registry-served `.crate`
 rather than a local build are all instances of the same underlying discipline:
 prefer verifying the thing a consumer will actually receive over trusting an

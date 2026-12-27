@@ -48,13 +48,13 @@ pipeline.
 
 This project employs several security practices:
 
-- **cargo-deny**: Audits dependencies for known vulnerabilities, license compliance, and banned crates
+- **cargo-deny**: Audits dependencies for known vulnerabilities, yanked versions, license compliance, and banned crates
 - **cargo-audit**: Checks for known security advisories in dependencies
 - **Dependabot**: Automated dependency updates for security patches
-- **No unsafe code**: The crate forbids `unsafe` unless explicitly justified
+- **No unsafe code**: `unsafe` is forbidden in every crate, with no exceptions
 - **Minimal dependencies**: Only essential dependencies are included
 - **SHA-pinned actions**: Every GitHub Actions `uses:` reference is pinned to a full commit SHA, enforced by a `pin-check` CI gate
-- **Attested releases**: Container images are signed and attested (SLSA provenance, signature, SBOM, vulnerability report) by a centralized signer workflow and verified fail-closed before anything publishes
+- **Attested releases**: Container images are signed and attested (SLSA provenance, signature, SBOM, vulnerability report) by a centralized signer workflow. A GitHub Release is created only after its files pass verification. Crates and container images are published first and verified straight after, so check them yourself, as below, before you rely on them
 
 ## Verifying Release Artifacts
 
@@ -63,11 +63,20 @@ Container images are signed and attested by the centralized signer workflow
 the signing identity is the central workflow, not this repository).
 Prerequisites: `gh` CLI authenticated, `cosign` installed.
 
-### Resolve the digest for a tag
+There is one image for each binary. Set the one to check, and the version. Image
+tags have no `v`:
 
 ```bash
-DIGEST=$(gh api 'users/modeled-information-format/packages/container/mif-rs/versions?per_page=100' \
-  --jq '[.[] | select((.metadata.container.tags // []) | index("<tag>"))][0].name')
+IMAGE=ghcr.io/modeled-information-format/mif-rs/mif-cli   # or .../mif-mcp
+VERSION=<X.Y.Z>
+```
+
+### Resolve the digest for a tag
+
+This needs Docker with Buildx, and no sign-in:
+
+```bash
+DIGEST=$(docker buildx imagetools inspect "${IMAGE}:${VERSION}" --format '{{.Manifest.Digest}}')
 ```
 
 ### SLSA provenance
@@ -76,7 +85,7 @@ DIGEST=$(gh api 'users/modeled-information-format/packages/container/mif-rs/vers
 signing identity. Both are required — `--repo` alone fails by design.
 
 ```bash
-gh attestation verify "oci://ghcr.io/modeled-information-format/mif-rs@${DIGEST}" \
+gh attestation verify "oci://${IMAGE}@${DIGEST}" \
   --repo modeled-information-format/mif-rs \
   --signer-workflow modeled-information-format/.github/.github/workflows/sign-and-attest.yml \
   --predicate-type https://slsa.dev/provenance/v1
@@ -85,7 +94,7 @@ gh attestation verify "oci://ghcr.io/modeled-information-format/mif-rs@${DIGEST}
 ### Keyless signature
 
 ```bash
-cosign verify "ghcr.io/modeled-information-format/mif-rs@${DIGEST}" \
+cosign verify "${IMAGE}@${DIGEST}" \
   --certificate-identity-regexp '^https://github.com/modeled-information-format/\.github/\.github/workflows/sign-and-attest\.yml@.*$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
@@ -93,7 +102,7 @@ cosign verify "ghcr.io/modeled-information-format/mif-rs@${DIGEST}" \
 ### SBOM and vulnerability report attestations
 
 ```bash
-cosign verify-attestation "ghcr.io/modeled-information-format/mif-rs@${DIGEST}" \
+cosign verify-attestation "${IMAGE}@${DIGEST}" \
   --type cyclonedx \
   --certificate-identity-regexp '^https://github.com/modeled-information-format/\.github/\.github/workflows/sign-and-attest\.yml@.*$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
@@ -122,14 +131,14 @@ shasum -a 256 -c mif-rs-<X.Y.Z>-checksums.txt
 A passing `gh attestation verify` is the contract: it confirms the artifact's
 exact bytes are covered by a valid, keyless, digest-bound attestation from this
 repo's release workflow. A single digest may legitimately carry **more than one**
-attestation. Release builds are byte-reproducible, so any run that built the
-same bytes yields the identical digest and therefore an additional valid
-attestation. For releases tagged before dry-runs were made non-attesting, an
+attestation. When two runs happen to build the same bytes, both attestations
+cover the one digest, and both are valid. Nothing in the release checks that
+builds are reproducible, so do not rely on it. For releases tagged before dry-runs were made non-attesting, an
 earlier `workflow_dispatch` dry-run from a feature branch did exactly this — its
 subject is named for that branch's `Cargo.toml` version plus `-dev` (which is
-**independent of the release tag**: a tag's reproducible binaries may also
-carry a `<version>-dev` subject from a pre-release dry-run). That is evidence of
-reproducibility, not a discrepancy — and tooling that inspects only the first
+**independent of the release tag**: a tag's binaries may also
+carry a `<version>-dev` subject from a pre-release dry-run). That is
+not a discrepancy — but tooling that inspects only the first
 returned attestation may surface the `-dev` subject. To pin the release-specific
 one, filter by the tag ref:
 
@@ -160,20 +169,32 @@ for PT in sast sca iac-license; do
     --predicate-type "https://modeled-information-format.github.io/attestations/${PT}/v1"
 done
 
-# Container-scan (Trivy image) verdict over the image digest.
-gh attestation verify "oci://ghcr.io/modeled-information-format/mif-rs@${DIGEST}" \
+# Vulnerability disposition (OpenVEX) over the source snapshot. Its signer differs.
+gh attestation verify "$SUBJECT" --owner modeled-information-format \
+  --signer-workflow modeled-information-format/.github/.github/workflows/reusable-vex.yml \
+  --predicate-type https://openvex.dev/ns/v0.2.0
+
+# Container-scan (Trivy image) verdict over the mif-cli image digest.
+gh attestation verify "oci://${IMAGE}@${DIGEST}" \
   --owner modeled-information-format \
   --signer-workflow modeled-information-format/.github/.github/workflows/reusable-attest-scan.yml \
   --predicate-type https://modeled-information-format.github.io/attestations/container-scan/v1
 ```
+
+The OpenVEX document has no real entries yet. It holds one sample,
+`CVE-0000-00000`, so it says nothing about a real vulnerability.
+
+The container-scan verdict exists for the `mif-cli` image only. The `mif-mcp`
+image is built from the same base and the same dependencies, so one scan stands
+for both, and this command answers HTTP 404 for `mif-mcp`.
 
 A passing verification proves the gate **ran and recorded a verdict** bound to
 the subject digest; read the predicate body for the verdict itself (signed ≠
 passed).
 
 > **Coverage by release.** The SAST (`sast/v1`) and OpenVEX verdicts were added
-> to the release pipeline after the initial release. Releases tagged before that
-> (notably **v0.1.0**) carry only the `sca` and `iac-license` source-snapshot
+> to the release pipeline after the first tags. The oldest GitHub Release is
+> v0.2.0. A release made before a verdict was added carries only the `sca` and `iac-license` source-snapshot
 > verdicts; `gh attestation verify … --predicate-type …/sast/v1` (and the VEX
 > verify) returns HTTP 404 for them — the attestation was never minted, not
 > dropped. Verify only the predicates a given release actually produced.
