@@ -2,10 +2,15 @@
 
 Shared foundational types for the [MIF (Modeled Information Format)](https://mif-spec.dev) ecosystem.
 
-Provides `OntologyReference`, `EntityReference`, `EntityId`, `EntityType`,
-`KnownEntityType`, `EntityData`, and `ConceptType` — the types shared by
-`mif-schema` (JSON Schema validation) and `mif-ontology` (ontology
-resolution). Field definitions are taken directly from the canonical MIF
+| For | Items |
+| --- | --- |
+| Parts of a document | `OntologyReference`, `EntityReference`, `EntityId`, `EntityType`, `KnownEntityType`, `EntityData`, `ConceptType` |
+| Concept ids (`urn:mif:<uuid>`) | `concept_urn`, `concept_uuid`, `is_concept_urn`, `comparable_id`, `id_spellings` |
+| Links between bundles | `BundleLinks`, `linked_bundles`, `bundle_of`, `bundle_root`, `Resolution` |
+| Where the tools keep a user's stores and models | `Folders`, `FolderSettings`, `set_folder_arguments` |
+| Writing files | `replace_file`, which restores the old file if writing fails, and `can_create` |
+
+[docs.rs](https://docs.rs/mif-core) describes every item. Field definitions are taken directly from the canonical MIF
 JSON Schema at <https://mif-spec.dev/schema/>.
 
 `EntityId` is the entity identifier object nested inside an

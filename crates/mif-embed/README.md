@@ -1,6 +1,7 @@
 # mif-embed
 
 Local sentence-embedding inference for the [MIF (Modeled Information Format)](https://mif-spec.dev) ecosystem, via [`candle`](https://github.com/huggingface/candle).
+[docs.rs](https://docs.rs/mif-embed) describes every item, with examples.
 
 `Embedder` loads `sentence-transformers/all-MiniLM-L6-v2` (384-dimensional,
 mean-pooled, L2-normalized sentence embeddings, exposed as `EMBEDDING_DIM`)
@@ -12,7 +13,9 @@ offline. Inference runs on CPU only.
 `tokenizer.json`, and `model.safetensors` for the model repo and builds a
 CPU-only `candle` BERT model from them; `Embedder::embed(text)` tokenizes
 `text`, runs it through the model, and returns a mean-pooled,
-L2-normalized `Vec<f32>` of length `EMBEDDING_DIM`. Construction is the
+L2-normalized `Vec<f32>` of length `EMBEDDING_DIM`. The model reads at most 512
+tokens: `embed` ignores the rest of a longer text without an error. Use
+`embed_document` for a whole document, because it splits the text first. Construction is the
 expensive step — reuse one `Embedder` across calls to `embed` rather than
 reloading the model per call.
 

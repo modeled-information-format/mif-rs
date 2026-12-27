@@ -9,14 +9,17 @@ frontmatter followed by a markdown body; the frontmatter is source of truth
 a `markdown -> json-ld -> markdown` round trip for all conformance-level
 data (Invariant 4).
 
-The core functions mirror that pipeline directly: [`parse_markdown`] splits
-a concept file into frontmatter and body, [`serialize_markdown`] puts them
-back together in canonical form (keys ordered per [`FRONTMATTER_ORDER`],
-extras appended), [`md_to_jsonld`]/[`jsonld_to_md`] project between the
-parsed frontmatter and its derived JSON-LD, and [`roundtrip_lossless`] drives
-the full pipeline end to end and fails with a [`FrontmatterError::RoundTripDrift`]
+The core functions mirror that pipeline directly: `parse_markdown` splits
+a concept file into frontmatter and body, `serialize_markdown` puts them
+back together in canonical form (keys ordered per `FRONTMATTER_ORDER`,
+extras appended), `md_to_jsonld`/`jsonld_to_md` project between the
+parsed frontmatter and its derived JSON-LD, and `roundtrip_lossless` drives
+the full pipeline end to end and fails with a `FrontmatterError::RoundTripDrift`
 if the recovered markdown doesn't match the canonical serialization of the
 original.
+
+To check a document against the MIF schema as well, give the result of
+`md_to_jsonld` to [`mif-schema`](https://docs.rs/mif-schema).
 
 ## Line endings and the byte order mark
 
@@ -43,8 +46,8 @@ its content, so that it does not differ between the two copies either.
 
 A document's frontmatter can express its `@id`/`@type`/`conceptType`
 identity two different ways, and the two are genuinely ambiguous to tell
-apart from a projected JSON-LD document alone — a v1.0 `id: foo` shorthand
-and an already-literal `@id: urn:mif:foo` key produce the identical `@id`
+apart from a projected JSON-LD document alone — a v1.0 `id: 3f0b6c1e-8a52-4d7b-9c1f-2e6a4b5d7c80` shorthand
+and an already-literal `@id: urn:mif:3f0b6c1e-8a52-4d7b-9c1f-2e6a4b5d7c80` key produce the identical `@id`
 string once projected. `FrontmatterShape` names the two conventions so
 callers of `jsonld_to_md` can say which one to reconstruct:
 
@@ -77,8 +80,8 @@ frontmatter block through YAML/JSON conversion failures to
 
 - `PyYAML` resolves unquoted YAML timestamps into typed `datetime`/`date`
   objects, so `mif_convert.py` has to explicitly re-stringify them.
-  `serde_norway` has no such implicit timestamp resolution — every scalar
-  deserializes as a plain string already — so this crate has no equivalent
+  `serde_norway` has no such implicit timestamp resolution — a timestamp
+  stays a plain string — so this crate has no equivalent
   step.
 - `mif_convert.py` strips all white space around a body, and with it the
   indentation of a code block that opens it. This crate keeps that indentation

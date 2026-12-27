@@ -13,8 +13,8 @@
 //! - `PyYAML` resolves unquoted YAML timestamps (`2026-01-15T10:30:00Z`) into
 //!   typed `datetime`/`date` objects, so `mif_convert.py` has to explicitly
 //!   re-stringify them (`stringify_datetimes`). `serde_norway` has no such
-//!   implicit timestamp resolution — every scalar deserializes as a plain
-//!   string already — so this crate has no equivalent step.
+//!   implicit timestamp resolution — a timestamp stays a plain string — so
+//!   this crate has no equivalent step.
 //! - `mif_convert.py`'s `jsonld_to_md` only recovers a fixed list of
 //!   passthrough fields from a JSON-LD document, silently dropping any other
 //!   frontmatter key on the full `md -> json-ld -> md` pipeline even though
