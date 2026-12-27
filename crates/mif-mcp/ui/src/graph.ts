@@ -41,7 +41,7 @@ export interface SetReport {
   omitted?: number;
   /** Targets that are no member and name a concept of a linked bundle. */
   resolved_elsewhere?: { file: string; type: string; target: string; bundle: string; to: string }[];
-  /** Linked bundles that were not read, or not read in full. */
+  /** Bundles that were not read, or not read in full. */
   linked_bundle_notes?: string[];
   elsewhere_omitted?: number;
   duplicates_omitted?: number;
@@ -334,7 +334,7 @@ export function renderSet(root: HTMLElement, report: SetReport): void {
   }
   if (unreadable.length > 0) {
     root.append(
-      element(document, "h2", "Files that are not readable MIF documents"),
+      element(document, "h2", "Files that could not be used"),
       table(
         document,
         ["File", "Problem", "Detail"],
@@ -354,7 +354,7 @@ export function renderSet(root: HTMLElement, report: SetReport): void {
     );
   }
   if (notes.length > 0) {
-    root.append(element(document, "h2", "Linked bundles that were not read"));
+    root.append(element(document, "h2", "Bundles that were not read"));
     for (const note of notes) root.append(element(document, "p", note, "note"));
   }
   if (report.elsewhere_omitted) {

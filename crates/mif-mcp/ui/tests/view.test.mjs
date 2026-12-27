@@ -78,6 +78,9 @@ test("the filter narrows the failures", async () => {
   await view.getByRole("searchbox").fill("missing id");
   assert.equal(await view.locator("tbody tr:visible").count(), 1);
   assert.match(await view.locator("p.note").nth(1).innerText(), /1 of 2 listed/);
+  // The label of a row's button is no part of the failure.
+  await view.getByRole("searchbox").fill("check again");
+  assert.equal(await view.locator("tbody tr:visible").count(), 0);
   await page.close();
 });
 
@@ -204,6 +207,19 @@ test("a failed ingest cannot be checked again by validating", async () => {
   await view.getByRole("heading", { name: "Ingest report" }).waitFor();
   assert.equal(await view.locator("tbody tr").count(), 2);
   assert.equal(await view.getByRole("button", { name: "Check again" }).count(), 0);
+  await page.close();
+});
+
+test("a job that is allowed late still shows its progress", async () => {
+  const { page, view } = await open(`{
+    hold: true,
+    input: { dir: "docs" },
+    result: ${JSON.stringify(text(REPORT))},
+    answer: () => window.calls.length <= 6
+      ? (${JSON.stringify(text({ state: "unknown", done: 0, total: 0 }))})
+      : (${JSON.stringify(text({ state: "working", done: 1, total: 5 }))}),
+  }`);
+  await view.getByText("1 of 5 done").waitFor({ timeout: 20000 });
   await page.close();
 });
 

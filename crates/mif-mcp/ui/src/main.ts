@@ -166,7 +166,10 @@ let drawing = 0;
 /** How often a running job is asked how far it has come. */
 const POLL_MS = 1000;
 
-/** How many times a job that does not seem to have started is asked after. */
+/** How often a job is asked after that has not started after a few times. */
+const SLOW_POLL_MS = 5000;
+
+/** How many times it is asked after before that. The user may still have to allow the call. */
 const START_TRIES = 5;
 
 /** The timer that polls a running job; `undefined` when none is waiting. */
@@ -195,15 +198,15 @@ async function poll(tool: string, dir: string, call: number, tried = 0, started 
     // A job that has ended has nothing more to say: its report, or the
     // host's word that it was cancelled, is what comes next. Until it was
     // seen working it may not have started, and an end is that of an earlier
-    // run over the same folder, so it is asked after a few times.
+    // run over the same folder, so it is asked after again.
     const working = progress.state === "working";
     if (working) {
       renderProgress(root, dir, progress);
-    } else if (tried >= START_TRIES || (started && progress.state !== "unknown")) {
+    } else if (started && progress.state !== "unknown") {
       return;
     }
     const tries = working ? 0 : tried + 1;
-    polling = setTimeout(() => void poll(tool, dir, call, tries, started || working), POLL_MS);
+    polling = setTimeout(() => void poll(tool, dir, call, tries, started || working), tries > START_TRIES ? SLOW_POLL_MS : POLL_MS);
   } catch {
     // No progress to show.
   }

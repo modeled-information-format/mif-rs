@@ -84,7 +84,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`mif-mcp`**: `check_document_set` does not take a path in another letter
   case for the member on a file system that ignores case.
 - **`mif-mcp`**: no more tool calls run at once than there are processor cores,
-  since each may load the model. `skills/list` and `resources/list` refuse a
+  and no more than two corpus ingests, since each may load the model. `skills/list` and `resources/list` refuse a
   cursor, as `tools/list` does.
 - **`mif-mcp`**: a call that is cancelled while it waits for its turn does not
   run.

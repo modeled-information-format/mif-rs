@@ -191,7 +191,9 @@ export function renderReport(root: HTMLElement, report: BatchReport, recheck: Re
     const wanted = filter.value.trim().toLowerCase();
     let visible = 0;
     for (const line of rows) {
-      const match = wanted === "" || (line.textContent ?? "").toLowerCase().includes(wanted);
+      // The button is no part of the failure.
+      const said = [...line.cells].slice(0, 3).map((cell) => cell.textContent ?? "");
+      const match = wanted === "" || said.join(" ").toLowerCase().includes(wanted);
       line.hidden = !match;
       if (match) visible += 1;
     }

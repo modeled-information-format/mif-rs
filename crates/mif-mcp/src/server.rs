@@ -11,6 +11,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use mif_problem::ToProblem;
 use rmcp::handler::server::skill_catalog::SkillCatalog;
@@ -26,7 +27,7 @@ use rmcp::model::{
 use rmcp::service::RequestContext;
 use rmcp::task_manager::{TaskContext, TaskExit, TaskManager, TaskOptions};
 use rmcp::{ErrorData, RoleServer, ServerHandler};
-use tokio::sync::Semaphore;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::Mif;
 use crate::apps::{JobProgress, Jobs};
@@ -49,9 +50,16 @@ pub(crate) struct Server {
     apps: bool,
     /// How far each batch job has come, for a view to show.
     jobs: Jobs,
-    /// One permit for each tool call that may run at once.
+    /// One permit for each ordinary tool call that may run at once.
     calls: Arc<Semaphore>,
+    /// One permit for each corpus ingest that may run at once. They have
+    /// their own, since one that takes hours must not keep a search waiting.
+    ingests: Arc<Semaphore>,
 }
+
+/// How many corpus ingests run at once. Each loads the model and can keep
+/// every core busy.
+const INGESTS_AT_ONCE: usize = 2;
 
 /// How long a task is kept: this long at most while it runs, since one that
 /// runs out is reported as failed, and this long again once it has ended. A
@@ -93,6 +101,7 @@ impl Server {
             calls: Arc::new(Semaphore::new(
                 std::thread::available_parallelism().map_or(4, usize::from),
             )),
+            ingests: Arc::new(Semaphore::new(INGESTS_AT_ONCE)),
         }
     }
 
@@ -197,7 +206,9 @@ pub(crate) fn stopped(context: RequestContext<RoleServer>) -> impl Fn() -> bool 
 struct Watch {
     task: Option<TaskContext>,
     /// Whether the call was cancelled or the server is stopping.
-    stop: Box<dyn Fn() -> bool + Send>,
+    stop: Box<dyn Fn() -> bool + Send + Sync>,
+    /// What an ingest waits for before it runs.
+    turns: Arc<Semaphore>,
     /// Where a view reads the job's progress from, and under which key.
     jobs: Jobs,
     key: String,
@@ -268,8 +279,29 @@ impl Drop for GivenUp {
 }
 
 /// The answer to a call that was cancelled before its turn came.
+#[must_use]
 fn not_run() -> ErrorData {
     ErrorData::internal_error("the call was cancelled before it ran", None)
+}
+
+/// Waits until one more corpus ingest may run. `None` when `watch` was asked
+/// to stop first: the job then ends by itself, as one that is stopped does.
+async fn turn(watch: &Watch) -> Option<OwnedSemaphorePermit> {
+    let permit = Arc::clone(&watch.turns).acquire_owned();
+    tokio::pin!(permit);
+    loop {
+        tokio::select! {
+            permit = &mut permit => return permit.ok(),
+            () = tokio::time::sleep(Duration::from_millis(100)) => {
+                if watch.cancelled() {
+                    return None;
+                }
+                if let Some(task) = &watch.task {
+                    task.set_status_message("waiting for another ingest to end");
+                }
+            },
+        }
+    }
 }
 
 /// Runs `job` off the async runtime and renders its answer: the report, or
@@ -280,21 +312,28 @@ async fn run_job(job: Job, client: String, watch: Watch) -> Result<(String, bool
     // Kept for the job that ends without answering, so that it is not left
     // as working for a view to ask after for ever.
     let (jobs, key, run) = (watch.jobs.clone(), watch.key.clone(), watch.run);
-    tokio::task::spawn_blocking(move || match job.run(&client, &watch) {
-        Ok(report) => {
-            let cancelled = report.cancelled();
-            if cancelled {
-                watch.jobs.settle(&watch.key, watch.run, "cancelled");
-            }
-            if let (true, Some(task)) = (cancelled, &watch.task) {
-                task.set_status_message(report.summary());
-            }
-            (report.render(), cancelled)
-        },
-        Err(error) => {
-            watch.jobs.settle(&watch.key, watch.run, "failed");
-            (error.to_problem().to_json(), false)
-        },
+    let permit = match job {
+        Job::Ingest(_) => turn(&watch).await,
+        Job::Validate(_) => None,
+    };
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        match job.run(&client, &watch) {
+            Ok(report) => {
+                let cancelled = report.cancelled();
+                if cancelled {
+                    watch.jobs.settle(&watch.key, watch.run, "cancelled");
+                }
+                if let (true, Some(task)) = (cancelled, &watch.task) {
+                    task.set_status_message(report.summary());
+                }
+                (report.render(), cancelled)
+            },
+            Err(error) => {
+                watch.jobs.settle(&watch.key, watch.run, "failed");
+                (error.to_problem().to_json(), false)
+            },
+        }
     })
     .await
     .map_err(|error| {
@@ -468,6 +507,7 @@ impl ServerHandler for Server {
             .client_capabilities()
             .is_some_and(|capabilities| capabilities.supports_tasks());
         let stopping = self.stopping();
+        let turns = Arc::clone(&self.ingests);
         let jobs = self.jobs.clone();
         let key = Jobs::key(job.tool(), job.dir());
         let run = jobs.start(&key);
@@ -477,6 +517,7 @@ impl ServerHandler for Server {
             let watch = Watch {
                 task: None,
                 stop: Box::new(move || cancel.is_cancelled() || stopping.load(Ordering::Relaxed)),
+                turns,
                 jobs,
                 key,
                 run,
@@ -498,6 +539,7 @@ impl ServerHandler for Server {
                 let watch = Watch {
                     task: Some(task),
                     stop: Box::new(stop),
+                    turns,
                     jobs,
                     key,
                     run,
@@ -628,5 +670,31 @@ impl ServerHandler for Server {
             .and_then(|catalog| catalog.read_resource(&request.uri))
             .map(Into::into)
             .ok_or_else(|| ErrorData::resource_not_found(request.uri, None))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use tokio::sync::Semaphore;
+
+    use super::{Jobs, Watch, turn};
+
+    #[tokio::test]
+    async fn an_ingest_waits_for_its_turn_until_it_is_stopped() {
+        let turns = Arc::new(Semaphore::new(0));
+        let watch = |stopped: bool| Watch {
+            task: None,
+            stop: Box::new(move || stopped),
+            turns: Arc::clone(&turns),
+            jobs: Jobs::default(),
+            key: String::new(),
+            run: 0,
+        };
+        assert!(turn(&watch(true)).await.is_none());
+        let next = watch(false);
+        let (permit, ()) = tokio::join!(turn(&next), async { turns.add_permits(1) });
+        assert!(permit.is_some());
     }
 }
