@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   creates a store. `StoreError` gains the variant `StoreNotFound`.
 - **`mif-frontmatter`**: `opens_with_frontmatter` says whether a file is meant
   to be a markdown document.
+- **`mif-store`**: `VectorStore::replaces` names the other file whose document
+  an ingest replaces.
 - **`mif-store`**: `VectorStore::require_writable` refuses a store that may
   only be read.
 - **`mif-core`**: `comparable_id` gives the one spelling to compare ids in: a
@@ -84,6 +86,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`mif-mcp`**: no more tool calls run at once than there are processor cores,
   since each may load the model. `skills/list` and `resources/list` refuse a
   cursor, as `tools/list` does.
+- **`mif-store`**, **`mif-cli`**, **`mif-mcp`**: an ingest into the database
+  of another program is refused with `store-not-found`. It added its tables to
+  that file. One among several stores to read is refused too, where it counted
+  as empty.
+- **`mif-cli`, `mif-mcp`**: an ingest says so when a document replaces that of
+  another file, still there, with the same `id`, stored by an earlier call. It
+  was replaced without a word.
+- **`mif-mcp`**: `check_document_set` no longer takes a full path of this
+  computer for a path in the bundle, gives a linked bundle beside the one that
+  declares it a root of its own, and looks for the paths of a linked document
+  in the set also when only the original is in a bundle with a configuration.
 - **`mif-mcp`**: a path that leads through a broken link is refused with the
   link named, and no longer as one outside the project folder.
 - **`mif-cli`, `mif-mcp`**: `get-passage` and `get_passage` say that no summary

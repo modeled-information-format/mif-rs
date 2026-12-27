@@ -1236,7 +1236,6 @@ impl IngestContext {
                 })?;
             }
             let store = mif_store::VectorStore::open(&self.db_path)?;
-            store.require_writable(&self.db_path)?;
             if let Some(note) = self.note.take() {
                 eprintln!("{note}");
             }
@@ -1383,7 +1382,8 @@ fn ingest_one(
     // model is loaded. One that is not there is created last, when there is
     // something to write: a store with nothing in it would pass for a project with no documents.
     if context.db_path.exists() {
-        context.store()?;
+        let path = context.db_path.clone();
+        context.store()?.require_writable(&path)?;
     }
     let embedder = context.embedder()?;
     let stored = embedder.embed_document(&jsonld)?;
@@ -1413,25 +1413,32 @@ fn ingest_one(
         })
         .collect();
     let updated_at = chrono::Utc::now().to_rfc3339();
-    context
-        .store()?
-        .upsert_document(&mif_store::DocumentVectors {
-            id: &id,
-            vector: summary,
-            passages: &passages,
-            content_hash: &hash,
-            updated_at: &updated_at,
-            source: Some(&source),
-            namespace: text_at(&jsonld, "namespace"),
-            title: text_at(&jsonld, "title"),
-            entity_type: jsonld
-                .get("entity")
-                .and_then(|entity| text_at(entity, "entity_type")),
-            // `memoryType` is the deprecated name of `conceptType`.
-            concept_type: text_at(&jsonld, "conceptType")
-                .or_else(|| text_at(&jsonld, "memoryType")),
-            sections: &sections,
-        })?;
+    let path = context.db_path.clone();
+    let store = context.store()?;
+    let other = store.replaces(&path, &id, file)?;
+    store.upsert_document(&mif_store::DocumentVectors {
+        id: &id,
+        vector: summary,
+        passages: &passages,
+        content_hash: &hash,
+        updated_at: &updated_at,
+        source: Some(&source),
+        namespace: text_at(&jsonld, "namespace"),
+        title: text_at(&jsonld, "title"),
+        entity_type: jsonld
+            .get("entity")
+            .and_then(|entity| text_at(entity, "entity_type")),
+        // `memoryType` is the deprecated name of `conceptType`.
+        concept_type: text_at(&jsonld, "conceptType").or_else(|| text_at(&jsonld, "memoryType")),
+        sections: &sections,
+    })?;
+    if let Some(other) = other {
+        eprintln!(
+            "note: {} replaced {} in the store, which is still there and has the same id",
+            file.display(),
+            other.display()
+        );
+    }
     context
         .stored
         .insert(mif_core::comparable_id(&id), file.to_path_buf());

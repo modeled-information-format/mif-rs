@@ -244,7 +244,8 @@ impl ToProblem for StoreError {
             ),
             Self::StoreNotFound { .. } => (
                 SuggestedFix::new(
-                    "Check the database path for a typo, or ingest documents into it first.",
+                    "Check the database path for a typo. An ingest creates a store where there \
+                     is no file yet.",
                     Applicability::MaybeIncorrect,
                 ),
                 CodeAction::new(
@@ -700,8 +701,10 @@ impl VectorStore {
     /// # Errors
     ///
     /// Returns [`StoreError::MissingParentDir`] if `path` has a parent
-    /// directory that does not exist, or [`StoreError::Open`] if `SQLite`
-    /// fails to open the database or initialize its schema.
+    /// directory that does not exist, [`StoreError::StoreNotFound`] if the
+    /// database at `path` belongs to another program, or
+    /// [`StoreError::Open`] if `SQLite` fails to open the database or
+    /// initialize its schema.
     pub fn open(path: &Path) -> Result<Self, StoreError> {
         check_parent(path)?;
         let open_error = |source| StoreError::Open {
@@ -709,6 +712,11 @@ impl VectorStore {
             source,
         };
         let mut conn = Connection::open(path).map_err(open_error)?;
+        if !is_store(&conn).map_err(open_error)? && has_tables(&conn).map_err(open_error)? {
+            return Err(StoreError::StoreNotFound {
+                path: path.display().to_string(),
+            });
+        }
         conn.execute(SCHEMA_SQL, []).map_err(open_error)?;
         let version = match migrate(&mut conn) {
             Ok(()) => SCHEMA_VERSION,
@@ -768,15 +776,7 @@ impl VectorStore {
         // whose last writer was stopped halfway.
         let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
         let conn = Connection::open_with_flags(path, flags).map_err(open_error)?;
-        let is_store: bool = conn
-            .query_row(
-                "SELECT EXISTS (SELECT 1 FROM sqlite_master
-                 WHERE type = 'table' AND name = 'embeddings')",
-                [],
-                |row| row.get(0),
-            )
-            .map_err(open_error)?;
-        if !is_store {
+        if !is_store(&conn).map_err(open_error)? {
             return Err(not_found());
         }
         let version = schema_version(&conn).map_err(open_error)?;
@@ -1263,6 +1263,38 @@ impl VectorStore {
             .map_err(query_error)
     }
 
+    /// The other file that an ingest of `file` as `id` replaces the stored
+    /// copy of. `None` when `id` is not stored, was stored from `file`, or was
+    /// stored from a file that is gone or no longer holds that id: then the
+    /// document has moved. `path` is the store's own.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError::Query`] if the underlying `SQLite` statement
+    /// fails.
+    pub fn replaces(
+        &self,
+        path: &Path,
+        id: &str,
+        file: &Path,
+    ) -> Result<Option<PathBuf>, StoreError> {
+        let Some(source) = self.origin(id)?.and_then(|origin| origin.source) else {
+            return Ok(None);
+        };
+        if source == document_source(path, file) {
+            return Ok(None);
+        }
+        let file = file.canonicalize().ok();
+        let uuid = id.rsplit(':').next().unwrap_or(id).to_lowercase();
+        Ok(source_bases(path)
+            .map(|base| base.join(&source))
+            .find(|other| {
+                other.canonicalize().ok() != file
+                    && std::fs::read_to_string(other)
+                        .is_ok_and(|text| text.to_lowercase().contains(&uuid))
+            }))
+    }
+
     /// Returns the total number of embeddings in the store.
     ///
     /// # Errors
@@ -1604,14 +1636,19 @@ pub fn multi_root_stats(roots: &[PathBuf]) -> Result<MultiRootStats, StoreError>
     })
 }
 
-/// Opens one root of a multi-root read: `None` when nothing was ever stored
-/// there, which counts as empty.
+/// Opens one root of a multi-root read: `None` when there is no file, or one
+/// with nothing in it, which counts as empty. A file that is something else is a mistake.
 fn open_root(root: &Path) -> Result<Option<VectorStore>, StoreError> {
     match VectorStore::open_existing(root) {
         Ok(store) => Ok(Some(store)),
-        Err(StoreError::StoreNotFound { .. }) => Ok(None),
+        Err(StoreError::StoreNotFound { .. }) if holds_nothing(root) => Ok(None),
         Err(error) => Err(error),
     }
+}
+
+/// Whether there is no file at `path`, or an empty one.
+fn holds_nothing(path: &Path) -> bool {
+    std::fs::metadata(path).map_or(true, |file| file.len() == 0)
 }
 
 /// Refuses a database path whose parent directory does not exist.
@@ -1671,17 +1708,7 @@ fn wrap_root_error<T>(root: &Path, result: Result<T, StoreError>) -> Result<T, S
 #[must_use]
 pub fn document_source(db_path: &Path, file: &Path) -> String {
     let absolute = std::fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
-    let store_base = db_path.parent().and_then(Path::parent).map(|base| {
-        if base.as_os_str().is_empty() {
-            PathBuf::from(".")
-        } else {
-            base.to_path_buf()
-        }
-    });
-    let relative = store_base
-        .into_iter()
-        .chain(std::env::current_dir().ok())
-        .filter_map(|base| std::fs::canonicalize(base).ok())
+    let relative = source_bases(db_path)
         .find_map(|base| absolute.strip_prefix(base).ok().map(Path::to_path_buf));
     let source = relative.unwrap_or(absolute).display().to_string();
     if cfg!(windows) {
@@ -1689,6 +1716,40 @@ pub fn document_source(db_path: &Path, file: &Path) -> String {
     } else {
         source
     }
+}
+
+/// The folders a source may be relative to, in the order they are tried (see
+/// [`document_source`]).
+fn source_bases(db_path: &Path) -> impl Iterator<Item = PathBuf> {
+    let store_base = db_path.parent().and_then(Path::parent).map(|base| {
+        if base.as_os_str().is_empty() {
+            PathBuf::from(".")
+        } else {
+            base.to_path_buf()
+        }
+    });
+    store_base
+        .into_iter()
+        .chain(std::env::current_dir().ok())
+        .filter_map(|base| std::fs::canonicalize(base).ok())
+}
+
+/// Whether the database holds a vector store: an `embeddings` table with the
+/// columns every release has given it. Other programs have a table of that
+/// name too.
+fn is_store(conn: &Connection) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT COUNT(*) = 4 FROM pragma_table_info('embeddings')
+         WHERE name IN ('id', 'dim', 'vector', 'content_hash')",
+        [],
+        |row| row.get(0),
+    )
+}
+
+/// Whether the database holds any table.
+fn has_tables(conn: &Connection) -> rusqlite::Result<bool> {
+    let sql = "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table')";
+    conn.query_row(sql, [], |row| row.get(0))
 }
 
 /// Brings a database's schema up to [`SCHEMA_VERSION`].
@@ -2119,21 +2180,62 @@ mod tests {
         assert!(found.is_empty());
         assert!(multi_root_sections(&roots, "a", None).unwrap().is_none());
         assert!(!path.exists());
+        // Neither does an empty file hold anything.
+        std::fs::write(&path, "").unwrap();
+        assert_eq!(multi_root_stats(&roots).unwrap().total_count, 0);
     }
 
     #[test]
     fn another_programs_database_is_no_store_and_is_left_as_it_was() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("other.db");
-        Connection::open(&path)
-            .unwrap()
-            .execute("CREATE TABLE notes (text TEXT)", [])
-            .unwrap();
-        let before = std::fs::read(&path).unwrap();
+        for table in ["notes (text TEXT)", "embeddings (id INTEGER, seq INTEGER)"] {
+            Connection::open(&path)
+                .unwrap()
+                .execute(&format!("CREATE TABLE {table}"), [])
+                .unwrap();
+            let before = std::fs::read(&path).unwrap();
+            for opened in [
+                VectorStore::open_existing_to_write(&path),
+                VectorStore::open(&path),
+            ] {
+                let error = opened.unwrap_err();
+                assert!(matches!(error, StoreError::StoreNotFound { .. }));
+            }
+            // Among several stores too, it is a mistake and not an empty one.
+            assert!(multi_root_stats(std::slice::from_ref(&path)).is_err());
+            assert_eq!(std::fs::read(&path).unwrap(), before);
+        }
+    }
 
-        let error = VectorStore::open_existing_to_write(&path).unwrap_err();
-        assert!(matches!(error, StoreError::StoreNotFound { .. }));
-        assert_eq!(std::fs::read(&path).unwrap(), before);
+    #[test]
+    fn a_file_that_takes_the_id_of_another_is_told_apart_from_one_that_moved() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join(".mif")).unwrap();
+        let path = dir.path().join(".mif").join("vectors.db");
+        let store = VectorStore::open(&path).unwrap();
+        let (first, second) = (dir.path().join("a.md"), dir.path().join("b.md"));
+        for file in [&first, &second] {
+            std::fs::write(file, "id: 1B4E28BA").unwrap();
+        }
+        let id = "urn:mif:1b4e28ba";
+        assert_eq!(store.replaces(&path, id, &first).unwrap(), None);
+        let vector = [1.0_f32, 0.0];
+        let passages = [passage(None, &vector)];
+        store
+            .upsert_document(&DocumentVectors {
+                source: Some(&document_source(&path, &first)),
+                ..document(id, &vector, &passages)
+            })
+            .unwrap();
+        assert_eq!(store.replaces(&path, id, &first).unwrap(), None);
+        let other = store.replaces(&path, id, &second).unwrap().unwrap();
+        assert!(other.ends_with("a.md"), "{}", other.display());
+        // The first has another id now, and then is gone: the second is it.
+        std::fs::write(&first, "id: other").unwrap();
+        assert_eq!(store.replaces(&path, id, &second).unwrap(), None);
+        std::fs::remove_file(&first).unwrap();
+        assert_eq!(store.replaces(&path, id, &second).unwrap(), None);
     }
 
     #[test]

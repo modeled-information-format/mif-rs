@@ -110,7 +110,8 @@ struct IngestReport {
     id: String,
     /// The vector store database path used.
     db: String,
-    /// Says that the store of an earlier release is there and not used.
+    /// Says that the store of an earlier release is there and not used, or
+    /// that the document replaced that of another file with the same id.
     #[serde(skip_serializing_if = "Option::is_none")]
     note: Option<String>,
 }
@@ -933,6 +934,8 @@ struct IngestRun {
     embedder: Option<mif_embed::Embedder>,
     /// The file each id of this run was stored from, or found unchanged in.
     stored: HashMap<String, PathBuf>,
+    /// One line for each document that took the place of another file's.
+    replaced: Vec<String>,
 }
 
 impl IngestRun {
@@ -957,7 +960,11 @@ impl IngestRun {
     /// Returns [`McpError`] if the store cannot be opened, or the model
     /// cannot be loaded.
     fn ready(&mut self, db_path: Option<&Path>) -> Result<(), McpError> {
-        self.open_existing(db_path)?;
+        if self.open_existing(db_path)?
+            && let Some(open) = &self.open
+        {
+            open.store.require_writable(&open.path)?;
+        }
         self.model().map(drop)
     }
 
@@ -1023,7 +1030,6 @@ fn open_ingest_store(db_path: Option<&Path>) -> Result<OpenStore, McpError> {
         })?;
     }
     let store = mif_store::VectorStore::open(&path)?;
-    store.require_writable(&path)?;
     Ok(OpenStore { path, note, store })
 }
 
@@ -1134,7 +1140,22 @@ impl IngestRun {
         embedded: &Embedded,
         db_path: Option<&Path>,
     ) -> Result<IngestReport, McpError> {
-        let report = write_document(&document, embedded, self.create(db_path)?)?;
+        let open = self.create(db_path)?;
+        let other = open
+            .store
+            .replaces(&open.path, &document.id, &document.file)?;
+        let mut report = write_document(&document, embedded, open)?;
+        if let Some(other) = other {
+            let replaced = format!(
+                "{} replaced {} in the store, which is still there and has the same id.",
+                document.file.display(),
+                other.display()
+            );
+            let note = report.note.take();
+            report.note =
+                Some(note.map_or_else(|| replaced.clone(), |note| format!("{note} {replaced}")));
+            self.replaced.push(replaced);
+        }
         self.stored
             .insert(mif_core::comparable_id(&document.id), document.file);
         Ok(report)
@@ -2116,7 +2137,8 @@ impl Mif {
                         call per file; with `changed_only`, documents that did not change are \
                         left alone. Answers with counts and the failures. A client that \
                         supports MCP tasks gets a task to poll and may cancel it. Writes the \
-                        store, and one line per document to the audit log. Follow with \
+                        store, and one line to the audit log for each document it stores or \
+                        fails to store. Follow with \
                         `search_documents` or `corpus_stats`.",
         annotations(
             read_only_hint = false,

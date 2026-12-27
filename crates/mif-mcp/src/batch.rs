@@ -352,6 +352,15 @@ fn ingest(
         }
         tally(&mut report, file, outcome.map(drop), limit);
     }
+    if let Some(first) = run.replaced.first() {
+        report.remark(first);
+        if run.replaced.len() > 1 {
+            report.remark(&format!(
+                "So did {} more documents: give each file an id of its own.",
+                run.replaced.len() - 1
+            ));
+        }
+    }
     finish(&report, progress);
     Ok(report)
 }
@@ -748,6 +757,34 @@ mod tests {
             (&changed["succeeded"], &changed["unchanged"]),
             (&1.into(), &0.into())
         );
+
+        // Another file with the id takes its place, which is said.
+        let other = corpus(1, 0);
+        let job = Job::Ingest(super::IngestCorpusParams {
+            dir: other.path().to_path_buf(),
+            db_path: Some(store.path().join("vectors.db")),
+            changed_only: false,
+            max_failures: None,
+        });
+        let report = serde_json::to_value(job.run("test", &Unwatched).unwrap()).unwrap();
+        assert!(report["note"].as_str().unwrap().contains("the same id"));
+
+        // Nothing is written when nothing changed, so a store that may only
+        // be read will do.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+
+            let db = store.path().join("vectors.db");
+            std::fs::set_permissions(&db, std::fs::Permissions::from_mode(0o444)).unwrap();
+            let Job::Ingest(params) = job else { return };
+            let again = Job::Ingest(super::IngestCorpusParams {
+                changed_only: true,
+                ..params
+            });
+            let report = serde_json::to_value(again.run("test", &Unwatched).unwrap()).unwrap();
+            assert_eq!(report["unchanged"], 1, "{report}");
+        }
     }
 
     #[test]
