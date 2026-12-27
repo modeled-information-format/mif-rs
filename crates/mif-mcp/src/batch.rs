@@ -6,7 +6,6 @@
 //! and can cancel (see [`crate::server`]); every other client gets the same
 //! report from an ordinary tool call.
 
-use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use mif_problem::ToProblem;
@@ -567,11 +566,7 @@ fn is_markdown_document(file: &Path) -> bool {
 
 /// As much of `file` as tells whether it opens with frontmatter.
 fn first_bytes(file: &Path) -> std::io::Result<Vec<u8>> {
-    let mut start = Vec::new();
-    std::fs::File::open(file)?
-        .take(mif_frontmatter::OPENING_BYTES as u64)
-        .read_to_end(&mut start)?;
-    Ok(start)
+    mif_frontmatter::opening_of(std::fs::File::open(file)?)
 }
 
 #[cfg(test)]

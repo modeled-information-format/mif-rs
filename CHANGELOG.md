@@ -106,6 +106,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a word.
 - **`mif-cli`, `mif-mcp`**: a store that cannot be created is found out before
   the documents are embedded.
+- **`mif-cli`**: a store that cannot be used, or a model that cannot be loaded,
+  ends an ingest of several files with that one error. Each document failed with
+  it. A folder that cannot be read, named beside others, no longer ends it.
+- **`mif-cli`, `mif-mcp`**: `--resolve` and `resolve_links` know a document
+  with both an `@id` and an `id` by its `@id`, as an ingest does.
 - **`mif-cli`**: an ingest of several files counts the folders that cannot be
   read by themselves, and a file that is named twice once.
 - **`mif-embed`**: the advice on a cached `config.json` that is not text is to
@@ -191,7 +196,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stopped the whole run. `prune` still refuses, since the documents in it are
   not gone.
 - **`mif-cli`, `mif-mcp`**: a `.md` file is a document only if its first line
-  is `---`, with or without spaces after it. One that opens with a longer rule
+  that is not blank is `---`, with or without spaces after it. One that opens with a longer rule
   was a failure.
 - **`mif-mcp`**: the server answers other requests, and pings, while a tool
   loads the model or queries a store. A job that was cancelled before the

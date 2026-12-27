@@ -336,8 +336,39 @@ pub fn normalize_text(text: &str) -> Cow<'_, str> {
     }
 }
 
-/// How many bytes of a file to give [`opens_with_frontmatter`].
+/// How many bytes of a file to give [`opens_with_frontmatter`], counted from
+/// the first that is not white space (see [`opening_of`]).
 pub const OPENING_BYTES: usize = 64;
+
+/// As much of a file as [`opens_with_frontmatter`] needs, without the white
+/// space above it.
+///
+/// ```
+/// use mif_frontmatter::{opening_of, opens_with_frontmatter};
+///
+/// let text = format!("{}---\nid: a\n", "\n".repeat(500));
+/// assert!(opens_with_frontmatter(&opening_of(text.as_bytes())?));
+/// # Ok::<(), std::io::Error>(())
+/// ```
+///
+/// # Errors
+///
+/// Returns the error of `file` if it cannot be read.
+pub fn opening_of(file: impl std::io::Read) -> std::io::Result<Vec<u8>> {
+    let mut start = Vec::with_capacity(OPENING_BYTES);
+    for byte in std::io::Read::bytes(std::io::BufReader::new(file)) {
+        let byte = byte?;
+        // A byte order mark is no white space, but may stand above some.
+        let above = start.is_empty() || start == "\u{feff}".as_bytes();
+        if !(above && byte.is_ascii_whitespace()) {
+            start.push(byte);
+        }
+        if start.len() == OPENING_BYTES {
+            break;
+        }
+    }
+    Ok(start)
+}
 
 /// Whether a file that starts with `start` is meant to open with
 /// frontmatter: its first line that is not blank is `---`.

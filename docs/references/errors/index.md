@@ -130,6 +130,7 @@ delegated verbatim to `mif-ontology`/`mif-frontmatter`/`mif-embed`'s own
 problem types rather than defining their own — those wrapped variants are
 not listed again below.
 
+- [git-command-failed/v1](/mif-rs/references/errors/git-command-failed/v1/)
 - [finding-io/v1](/mif-rs/references/errors/finding-io/v1/)
 - [finding-invalid-json/v1](/mif-rs/references/errors/finding-invalid-json/v1/)
 - [mif-rh-io/v1](/mif-rs/references/errors/mif-rh-io/v1/)

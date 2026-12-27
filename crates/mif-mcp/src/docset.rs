@@ -720,7 +720,7 @@ fn concept_id(path: &Path) -> std::io::Result<Option<String>> {
     let Ok((frontmatter, _)) = mif_frontmatter::parse_markdown(&text) else {
         return Ok(None);
     };
-    Ok(["id", "@id"]
+    Ok(["@id", "id"]
         .iter()
         .find_map(|key| frontmatter.get(*key)?.as_str())
         .map(str::to_owned))
