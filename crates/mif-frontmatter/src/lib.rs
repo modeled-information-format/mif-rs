@@ -1034,6 +1034,40 @@ fn json_value_to_yaml(field: &str, value: &serde_json::Value) -> Result<Value, F
     })
 }
 
+/// The id that the document `contents` names, as its JSON-LD has it, if one
+/// can be read. The rest of the document may have any mistake.
+///
+/// # Examples
+///
+/// ```rust
+/// let text = "---\nid: a\ntype: no such type\n---\n";
+/// assert_eq!(mif_frontmatter::named_id(text).as_deref(), Some("urn:mif:a"));
+/// assert_eq!(mif_frontmatter::named_id("A page."), None);
+/// ```
+#[must_use]
+pub fn named_id(contents: &str) -> Option<String> {
+    let contents = contents.strip_prefix('\u{feff}').unwrap_or(contents);
+    let (literal, short) = if contents.trim_start().starts_with("---") {
+        let (frontmatter, _body) = parse_markdown(contents).ok()?;
+        let text = |key| {
+            frontmatter
+                .get(key)
+                .map(|id| id.as_str().map(str::to_owned))
+        };
+        (text("@id"), text("id"))
+    } else {
+        let value: serde_json::Value = serde_json::from_str(contents).ok()?;
+        let id = value.get("@id").map(|id| id.as_str().map(str::to_owned));
+        (id, None)
+    };
+    let id = match literal {
+        Some(id) => id?,
+        None => format!("urn:mif:{}", short??),
+    };
+    let bare = id.strip_prefix("urn:mif:").unwrap_or(&id);
+    (!bare.trim().is_empty()).then_some(id)
+}
+
 #[cfg(test)]
 mod tests {
     use mif_problem::ToProblem;

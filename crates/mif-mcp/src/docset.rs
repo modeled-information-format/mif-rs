@@ -361,7 +361,7 @@ fn check_within(
     let mut report = DocumentSetReport {
         complete,
         documents: members.len(),
-        skipped: found.skipped,
+        skipped: mif_core::distinct_files(found.skipped).len(),
         relationships,
         unresolved,
         resolved_elsewhere,

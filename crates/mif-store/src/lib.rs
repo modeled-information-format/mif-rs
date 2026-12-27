@@ -233,6 +233,7 @@ impl StoreError {
 
 impl StoreError {
     /// What to do about it: the fix, and the action that makes it.
+    #[must_use]
     fn advice(&self) -> (SuggestedFix, CodeAction) {
         match self {
             Self::MissingParentDir { .. } => (
@@ -301,6 +302,7 @@ impl ToProblem for StoreError {
 /// What to do about a `SQLite` failure. Only for a file that is damaged or no
 /// database is it to delete it: a store that is in use, or on a full disk, is
 /// whole.
+#[must_use]
 fn sqlite_advice(error: &rusqlite::Error) -> (SuggestedFix, CodeAction) {
     use rusqlite::ErrorCode;
 
@@ -1881,7 +1883,7 @@ pub fn document_source(db_path: &Path, file: &Path) -> String {
 
 /// The folders a source may be relative to, in the order they are tried (see
 /// [`document_source`]).
-fn source_bases(db_path: &Path) -> impl Iterator<Item = PathBuf> {
+pub fn source_bases(db_path: &Path) -> impl Iterator<Item = PathBuf> {
     // The folder above `..` is not the one its path says.
     let folder = db_path.parent().map(|folder| {
         if folder.ends_with("..") {

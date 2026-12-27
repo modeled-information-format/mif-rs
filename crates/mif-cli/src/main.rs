@@ -149,7 +149,8 @@ enum Command {
         /// Maximum number of ranked results to return.
         #[arg(long, default_value_t = 10)]
         limit: usize,
-        /// Only documents whose id starts with this.
+        /// Only documents whose id starts with this, in the letter case it
+        /// was stored with.
         #[arg(long)]
         id_prefix: Option<String>,
         /// Only documents whose source path, as recorded at ingest, starts
@@ -1393,7 +1394,7 @@ fn ingest_paths(
     // One file named twice, or reached by a link too, is one document.
     let files = mif_core::distinct_files(files);
     let mut failed = 0;
-    for file in &files {
+    for (done, file) in files.iter().enumerate() {
         match ingest_one(file, &mut context, changed_only) {
             Ok(line) => say(&line)?,
             // Not the fault of one document: the next would fail as well.
@@ -1401,6 +1402,14 @@ fn ingest_paths(
                 if matches!(error, CliError::Store(_) | CliError::Write { .. })
                     || (matches!(error, CliError::Embed(_)) && context.embedder.is_none()) =>
             {
+                complain(format_args!(
+                    "{}: the ingest ended here; before it, {} of {} documents were stored, {} \
+                     were unchanged and {failed} failed",
+                    file.display(),
+                    done - failed - context.unchanged,
+                    files.len(),
+                    context.unchanged
+                ));
                 return Err(error);
             },
             Err(error) => {
@@ -1561,7 +1570,7 @@ fn ingest_one(
     let updated_at = chrono::Utc::now().to_rfc3339();
     let path = context.db_path.clone();
     let store = context.store()?;
-    let other = store.replaces(&path, &id, file, id_in)?;
+    let other = store.replaces(&path, &id, file, id_named_in)?;
     store.upsert_document(&mif_store::DocumentVectors {
         id: &id,
         vector: summary,
@@ -1596,16 +1605,6 @@ fn ingest_one(
         passages.len(),
         mif_embed::NORMALIZED,
     ))
-}
-
-/// The id of the document in `file`, if it can be read as one.
-fn id_in(file: &Path) -> Option<String> {
-    use mif_frontmatter::FrontmatterShape::{PreProjected, V1Canonical};
-
-    let contents = std::fs::read_to_string(file).ok()?;
-    let read = |shape| project_to_jsonld(file, &contents, shape).ok();
-    let jsonld = read(V1Canonical).or_else(|| read(PreProjected))?;
-    text_at(&jsonld, "@id").map(str::to_owned)
 }
 
 /// A string field of a JSON object.
@@ -1840,12 +1839,7 @@ fn id_in_markdown(contents: &str) -> Result<Option<String>, String> {
 /// The id named in `file`, whatever its extension, if one can be read. The
 /// rest of the document may have any mistake.
 fn id_named_in(file: &Path) -> Option<String> {
-    let contents = std::fs::read_to_string(file).ok()?;
-    let contents = contents.strip_prefix('\u{feff}').unwrap_or(&contents);
-    if contents.trim_start().starts_with("---") {
-        return id_in_markdown(contents).ok()?;
-    }
-    id_in_json(&serde_json::from_str(contents).ok()?).ok()?
+    mif_frontmatter::named_id(&std::fs::read_to_string(file).ok()?)
 }
 
 /// The id `ingest` stores a document under, read from the file without
@@ -1911,11 +1905,12 @@ fn still_there(
     files: &HashSet<PathBuf>,
 ) -> Result<Vec<String>, CliError> {
     let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    // What an earlier release took for the folder of a store named through `..`.
     let of_store = db_path.parent().and_then(Path::parent);
-    let bases: Vec<&Path> = of_store
-        .into_iter()
-        .chain([Path::new("")])
-        .chain(root.ancestors())
+    let bases: Vec<PathBuf> = mif_store::source_bases(db_path)
+        .chain(of_store.map(Path::to_path_buf))
+        .chain([PathBuf::new()])
+        .chain(root.ancestors().map(Path::to_path_buf))
         .collect();
     let mut there = Vec::new();
     for mif_store::ListedDocument { id, .. } in stale {
@@ -4273,6 +4268,34 @@ No type field.
         fs::write(root.join("vault/a.markdown"), "---\nid: z\n---\n").unwrap();
         let line = prune(&root, Some(&db_path), false, &[]).unwrap();
         assert!(line.starts_with("pruned 0 documents"), "{line}");
+    }
+
+    #[test]
+    fn prune_finds_a_file_when_the_store_is_named_through_its_parent() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("project");
+        fs::create_dir_all(project.join("stores/sub")).unwrap();
+        let db_path = project.join("stores/sub/../vectors.db");
+        fs::write(project.join("a.markdown"), "---\nid: a\n---\n").unwrap();
+        fs::write(project.join("b.md"), "---\nid: b\n---\n").unwrap();
+        let store = mif_store::VectorStore::open(&db_path).unwrap();
+        for (id, file) in [("urn:mif:a", "a.markdown"), ("urn:mif:b", "b.md")] {
+            let source = mif_store::document_source(&db_path, &project.join(file));
+            assert_eq!(source, file);
+            store
+                .upsert_document(&mif_store::DocumentVectors {
+                    id,
+                    vector: &[1.0, 0.0],
+                    content_hash: "h",
+                    updated_at: "t",
+                    source: Some(&source),
+                    ..Default::default()
+                })
+                .unwrap();
+        }
+        let line = prune(dir.path(), Some(&db_path), false, &[]).unwrap();
+        assert!(line.starts_with("pruned 0 documents"), "{line}");
+        assert_eq!(store.count().unwrap(), 2);
     }
 
     #[test]

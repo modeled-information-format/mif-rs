@@ -21,6 +21,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   an ingest replaces.
 - **`mif-store`**: `VectorStore::require_writable` refuses a store that may
   only be read.
+- **`mif-store`**: `source_bases` gives the folders a recorded path may be
+  relative to, and `own_store_first` puts a project's own store first in the
+  statistics of several.
+- **`mif-frontmatter`**: `named_id` reads the id of a document that may have
+  mistakes.
 - **`mif-core`**: `comparable_id` gives the one spelling to compare ids in: a
   concept URN's UUID may be written in either case. `id_spellings` gives the
   spellings an id may have been stored under, and `replace_file` writes a file

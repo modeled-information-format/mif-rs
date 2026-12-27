@@ -47,8 +47,13 @@ pub fn can_create(path: &Path) -> std::io::Result<()> {
         let empty = "the path is empty";
         return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, empty));
     }
-    let there = path.ancestors().skip(1).find(|folder| folder.exists());
+    let there = path
+        .ancestors()
+        .skip(1)
+        .find(|folder| std::fs::symlink_metadata(folder).is_ok());
     let there = there.unwrap_or_else(|| Path::new("."));
+    // It may be a link that leads nowhere.
+    std::fs::metadata(there)?;
     let probe = there.join(format!(".mif-{}.tmp", std::process::id()));
     let created = std::fs::OpenOptions::new()
         .write(true)
@@ -96,7 +101,19 @@ fn write_or_restore(
 
 #[cfg(test)]
 mod tests {
-    use super::{replace_file, write_or_restore};
+    use super::{can_create, replace_file, write_or_restore};
+
+    #[cfg(unix)]
+    #[test]
+    fn nothing_can_be_created_through_a_link_that_leads_nowhere() {
+        let dir = tempfile::tempdir().unwrap();
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink(dir.path().join("gone"), &link).unwrap();
+        assert!(can_create(&link.join("a.db")).is_err());
+        assert!(can_create(&link.join("b/a.db")).is_err());
+        can_create(&dir.path().join("b/a.db")).unwrap();
+        can_create(std::path::Path::new("a.db")).unwrap();
+    }
 
     #[test]
     fn a_write_that_fails_halfway_leaves_the_old_text() {

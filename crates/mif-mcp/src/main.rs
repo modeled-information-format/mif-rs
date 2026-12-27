@@ -136,13 +136,14 @@ struct SearchParams {
     extra_db_paths: Vec<PathBuf>,
     /// Maximum number of ranked results to return. Defaults to 10.
     limit: Option<usize>,
-    /// Only documents whose id starts with this.
+    /// Only documents whose id starts with this, in the letter case it was
+    /// stored with.
     id_prefix: Option<String>,
     /// Only documents whose source path, as recorded at ingest, starts with
     /// this. The path is relative to the directory that holds the store's
-    /// own directory (for `vault/.mif/vectors.db`, `vault`); for the default store, to the current
-    /// directory at ingest. Documents
-    /// ingested before sources were recorded never match.
+    /// own directory (for `vault/.mif/vectors.db`, `vault`); for the
+    /// default store, and one named without a folder, to the current
+    /// directory at ingest. Documents ingested before sources were recorded never match.
     source_prefix: Option<String>,
     /// Only documents whose MIF namespace starts with this.
     namespace_prefix: Option<String>,
@@ -593,17 +594,13 @@ enum McpError {
     },
     /// An error of the store or the model ended a corpus ingest that had
     /// already come to some documents.
-    #[error("{source}. Before that, {stored} of {total} documents were stored and {failed} failed")]
+    #[error("{source}. {so_far}")]
     Ended {
         /// What ended it.
         #[source]
         source: Box<Self>,
-        /// How many documents were stored, or found unchanged.
-        stored: usize,
-        /// How many failed by themselves.
-        failed: usize,
-        /// How many there are.
-        total: usize,
+        /// What had become of the documents before that.
+        so_far: String,
     },
     /// A JSON-LD projection could not be serialized to JSON text.
     #[error("failed to serialize JSON-LD: {source}")]
@@ -1164,7 +1161,7 @@ impl IngestRun {
         let open = self.create(db_path)?;
         let other = open
             .store
-            .replaces(&open.path, &document.id, &document.file, id_in)?;
+            .replaces(&open.path, &document.id, &document.file, id_named_in)?;
         let mut report = write_document(&document, embedded, open)?;
         if let Some(other) = other {
             let replaced = format!(
@@ -1259,14 +1256,10 @@ fn write_document(
     })
 }
 
-/// The id of the document in `file`, if it can be read as one.
-fn id_in(file: &Path) -> Option<String> {
-    use mif_frontmatter::FrontmatterShape::{PreProjected, V1Canonical};
-
-    let contents = std::fs::read_to_string(file).ok()?;
-    let read = |shape| project_to_jsonld(file, &contents, shape).ok();
-    let jsonld = read(V1Canonical).or_else(|| read(PreProjected))?;
-    text_at(&jsonld, "@id").map(str::to_owned)
+/// The id named in `file`, if one can be read. The rest of the document may
+/// have any mistake.
+fn id_named_in(file: &Path) -> Option<String> {
+    mif_frontmatter::named_id(&std::fs::read_to_string(file).ok()?)
 }
 
 /// A string field of a JSON object.
