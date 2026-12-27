@@ -1078,6 +1078,10 @@ fn resolve_db_paths(db_path: Option<&Path>, extra: &[PathBuf]) -> Result<Vec<Pat
     let Some(path) = db_path else {
         return Ok(mif_core::Folders::load()?.filled_stores_here(extra)?);
     };
+    // An extra store may be one that nothing was stored in yet. The one
+    // named as the store itself is refused when it is not there, as it is
+    // with no extra ones: a mistyped path would pass for an empty store.
+    drop(mif_store::VectorStore::open_existing(path)?);
     let mut roots = vec![path.to_path_buf()];
     roots.extend_from_slice(extra);
     Ok(roots)
@@ -3037,11 +3041,16 @@ No type field.
     fn a_tool_given_a_store_that_is_not_there_says_so_and_creates_nothing() {
         let dir = tempfile::tempdir().unwrap();
         let typo = dir.path().join("typo.db");
+        let real = dir.path().join("real.db");
+        mif_store::VectorStore::open(&real).unwrap();
+        let extra = std::slice::from_ref(&real);
         let named = Some(typo.as_path());
         let filter = mif_store::SearchFilter::default();
         let mode = mif_store::SearchMode::Hybrid;
         for error in [
             crate::corpus_stats_inner(named, &[]).unwrap_err(),
+            crate::corpus_stats_inner(named, extra).unwrap_err(),
+            crate::get_passage_inner("urn:mif:a", None, named, extra).unwrap_err(),
             crate::search_documents_inner("anything", named, &[], 10, mode, &filter).unwrap_err(),
             crate::get_passage_inner("urn:mif:a", None, named, &[]).unwrap_err(),
             crate::find_similar_documents_inner("urn:mif:a", named, &[], 10).unwrap_err(),
