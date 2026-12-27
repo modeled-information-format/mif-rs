@@ -111,6 +111,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a word.
 - **`mif-cli`, `mif-mcp`**: a store that cannot be created is found out before
   the documents are embedded.
+- **`mif-cli`**: `prune` refuses to empty a store. It did so if the root held a
+  page with some `id` and none of the stored documents.
+- **`mif-cli`**: a reader of the output that ends early, such as `head`, no
+  longer ends an ingest in the middle.
+- **`mif-cli`**: an ingest of a folder says how many `.md` files it passed over.
+- **`mif-cli`, `mif-mcp`**: a document in UTF-16, or one whose first line is
+  `--- # comment` or `----`, is a failure of an ingest of a folder.
+- **`mif-cli`, `mif-mcp`, `mif-ontology`, `mif-problem`**: a folder given for a
+  file, or a file for a folder, is reported as a mistaken path, with status 400.
 - **`mif-cli`**: `prune` no longer removes a document that another program
   stores while it runs.
 - **`mif-cli`**: the last line of an ingest with `--changed-only` counts the
@@ -308,8 +317,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   folder (specification section 3.3). Only folders are read: a `location` that is a URI is reported and holds
   nothing. A `location` that is the bundle itself, or a folder that holds
   it, is not read. The bundles a linked bundle declares are not followed.
-  The vendored schemas stay at MIF 1.5.0: the declaration is in the bundle
-  configuration, which no vendored schema describes.
+  The declaration is in the bundle configuration, which no vendored schema
+  describes.
 - **`mif-frontmatter`**: `FrontmatterShape` implements `FromStr`, so
   `"v1-canonical".parse()` works. `TryFrom<&str>` stays and gives the same
   result. Clippy on Rust 1.101 requires `FromStr` here.

@@ -2487,16 +2487,10 @@ mod tests {
     }
 
     #[test]
-    fn validate_tool_reports_a_directory_io_fault_at_500() {
-        // Reading a directory as if it were a file is a genuine I/O fault,
-        // not a mistaken path — on Unix this must stay at 500, not be
-        // misclassified as the same 4xx "wrong path" case as a missing
-        // file. Windows genuinely reports this differently: opening a
-        // directory for read access fails at the OS level with "access
-        // denied", which `std::io` surfaces as `ErrorKind::PermissionDenied`
-        // — the same kind a real permissions fault would produce — so
-        // `classify_io_error` cannot tell the two apart there and correctly
-        // classifies it as the 403 "maybe incorrect" case instead.
+    fn validate_tool_takes_a_directory_given_for_a_file_as_a_mistaken_path() {
+        // Windows refuses to open a directory with "access denied", which
+        // `std::io` gives as `ErrorKind::PermissionDenied`, so there it is the
+        // status of a file that may not be read.
         let dir = tempfile::tempdir().unwrap();
         let result = Mif.validate_mif_document(Parameters(ValidateParams {
             shape: None,
@@ -2510,8 +2504,8 @@ mod tests {
         );
         #[cfg(not(windows))]
         {
-            assert_eq!(value["status"], 500);
-            assert_eq!(value["suggested_fix"]["applicability"], "unspecified");
+            assert_eq!(value["status"], 400);
+            assert_eq!(value["suggested_fix"]["applicability"], "maybe_incorrect");
         }
         #[cfg(windows)]
         {
@@ -3053,7 +3047,8 @@ No type field.
             mif_frontmatter::FrontmatterShape::V1Canonical,
         )
         .unwrap_err();
-        assert_eq!(error.to_problem().status, 500);
+        #[cfg(not(windows))]
+        assert_eq!(error.to_problem().status, 400);
     }
 
     #[test]

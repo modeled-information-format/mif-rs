@@ -11,8 +11,8 @@
 //! marker on every suggested fix and code action.
 //!
 //! This workspace deliberately has **no shared top-level error type** (see
-//! this repo's `CLAUDE.md`, "Why `thiserror` for Errors") — `mif-schema`,
-//! `mif-ontology`, `mif-frontmatter`, `mif-embed`, and `mif-store` each fail
+//! this repo's `CLAUDE.md`, "Why `thiserror` for Errors") — `mif-core`,
+//! `mif-schema`, `mif-ontology`, `mif-frontmatter`, `mif-embed`, and `mif-store` each fail
 //! in genuinely different ways and keep their own `thiserror` enum. This
 //! crate does not change that: instead of one central `Error` enum with a
 //! `meta()` match (the pattern this crate adapts from
@@ -174,6 +174,19 @@ pub fn classify_io_error(error: &std::io::Error) -> (u16, SuggestedFix, CodeActi
             ),
             CodeAction::new(
                 "Correct the file permissions or path",
+                "quickfix",
+                Applicability::MaybeIncorrect,
+            ),
+        ),
+        std::io::ErrorKind::IsADirectory | std::io::ErrorKind::NotADirectory => (
+            400,
+            SuggestedFix::new(
+                "Check the path: it names a folder where a file is needed, or a file where a \
+                 folder is.",
+                Applicability::MaybeIncorrect,
+            ),
+            CodeAction::new(
+                "Correct the path",
                 "quickfix",
                 Applicability::MaybeIncorrect,
             ),
@@ -715,6 +728,18 @@ mod tests {
     }
 
     #[test]
+    fn classify_io_error_takes_a_folder_for_a_file_as_a_mistaken_path() {
+        for kind in [
+            std::io::ErrorKind::IsADirectory,
+            std::io::ErrorKind::NotADirectory,
+        ] {
+            let (status, fix, _) = classify_io_error(&std::io::Error::from(kind));
+            assert_eq!(status, 400);
+            assert_eq!(fix.applicability, Applicability::MaybeIncorrect);
+        }
+    }
+
+    #[test]
     fn classify_io_error_keeps_a_genuine_io_fault_at_500_and_does_not_imply_user_error() {
         let error = std::io::Error::from(std::io::ErrorKind::Other);
         let (status, fix, action) = classify_io_error(&error);
@@ -848,8 +873,8 @@ mod tests {
         Ok(pairs)
     }
 
-    /// `type_uri()`'s dereferenceable claim (this crate's own doc comment
-    /// on `type_uri()`: "That URI is dereferenceable: it resolves to the
+    /// `type_uri()`'s dereferenceable claim (in
+    /// `docs/references/errors/index.md`: "That URI is dereferenceable: it resolves to the
     /// reference page documenting that exact problem type") is only true if
     /// every emitted `{slug}/{version}` pair actually has a matching page at
     /// `docs/references/errors/{slug}/{version}.md`. This is exactly the

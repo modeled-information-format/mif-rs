@@ -111,7 +111,7 @@ enum Command {
         /// one path component and `**` crosses them. A matching directory
         /// is not entered. A file named as an argument itself is always
         /// ingested, even from a hidden or ignored directory; `prune` does
-        /// not look there, so its next run removes that document unless
+        /// not look there, nor in `node_modules` or a linked directory, so its next run removes that document unless
         /// the file is also reachable from the prune root.
         #[arg(long, value_name = "GLOB")]
         ignore: Vec<String>,
@@ -229,8 +229,9 @@ enum Command {
     /// does a file of another kind that the document was stored from.
     /// Hidden directories are not looked in, as `ingest` does not ingest
     /// from them, so a copy left in one does not keep a document. Neither
-    /// does a file `ingest` was given by name from a hidden or ignored
-    /// directory: that document is removed. If a file may be a stored document
+    /// does a file in a hidden, ignored or linked directory, or in
+    /// `node_modules`, that `ingest` was given by name, or whose directory
+    /// it was given: that document is removed. If a file may be a stored document
     /// but gives no id, nothing is removed, and the error names it.
     Prune {
         /// The directory holding the documents to keep.
@@ -443,7 +444,7 @@ enum CliError {
     },
     /// `prune` found no document under its root, and so would have removed
     /// every vector in the store.
-    #[error("no MIF document found under {root}; refusing to prune every vector in the store")]
+    #[error("no stored document found under {root}; refusing to prune every vector in the store")]
     PruneEmptyRoot {
         /// The directory that was scanned.
         root: String,
@@ -533,7 +534,7 @@ impl CliError {
             Self::PruneEmptyRoot { .. } => ProblemMeta {
                 slug: "mif-cli-prune-empty-root",
                 version: "v1",
-                title: "No MIF document found under the prune root",
+                title: "No stored document found under the prune root",
                 status: 400,
                 exit_code: 2,
             },
@@ -663,9 +664,41 @@ impl ToProblem for CliError {
                     mif_problem::Applicability::MaybeIncorrect,
                 ))
             },
-            Self::Json { .. } | Self::JsonSerialize { .. } => details(),
+            Self::Json { .. } => details().with_suggested_fix(mif_problem::SuggestedFix::new(
+                "For a markdown document, open it with a block of YAML frontmatter between two \
+                 lines that are exactly `---`. For JSON-LD, correct the syntax.",
+                mif_problem::Applicability::MaybeIncorrect,
+            )),
+            Self::JsonSerialize { .. } => details(),
         }
     }
+}
+
+/// Prints `line`. A reader that has gone, such as `head`, is no failure: an
+/// ingest goes on without it.
+///
+/// # Errors
+///
+/// Returns [`CliError::Write`] if the output cannot be written for any other
+/// reason, such as a full disk.
+fn say(line: &str) -> Result<(), CliError> {
+    use std::io::Write as _;
+
+    let mut out = std::io::stdout().lock();
+    match writeln!(out, "{line}").and_then(|()| out.flush()) {
+        Err(source) if source.kind() != std::io::ErrorKind::BrokenPipe => Err(CliError::Write {
+            path: "the standard output".to_owned(),
+            source,
+        }),
+        _ => Ok(()),
+    }
+}
+
+/// Prints `line` on stderr. There is nowhere to report that this failed.
+fn complain(line: std::fmt::Arguments<'_>) {
+    use std::io::Write as _;
+
+    drop(writeln!(std::io::stderr(), "{line}"));
 }
 
 fn main() -> ExitCode {
@@ -676,13 +709,10 @@ fn main() -> ExitCode {
     });
     let format = OutputFormat::select(cli.format.as_deref(), std::io::stderr().is_terminal());
     let json = cli.format.as_deref() == Some("json");
-    match run(&cli.command, json) {
-        Ok(message) => {
-            println!("{message}");
-            ExitCode::SUCCESS
-        },
+    match run(&cli.command, json).and_then(|message| say(&message)) {
+        Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("{}", error.render(format));
+            complain(format_args!("{}", error.render(format)));
             ExitCode::from(error.to_problem().exit_code.unwrap_or(1))
         },
     }
@@ -696,7 +726,7 @@ fn corpus_stats_noted(
 ) -> Result<String, CliError> {
     let stats = corpus_stats(db_path, extra_db_path)?;
     if let Some(note) = earlier_store_note(extra_db_path).filter(|_| db_path.is_none()) {
-        eprintln!("{note}");
+        complain(format_args!("{note}"));
     }
     Ok(stats)
 }
@@ -1272,7 +1302,7 @@ impl IngestContext {
             }
             let store = mif_store::VectorStore::open(&self.db_path)?;
             if let Some(note) = self.note.take() {
-                eprintln!("{note}");
+                complain(format_args!("{note}"));
             }
             store
         };
@@ -1313,6 +1343,7 @@ fn ingest_paths(
 
     let mut files = Vec::new();
     let mut unread = Vec::new();
+    let mut passed_over = Vec::new();
     for path in paths {
         if path.is_dir() {
             let mut found = Vec::new();
@@ -1320,21 +1351,30 @@ fn ingest_paths(
                 Err(error) if paths.len() > 1 => unread.push((path.clone(), error)),
                 walked => walked?,
             }
-            files.extend(found.into_iter().filter(|file| is_markdown_document(file)));
+            let (documents, others): (Vec<_>, Vec<_>) = found
+                .into_iter()
+                .filter(|file| file.extension().is_some_and(|ext| ext == "md"))
+                .partition(|file| is_markdown_document(file));
+            files.extend(documents);
+            passed_over.extend(others);
         } else {
             files.push(path.clone());
         }
     }
 
+    let mut seen = HashSet::new();
+    unread.retain(|(folder, _)| {
+        seen.insert(folder.canonicalize().unwrap_or_else(|_| folder.clone()))
+    });
     for (folder, error) in &unread {
-        eprintln!("{}: error: {error}", folder.display());
+        complain(format_args!("{}: error: {error}", folder.display()));
     }
     // One file named twice, or reached by a link too, is one document.
     let files = mif_core::distinct_files(files);
     let mut failed = 0;
     for file in &files {
         match ingest_one(file, &mut context, changed_only) {
-            Ok(line) => println!("{line}"),
+            Ok(line) => say(&line)?,
             // Not the fault of one document: the next would fail as well.
             Err(error)
                 if matches!(error, CliError::Store(_) | CliError::Write { .. })
@@ -1344,7 +1384,7 @@ fn ingest_paths(
             },
             Err(error) => {
                 failed += 1;
-                eprintln!("{}: error: {error}", file.display());
+                complain(format_args!("{}: error: {error}", file.display()));
             },
         }
     }
@@ -1359,8 +1399,12 @@ fn ingest_paths(
         0 => String::new(),
         count => format!(", {count} unchanged"),
     };
+    let passed_over = match mif_core::distinct_files(passed_over).len() {
+        0 => String::new(),
+        count => format!(", {count} `.md` without frontmatter passed over"),
+    };
     Ok(format!(
-        "ingested {} documents{unchanged} (db={})",
+        "ingested {} documents{unchanged}{passed_over} (db={})",
         files.len() - context.unchanged,
         context.db_path.display()
     ))
@@ -1510,11 +1554,11 @@ fn ingest_one(
         sections: &sections,
     })?;
     if let Some(other) = other {
-        eprintln!(
+        complain(format_args!(
             "note: {} replaced {} in the store, which is still there and has the same id",
             file.display(),
             other.display()
-        );
+        ));
     }
     context
         .stored
@@ -1898,7 +1942,7 @@ fn remove(id: &str, db_path: Option<&Path>) -> Result<String, CliError> {
 ///
 /// # Errors
 ///
-/// Returns [`CliError::PruneEmptyRoot`] if no document is found under
+/// Returns [`CliError::PruneEmptyRoot`] if no stored document is found under
 /// `root`, [`CliError::UnclearDocument`] if a file may be a stored document but
 /// gives no id, or [`CliError`] if `root` cannot be read or the vector store
 /// cannot be opened or written. Nothing is removed then.
@@ -1932,12 +1976,13 @@ fn prune(
             None => unnamed.extend(file.canonicalize()),
         }
     }
+    let stored = stale.len();
     let kept: HashSet<String> = keep.iter().map(|id| mif_core::comparable_id(id)).collect();
     stale.retain(|listed| !kept.contains(&mif_core::comparable_id(&listed.id)));
     let there = still_there(&store, [&db_path, root], &stale, &unnamed)?;
     stale.retain(|listed| !there.contains(&listed.id));
     keep.extend(there);
-    if keep.is_empty() {
+    if keep.is_empty() || (stored > 0 && stale.len() == stored) {
         return Err(CliError::PruneEmptyRoot {
             root: root.display().to_string(),
         });
@@ -2596,16 +2641,10 @@ mod tests {
     }
 
     #[test]
-    fn directory_io_error_classifies_as_a_500_unspecified_problem() {
-        // Reading a directory as if it were a file is a genuine I/O fault,
-        // not a mistaken path — on Unix this must stay at 500, not be
-        // misclassified as the same 4xx "wrong path" case as a missing
-        // file. Windows genuinely reports this differently: opening a
-        // directory for read access fails at the OS level with "access
-        // denied", which `std::io` surfaces as `ErrorKind::PermissionDenied`
-        // — the same kind a real permissions fault would produce — so
-        // `classify_io_error` cannot tell the two apart there and correctly
-        // classifies it as the 403 "maybe incorrect" case instead.
+    fn a_directory_given_for_a_file_is_a_mistaken_path() {
+        // Windows refuses to open a directory with "access denied", which
+        // `std::io` gives as `ErrorKind::PermissionDenied`, so there it is the
+        // status of a file that may not be read.
         let dir = tempfile::tempdir().unwrap();
         let error = validate(
             dir.path(),
@@ -2617,10 +2656,10 @@ mod tests {
         let problem = error.to_problem();
         #[cfg(not(windows))]
         {
-            assert_eq!(problem.status, 500);
+            assert_eq!(problem.status, 400);
             assert_eq!(
                 problem.suggested_fix.unwrap().applicability,
-                mif_problem::Applicability::Unspecified
+                mif_problem::Applicability::MaybeIncorrect
             );
         }
         #[cfg(windows)]
@@ -3068,17 +3107,17 @@ No type field.
 
     #[test]
     fn ingest_reports_an_io_error_when_the_db_parent_directory_cannot_be_created() {
-        warm_embedding_model_cache();
         let file = write_temp_file(VALID_MARKDOWN_FIXTURE);
-        // `blocker` exists as a plain file, so `create_dir_all` on a path
-        // that treats it as an intermediate directory component must fail.
+        // `blocker` is a plain file, so `mif_core::can_create` refuses a path
+        // through it, before the model is loaded.
         let parent_dir = tempfile::tempdir().unwrap();
         let blocker = parent_dir.path().join("blocker");
         fs::write(&blocker, "not a directory").unwrap();
         let db_path = blocker.join("subdir").join("vectors.db");
 
         let error = ingest(file.path(), Some(&db_path)).unwrap_err();
-        assert_eq!(error.to_problem().status, 500);
+        #[cfg(not(windows))]
+        assert_eq!(error.to_problem().status, 400);
         assert!(error.to_string().starts_with("failed to write"), "{error}");
     }
 
@@ -4081,6 +4120,7 @@ No type field.
         let db_path = root.join(".mif").join("vectors.db");
         fs::write(root.join("ok.md"), "---\nid: kept\n---\n\nBody.\n").unwrap();
         let (note, json) = (root.join("a.md"), root.join("b.json"));
+        store_with(&db_path, &["urn:mif:kept"]);
         let store = mif_store::VectorStore::open(&db_path).unwrap();
         for (id, file) in [("urn:mif:a", &note), ("urn:mif:b", &json)] {
             fs::write(file, "").unwrap();
@@ -4108,13 +4148,13 @@ No type field.
                 let error = run(dry_run).unwrap_err().to_string();
                 assert!(error.contains(culprit), "{error}");
             }
-            assert_eq!(store.count().unwrap(), 2);
+            assert_eq!(store.count().unwrap(), 3);
         }
         // A plain page below, with the path of a document that is gone.
         let docs = root.join("docs");
         fs::create_dir(&docs).unwrap();
         fs::write(docs.join("a.md"), "A page.\n").unwrap();
-        fs::write(docs.join("d.md"), "---\nid: d\n---\n").unwrap();
+        fs::write(docs.join("d.md"), "---\nid: kept\n---\n").unwrap();
         fs::remove_file(&note).unwrap();
         // It may be the document, so nothing is removed until it is left out.
         prune(&docs, Some(&db_path), true, &[]).unwrap_err();
@@ -4137,13 +4177,30 @@ No type field.
             })
             .unwrap();
         run(false).unwrap();
-        assert_eq!(store.count().unwrap(), 3);
+        assert_eq!(store.count().unwrap(), 4);
         fs::remove_file(&other).unwrap();
         // A file that has another id now, and one that is gone, are clear.
         fs::write(&note, "---\nid: other\n---\n").unwrap();
         fs::remove_file(&json).unwrap();
         run(false).unwrap();
-        assert_eq!(store.count().unwrap(), 0);
+        assert_eq!(store.ids().unwrap(), ["urn:mif:kept"]);
+    }
+
+    #[test]
+    fn prune_does_not_empty_a_store_for_a_folder_with_other_pages() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("vectors.db");
+        let root = dir.path().join("site");
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("page.md"), "---\nid: intro\n---\n").unwrap();
+        store_with(&db_path, &["urn:mif:a", "urn:mif:b"]);
+        for dry_run in [true, false] {
+            let error = prune(&root, Some(&db_path), dry_run, &[]).unwrap_err();
+            assert!(matches!(error, CliError::PruneEmptyRoot { .. }), "{error}");
+        }
+        fs::write(root.join("a.md"), "---\nid: a\n---\n").unwrap();
+        let said = prune(&root, Some(&db_path), false, &[]).unwrap();
+        assert!(said.starts_with("pruned urn:mif:b\n"), "{said}");
     }
 
     #[test]
