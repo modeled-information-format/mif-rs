@@ -194,7 +194,31 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-cargo-test-
 
+      - name: Cache the sentence-transformers model
+        # v5.0.3 — fetched from the network on first use (~90 MB). The key is
+        # static because mif-embed pins one model (mif_embed::MODEL_ID). The
+        # path is mif-embed's own cache folder on Linux.
+        if: matrix.os == 'ubuntu-latest'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.cache/mif/models
+          key: hf-all-MiniLM-L6-v2
+
+      - name: Load the model once
+        # With an empty cache, tests that run side by side race to download
+        # it, and all but one fail to get the lock.
+        if: matrix.os == 'ubuntu-latest'
+        env:
+          MIF_MODEL_REQUIRED: "1"
+        run: >-
+          cargo test -p mif-embed --all-features --lib --
+          embed_produces_a_unit_norm_384_dim_vector
+
       - name: Run tests
+        env:
+          # Tests that need the model skip where it cannot be loaded. On one
+          # system they must fail instead, or CI could pass without them.
+          MIF_MODEL_REQUIRED: ${{ matrix.os == 'ubuntu-latest' && '1' || '0' }}
         run: cargo test --workspace --all-features --verbose
 
   doc:

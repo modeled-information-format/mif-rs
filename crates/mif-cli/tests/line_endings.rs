@@ -138,6 +138,11 @@ fn ingest(root: &Path, extra: &[&str]) -> Option<(String, String)> {
     args.extend(extra);
     let output = mif_cli(&args);
     if model_unavailable(&output) {
+        assert_ne!(
+            std::env::var("MIF_MODEL_REQUIRED").as_deref(),
+            Ok("1"),
+            "the embedding model is required and could not be loaded"
+        );
         eprintln!("skipping: could not load embedding model");
         return None;
     }
