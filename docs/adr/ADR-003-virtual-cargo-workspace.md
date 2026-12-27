@@ -14,7 +14,7 @@ tags:
   - workspace
 status: accepted
 created: 2026-07-03
-updated: 2026-07-03
+updated: 2026-12-27
 author: zircote
 project: mif-rs
 audience:
@@ -259,3 +259,20 @@ configuration.
 the codebase's current, unchanged state.
 
 **Action Required:** None — this ADR documents current, already-adopted practice.
+
+### 2026-12-27
+
+**Status:** Compliant
+
+**Findings:**
+
+| Finding | Files | Lines | Assessment |
+| --- | --- | --- | --- |
+| The chain of dependencies starts at `mif-problem`, not at `mif-core` | crates/mif-core/Cargo.toml, crates/mif-problem/Cargo.toml | `[dependencies]` | accepted |
+
+**Summary:** The Context says that the crates share a chain rooted at `mif-core`.
+`mif-problem` depends on no other member, and every other member depends on it.
+The decision, a virtual workspace, is not affected. `CLAUDE.md` has the
+corrected order.
+
+**Action Required:** None.

@@ -16,7 +16,7 @@ tags:
   - architecture
 status: accepted
 created: 2026-12-17
-updated: 2026-12-17
+updated: 2026-12-27
 author: zircote
 project: mif-rs
 audience:
@@ -33,6 +33,10 @@ related:
 ## Status
 
 Accepted
+
+Amends [ADR-024: mif-mcp Serves the mif-docs Skills and Runs Batch Jobs
+as Tasks](https://modeled-information-format.github.io/mif-rs/adr/adr-024-mif-mcp-serves-skills-and-tasks/)
+on one point: when `resources` is declared.
 
 ## Context
 
@@ -193,3 +197,20 @@ draws and which tools it calls.
 | Tools answer in text as before | crates/mif-mcp/tests/skills_and_tasks.rs | `the_view_is_served_and_the_batch_tools_point_at_it` | compliant |
 | Document text is set only as text | crates/mif-mcp/ui/src/report.ts | `element` | compliant |
 | The progress tool is offered only to a client that shows views | crates/mif-mcp/src/server.rs, crates/mif-mcp/src/apps.rs | `tools`, `progress_tool` | compliant |
+
+### 2026-12-27
+
+**Status:** Compliant
+
+**Findings:**
+
+| Finding | Files | Lines | Assessment |
+| --- | --- | --- | --- |
+| Two jobs share one progress entry only if the store is the same too | crates/mif-mcp/src/apps.rs | `key` | accepted |
+| Pull request #291 changed two facts in this record without an entry here: the store as part of the key, and the size of the page | docs/adr/ADR-025-mif-mcp-serves-interactive-views.md | - | accepted |
+
+**Summary:** Progress is kept by tool, directory, and store. The passage "One job for a
+tool and directory" still leaves out the store. The Status section now says that
+this record amends ADR-024. The decision did not change.
+
+**Action Required:** None.

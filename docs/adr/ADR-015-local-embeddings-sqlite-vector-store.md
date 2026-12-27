@@ -15,7 +15,7 @@ tags:
   - architecture
 status: accepted
 created: 2026-07-03
-updated: 2026-07-03
+updated: 2026-12-27
 author: zircote
 project: mif-rs
 audience:
@@ -30,6 +30,12 @@ related:
 ## Status
 
 Accepted
+
+Amended by [ADR-021: Passage-Level Embedding and Best-Passage
+Search](https://modeled-information-format.github.io/mif-rs/adr/adr-021-passage-level-embedding-and-search/),
+which changes what is embedded and ranked, and by
+[ADR-023: XDG Folders for a User's Files](https://modeled-information-format.github.io/mif-rs/adr/adr-023-xdg-folders-for-user-files/),
+which changes where the files are kept.
 
 ## Context
 
@@ -298,3 +304,20 @@ presenting it silently as original historical fact would not be.
 
 **Action Required:** None — this ADR documents current, already-adopted
 practice, with its reconstructed-rationale status disclosed above.
+
+### 2026-12-27
+
+**Status:** Partial
+
+**Findings:**
+
+| Finding | Files | Lines | Assessment |
+| --- | --- | --- | --- |
+| Search ranks passages, and by default combines two rankings | crates/mif-store/src/hybrid.rs | `query` | accepted, by ADR-021 and ADR-022 |
+| The model is kept in the XDG cache folder on every platform, not in the "platform cache directory" | crates/mif-core/src/folders.rs | `Folders` | accepted, by ADR-023 |
+
+**Summary:** The model, local inference, and the SQLite store stand. The Status section
+now names the two records that amend this one. The status stays Partial for the
+reason given on 2026-07-03.
+
+**Action Required:** None.

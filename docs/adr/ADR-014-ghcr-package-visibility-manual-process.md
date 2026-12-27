@@ -15,7 +15,7 @@ tags:
   - operations
 status: accepted
 created: 2026-07-03
-updated: 2026-07-03
+updated: 2026-12-27
 author: zircote
 project: mif-rs
 audience:
@@ -309,3 +309,22 @@ references GHCR mentions package visibility.
 
 **Action Required:** Add a manual GHCR package-visibility step to the
 relevant onboarding/release runbook in `docs/runbooks/`.
+
+### 2026-12-27
+
+**Status:** Partial
+
+**Findings:**
+
+| Finding | Files | Lines | Assessment |
+| --- | --- | --- | --- |
+| The runbook has the step for making a new package public | docs/runbooks/RELEASING.md | - | compliant |
+| The workflow did not delete the packages, as this record suggests | (history, commit 77993ab) | - | gap |
+
+**Summary:** The action from the audit of 2026-07-03 is done. This record also says that
+the deletion of the orphaned packages fixed the `403`, and that it "had already
+run". The workflow cannot have done it: its token was refused, and it got a `404`
+when it tried. The history does not show how the packages were removed. The advice
+of this record, to use the web page, is not affected.
+
+**Action Required:** The owner records how the packages were removed, if that is known.

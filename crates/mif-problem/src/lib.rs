@@ -32,11 +32,10 @@ use serde::{Deserialize, Serialize};
 /// `{ERROR_TYPE_BASE_URI}/{slug}/{version}` (e.g.
 /// `https://modeled-information-format.github.io/mif-rs/references/errors/invalid-input/v1`),
 /// and is dereferenceable: `docs/references/errors/{slug}/{version}.md`
-/// publishes a real reference page at that path via this repo's GitHub
-/// Pages site. `mif-spec.dev` is reserved for the normative MIF
-/// specification itself, not this implementation's own tooling/error
-/// reference — hence the repo-scoped Pages URL rather than the spec
-/// domain.
+/// publishes a real reference page at that path. The site has moved to
+/// `https://mif-spec.dev/mif-rs/`, and these addresses redirect there. They
+/// stay as they are, because released versions emit them and a published
+/// identifier does not change.
 pub const ERROR_TYPE_BASE_URI: &str =
     "https://modeled-information-format.github.io/mif-rs/references/errors";
 

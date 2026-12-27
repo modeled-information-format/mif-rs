@@ -14,7 +14,7 @@ tags:
   - process
 status: accepted
 created: 2026-07-02
-updated: 2026-07-02
+updated: 2026-12-27
 author: zircote
 project: mif-rs
 audience:
@@ -213,3 +213,21 @@ never accepted in this repository's own history — it is being corrected at
 first documentation of this repo's actual state.
 
 **Action Required:** None — this ADR documents current, already-adopted structure.
+
+### 2026-12-27
+
+**Status:** Partial
+
+**Findings:**
+
+| Finding | Files | Lines | Assessment |
+| --- | --- | --- | --- |
+| `docs/ux/MAN-PAGES.md`, `docs/ux/SHELL-COMPLETIONS.md`, and `docs/testing/PROPERTY-BASED-TESTING.md` describe features that the project does not have | docs/ux/, docs/testing/ | - | gap |
+| `docs/workflows/` has six pages, and `.github/workflows/` has 17 workflows | docs/workflows/, .github/workflows/ | - | gap |
+
+**Summary:** The folders are as this record describes them, but two of its statements
+about their content are not true. Three pages are guides for adding a feature:
+`clap_mangen`, `clap_complete`, and `proptest` are in no `Cargo.toml`. The two
+pages in `docs/ux/` now say so first. There is also no page for each workflow.
+
+**Action Required:** Decide whether to keep, move, or remove the three guides.
