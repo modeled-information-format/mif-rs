@@ -384,9 +384,14 @@ fn documents(dir: &Path) -> Result<Vec<PathBuf>, McpError> {
 }
 
 /// Collects every `.md` file beneath `dir` that opens with frontmatter, or
-/// cannot be read, in path order. `node_modules` and any directory whose name starts with a
-/// dot are not entered, and symbolic links to directories are not followed,
-/// as `mif-cli ingest` does.
+/// cannot be read, and every folder that cannot be read, in path order.
+/// `node_modules` and any directory whose name starts with a dot are not
+/// entered, and symbolic links to directories are not followed, as
+/// `mif-cli ingest` does.
+///
+/// # Errors
+///
+/// Returns [`McpError::Io`] if `dir` itself cannot be read.
 pub(crate) fn walk_documents(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), McpError> {
     let io_error = |source| McpError::Io {
         path: dir.display().to_string(),
@@ -411,7 +416,11 @@ pub(crate) fn walk_documents(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), M
                 out.push(path);
             }
         } else if file_type.is_dir() && name != "node_modules" && !name.starts_with('.') {
-            walk_documents(&path, out)?;
+            // One folder that cannot be read does not end the walk. It
+            // stands in the list for what it holds, and fails to be read.
+            if walk_documents(&path, out).is_err() {
+                out.push(path);
+            }
         }
     }
     Ok(())
@@ -426,7 +435,9 @@ fn is_markdown_document(file: &Path) -> bool {
             contents
                 .strip_prefix("\u{feff}".as_bytes())
                 .unwrap_or(&contents)
-                .starts_with(b"---")
+                .split_inclusive(|byte| *byte == b'\n')
+                .next()
+                .is_some_and(|line| matches!(line, b"---\n" | b"---\r\n"))
         })
 }
 
@@ -502,6 +513,57 @@ mod tests {
         let report = validate(dir.path(), None);
         assert_eq!(report["total"], 2, "{report}");
         assert_eq!(report["failed"], 1, "{report}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_cannot_be_read_is_a_failure_and_the_rest_is_reached() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = corpus(2, 0);
+        let closed = dir.path().join("closed");
+        std::fs::create_dir(&closed).unwrap();
+        std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o000)).unwrap();
+        // The administrator may read it all the same.
+        let refused = std::fs::read_dir(&closed).is_err();
+        let report = validate(dir.path(), None);
+        std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o700)).unwrap();
+        if refused {
+            assert_eq!(report["succeeded"], 2, "{report}");
+            assert_eq!(report["failed"], 1, "{report}");
+        }
+    }
+
+    #[test]
+    fn a_file_that_opens_with_a_longer_rule_is_no_document() {
+        let dir = corpus(1, 0);
+        std::fs::write(dir.path().join("README.md"), "----------\nText.\n").unwrap();
+        let windows = VALID.replace('\n', "\r\n");
+        std::fs::write(dir.path().join("windows.md"), windows).unwrap();
+        let report = validate(dir.path(), None);
+        assert_eq!(report["total"], 2, "{report}");
+        assert_eq!(report["failed"], 0, "{report}");
+    }
+
+    #[test]
+    fn a_job_that_was_stopped_before_it_began_loads_no_model() {
+        struct Stopped;
+        impl Progress for Stopped {
+            fn step(&self, _done: usize, _total: usize, _next: &Path) {}
+            fn finished(&self, _total: usize) {}
+            fn cancelled(&self) -> bool {
+                true
+            }
+        }
+        let dir = corpus(1, 0);
+        let job = Job::Ingest(super::IngestCorpusParams {
+            dir: dir.path().to_path_buf(),
+            db_path: Some(dir.path().join("vectors.db")),
+            max_failures: None,
+        });
+        let report = job.run("test", &Stopped).unwrap();
+        assert!(report.cancelled());
+        assert!(!dir.path().join("vectors.db").exists());
     }
 
     #[test]

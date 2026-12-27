@@ -1250,17 +1250,21 @@ fn ingest_paths(
     }
 
     let mut files = Vec::new();
+    let mut unread = Vec::new();
     for path in paths {
         if path.is_dir() {
             let mut found = Vec::new();
-            walk(path, path, &ignore, &mut found)?;
+            walk(path, path, &ignore, &mut found, &mut unread)?;
             files.extend(found.into_iter().filter(|file| is_markdown_document(file)));
         } else {
             files.push(path.clone());
         }
     }
 
-    let mut failed = 0;
+    for error in &unread {
+        eprintln!("error: {error}");
+    }
+    let mut failed = unread.len();
     for file in &files {
         match ingest_one(file, &mut context, changed_only) {
             Ok(line) => println!("{line}"),
@@ -1273,7 +1277,7 @@ fn ingest_paths(
     if failed > 0 {
         return Err(CliError::IngestBatch {
             failed,
-            total: files.len(),
+            total: files.len() + unread.len(),
         });
     }
     Ok(format!(
@@ -1488,8 +1492,20 @@ impl Ignore {
 /// reached through a symbolic link, leaving out whatever `ignore` matches
 /// (by its path relative to `root`, the directory the walk started at).
 /// `.git`, `node_modules`, and any directory whose name starts with a dot
-/// are never entered. Symbolic links to directories are not followed.
-fn walk(dir: &Path, root: &Path, ignore: &Ignore, out: &mut Vec<PathBuf>) -> Result<(), CliError> {
+/// are never entered. Symbolic links to directories are not followed. A
+/// folder beneath `dir` that cannot be read is added to `unread`, and the
+/// walk goes on.
+///
+/// # Errors
+///
+/// Returns [`CliError::Io`] if `dir` itself cannot be read.
+fn walk(
+    dir: &Path,
+    root: &Path,
+    ignore: &Ignore,
+    out: &mut Vec<PathBuf>,
+    unread: &mut Vec<CliError>,
+) -> Result<(), CliError> {
     let io_error = |source| CliError::Io {
         path: dir.display().to_string(),
         source,
@@ -1513,8 +1529,12 @@ fn walk(dir: &Path, root: &Path, ignore: &Ignore, out: &mut Vec<PathBuf>) -> Res
             || (file_type.is_symlink() && (path.is_file() || is_broken_document(&path)))
         {
             out.push(path);
-        } else if file_type.is_dir() && name != "node_modules" && !name.starts_with('.') {
-            walk(&path, root, ignore, out)?;
+        } else if file_type.is_dir()
+            && name != "node_modules"
+            && !name.starts_with('.')
+            && let Err(error) = walk(&path, root, ignore, out, unread)
+        {
+            unread.push(error);
         }
     }
     Ok(())
@@ -1536,7 +1556,9 @@ fn is_markdown_document(file: &Path) -> bool {
             contents
                 .strip_prefix("\u{feff}".as_bytes())
                 .unwrap_or(&contents)
-                .starts_with(b"---")
+                .split_inclusive(|byte| *byte == b'\n')
+                .next()
+                .is_some_and(|line| matches!(line, b"---\n" | b"---\r\n"))
         })
 }
 
@@ -1614,7 +1636,12 @@ fn prune(
     ignore: &[String],
 ) -> Result<String, CliError> {
     let mut files = Vec::new();
-    walk(root, root, &Ignore::new(ignore)?, &mut files)?;
+    let mut unread = Vec::new();
+    walk(root, root, &Ignore::new(ignore)?, &mut files, &mut unread)?;
+    // The documents in a folder that cannot be read are not gone.
+    if let Some(error) = unread.into_iter().next() {
+        return Err(error);
+    }
     let mut keep = HashSet::new();
     for file in &files {
         keep.extend(document_id(file)?);
@@ -3306,6 +3333,40 @@ No type field.
 
     #[cfg(unix)]
     #[test]
+    fn a_folder_that_cannot_be_read_is_a_failure_and_its_documents_are_not_gone() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let docs = dir.path().join("docs");
+        let closed = docs.join("closed");
+        fs::create_dir_all(&closed).unwrap();
+        fs::write(docs.join("rule.md"), "----------\nNo document.\n").unwrap();
+        let db_path = dir.path().join("vectors.db");
+        mif_store::VectorStore::open(&db_path).unwrap();
+        fs::set_permissions(&closed, fs::Permissions::from_mode(0o000)).unwrap();
+        // The administrator may read it all the same.
+        let refused = fs::read_dir(&closed).is_err();
+        let ingested = ingest_paths(std::slice::from_ref(&docs), Some(&db_path), false, &[]);
+        let pruned = prune(&docs, Some(&db_path), true, &[]);
+        fs::set_permissions(&closed, fs::Permissions::from_mode(0o700)).unwrap();
+        if refused {
+            let error = ingested.unwrap_err();
+            assert!(
+                matches!(
+                    error,
+                    CliError::IngestBatch {
+                        failed: 1,
+                        total: 1
+                    }
+                ),
+                "{error}"
+            );
+            assert!(matches!(pruned.unwrap_err(), CliError::Io { .. }));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn a_document_behind_a_broken_link_is_reported_and_not_taken_for_gone() {
         let dir = tempfile::tempdir().unwrap();
         let docs = dir.path().join("docs");
@@ -3645,6 +3706,7 @@ mod ignore_tests {
             dir.path(),
             &Ignore::new(&patterns).unwrap(),
             &mut found,
+            &mut Vec::new(),
         )
         .unwrap();
         found
