@@ -297,7 +297,9 @@ fn check_within(
             return Ok(None);
         }
         let file = names.remove(0);
-        match read(&file, resolved, shape) {
+        let unread = found.unread.remove(&file);
+        let member = unread.map_or_else(|| read(&file, resolved, shape), Err);
+        match member {
             Ok(member) => members.push(Member {
                 others: names,
                 ..member

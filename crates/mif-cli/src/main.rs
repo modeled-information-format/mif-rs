@@ -1,8 +1,7 @@
 //! Command-line interface for the MIF (Modeled Information Format) ecosystem.
 //!
-//! A CLI naturally writes to stdout/stderr; this binary exempts itself from
-//! the workspace's `print_stdout`/`print_stderr` lints for that reason (see
-//! this repo's `CLAUDE.md`, "Lint Configuration").
+//! All output goes through `say` and `complain`, which go on when the reader
+//! has gone. `println!` does not, and the workspace's lints refuse it.
 //!
 //! Errors are reported through [`mif_problem`]'s RFC 9457 pattern: pretty
 //! text by default on a terminal, or a compact `application/problem+json`
@@ -90,7 +89,8 @@ enum Command {
     Ingest {
         /// MIF documents (markdown with frontmatter, or JSON-LD
         /// projections) to ingest. A directory stands for every `.md` file
-        /// with frontmatter beneath it, skipping hidden directories.
+        /// with frontmatter beneath it. Hidden directories,
+        /// `node_modules` and links to directories are not entered.
         #[arg(required = true, num_args = 1.., value_name = "FILE")]
         files: Vec<PathBuf>,
         /// Path to the `SQLite` vector store database. Defaults to
@@ -538,6 +538,8 @@ impl CliError {
             Self::PruneEmptyRoot { .. } => ProblemMeta {
                 slug: "mif-cli-prune-empty-root",
                 version: "v1",
+                // As it was released: a title does not change for a type. The
+                // message says that it is of the stored documents.
                 title: "No MIF document found under the prune root",
                 status: 400,
                 exit_code: 2,
@@ -2400,20 +2402,19 @@ mod tests {
     use std::fs;
     use std::path::{Path, PathBuf};
 
-    /// Runs a subcommand the way a call without `--format json` does.
-    fn run_text(command: &Command) -> Result<String, CliError> {
-        run(command, false)
-    }
-
-    use mif_problem::{OutputFormat, ToProblem};
-
     use mif_frontmatter::FrontmatterShape;
+    use mif_problem::{OutputFormat, ToProblem};
 
     use super::{
         CliError, Command, IngestContext, OntologyCommand, SearchOptions, corpus_stats,
         emit_jsonld, emit_markdown, find_similar, ingest_one, ingest_paths, passage_suffix, prune,
         remove, resolve, roundtrip, run, search, validate,
     };
+
+    /// Runs a subcommand the way a call without `--format json` does.
+    fn run_text(command: &Command) -> Result<String, CliError> {
+        run(command, false)
+    }
 
     /// Ingests one document, as `mif-cli ingest FILE` does.
     fn ingest(file: &Path, db_path: Option<&Path>) -> Result<String, CliError> {

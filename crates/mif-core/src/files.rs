@@ -1,6 +1,6 @@
 //! Writing a file without losing the one that was there.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Writes `contents` to `path`, and puts back the text that was there if that
 /// fails.
@@ -48,13 +48,15 @@ pub fn can_create(path: &Path) -> std::io::Result<()> {
         return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, empty));
     }
     // A file is made where a link leads, and the folder has to be there.
-    if let Ok(target) = std::fs::read_link(path)
-        && !path.exists()
-    {
-        let target = path.parent().unwrap_or(path).join(target);
-        std::fs::metadata(target.parent().unwrap_or(&target))?;
+    let end = end_of(path);
+    if end != path {
+        std::fs::metadata(
+            end.parent()
+                .filter(|folder| *folder != Path::new(""))
+                .unwrap_or_else(|| Path::new(".")),
+        )?;
     }
-    let there = path
+    let there = end
         .ancestors()
         .skip(1)
         .find(|folder| std::fs::symlink_metadata(folder).is_ok());
@@ -74,6 +76,20 @@ pub fn can_create(path: &Path) -> std::io::Result<()> {
     }
 }
 
+/// Where a file written to `path` ends up: `path`, or what it links to, there
+/// or not.
+fn end_of(path: &Path) -> PathBuf {
+    let mut end = path.to_path_buf();
+    // As many links as a system follows. The rest is for it to refuse.
+    for _ in 0..40 {
+        let Ok(target) = std::fs::read_link(&end) else {
+            break;
+        };
+        end = end.parent().unwrap_or(&end).join(target);
+    }
+    end
+}
+
 /// Runs `write`, which writes to `path`, and restores the file if it fails.
 fn write_or_restore(
     path: &Path,
@@ -85,8 +101,9 @@ fn write_or_restore(
     } else {
         None
     };
-    // Not so for a link that leads nowhere, which is to stay.
-    let new = std::fs::symlink_metadata(path)
+    // A link is to stay, and what is made at its end is not.
+    let end = end_of(path);
+    let new = std::fs::symlink_metadata(&end)
         .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound);
     let Err(error) = write() else {
         return Ok(());
@@ -94,7 +111,7 @@ fn write_or_restore(
     let Some(old) = old else {
         if new {
             // The first error is the one to report.
-            let _ = std::fs::remove_file(path);
+            let _ = std::fs::remove_file(&end);
         }
         return Err(error);
     };
@@ -123,6 +140,48 @@ mod tests {
         let lost = dir.path().join("lost.db");
         std::os::unix::fs::symlink("gone/x.db", &lost).unwrap();
         assert!(can_create(&lost).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_is_created_where_a_chain_of_links_ends() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        let dir = tempfile::tempdir().unwrap();
+        let [links, data] = ["links", "data"].map(|name| dir.path().join(name));
+        std::fs::create_dir(&links).unwrap();
+        std::fs::create_dir(&data).unwrap();
+        symlink("second.db", links.join("first.db")).unwrap();
+        symlink("../data/real.db", links.join("second.db")).unwrap();
+        let first = links.join("first.db");
+        assert_eq!(super::end_of(&first), links.join("../data/real.db"));
+        let lock = |folder: &std::path::Path, mode| {
+            std::fs::set_permissions(folder, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        // The folder of the links may be one that is only read.
+        lock(&links, 0o500);
+        let made = can_create(&first);
+        lock(&links, 0o700);
+        made.unwrap();
+        lock(&data, 0o500);
+        // The administrator may write there all the same.
+        let refused = std::fs::write(data.join("try"), "").is_err();
+        let made = can_create(&first);
+        lock(&data, 0o700);
+        assert_eq!(made.is_err(), refused);
+        // What is cut short there does not stay, and the links do.
+        let cut = write_or_restore(&first, || {
+            std::fs::write(&first, "par")?;
+            Err(std::io::ErrorKind::StorageFull.into())
+        });
+        assert!(cut.is_err());
+        assert!(!data.join("real.db").exists());
+        assert!(first.is_symlink());
+        // A bare name links to one beside it.
+        assert_eq!(
+            super::end_of(std::path::Path::new("a.db")),
+            std::path::Path::new("a.db")
+        );
     }
 
     #[test]

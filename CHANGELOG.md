@@ -124,6 +124,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the documents are embedded.
 - **`mif-cli`**: `prune` refuses to empty a store, with `mif-cli-prune-empty-root`. It did so if the root held a
   page with some `id` and none of the stored documents.
+- **`mif-mcp`** views: the progress shown for a corpus ingest is that of its own
+  store when two ingests of one folder run at once.
+- **`mif-mcp`**: a folder that cannot be read is reported with its own error, and
+  a batch job that was stopped also gives the unchanged documents and the note.
 - **`mif-mcp`**: a store that cannot be written to ends a corpus ingest with
   that one error. Each document failed with it. A file and a link to it are one
   document of a corpus.

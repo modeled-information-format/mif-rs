@@ -154,9 +154,9 @@ pub enum StoreError {
     /// specific, already-opened root. Wraps the underlying [`StoreError`]
     /// with the root path that produced it, so a [`Self::Query`] failure
     /// (which carries no path of its own) is still diagnosable in a
-    /// multi-root context, matching the diagnosability [`Self::Open`]/
-    /// [`Self::MissingParentDir`] already have on their own — those two
-    /// variants are returned unwrapped from a multi-root call, since they
+    /// multi-root context, matching the diagnosability [`Self::Open`],
+    /// [`Self::MissingParentDir`] and [`Self::StoreNotFound`] already have on
+    /// their own — those variants are returned unwrapped from a multi-root call, since they
     /// already name the failing root's path directly.
     #[error("multi-root operation failed at root {root}: {source}")]
     RootFailure {
@@ -1856,8 +1856,9 @@ fn check_parent(path: &Path) -> Result<(), StoreError> {
 /// Wraps a [`VectorStore`] query's error (e.g. [`StoreError::Query`], which
 /// carries no path of its own) in [`StoreError::RootFailure`] naming `root`,
 /// so a multi-root query failure is as diagnosable as a single-root one.
-/// `VectorStore::open`'s own errors ([`StoreError::Open`]/
-/// [`StoreError::MissingParentDir`]) already carry their path and are left
+/// The errors of `VectorStore::open_existing` ([`StoreError::Open`],
+/// [`StoreError::MissingParentDir`] and [`StoreError::StoreNotFound`])
+/// already carry their path and are left
 /// unwrapped — this only covers the class of error that doesn't.
 fn wrap_root_error<T>(root: &Path, result: Result<T, StoreError>) -> Result<T, StoreError> {
     result.map_err(|source| StoreError::RootFailure {
@@ -2301,7 +2302,7 @@ mod tests {
         // Simulate external corruption `upsert` itself can never produce:
         // the `dim` column claims 4 components (16 bytes), but the blob is
         // 13 bytes — not a multiple of 4, and short of the claimed length.
-        // `decode_vector`'s `chunks_exact(4)` silently drops the trailing
+        // `decode_vector`'s `as_chunks::<4>()` silently drops the trailing
         // partial component, decoding only 3 floats; `get()` must reject
         // this rather than return a silently wrong-length vector.
         let mut malformed_blob = encode_vector(&[1.0_f32, 2.0, 3.0]);

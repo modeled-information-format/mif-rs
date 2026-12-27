@@ -517,7 +517,7 @@ impl ServerHandler for Server {
         let stopping = self.stopping();
         let turns = Arc::clone(&self.ingests);
         let jobs = self.jobs.clone();
-        let key = Jobs::key(job.tool(), job.dir());
+        let key = Jobs::key(job.tool(), job.dir(), job.store());
         let run = jobs.start(&key);
         if !wants_task {
             // Stops when the client cancels the request, or the session ends.

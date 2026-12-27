@@ -337,8 +337,8 @@ struct EmitJsonldParams {
     /// Path to the MIF document (markdown with frontmatter, or a JSON-LD
     /// projection) to project.
     file: PathBuf,
-    /// Write the JSON-LD projection to this path instead of returning it
-    /// inline.
+    /// Write the JSON-LD projection to this path, inside the project folder,
+    /// instead of returning it inline.
     #[serde(default)]
     out: Option<PathBuf>,
     /// The shape a JSON-LD document is read in. Ignored
@@ -354,7 +354,8 @@ struct EmitJsonldParams {
 struct EmitMarkdownParams {
     /// Path to the JSON-LD MIF document to project.
     file: PathBuf,
-    /// Write the markdown to this path instead of returning it inline.
+    /// Write the markdown to this path, inside the project folder, instead of
+    /// returning it inline.
     #[serde(default)]
     out: Option<PathBuf>,
     /// The shape a JSON-LD document is read in: `"v1-canonical"` (default, the
@@ -1341,10 +1342,8 @@ fn resolve_db_paths(db_path: Option<&Path>, extra: &[PathBuf]) -> Result<Vec<Pat
 /// result shape. `root` is always omitted from the output (see
 /// [`MatchEntry::root`]).
 ///
-/// A non-finite score (NaN/±inf, only reachable from a corrupt or
-/// zero-magnitude stored vector) is clamped to `0.0` — `serde_json` cannot
-/// represent non-finite floats, and letting one through would fail the
-/// whole tool call's JSON serialization instead of just that one match.
+/// A non-finite score (NaN/±inf) is clamped to `0.0`, as a safeguard: the
+/// store leaves out a match with one, and JSON cannot hold it.
 #[must_use]
 fn to_search_result(matches: Vec<mif_store::SimilarityMatch>) -> SearchResult {
     SearchResult {
@@ -1555,8 +1554,11 @@ fn find_similar_documents_inner(
             stores.len() - 1
         };
         let mut result = to_rooted_search_result(vec![found]);
-        if let (Some(mut entry), Some((_, store))) = (result.matches.pop(), stores.get(at)) {
-            name_match(store, &mut entry)?;
+        if let (Some(mut entry), Some((root, store))) = (result.matches.pop(), stores.get(at)) {
+            name_match(store, &mut entry).map_err(|source| mif_store::StoreError::RootFailure {
+                root: root.display().to_string(),
+                source: Box::new(source),
+            })?;
             entries.push(entry);
         }
     }
@@ -1565,7 +1567,10 @@ fn find_similar_documents_inner(
 
 /// Fills in the path and title of a match that came with its id alone, so
 /// the answer names the document as a search's does.
-fn name_match(store: &mif_store::VectorStore, entry: &mut MatchEntry) -> Result<(), McpError> {
+fn name_match(
+    store: &mif_store::VectorStore,
+    entry: &mut MatchEntry,
+) -> Result<(), mif_store::StoreError> {
     if let Some(origin) = store.origin(&entry.id)? {
         entry.path = origin.source;
         entry.title = origin.title;
@@ -2198,8 +2203,9 @@ struct Arguments {
     #[arg(long)]
     no_skills: bool,
     /// The project folder: relative paths resolve against it, its store is
-    /// the default, and tools that write refuse paths outside it. Defaults
-    /// to `MIF_PROJECT_DIR`, or else the folder the server was started in.
+    /// the default, and tools that write refuse paths outside it, except an
+    /// ingest that names its store with `db_path`, which takes documents
+    /// from anywhere. Defaults to `MIF_PROJECT_DIR`, or else the folder the server was started in.
     #[arg(long, value_name = "DIR")]
     project: Option<PathBuf>,
     /// Serve no interactive views (MCP Apps). Every tool answers in text

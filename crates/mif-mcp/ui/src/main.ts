@@ -190,9 +190,9 @@ function stopPolling(): void {
  * the tool's own answer arrives. A host that will not make the call, or a
  * server without the tool, ends it quietly: the report still comes.
  */
-async function poll(tool: string, dir: string, call: number, tried = 0, started = false): Promise<void> {
+async function poll(job: Record<string, string>, call: number, tried = 0, started = false): Promise<void> {
   try {
-    const result = await app.callServerTool({ name: "get_job_progress", arguments: { tool, dir } });
+    const result = await app.callServerTool({ name: "get_job_progress", arguments: job });
     const progress = parse(textOf(result));
     if (call !== following || result.isError || !isJobProgress(progress)) return;
     // A job that has ended has nothing more to say: its report, or the
@@ -201,12 +201,12 @@ async function poll(tool: string, dir: string, call: number, tried = 0, started 
     // run over the same folder, so it is asked after again.
     const working = progress.state === "working";
     if (working) {
-      renderProgress(root, dir, progress);
+      renderProgress(root, job["dir"] ?? "", progress);
     } else if (started && progress.state !== "unknown") {
       return;
     }
     const tries = working ? 0 : tried + 1;
-    polling = setTimeout(() => void poll(tool, dir, call, tries, started || working), tries > START_TRIES ? SLOW_POLL_MS : POLL_MS);
+    polling = setTimeout(() => void poll(job, call, tries, started || working), tries > START_TRIES ? SLOW_POLL_MS : POLL_MS);
   } catch {
     // No progress to show.
   }
@@ -222,7 +222,8 @@ app.ontoolinput = (params) => {
   const tool = app.getHostContext()?.toolInfo?.tool.name;
   // Only the batch jobs report how far they have come.
   const batch = tool === "validate_mif_corpus" || tool === "ingest_mif_corpus";
-  if (batch && dir) void poll(tool, dir, following);
+  const store = input["db_path"];
+  if (batch && dir) void poll({ tool, dir, ...(typeof store === "string" ? { db_path: store } : {}) }, following);
 };
 
 app.ontoolresult = (result) => {

@@ -6,6 +6,7 @@
 //! and can cancel (see [`crate::server`]); every other client gets the same
 //! report from an ordinary tool call.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use mif_problem::ToProblem;
@@ -180,13 +181,19 @@ impl BatchReport {
                 self.total
             );
         }
+        let unchanged = self
+            .unchanged
+            .map(|count| format!(" with {count} unchanged"))
+            .unwrap_or_default();
+        let note = self.note.as_ref().map(|note| format!(". {note}"));
         format!(
-            "cancelled: {} of {} reached ({} succeeded, {} failed), {} not reached",
+            "cancelled: {} of {} reached ({} succeeded{unchanged}, {} failed), {} not reached{}",
             self.succeeded + self.failed,
             self.total,
             self.succeeded,
             self.failed,
-            self.not_reached
+            self.not_reached,
+            note.unwrap_or_default()
         )
     }
 
@@ -292,6 +299,15 @@ impl Job {
         }
     }
 
+    /// The store the call named, if any.
+    #[must_use]
+    pub(crate) fn store(&self) -> Option<&Path> {
+        match self {
+            Self::Validate(_) => None,
+            Self::Ingest(params) => params.db_path.as_deref(),
+        }
+    }
+
     /// Runs the job for `client`, reporting to `progress`.
     ///
     /// # Errors
@@ -323,15 +339,18 @@ fn validate(
     // A level that does not exist is the call's mistake, and not a fault of
     // every document.
     mif_schema::Level::try_from(params.level.unwrap_or(1))?;
-    let found = documents(&params.dir, progress)?;
+    let mut found = documents(&params.dir, progress)?;
     let mut report = start("validate", &params.dir, &found);
     let limit = failure_limit(params.max_failures);
     for (done, file) in found.documents.iter().enumerate() {
         if stop(&mut report, progress, done, file) {
             break;
         }
-        let outcome = crate::validate_mif_document_inner(file, params.level, SHAPE);
-        tally(&mut report, file, outcome.map(drop), limit);
+        let outcome = found.unread.remove(file).map_or_else(
+            || crate::validate_mif_document_inner(file, params.level, SHAPE).map(drop),
+            Err,
+        );
+        tally(&mut report, file, outcome, limit);
     }
     finish(&report, progress);
     Ok(report)
@@ -345,7 +364,7 @@ fn ingest(
     if params.db_path.is_none() {
         crate::in_project(&params.dir)?;
     }
-    let found = documents(&params.dir, progress)?;
+    let mut found = documents(&params.dir, progress)?;
     let mut report = start("ingest", &params.dir, &found);
     let (db, earlier_store) = crate::resolve_ingest_path(params.db_path.as_deref())?;
     report.db = Some(db.display().to_string());
@@ -365,6 +384,10 @@ fn ingest(
     for (done, file) in found.documents.iter().enumerate() {
         if stop(&mut report, progress, done, file) {
             break;
+        }
+        if let Some(error) = found.unread.remove(file) {
+            tally(&mut report, file, Err(error), limit);
+            continue;
         }
         let outcome = match crate::prepare(file, params.db_path.as_deref(), SHAPE, &run) {
             Ok(document) => ingest_one(document, params, &mut run),
@@ -561,6 +584,9 @@ pub(crate) struct Found {
     /// The `.md` files that are no documents: they do not open with
     /// frontmatter.
     pub(crate) skipped: Vec<PathBuf>,
+    /// Why each folder among the documents, which stands for what it holds,
+    /// could not be read.
+    pub(crate) unread: HashMap<PathBuf, McpError>,
     /// Whether the walk was stopped before its end.
     pub(crate) cut_short: bool,
 }
@@ -618,8 +644,9 @@ pub(crate) fn walk_documents(
             }
         } else if file_type.is_dir() && name != "node_modules" && !name.starts_with('.') {
             // One folder that cannot be read does not end the walk. It
-            // stands in the list for what it holds, and fails to be read.
-            if walk_documents(&path, out, stop).is_err() {
+            // stands in the list for what it holds, and fails with its error.
+            if let Err(error) = walk_documents(&path, out, stop) {
+                out.unread.insert(path.clone(), error);
                 out.documents.push(path);
             }
         }
@@ -733,6 +760,9 @@ mod tests {
         if refused {
             assert_eq!(report["succeeded"], 2, "{report}");
             assert_eq!(report["failed"], 1, "{report}");
+            // Its own error, and not that it is a folder.
+            let detail = report["failures"][0]["detail"].as_str().unwrap();
+            assert!(detail.contains("denied"), "{report}");
         }
     }
 
@@ -956,6 +986,22 @@ mod tests {
         let report = job.run("test", &Stopped).unwrap();
         assert!(report.cancelled());
         assert!(!dir.path().join("vectors.db").exists());
+    }
+
+    #[test]
+    fn what_a_stopped_job_says_has_the_unchanged_documents_and_the_note() {
+        let found = super::Found {
+            documents: vec!["a.md".into(); 9],
+            ..Default::default()
+        };
+        let mut report = super::start("ingest", Path::new("docs"), &found);
+        (report.succeeded, report.unchanged, report.not_reached) = (5, Some(4), 4);
+        report.remark("A note.");
+        assert_eq!(
+            report.summary(),
+            "cancelled: 5 of 9 reached (5 succeeded with 4 unchanged, 0 failed), 4 not reached. \
+             A note."
+        );
     }
 
     #[test]
