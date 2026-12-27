@@ -480,7 +480,7 @@ test("targets found in a linked bundle are listed, and are not counted as lost",
   await view.getByText("Complete: every target is a member or a concept of a linked bundle.").waitFor();
   const tiles = await view.locator("ul.counts li").allInnerTexts();
   assert.ok(tiles.some((tile) => /^0\s*not resolved or not readable$/.test(tile)), tiles.join(" | "));
-  assert.ok(tiles.some((tile) => /^1\s*resolved in a linked bundle$/.test(tile)), tiles.join(" | "));
+  assert.ok(tiles.some((tile) => /^1\+\s*resolved in a linked bundle$/.test(tile)), tiles.join(" | "));
   await view.getByRole("heading", { name: "Targets that are a concept of a linked bundle" }).waitFor();
   // The file name from the report is shown as text.
   assert.match(await view.locator("table").last().innerText(), /universe\/<b>c<\/b>\.md/);
@@ -563,5 +563,27 @@ test("a late answer to an earlier question never replaces a later one's matches"
   await page.waitForTimeout(150);
   assert.equal(await view.getByRole("heading", { name: "Search: dogs" }).count(), 1);
   assert.deepEqual(await view.locator("li.match h2").allInnerTexts(), ["Dogs"]);
+  await page.close();
+});
+
+test("a match found in one store alone is asked after in that store", async () => {
+  const from = (id, root) => ({ matches: [{ id, score: 0.5, path: `docs/${id}.md`, title: id, ...(root ? { root } : {}) }] });
+  // An answer from one store does not name it.
+  const { page, view } = await open(`{
+    tool: "search_documents",
+    input: { query: "cats", extra_db_paths: ["b.db"] },
+    result: ${JSON.stringify(text(from("first", "b.db")))},
+    answer: () => (${JSON.stringify(text(from("second")))}),
+  }`);
+  await view.getByRole("heading", { name: "Search: cats" }).waitFor();
+  await view.getByRole("button", { name: "Find similar documents" }).first().click();
+  await view.getByText("docs/second.md").waitFor();
+  await view.getByRole("button", { name: "Find similar documents" }).first().click();
+  await page.waitForFunction(() => window.calls.length === 2);
+  const asked = await page.evaluate(() => window.calls.map((call) => call.arguments));
+  assert.deepEqual(asked, [
+    { id: "first", db_path: "b.db" },
+    { id: "second", db_path: "b.db" },
+  ]);
   await page.close();
 });

@@ -4,8 +4,8 @@
 //! A batch tool answers a client that declares the tasks extension with a
 //! task it polls with `tasks/get` and may stop with `tasks/cancel`. Every
 //! other client gets the same report from an ordinary, blocking tool call.
-//! Tasks are held in memory: they do not outlive the server, and until then
-//! they do not expire.
+//! Tasks are held in memory: they do not outlive the server, and one that has
+//! ended is kept for a week.
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -256,6 +256,22 @@ impl Progress for Watch {
     }
 }
 
+/// Is set when it is dropped: a task that runs out is dropped, and the job on
+/// its own thread has to be told.
+#[derive(Debug, Default)]
+struct GivenUp(Arc<AtomicBool>);
+
+impl Drop for GivenUp {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+/// The answer to a call that was cancelled before its turn came.
+fn not_run() -> ErrorData {
+    ErrorData::internal_error("the call was cancelled before it ran", None)
+}
+
 /// Runs `job` off the async runtime and renders its answer: the report, or
 /// the problem that stopped it. The flag says whether it was cancelled; a
 /// cancelled task keeps the counts as its status message, since it has no
@@ -420,7 +436,13 @@ impl ServerHandler for Server {
             let mut context = context;
             context.extensions.insert(Stopping(self.stopping()));
             // Never closed, so there is always a permit in the end.
-            let permit = Arc::clone(&self.calls).acquire_owned().await;
+            let permit = tokio::select! {
+                permit = Arc::clone(&self.calls).acquire_owned() => permit,
+                () = context.ct.cancelled() => return Err(not_run()),
+            };
+            if context.ct.is_cancelled() || self.stopping.load(Ordering::Relaxed) {
+                return Err(not_run());
+            }
             return tokio::task::spawn_blocking(move || {
                 let _permit = permit;
                 let call = ToolCallContext::new(&Mif, request, context);
@@ -470,14 +492,20 @@ impl ServerHandler for Server {
                 .with_status_message("starting")
                 .with_ttl_ms(TASK_LIFETIME_MS),
             move |task| {
+                let given_up = GivenUp::default();
+                let gone = Arc::clone(&given_up.0);
+                let stop = move || stopping.load(Ordering::Relaxed) || gone.load(Ordering::Relaxed);
                 let watch = Watch {
                     task: Some(task),
-                    stop: Box::new(move || stopping.load(Ordering::Relaxed)),
+                    stop: Box::new(stop),
                     jobs,
                     key,
                     run,
                 };
-                Box::pin(run_task(job, client, watch))
+                Box::pin(async move {
+                    let _given_up = given_up;
+                    run_task(job, client, watch).await
+                })
             },
         );
         Ok(CallToolResponse::Task(CreateTaskResult::new(task)))

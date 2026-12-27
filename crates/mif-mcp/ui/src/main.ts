@@ -109,7 +109,14 @@ function asks(): Asks {
     // Searching again keeps the call's filters and changes the query alone.
     // Only a search has a query; the host need not say which tool this was.
     search: typeof input["query"] === "string" ? (query) => matches("search_documents", { ...input, query }) : null,
-    similar: (id, root) => matches("find_similar_documents", { id, ...storesFrom(root) }),
+    similar: async (id, root) => {
+      const from = storesFrom(root);
+      const found = await matches("find_similar_documents", { id, ...from });
+      // An answer from one store does not name it, but the next question
+      // about one of its matches has to.
+      if (root && from["extra_db_paths"] === undefined) for (const match of found.matches) match.root ??= root;
+      return found;
+    },
     section: async (id, heading, root) => {
       // A match from one of several stores is read from that store: two
       // stores may hold a document of the same id.

@@ -86,6 +86,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`mif-mcp`**: no more tool calls run at once than there are processor cores,
   since each may load the model. `skills/list` and `resources/list` refuse a
   cursor, as `tools/list` does.
+- **`mif-mcp`**: a call that is cancelled while it waits for its turn does not
+  run.
 - **`mif-mcp`**: `ingest_mif_document` and `ingest_mif_corpus` are marked as
   destructive, since a document takes the place of the one stored under its id.
   A client may ask before it calls them.

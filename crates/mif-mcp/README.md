@@ -75,7 +75,7 @@ A client of protocol revision 2026-07-28, which has no `initialize` handshake, i
 
 A host that supports MCP Apps (`io.modelcontextprotocol/ui`) can show a page beside a tool's result. The server serves one, `ui://mif-mcp/app.html`, and points five tools at it. The one page draws whichever answer it is given:
 
-- **Corpus report**, for `validate_mif_corpus` and `ingest_mif_corpus`: counts and a list of failures that can be filtered, with a button to check one file again.
+- **Corpus report**, for `validate_mif_corpus` and `ingest_mif_corpus`: counts and a list of failures that can be filtered. A validation has a button to check one file again.
 - **Document-set graph**, for `check_document_set`: the members on a circle with a line for each relationship, the members with a target that is no member marked, and the unresolved targets, shared ids and unreadable files in tables. Choosing a member lists its relationships. The view asks for the members and links itself, with `links: true`, so the model's own answer stays short and the picture is a fresh read of the set. A set too large to list whole is drawn in part, and the view says so.
 - **Search explorer**, for `search_documents` and `find_similar_documents`: the matches with their path, similarity and passage, a box to search again with the same store and filters, and for each match its whole section (`get_passage`) and the documents similar to it.
 

@@ -47,6 +47,8 @@ jq -n --arg tag "$tag" --arg commit "$commit" --arg repo "$repo" \
     --argjson excluded "$excluded" --argjson omitted "$omitted" --argjson files "$files" \
     '{pluginVersion: ($tag | ltrimstr("v")), tag: $tag, commit: $commit, source: $repo,
       excluded: $excluded, omitted: $omitted, files: $files}' > "$new/VENDOR.json"
-mv "$dest" "$work/old"
+rm -rf "$dest.old"
+mv "$dest" "$dest.old"
 mv "$new" "$dest"
+rm -rf "$dest.old"
 echo "vendored $(jq '.files | length' "$lock") files from $tag ($commit)"

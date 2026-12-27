@@ -193,7 +193,7 @@ export function renderSet(root: HTMLElement, report: SetReport): void {
   const notes = report.linked_bundle_notes ?? [];
 
   const counts = element(document, "ul", undefined, "counts");
-  const tile = (value: number, label: string, className?: string): void => {
+  const tile = (value: number | string, label: string, className?: string): void => {
     const item = element(document, "li", undefined, className);
     item.append(element(document, "b", String(value)), label);
     counts.append(item);
@@ -204,8 +204,11 @@ export function renderSet(root: HTMLElement, report: SetReport): void {
   const missing = unresolved.length + unreadable.length + (report.omitted ?? 0);
   tile(missing, "not resolved or not readable", missing > 0 ? "bad" : "ok");
   if (report.skipped) tile(report.skipped, "skipped: no frontmatter");
-  if (duplicates.length > 0) tile(duplicates.length, "ids used twice", "bad");
-  if (elsewhere.length > 0) tile(elsewhere.length, "resolved in a linked bundle", "ok");
+  // What was left out of these two lists is not all of their kind, so it
+  // cannot be added: "50+" is at least 50.
+  const least = (listed: number, more?: number): string => `${listed}${more ? "+" : ""}`;
+  if (duplicates.length > 0) tile(least(duplicates.length, report.duplicates_omitted), "ids used twice", "bad");
+  if (elsewhere.length > 0) tile(least(elsewhere.length, report.elsewhere_omitted), "resolved in a linked bundle", "ok");
 
   root.replaceChildren(
     element(document, "h1", "Document set"),
