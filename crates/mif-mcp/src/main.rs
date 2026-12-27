@@ -865,7 +865,7 @@ fn ingest_mif_document_inner(
 }
 
 /// What the documents of one ingest share.
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct IngestRun {
     /// The embedding model, loaded when the first document needs it.
     embedder: Option<mif_embed::Embedder>,
@@ -1073,7 +1073,7 @@ fn earlier_store_note(named: &[PathBuf]) -> Option<String> {
     let earlier = mif_core::unused_earlier_store(named)?;
     Some(format!(
         "the documents in {} are not used unless it is named with db_path; ingest all of them \
-         again, then delete it",
+         again, then delete it.",
         earlier.display()
     ))
 }
@@ -1547,7 +1547,7 @@ fn emit_markdown_document_inner(
     }
 }
 
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 struct Mif;
 
 // rmcp's #[tool] macro requires an instance method (&self receiver) for its
@@ -1955,8 +1955,20 @@ struct Arguments {
     no_apps: bool,
 }
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
+/// How long the server waits, once the session has ended, for a job to reach
+/// its next document. One that is loading the model is not waited for longer.
+const SHUTDOWN: std::time::Duration = std::time::Duration::from_secs(10);
+
+fn main() -> anyhow::Result<()> {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?;
+    let ended = runtime.block_on(serve());
+    runtime.shutdown_timeout(SHUTDOWN);
+    ended
+}
+
+async fn serve() -> anyhow::Result<()> {
     let mut arguments = <Arguments as clap::Parser>::parse();
     // Settling the project folder changes the working directory, so a
     // relative folder argument is fixed to where the server was started
@@ -2003,7 +2015,7 @@ async fn main() -> anyhow::Result<()> {
         ),
         Err(error) => return Err(error.into()),
     };
-    let server = server::Server::new(catalog, problem, !arguments.no_apps);
+    let server = server::Server::new(catalog, built_in, problem, !arguments.no_apps);
     let stopping = server.stopping();
     let ended = server.serve(stdio()).await?.waiting().await;
     // A job on a blocking thread outlives the session unless it is told.

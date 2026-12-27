@@ -8,7 +8,9 @@
 
 use std::path::{Path, PathBuf};
 
-use rmcp::handler::server::skill_catalog::{SkillCatalog, SkillCatalogError};
+use rmcp::handler::server::skill_catalog::{
+    SKILL_BYTE_LIMIT, SKILL_FILE_LIMIT, SkillCatalog, SkillCatalogError,
+};
 
 /// Every embedded skill file: its path below the skills root, and its bytes.
 pub(crate) static EMBEDDED: &[(&str, &[u8])] =
@@ -101,10 +103,11 @@ pub(crate) fn left_out(dir: &Path, catalog: &SkillCatalog) -> Option<String> {
     };
     Some(format!(
         "Some skills in {} are not being served: {}{more}. Each skill needs a folder of its own \
-         beneath that one, with a valid SKILL.md, no symbolic links, and only files that can be \
-         read.",
+         beneath that one, with a valid SKILL.md, no symbolic links, only files that can be read, \
+         and at most {SKILL_FILE_LIMIT} files and {} MiB.",
         dir.display(),
-        missing.join(", ")
+        missing.join(", "),
+        SKILL_BYTE_LIMIT / (1024 * 1024)
     ))
 }
 

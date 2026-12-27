@@ -2,10 +2,10 @@
 //!
 //! One JSON line per write, appended to `audit.log` in the data folder
 //! (`$XDG_DATA_HOME/mif` by default): the time, the client that asked, the
-//! action, its target, and the outcome.
+//! action, the document, the store, and the outcome.
 
 use std::io::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// The file the audit log is kept in: `None` when the data folder is not
 /// known.
@@ -45,7 +45,8 @@ impl AuditLog {
         })
     }
 
-    /// Appends one write.
+    /// Appends one write of the document `target` to `store`. The log is one
+    /// for every project, so both are written as absolute paths.
     ///
     /// # Errors
     ///
@@ -53,14 +54,20 @@ impl AuditLog {
     pub(crate) fn record(
         &mut self,
         action: &str,
-        target: &str,
+        target: &Path,
+        store: &Path,
         outcome: &str,
     ) -> std::io::Result<()> {
+        let absolute = |path: &Path| {
+            let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+            path.display().to_string()
+        };
         let line = serde_json::json!({
             "time": chrono::Utc::now().to_rfc3339(),
             "client": self.client,
             "action": action,
-            "target": target,
+            "target": absolute(target),
+            "store": absolute(store),
             "outcome": outcome,
         });
         writeln!(self.file, "{line}")

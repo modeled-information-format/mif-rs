@@ -36,6 +36,9 @@ use crate::skills::PLUGIN_VERSION;
 #[derive(Clone)]
 pub(crate) struct Server {
     skills: Option<Arc<SkillCatalog>>,
+    /// Whether `skills` are the ones of mif-docs built in, and not a folder
+    /// the caller named.
+    built_in: bool,
     /// Which skills are not served although they were meant to be, and why.
     skills_problem: Option<String>,
     tasks: TaskManager,
@@ -47,11 +50,25 @@ pub(crate) struct Server {
     jobs: Jobs,
 }
 
+impl std::fmt::Debug for Server {
+    // `TaskManager` does not implement `Debug`, so this is hand-written.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Server")
+            .field("built_in", &self.built_in)
+            .field("skills_problem", &self.skills_problem)
+            .field("stopping", &self.stopping)
+            .field("apps", &self.apps)
+            .finish_non_exhaustive()
+    }
+}
+
 impl Server {
-    /// A server that serves `skills`, or none. `skills_problem` says, in a
+    /// A server that serves `skills`, or none; `built_in` says that they are
+    /// those of mif-docs. `skills_problem` says, in a
     /// sentence, which skills were meant to be served and are not.
     pub(crate) fn new(
         skills: Option<SkillCatalog>,
+        built_in: bool,
         skills_problem: Option<String>,
         apps: bool,
     ) -> Self {
@@ -59,6 +76,7 @@ impl Server {
             apps,
             jobs: Jobs::default(),
             skills: skills.map(Arc::new),
+            built_in,
             skills_problem,
             tasks: TaskManager::new(),
             stopping: Arc::new(AtomicBool::new(false)),
@@ -108,11 +126,13 @@ impl Server {
              says whether a set of documents links only to its own members.",
         );
         if self.skills.is_some() {
-            text.push_str(
+            text.push_str(if self.built_in {
                 " Serves the mif-docs document-genre skills over the MCP skills extension; \
                  after writing a document with one, call `validate_mif_document` on it, since \
-                 nothing else here checks it.",
-            );
+                 nothing else here checks it."
+            } else {
+                " Serves the skills of a folder it was given over the MCP skills extension."
+            });
         }
         if let Some(project) = crate::project::current() {
             let _ = write!(
@@ -143,6 +163,13 @@ struct Watch {
     jobs: Jobs,
     key: String,
     run: u64,
+}
+
+impl std::fmt::Debug for Watch {
+    // Neither `TaskContext` nor a closure implements `Debug`.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Watch").finish_non_exhaustive()
+    }
 }
 
 impl Progress for Watch {
@@ -305,7 +332,7 @@ impl ServerHandler for Server {
                 .build()
         };
         let mut implementation = Implementation::new("mif-mcp", env!("CARGO_PKG_VERSION"));
-        if self.skills.is_some() {
+        if self.skills.is_some() && self.built_in {
             implementation = implementation
                 .with_description(format!("Serves the skills of mif-docs {PLUGIN_VERSION}"));
         }
@@ -330,10 +357,18 @@ impl ServerHandler for Server {
             return Ok(answer.into());
         }
         let Some(job) = Job::parse(&request.name, request.arguments.as_ref()) else {
-            return Mif::tool_router()
-                .call(ToolCallContext::new(&Mif, request, context))
-                .await
-                .map(mark_problem);
+            // The tools read files, embed text and query a store, and block
+            // while they do: away from the threads that answer the client.
+            let runtime = tokio::runtime::Handle::current();
+            return tokio::task::spawn_blocking(move || {
+                let call = ToolCallContext::new(&Mif, request, context);
+                runtime.block_on(Mif::tool_router().call(call))
+            })
+            .await
+            .map_err(|error| {
+                ErrorData::internal_error(format!("the call did not finish: {error}"), None)
+            })?
+            .map(mark_problem);
         };
         let job = match job {
             Ok(job) => job,

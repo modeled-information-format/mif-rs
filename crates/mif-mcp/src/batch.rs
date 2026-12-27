@@ -290,7 +290,7 @@ fn ingest(
     // stops the job with that one problem, where loading per document would
     // try, and wait, once for every file.
     let mut run = crate::IngestRun::default();
-    if !files.is_empty() {
+    if !files.is_empty() && !progress.cancelled() {
         run.embedder = Some(mif_embed::Embedder::load()?);
     }
 
@@ -308,7 +308,7 @@ fn ingest(
         let outcome = crate::ingest_with(file, params.db_path.as_deref(), &mut run).map(drop);
         let logged = audit.as_mut().map(|log| {
             let result = if outcome.is_ok() { "stored" } else { "failed" };
-            log.record("ingest", &file.display().to_string(), result)
+            log.record("ingest", file, &db, result)
         });
         if let Some(Err(error)) = logged {
             report.remark(&format!("The audit log could not be written: {error}."));

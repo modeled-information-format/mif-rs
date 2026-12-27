@@ -127,6 +127,16 @@ fn text_of(result: &Value) -> Value {
     serde_json::from_str(text).unwrap()
 }
 
+/// How many skills are vendored, by the list that pins them.
+fn vendored() -> usize {
+    let list: Value = serde_json::from_str(include_str!("../skills/VENDOR.json")).unwrap();
+    let files = list["files"].as_object().unwrap();
+    files
+        .keys()
+        .filter(|file| file.ends_with("/SKILL.md"))
+        .count()
+}
+
 fn corpus(base: &Path) {
     let dir = base.join("corpus");
     std::fs::create_dir(&dir).unwrap();
@@ -218,7 +228,7 @@ fn the_built_in_skills_are_listed_and_their_files_are_read() {
 
     let listed = session.call("skills/list", &json!({}));
     let skills = listed["result"]["skills"].as_array().unwrap();
-    assert_eq!(skills.len(), 43, "{}", listed["result"]);
+    assert_eq!(skills.len(), vendored(), "{}", listed["result"]);
     let adr = skills
         .iter()
         .find(|skill| skill["uri"] == "skill://adr/SKILL.md")
@@ -497,7 +507,7 @@ fn a_client_of_revision_2026_07_28_is_served_the_skills_without_a_handshake() {
     assert!(listed["ttlMs"].is_number());
     assert!(listed["cacheScope"].is_string());
     let skills = listed["skills"].as_array().unwrap();
-    assert_eq!(skills.len(), 43);
+    assert_eq!(skills.len(), vendored());
     let adr = skills
         .iter()
         .find(|skill| skill["frontmatter"]["name"] == "adr")
@@ -535,21 +545,6 @@ fn a_client_of_revision_2026_07_28_is_served_the_skills_without_a_handshake() {
     assert_eq!(answers[4]["error"]["code"], -32602, "{}", answers[4]);
 }
 
-#[test]
-fn the_audit_log_names_a_client_that_made_no_handshake() {
-    let dir = tempfile::tempdir().unwrap();
-    corpus(dir.path());
-    std::fs::remove_file(dir.path().join("corpus").join("good.md")).unwrap();
-    let call = json!({"name": "ingest_mif_corpus", "arguments": {"dir": "corpus"}});
-    let answers = modern(dir.path(), &[("tools/call", call)]);
-    assert_eq!(text_of(&answers[0]["result"])["failed"], 1, "{answers:?}");
-
-    let log = dir.path().join("data").join("mif").join("audit.log");
-    let line: Value = serde_json::from_str(std::fs::read_to_string(log).unwrap().trim()).unwrap();
-    assert_eq!(line["client"], "test-client", "{line}");
-    assert_eq!(line["outcome"], "failed", "{line}");
-}
-
 #[cfg(unix)]
 #[test]
 fn nothing_is_written_while_the_project_folder_is_the_root() {
@@ -563,6 +558,26 @@ fn nothing_is_written_while_the_project_folder_is_the_root() {
     let uri = answer["type"].as_str().unwrap();
     assert!(uri.ends_with("/mif-mcp-no-project/v1"), "{answer}");
     assert!(!out.exists());
+}
+
+#[test]
+fn the_audit_log_names_a_client_that_made_no_handshake() {
+    let dir = tempfile::tempdir().unwrap();
+    corpus(dir.path());
+    std::fs::remove_file(dir.path().join("corpus").join("good.md")).unwrap();
+    let call = json!({"name": "ingest_mif_corpus", "arguments": {"dir": "corpus"}});
+    let answers = modern(dir.path(), &[("tools/call", call)]);
+    assert_eq!(text_of(&answers[0]["result"])["failed"], 1, "{answers:?}");
+
+    let log = dir.path().join("data").join("mif").join("audit.log");
+    let line: Value = serde_json::from_str(std::fs::read_to_string(log).unwrap().trim()).unwrap();
+    assert_eq!(line["client"], "test-client", "{line}");
+    assert_eq!(line["outcome"], "failed", "{line}");
+    // The log is one for every project, so it names the file and the store.
+    for (field, end) in [("target", "corpus/bad.md"), ("store", "vectors.db")] {
+        let path = Path::new(line[field].as_str().unwrap());
+        assert!(path.is_absolute() && path.ends_with(end), "{line}");
+    }
 }
 
 #[test]
