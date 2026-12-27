@@ -15,8 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`mif-frontmatter`**: `opens_with_frontmatter` says whether a file is meant
   to be a markdown document, from the start of it that `opening_of` reads, of
   `OPENING_BYTES` at most.
-- **`mif-store`**: `VectorStore::remove_all` removes a list of documents in one
-  transaction.
+- **`mif-store`**: `VectorStore::remove_listed` removes the documents of a
+  `VectorStore::listing`, except those stored again since.
 - **`mif-store`**: `VectorStore::replaces` names the other file whose document
   an ingest replaces.
 - **`mif-store`**: `VectorStore::require_writable` refuses a store that may
@@ -113,6 +113,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the documents are embedded.
 - **`mif-cli`**: `prune` no longer removes a document that another program
   stores while it runs.
+- **`mif-cli`**: the last line of an ingest with `--changed-only` counts the
+  documents it left alone by themselves. It counted them as ingested.
+- **`mif-frontmatter`**: `serialize_markdown` keeps the line breaks at the end
+  of the last value, and `jsonld_roundtrip_lossless` compares what is read back
+  from the text.
 - **`mif-frontmatter`**: a body that opens with an indented line, and JSON-LD
   whose `content` has white space around it, are no longer refused with
   `roundtrip-drift`.

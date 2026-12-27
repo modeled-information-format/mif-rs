@@ -722,7 +722,8 @@ fn concept_id(path: &Path) -> std::io::Result<Option<String>> {
     };
     Ok(["@id", "id"]
         .iter()
-        .find_map(|key| frontmatter.get(*key)?.as_str())
+        .find_map(|key| frontmatter.get(*key))
+        .and_then(|id| id.as_str())
         .map(str::to_owned))
 }
 

@@ -646,6 +646,20 @@ pub struct DocumentOrigin {
     pub title: Option<String>,
 }
 
+/// The hash and the time a document was stored with, if it has a row.
+type Version = Option<(Option<String>, Option<String>)>;
+
+/// A stored document as [`VectorStore::listing`] found it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ListedDocument {
+    /// The document's id, as it is stored.
+    pub id: String,
+    /// The hash and the time it was stored with. `None` if only passages are
+    /// stored for it.
+    version: Version,
+}
+
 /// One ranked result from [`VectorStore::top_k_similar`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct SimilarityMatch {
@@ -1082,20 +1096,41 @@ impl VectorStore {
         Ok(removed)
     }
 
-    /// Removes each document of `ids`, spelled as [`VectorStore::ids`] gives
-    /// them, with its passages, in one transaction. Returns `ids`.
+    /// Everything the store holds, for [`VectorStore::remove_listed`], in
+    /// ascending order of the ids.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError::Query`] if the underlying `SQLite` statement
+    /// fails.
+    pub fn listing(&self) -> Result<Vec<ListedDocument>, StoreError> {
+        self.ids()?
+            .into_iter()
+            .map(|id| {
+                let version = version_of(&self.conn, &id)?;
+                Ok(ListedDocument { id, version })
+            })
+            .collect()
+    }
+
+    /// Removes each document of `listed`, with its passages, in one
+    /// transaction, unless it was stored again since it was listed. Returns
+    /// the removed ids.
     ///
     /// # Errors
     ///
     /// Returns [`StoreError::Query`] if an underlying `SQLite` statement
     /// fails. Nothing is removed then.
-    pub fn remove_all(&self, ids: &[String]) -> Result<Vec<String>, StoreError> {
+    pub fn remove_listed(&self, listed: &[ListedDocument]) -> Result<Vec<String>, StoreError> {
         let tx = self.write()?;
-        for id in ids {
-            delete_document(&tx, id)?;
+        let mut removed = Vec::new();
+        for ListedDocument { id, version } in listed {
+            if version_of(&tx, id)? == *version && delete_document(&tx, id)? {
+                removed.push(id.clone());
+            }
         }
         tx.commit().map_err(query_error)?;
-        Ok(ids.to_vec())
+        Ok(removed)
     }
 
     /// Removes every document whose id is not in `keep`, with its passages,
@@ -1851,6 +1886,17 @@ fn source_bases(db_path: &Path) -> impl Iterator<Item = PathBuf> {
         .into_iter()
         .chain(std::env::current_dir().ok())
         .filter_map(|base| std::fs::canonicalize(base).ok())
+}
+
+/// The hash and the time that the document `id` was stored with.
+fn version_of(conn: &Connection, id: &str) -> Result<Version, StoreError> {
+    conn.query_row(
+        "SELECT content_hash, updated_at FROM embeddings WHERE id = ?1",
+        [id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )
+    .optional()
+    .map_err(query_error)
 }
 
 /// Whether the database holds a vector store: an `embeddings` table with the
@@ -3814,5 +3860,29 @@ mod tests {
         // A file that does not exist yet is still given a source.
         let missing = vault.path().join("records").join("missing.md");
         assert!(document_source(&db_path, &missing).ends_with("missing.md"));
+    }
+
+    #[test]
+    fn what_is_stored_after_the_listing_is_not_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = VectorStore::open(&dir.path().join("vectors.db")).unwrap();
+        let put = |id, updated_at| {
+            store
+                .upsert_document(&DocumentVectors {
+                    id,
+                    vector: &[1.0, 0.0],
+                    content_hash: "h",
+                    updated_at,
+                    ..Default::default()
+                })
+                .unwrap();
+        };
+        put("a", "1");
+        put("b", "1");
+        let listed = store.listing().unwrap();
+        put("b", "2");
+        put("c", "2");
+        assert_eq!(store.remove_listed(&listed).unwrap(), ["a"]);
+        assert_eq!(store.ids().unwrap(), ["b", "c"]);
     }
 }

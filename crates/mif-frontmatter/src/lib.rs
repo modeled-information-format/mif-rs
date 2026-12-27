@@ -35,6 +35,9 @@
 //!   does the `\r\n` half itself (see [`normalize_text`]), and also drops a
 //!   leading UTF-8 byte order mark, which Python keeps. It leaves a bare `\r`
 //!   alone, which is what the mif-docs Node engine does.
+//! - `mif_convert.py` strips all white space around a body, and with it the
+//!   indentation of a code block that opens it. This crate keeps that
+//!   indentation in `content`.
 //! - Where Python would raise an unhandled exception on malformed input
 //!   (e.g. frontmatter that parses to a YAML scalar instead of a mapping,
 //!   or an `id` field that isn't a string), this crate returns a
@@ -516,7 +519,11 @@ pub fn serialize_markdown(
     let ordered = ordered_frontmatter(frontmatter);
     let yaml_text = serde_norway::to_string(&Value::Mapping(ordered))
         .map_err(|source| FrontmatterError::YamlSerialize { source })?;
-    let yaml_text = yaml_text.trim();
+    let short = yaml_text.trim();
+    // A last value that ends in line breaks needs them.
+    let same = serde_norway::from_str::<Value>(short)
+        .is_ok_and(|value| value.as_mapping() == Some(frontmatter));
+    let yaml_text = if same { short } else { &yaml_text };
     let body = trimmed_body(body);
     Ok(format!("---\n{yaml_text}\n---\n\n{body}\n"))
 }
@@ -913,7 +920,9 @@ pub fn jsonld_roundtrip_lossless(
     shape: FrontmatterShape,
 ) -> Result<(Frontmatter, String), FrontmatterError> {
     let (frontmatter, body) = jsonld_to_md(jsonld, shape)?;
-    let reconstructed = md_to_jsonld(&frontmatter, &body)?;
+    // Through the text, which is what is kept.
+    let (read_back, text) = parse_markdown(&serialize_markdown(&frontmatter, &body)?)?;
+    let reconstructed = md_to_jsonld(&read_back, &text)?;
     if let Some(missing) = first_field_lost_in_reconstruction(jsonld, &reconstructed) {
         return Err(FrontmatterError::RoundTripDrift {
             expected: format!(
@@ -931,8 +940,8 @@ pub fn jsonld_roundtrip_lossless(
 
 /// The name of the first top-level field present in `original` that is
 /// either absent from `reconstructed` or holds a different value there, or
-/// `None` if every original field survived. White space around `content` is
-/// no part of it. A field the reconstruction
+/// `None` if every original field survived. White space around `content`, and
+/// whether its lines end in `\r\n`, are no part of it. A field the reconstruction
 /// gains that the original never had (e.g. `md_to_jsonld`'s always-derived
 /// `timestamp` mirror) is not reported — nothing was lost. Falls back to
 /// plain equality if either value is not a JSON object.
@@ -948,9 +957,12 @@ fn first_field_lost_in_reconstruction(
         .iter()
         .find(|(key, value)| {
             let now = reconstructed.get(key.as_str());
-            let same_text = key.as_str() == "content"
-                && value.as_str().map(trimmed_body) == now.and_then(|now| now.as_str());
-            now != Some(*value) && !(same_text && value.is_string())
+            let text = value.as_str().filter(|_| key.as_str() == "content");
+            let same_text = text.is_some_and(|text| {
+                let text = text.replace("\r\n", "\n");
+                now.and_then(|now| now.as_str()) == Some(trimmed_body(&text))
+            });
+            now != Some(*value) && !same_text
         })
         .map(|(key, _)| key.clone())
 }
@@ -1222,11 +1234,22 @@ legitimate batch consumers against gateway saturation.
         let (frontmatter, body) = parse_markdown(&text).unwrap();
         let jsonld = md_to_jsonld(&frontmatter, &body).unwrap();
         assert_eq!(jsonld["content"], "    code\n\nText.");
-        for (content, same) in [("Text.\n", true), ("\n    code\n", true), ("", true)] {
-            let jsonld = serde_json::json!({"@id": format!("urn:mif:{id}"), "content": content});
-            let result = jsonld_roundtrip_lossless(&jsonld, FrontmatterShape::V1Canonical);
-            assert_eq!(result.is_ok(), same, "{content:?}");
+        for content in ["Text.\n", "\n    code\n", "", "One.\r\nTwo.\r\n"] {
+            let jsonld = serde_json::json!({
+                "@id": format!("urn:mif:{id}"),
+                "content": content,
+                "summary": "Ends in line breaks.\n\n",
+            });
+            jsonld_roundtrip_lossless(&jsonld, FrontmatterShape::V1Canonical).unwrap();
         }
+        let (one, other) = (
+            serde_json::json!({"content": "Text."}),
+            serde_json::json!({"content": "Tex"}),
+        );
+        assert_eq!(
+            super::first_field_lost_in_reconstruction(&one, &other).as_deref(),
+            Some("content")
+        );
     }
 
     #[test]

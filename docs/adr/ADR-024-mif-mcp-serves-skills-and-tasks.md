@@ -238,6 +238,7 @@ route for a client that loads plugins". The decision did not change.
 | Finding | Files | Lines | Assessment |
 | --- | --- | --- | --- |
 | Each line of the audit log names the store | crates/mif-mcp/src/audit.rs, docs/adr/ADR-024-mif-mcp-serves-skills-and-tasks.md | `AuditLog`, Writes | compliant |
+| A document that `changed_only` leaves alone gets no line, since nothing is written | crates/mif-mcp/src/batch.rs, docs/adr/ADR-024-mif-mcp-serves-skills-and-tasks.md | Writes | compliant |
 
 **Summary:** The list of what a line of `audit.log` holds now has "the
 store", because one log is kept for every project. The decision did not

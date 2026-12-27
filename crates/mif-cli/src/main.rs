@@ -1051,7 +1051,8 @@ fn concept_id(path: &Path) -> std::io::Result<Option<String>> {
     };
     Ok(["@id", "id"]
         .iter()
-        .find_map(|key| frontmatter.get(*key)?.as_str())
+        .find_map(|key| frontmatter.get(*key))
+        .and_then(|id| id.as_str())
         .map(str::to_owned))
 }
 
@@ -1226,6 +1227,8 @@ struct IngestContext {
     note: Option<String>,
     embedder: Option<mif_embed::Embedder>,
     store: Option<mif_store::VectorStore>,
+    /// How many documents of this run were left alone, as they did not change.
+    unchanged: usize,
     /// The file each id of this run was stored from, or found unchanged in.
     stored: HashMap<String, PathBuf>,
 }
@@ -1241,6 +1244,7 @@ impl IngestContext {
             note,
             embedder: None,
             store: None,
+            unchanged: 0,
             stored: HashMap::new(),
         })
     }
@@ -1351,9 +1355,13 @@ fn ingest_paths(
             folders: unread.len(),
         });
     }
+    let unchanged = match context.unchanged {
+        0 => String::new(),
+        count => format!(", {count} unchanged"),
+    };
     Ok(format!(
-        "ingested {} documents (db={})",
-        files.len(),
+        "ingested {} documents{unchanged} (db={})",
+        files.len() - context.unchanged,
         context.db_path.display()
     ))
 }
@@ -1367,7 +1375,7 @@ fn batch_message(failed: usize, total: usize, folders: usize) -> String {
         _ => format!("{folders} folders could not be read"),
     };
     if failed == 0 {
-        format!("{unread}; {total} documents were ingested")
+        format!("{unread}; no document failed")
     } else {
         format!("{documents}, and {unread}")
     }
@@ -1434,6 +1442,7 @@ fn ingest_one(
         context
             .stored
             .insert(mif_core::comparable_id(&id), file.to_path_buf());
+        context.unchanged += 1;
         return Ok(format!(
             "{}: unchanged stored=false (id={id}, db={db})",
             file.display()
@@ -1821,7 +1830,7 @@ fn document_id(file: &Path) -> Result<Option<String>, CliError> {
 fn still_there(
     store: &mif_store::VectorStore,
     [db_path, root]: [&Path; 2],
-    stale: &[String],
+    stale: &[mif_store::ListedDocument],
     files: &HashSet<PathBuf>,
 ) -> Result<Vec<String>, CliError> {
     let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
@@ -1839,31 +1848,32 @@ fn still_there(
             .collect(),
     };
     let mut there = Vec::new();
-    for id in stale {
+    for mif_store::ListedDocument { id, .. } in stale {
         let Some(source) = store.origin(id)?.and_then(|origin| origin.source) else {
             continue;
         };
-        let file = bases
+        let found: Vec<PathBuf> = bases
             .iter()
             .filter_map(|base| base.join(&source).canonicalize().ok())
-            .find(|file| files.contains(file));
-        let Some(file) = file else {
-            continue;
-        };
-        match id_named_in(&file) {
-            Some(now) if mif_core::comparable_id(&now) == mif_core::comparable_id(id) => {
-                there.push(id.clone());
-            },
-            // It is another document now.
-            Some(_) => {},
-            None => {
-                return Err(CliError::UnclearDocument {
-                    path: file.display().to_string(),
-                    reason: format!(
-                        "{id} may have been stored from it, and no id can be read in it now"
-                    ),
-                });
-            },
+            .filter(|file| files.contains(file))
+            .collect();
+        let mut unnamed = None;
+        let mut has_it = false;
+        for file in &found {
+            match id_named_in(file) {
+                Some(now) => has_it |= mif_core::comparable_id(&now) == mif_core::comparable_id(id),
+                None => unnamed = unnamed.or(Some(file)),
+            }
+        }
+        if has_it {
+            there.push(id.clone());
+        } else if let Some(file) = unnamed {
+            return Err(CliError::UnclearDocument {
+                path: file.display().to_string(),
+                reason: format!(
+                    "{id} may have been stored from it, and no id can be read in it now"
+                ),
+            });
         }
     }
     Ok(there)
@@ -1891,14 +1901,24 @@ fn remove(id: &str, db_path: Option<&Path>) -> Result<String, CliError> {
 /// # Errors
 ///
 /// Returns [`CliError::PruneEmptyRoot`] if no document is found under
-/// `root`, or [`CliError`] if `root` cannot be read, a file's frontmatter
-/// cannot be parsed, or the vector store cannot be opened or written.
+/// `root`, [`CliError::UnclearDocument`] if a file may be a stored document but
+/// gives no id, or [`CliError`] if `root` cannot be read or the vector store
+/// cannot be opened or written. Nothing is removed then.
 fn prune(
     root: &Path,
     db_path: Option<&Path>,
     dry_run: bool,
     ignore: &[String],
 ) -> Result<String, CliError> {
+    let db_path = resolve_db_path(db_path)?;
+    let store = if dry_run {
+        mif_store::VectorStore::open_existing(&db_path)?
+    } else {
+        mif_store::VectorStore::open_existing_to_write(&db_path)?
+    };
+    // Before the files are read: what is stored after this is not on the list,
+    // and is not removed.
+    let mut stale = store.listing()?;
     let mut files = Vec::new();
     let mut unread = Vec::new();
     walk(root, root, &Ignore::new(ignore)?, &mut files, &mut unread)?;
@@ -1914,17 +1934,10 @@ fn prune(
             None => unnamed.extend(file.canonicalize()),
         }
     }
-    let db_path = resolve_db_path(db_path)?;
-    let store = if dry_run {
-        mif_store::VectorStore::open_existing(&db_path)?
-    } else {
-        mif_store::VectorStore::open_existing_to_write(&db_path)?
-    };
     let kept: HashSet<String> = keep.iter().map(|id| mif_core::comparable_id(id)).collect();
-    let mut stale = store.ids()?;
-    stale.retain(|id| !kept.contains(&mif_core::comparable_id(id)));
+    stale.retain(|listed| !kept.contains(&mif_core::comparable_id(&listed.id)));
     let there = still_there(&store, [&db_path, root], &stale, &unnamed)?;
-    stale.retain(|id| !there.contains(id));
+    stale.retain(|listed| !there.contains(&listed.id));
     keep.extend(there);
     if keep.is_empty() {
         return Err(CliError::PruneEmptyRoot {
@@ -1932,11 +1945,10 @@ fn prune(
         });
     }
     let (removed, verb) = if dry_run {
-        (stale, "would prune")
+        let ids = stale.into_iter().map(|listed| listed.id).collect();
+        (ids, "would prune")
     } else {
-        // Not all that is not kept: another program may have stored a
-        // document since.
-        (store.remove_all(&stale)?, "pruned")
+        (store.remove_listed(&stale)?, "pruned")
     };
     let mut lines: Vec<String> = removed.iter().map(|id| format!("{verb} {id}")).collect();
     lines.push(format!(
@@ -4162,6 +4174,11 @@ No type field.
         fs::remove_file(root.join("b.md")).unwrap();
         prune(&root, Some(&db_path), false, &[]).unwrap();
         assert_eq!(store.ids().unwrap(), ["urn:mif:a"]);
+        // Another document has the same path from a folder tried earlier.
+        fs::create_dir(root.join("vault")).unwrap();
+        fs::write(root.join("vault/a.markdown"), "---\nid: z\n---\n").unwrap();
+        let line = prune(&root, Some(&db_path), false, &[]).unwrap();
+        assert!(line.starts_with("pruned 0 documents"), "{line}");
     }
 
     #[test]
@@ -4185,10 +4202,7 @@ No type field.
         let said = [(1, 5, 0), (0, 5, 1), (2, 5, 2)]
             .map(|(failed, total, folders)| super::batch_message(failed, total, folders));
         assert_eq!(said[0], "1 of 5 documents were not ingested");
-        assert_eq!(
-            said[1],
-            "1 folder could not be read; 5 documents were ingested"
-        );
+        assert_eq!(said[1], "1 folder could not be read; no document failed");
         assert_eq!(
             said[2],
             "2 of 5 documents were not ingested, and 2 folders could not be read"

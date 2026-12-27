@@ -80,6 +80,9 @@ frontmatter block through YAML/JSON conversion failures to
   `serde_norway` has no such implicit timestamp resolution — every scalar
   deserializes as a plain string already — so this crate has no equivalent
   step.
+- `mif_convert.py` strips all white space around a body, and with it the
+  indentation of a code block that opens it. This crate keeps that indentation
+  in `content`.
 - `mif_convert.py`'s `jsonld_to_md` only recovers a fixed list of
   passthrough fields, silently dropping any other frontmatter key on the
   full round trip even though `serialize_markdown` alone preserves it. This
