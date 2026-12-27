@@ -84,7 +84,8 @@ enum Command {
     /// documents. Each document is embedded as a summary passage plus one or
     /// more passages per body section. With one file, a failure is that
     /// file's own error; with several files or a directory, every file is
-    /// attempted, each failure is reported on stderr as one plain text line
+    /// attempted, unless the store cannot be used or the model cannot be
+    /// loaded, which ends the run. Each failure is reported on stderr as one plain text line
     /// (`FILE: error: ...`, whatever `--format` says, ahead of the final
     /// error), and the exit code is non-zero if any failed.
     Ingest {
@@ -224,7 +225,8 @@ enum Command {
     },
     /// Remove from the vector store every document that no longer exists
     /// under a directory. A document exists if a `.md` file with
-    /// frontmatter, or a JSON-LD file, beneath the directory carries its id.
+    /// frontmatter, or a JSON-LD file, beneath the directory carries its id. So
+    /// does a file of another kind that the document was stored from.
     /// Hidden directories are not looked in, as `ingest` does not ingest
     /// from them, so a copy left in one does not keep a document. Neither
     /// does a file `ingest` was given by name from a hidden or ignored
@@ -422,10 +424,7 @@ enum CliError {
         source: serde_json::Error,
     },
     /// One or more documents of a multi-document `ingest` failed.
-    #[error(
-        "{failed} of {total} documents were not ingested{}",
-        if *folders == 0 { String::new() } else { format!(", and {folders} folders could not be read") }
-    )]
+    #[error("{}", batch_message(*failed, *total, *folders))]
     IngestBatch {
         /// How many documents failed.
         failed: usize,
@@ -1358,6 +1357,21 @@ fn ingest_paths(
     ))
 }
 
+/// What an `ingest` of several files says when part of it failed.
+fn batch_message(failed: usize, total: usize, folders: usize) -> String {
+    let documents = format!("{failed} of {total} documents were not ingested");
+    let unread = match folders {
+        0 => return documents,
+        1 => "1 folder could not be read".to_owned(),
+        _ => format!("{folders} folders could not be read"),
+    };
+    if failed == 0 {
+        format!("{unread}; {total} documents were ingested")
+    } else {
+        format!("{documents}, and {unread}")
+    }
+}
+
 /// Refuses to store `file` under `id` when another file of the same run was
 /// stored under it. One file reached twice, by a link or by being named
 /// twice, is not two documents.
@@ -1668,15 +1682,77 @@ fn first_bytes(file: &Path) -> std::io::Result<Vec<u8>> {
     mif_frontmatter::opening_of(std::fs::File::open(file)?)
 }
 
+/// The id that the `@id` and `id` of a document give it, as `ingest` reads
+/// them: a document with an `@id` has no other. `None` if it has neither.
+///
+/// # Errors
+///
+/// Says so if the one that counts is empty, as one that is not text is given.
+fn id_from(literal: Option<&str>, short: Option<&str>) -> Result<Option<String>, String> {
+    let Some(id) = literal.or(short) else {
+        return Ok(None);
+    };
+    if id.trim().is_empty() {
+        return Err("its id is empty, or is not text".to_owned());
+    }
+    Ok(Some(literal.map_or_else(
+        || format!("urn:mif:{id}"),
+        ToOwned::to_owned,
+    )))
+}
+
+/// The id a JSON-LD document names.
+fn id_in_json(value: &serde_json::Value) -> Result<Option<String>, String> {
+    id_from(
+        value.get("@id").map(|id| id.as_str().unwrap_or_default()),
+        None,
+    )
+}
+
+/// The id a markdown document names. A page that only opens with a rule, or
+/// has two, is no document: what follows the first rule cannot be read as
+/// frontmatter, and no line of it gives an id.
+fn id_in_markdown(contents: &str) -> Result<Option<String>, String> {
+    let gives_id = |line: &str| {
+        let key = line.trim_start_matches([' ', '\t', '{', '"', '\'']);
+        let after = key
+            .strip_prefix("id")
+            .map(|rest| rest.trim_start_matches(['"', '\'', ' ']));
+        line.contains("@id") || after.is_some_and(|rest| rest.starts_with(':'))
+    };
+    match mif_frontmatter::parse_markdown(contents) {
+        Ok((frontmatter, _body)) => id_from(
+            frontmatter
+                .get("@id")
+                .map(|id| id.as_str().unwrap_or_default()),
+            frontmatter
+                .get("id")
+                .map(|id| id.as_str().unwrap_or_default()),
+        ),
+        Err(_) if !contents.split(['\n', '\r']).any(gives_id) => Ok(None),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+/// The id named in `file`, whatever its extension, if one can be read. The
+/// rest of the document may have any mistake.
+fn id_named_in(file: &Path) -> Option<String> {
+    let contents = std::fs::read_to_string(file).ok()?;
+    let contents = contents.strip_prefix('\u{feff}').unwrap_or(&contents);
+    if contents.trim_start().starts_with("---") {
+        return id_in_markdown(contents).ok()?;
+    }
+    id_in_json(&serde_json::from_str(contents).ok()?).ok()?
+}
+
 /// The id `ingest` stores a document under, read from the file without
 /// validating it: `None` for a file that is not a MIF document.
 ///
 /// # Errors
 ///
-/// Returns [`CliError::UnclearDocument`] if the file cannot be read, or opens
-/// with frontmatter that cannot be parsed. Such a file may be a document whose
-/// id is simply unreadable right now, so it is an error rather than a
-/// reason to treat the document as gone.
+/// Returns [`CliError::UnclearDocument`] if the file cannot be read, or may be
+/// a document whose id cannot be read right now. That is no reason to treat
+/// the document as gone.
 fn document_id(file: &Path) -> Result<Option<String>, CliError> {
     let extension = file.extension().and_then(std::ffi::OsStr::to_str);
     if !matches!(extension, Some("md" | "json" | "jsonld")) {
@@ -1686,52 +1762,28 @@ fn document_id(file: &Path) -> Result<Option<String>, CliError> {
         path: file.display().to_string(),
         reason,
     };
+    let unread = |error: std::io::Error| unclear(error.to_string());
     if extension != Some("md") {
         // Any JSON file may sit under the root; only one that is text and
         // parses as an object with an `@id` is a document.
         // A `.jsonld` file is meant to be one.
-        let contents = std::fs::read(file).map_err(|error| unclear(error.to_string()))?;
+        let contents = std::fs::read(file).map_err(unread)?;
         let contents = contents
             .strip_prefix("\u{feff}".as_bytes())
             .unwrap_or(&contents);
-        return match serde_json::from_slice::<serde_json::Value>(contents) {
-            Ok(value) => Ok(value
-                .get("@id")
-                .and_then(|id| id.as_str().map(ToString::to_string))),
+        return match serde_json::from_slice(contents) {
+            Ok(value) => id_in_json(&value).map_err(unclear),
             Err(error) if extension == Some("jsonld") => Err(unclear(error.to_string())),
             Err(_) => Ok(None),
         };
     }
     // As `ingest` tells a document from any other markdown file.
-    let start = first_bytes(file).map_err(|error| unclear(error.to_string()))?;
+    let start = first_bytes(file).map_err(unread)?;
     if !mif_frontmatter::opens_with_frontmatter(&start) {
         return Ok(None);
     }
-    let contents = std::fs::read_to_string(file).map_err(|error| unclear(error.to_string()))?;
-    let contents = contents.strip_prefix('\u{feff}').unwrap_or(&contents);
-    match mif_frontmatter::parse_markdown(contents) {
-        Ok((frontmatter, _body)) => {
-            let literal = frontmatter.get("@id").and_then(|id| id.as_str());
-            let short = frontmatter.get("id").and_then(|id| id.as_str());
-            if literal.or(short).is_none()
-                && (frontmatter.contains_key("@id") || frontmatter.contains_key("id"))
-            {
-                return Err(unclear("its id is empty, or is not text".to_owned()));
-            }
-            Ok(literal
-                .map(ToString::to_string)
-                .or_else(|| short.map(|id| format!("urn:mif:{id}"))))
-        },
-        // A file that opens with a rule is no document, unless it has an id.
-        Err(mif_frontmatter::FrontmatterError::MissingFrontmatter)
-            if !contents
-                .lines()
-                .any(|line| line.starts_with("id:") || line.contains("@id")) =>
-        {
-            Ok(None)
-        },
-        Err(error) => Err(unclear(error.to_string())),
-    }
+    let contents = std::fs::read_to_string(file).map_err(unread)?;
+    id_in_markdown(&contents).map_err(unclear)
 }
 
 /// The documents of `stale` that are not gone after all: each was stored from
@@ -1771,7 +1823,7 @@ fn still_there(
         let Some(file) = file else {
             continue;
         };
-        match id_in(&file) {
+        match id_named_in(&file) {
             Some(now) if mif_core::comparable_id(&now) == mif_core::comparable_id(id) => {
                 there.push(id.clone());
             },
@@ -1780,7 +1832,9 @@ fn still_there(
             None => {
                 return Err(CliError::UnclearDocument {
                     path: file.display().to_string(),
-                    reason: format!("{id} was stored from it, and no id can be read in it now"),
+                    reason: format!(
+                        "{id} may have been stored from it, and no id can be read in it now"
+                    ),
                 });
             },
         }
@@ -3901,7 +3955,12 @@ No type field.
     fn prune_never_takes_a_document_with_a_mistake_for_gone() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("a.md");
-        for rule in ["---\n\nA rule, and text.\n", "---\n---\nBody\n"] {
+        for rule in [
+            "---\n\nA rule, and text.\n",
+            "---\n---\nBody\n",
+            "---\n\nProse.\n\n---\n\nMore.\n",
+            "---\nA: b: c\n---\n",
+        ] {
             std::fs::write(&file, rule).unwrap();
             assert_eq!(super::document_id(&file).unwrap(), None, "{rule}");
         }
@@ -3911,6 +3970,10 @@ No type field.
             "\n---\nid: a\n---\nBody\n",
             "---\nid:\n---\nBody\n",
             "---\nid: 7\n---\nBody\n",
+            "---\nid: \"\"\n---\nBody\n",
+            "---\n'@id': \"\"\nid: a\n---\nBody\n",
+            "---\n'@id': 7\nid: a\n---\nBody\n",
+            "---\r'id' : a\r---\rBody\r",
         ] {
             std::fs::write(&file, text).unwrap();
             assert!(super::document_id(&file).is_err(), "{text}");
@@ -4022,7 +4085,7 @@ No type field.
         assert!(error.contains("a.md"), "{error}");
         // A document with another extension, which was ingested by name.
         let other = root.join("c.markdown");
-        fs::write(&other, "---\nid: c\n---\n\nBody.\n").unwrap();
+        fs::write(&other, "---\nid: c\n1: no round trip\n---\n\nBody.\n").unwrap();
         fs::write(&note, "---\nid: a\n---\n").unwrap();
         store
             .upsert_document(&mif_store::DocumentVectors {
@@ -4048,11 +4111,31 @@ No type field.
     fn a_store_that_cannot_be_created_is_found_out_before_the_model_is_loaded() {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join("file"), "").unwrap();
-        let error = mif_core::can_create(&dir.path().join("file/x/vectors.db"));
-        assert!(error.is_err());
+        let doc = tempfile::NamedTempFile::with_suffix(".md").unwrap();
+        fs::write(doc.path(), VALID_MARKDOWN_FIXTURE).unwrap();
+        let db_path = dir.path().join("file/x/vectors.db");
+        let mut context = IngestContext::new(Some(&db_path)).unwrap();
+        let error = ingest_one(doc.path(), &mut context, false).unwrap_err();
+        assert!(matches!(error, CliError::Write { .. }), "{error}");
+        assert!(context.embedder.is_none());
         mif_core::can_create(&dir.path().join("new/x/vectors.db")).unwrap();
         // Nothing is left behind.
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn the_message_of_a_batch_says_what_failed() {
+        let said = [(1, 5, 0), (0, 5, 1), (2, 5, 2)]
+            .map(|(failed, total, folders)| super::batch_message(failed, total, folders));
+        assert_eq!(said[0], "1 of 5 documents were not ingested");
+        assert_eq!(
+            said[1],
+            "1 folder could not be read; 5 documents were ingested"
+        );
+        assert_eq!(
+            said[2],
+            "2 of 5 documents were not ingested, and 2 folders could not be read"
+        );
     }
 
     #[test]

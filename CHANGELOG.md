@@ -13,7 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `VectorStore::open_existing_to_write` opens one to remove from it. Neither
   creates a store.
 - **`mif-frontmatter`**: `opens_with_frontmatter` says whether a file is meant
-  to be a markdown document.
+  to be a markdown document, from the start of it that `opening_of` reads, of
+  `OPENING_BYTES` at most.
 - **`mif-store`**: `VectorStore::replaces` names the other file whose document
   an ingest replaces.
 - **`mif-store`**: `VectorStore::require_writable` refuses a store that may
@@ -97,7 +98,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and no more than two corpus ingests, since each may load the model. `skills/list` and `resources/list` refuse a
   cursor, as `tools/list` does.
 - **`mif-cli`**: `prune` no longer takes a document for gone while the file it
-  was stored from is there, whatever mistake the file has. It removed what was
+  was stored from is there, whatever mistake the file has. The one exception is a
+  document ingested from a folder below the one that is pruned, with the store
+  outside both. It removed what was
   stored for it. It now stops with the new problem type
   `mif-cli-unclear-document`, which names the file. A markdown file that is no
   document, and not UTF-8 text, no longer stops it.

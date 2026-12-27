@@ -340,14 +340,16 @@ pub fn normalize_text(text: &str) -> Cow<'_, str> {
 /// the first that is not white space (see [`opening_of`]).
 pub const OPENING_BYTES: usize = 64;
 
-/// As much of a file as [`opens_with_frontmatter`] needs, without the white
-/// space above it.
+/// As much of a file as [`opens_with_frontmatter`] needs, without the blank
+/// lines above it. Any indentation of the first line is cut to one space.
 ///
 /// ```
 /// use mif_frontmatter::{opening_of, opens_with_frontmatter};
 ///
-/// let text = format!("{}---\nid: a\n", "\n".repeat(500));
+/// let text = format!("{}---\nid: a\n", " \n".repeat(500));
 /// assert!(opens_with_frontmatter(&opening_of(text.as_bytes())?));
+/// let indented = format!("\n{}---\nText\n", " ".repeat(70));
+/// assert!(!opens_with_frontmatter(&opening_of(indented.as_bytes())?));
 /// # Ok::<(), std::io::Error>(())
 /// ```
 ///
@@ -355,15 +357,21 @@ pub const OPENING_BYTES: usize = 64;
 ///
 /// Returns the error of `file` if it cannot be read.
 pub fn opening_of(file: impl std::io::Read) -> std::io::Result<Vec<u8>> {
-    let mut start = Vec::with_capacity(OPENING_BYTES);
+    let mut start = Vec::with_capacity(OPENING_BYTES + 1);
+    let mut indented = false;
     for byte in std::io::Read::bytes(std::io::BufReader::new(file)) {
         let byte = byte?;
         // A byte order mark is no white space, but may stand above some.
         let above = start.is_empty() || start == "\u{feff}".as_bytes();
-        if !(above && byte.is_ascii_whitespace()) {
-            start.push(byte);
+        if above && byte.is_ascii_whitespace() {
+            indented = !matches!(byte, b'\n' | b'\r');
+            continue;
         }
-        if start.len() == OPENING_BYTES {
+        if std::mem::take(&mut indented) {
+            start.push(b' ');
+        }
+        start.push(byte);
+        if start.len() >= OPENING_BYTES {
             break;
         }
     }
@@ -376,8 +384,9 @@ pub fn opening_of(file: impl std::io::Read) -> std::io::Result<Vec<u8>> {
 /// A byte order mark may come first. Blank lines above the dashes, and
 /// spaces or tabs after them, count, though [`parse_markdown`] refuses them: the file is a document with a
 /// mistake, and not some other file. They may go on past the end of `start`,
-/// if that is at least [`OPENING_BYTES`] long. A longer rule, such as
-/// `----------`, does not count.
+/// if that is at least [`OPENING_BYTES`] long. A line may end in `\\r` alone,
+/// which [`parse_markdown`] refuses too. A longer rule, such as `----------`,
+/// does not count, and neither does an indented one.
 ///
 /// ```
 /// use mif_frontmatter::opens_with_frontmatter;
@@ -386,6 +395,8 @@ pub fn opening_of(file: impl std::io::Read) -> std::io::Result<Vec<u8>> {
 /// assert!(opens_with_frontmatter(b"--- \nid: a\n"));
 /// assert!(opens_with_frontmatter(b"\n---\nid: a\n"));
 /// assert!(opens_with_frontmatter(format!("---{:61}", "").as_bytes()));
+/// assert!(opens_with_frontmatter(b"---\rid: a\r"));
+/// assert!(!opens_with_frontmatter(b"  ---\nText\n"));
 /// assert!(!opens_with_frontmatter(b"----------\n"));
 /// assert!(!opens_with_frontmatter(b"---"));
 /// ```
@@ -393,13 +404,17 @@ pub fn opening_of(file: impl std::io::Read) -> std::io::Result<Vec<u8>> {
 pub fn opens_with_frontmatter(start: &[u8]) -> bool {
     let cut = start.len() >= OPENING_BYTES;
     let start = start.strip_prefix("\u{feff}".as_bytes()).unwrap_or(start);
-    let mut line = start
-        .trim_ascii_start()
-        .split_inclusive(|byte| *byte == b'\n');
-    line.next()
-        .filter(|line| cut || line.ends_with(b"\n"))
-        .and_then(|line| line.strip_prefix(b"---"))
-        .is_some_and(|rest| rest.trim_ascii().is_empty())
+    let mut lines = start.split(|byte| matches!(byte, b'\n' | b'\r')).peekable();
+    while let Some(line) = lines.next() {
+        let ended = lines.peek().is_some();
+        if !(ended && line.trim_ascii().is_empty()) {
+            return (cut || ended)
+                && line
+                    .strip_prefix(b"---")
+                    .is_some_and(|rest| rest.trim_ascii().is_empty());
+        }
+    }
+    false
 }
 
 /// Splits a concept file into (frontmatter, body).

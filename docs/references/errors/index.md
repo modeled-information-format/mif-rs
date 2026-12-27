@@ -66,7 +66,7 @@ that exact problem type, one page per `{slug}/{version}` pair below.
 
 ## Embedding (`mif-embed`)
 
-- [no-cache-dir/v1](/mif-rs/references/errors/no-cache-dir/v1/)
+- [no-cache-dir/v1](/mif-rs/references/errors/no-cache-dir/v1/) (retired: 0.15.x and earlier; now `no-home-folder/v1`)
 - [hub-client-init-failure/v1](/mif-rs/references/errors/hub-client-init-failure/v1/)
 - [model-fetch-failure/v1](/mif-rs/references/errors/model-fetch-failure/v1/)
 - [read-cached-model-file-failure/v1](/mif-rs/references/errors/read-cached-model-file-failure/v1/)

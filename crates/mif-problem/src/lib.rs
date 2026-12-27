@@ -723,15 +723,7 @@ mod tests {
         assert_eq!(action.applicability, Applicability::Unspecified);
     }
 
-    /// `type_uri()` is `{ERROR_TYPE_BASE_URI}/{slug}/{version}` with no crate
-    /// name in it, so a `slug` reused across two crates' `ProblemMeta`
-    /// literals collides into one shared, indistinguishable problem type.
-    /// Walks every crate's `src/` tree (workspace root two levels up from
-    /// this crate's own manifest dir) and asserts every `slug: "..."`
-    /// literal is workspace-unique, except entries explicitly allow-listed
-    /// as intentionally-shared dead code that `to_problem()` never reaches
-    /// (delegating match arms whose real problem comes from an inner
-    /// error's own `to_problem()` instead of this crate's `meta()`).
+    /// Adds each `.rs` file beneath `dir` to `out`.
     fn collect_rs_files(
         dir: &std::path::Path,
         out: &mut Vec<std::path::PathBuf>,
