@@ -28,7 +28,7 @@ hero:
         <text x="280" y="356" text-anchor="middle" font-size="15" letter-spacing="0.01em" xml:space="preserve"><tspan class="machine-text">mif-schema</tspan><tspan class="muted">  ·  </tspan><tspan class="human-text">mif-ontology</tspan></text>
         <text x="280" y="382" text-anchor="middle" font-size="15" letter-spacing="0.01em" xml:space="preserve"><tspan class="machine-text">mif-embed</tspan><tspan class="muted">  ·  </tspan><tspan class="human-text">mif-store</tspan></text>
 
-        <text class="muted" x="280" y="438" text-anchor="middle" font-size="13" letter-spacing="0.01em">modeled-information-format.github.io/mif-rs</text>
+        <text class="muted" x="280" y="438" text-anchor="middle" font-size="13" letter-spacing="0.01em">mif-spec.dev/mif-rs</text>
       </svg>
   actions:
     - text: Error reference
@@ -43,7 +43,7 @@ hero:
       icon: external
       variant: minimal
     - text: MIF home
-      link: https://modeled-information-format.github.io/
+      link: https://mif-spec.dev/
       icon: external
       variant: minimal
     - text: Specification
@@ -75,19 +75,20 @@ thin binaries built on top of them.
   </Card>
   <Card title="Embed and search" icon="magnifier">
     `mif-embed` computes local sentence embeddings offline after first
-    fetch; `mif-store` ranks them by cosine similarity in a `SQLite`-backed
-    vector store.
+    fetch; `mif-store` keeps them in a `SQLite`-backed vector store and ranks
+    documents by meaning and by exact terms.
   </Card>
 </CardGrid>
 
 Both `mif-cli` and `mif-mcp` are thin consumers of seven of the libraries, the
 five above with `mif-core` and `mif-problem`: a command-line tool and an MCP
-server exposing the identical validate/ingest/search/resolve operations as
-tools for an agent.
+server exposing most of the same operations as tools for an agent.
 
 ## Errors are a first-class, machine-readable surface
 
-Every failure across the workspace maps to an
+Every library error, and every failure of a command or a tool call, maps to an
 [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) `application/problem+json`
 envelope with a stable, versioned `type` URI — not just a human-readable
-message. See the [error reference](/mif-rs/references/errors/) for the full catalog.
+message. Three kinds of message are plain text: a mistake in `mif-cli`'s
+arguments, the line that `mif-cli ingest` prints for each failed document, and an
+error that stops `mif-mcp` from starting. See the [error reference](/mif-rs/references/errors/) for the full catalog.

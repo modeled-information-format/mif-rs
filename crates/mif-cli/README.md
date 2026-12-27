@@ -2,6 +2,20 @@
 
 Command-line interface for the [MIF (Modeled Information Format)](https://mif-spec.dev) ecosystem.
 
+## Install
+
+With Rust 1.95 or later and a C compiler:
+
+```bash
+cargo install mif-cli
+```
+
+Or take a [binary from a GitHub Release](https://github.com/modeled-information-format/mif-rs/blob/main/docs/distribution/PACKAGE-MANAGERS.md#from-a-github-release).
+
+New to MIF? The [quick start](https://github.com/modeled-information-format/mif-rs#quick-start) has a small document to try, and what each command prints for it.
+
+## Commands at a glance
+
 ```bash
 mif-cli validate document.md
 mif-cli validate document.json
@@ -22,23 +36,89 @@ mif-cli --format json validate document.json
 mif-cli validate story/semantic/scene.md --resolve
 ```
 
-`validate` accepts markdown-with-frontmatter or a JSON-LD projection, proving the markdown <-> JSON-LD round trip is lossless either way, with no side effects (no embedding model load, no vector store write). A JSON-LD document is read in the shape that `--shape` names: `v1-canonical`, the default, or `pre-projected`, which one that fails the round trip may need. `ingest`, `roundtrip`, `emit-jsonld` and `emit-markdown` take it too. `roundtrip FILE` proves the round trip alone, without the schema. `emit-jsonld FILE` prints the JSON-LD of a document, and `emit-markdown FILE` the markdown of a JSON-LD file, which is all it takes; `--out` writes either to a file. `ingest` lints, validates, proves a lossless round trip, computes an embedding, and stores it (`--db-path` defaults to the store kept for the current directory under `$XDG_DATA_HOME/mif/stores`; see [Folders](https://github.com/modeled-information-format/mif-rs#folders)). `search` and `find-similar` rank previously ingested documents by similarity (`--limit` defaults to 10). `corpus-stats` reports count and embedding dimensionality over the vector store. All three accept a repeatable `--extra-db-path` alongside `--db-path` to query multiple vector store roots (e.g. a project-local store layered with a shared central one): `search` and `find-similar` merge matches from every root into one ranked list (`find-similar`, and `search --mode semantic`, by cosine similarity; in the default hybrid mode cosine similarities are ranked together and each document keeps the lexical rank it has in its own store); `corpus-stats` instead reports a summed `total_count` across every root followed by one line per root's own count/dim (there is no query vector in a stats call, so nothing is ranked). Omitting `--extra-db-path` queries only `--db-path` (or its default), unchanged from single-root usage.
+`mif-cli <command> --help` lists every argument.
+
+## Check and convert documents
+
+These commands need no embedding model and no vector store.
+
+### `validate`
+
+`validate` checks a document, either markdown with frontmatter or a JSON-LD projection, against the canonical schema. It also proves that the markdown <-> JSON-LD round trip is lossless.
+
+| Argument | Meaning |
+| --- | --- |
+| `--level 1\|2\|3` | The MIF level to require. The default, 1, is what the schema requires. This check covers one file, so it does not check that Level 1's bundle is there |
+| `--shape v1-canonical\|pre-projected` | How to read a JSON-LD document. One that fails the round trip as `v1-canonical`, the default, may need `pre-projected`. `ingest`, `roundtrip`, `emit-jsonld`, and `emit-markdown` take it too |
+| `--resolve` | Also resolve the document's links to other documents |
 
 `validate --resolve` also resolves each `urn:mif:<uuid>` relationship target of the document (MIF 1.6.0, section 5.3.1). It looks in the document's bundle, then in each bundle that the bundle's `.mif/config.yaml` declares under `linked_bundles`, in the order declared. The bundle is the nearest folder above the document that has a `.mif/config.yaml`; for a document in no bundle, or in a linked bundle that lies inside another bundle and has no `.mif/config.yaml` of its own, the command says so and resolves nothing. A symbolic link is not followed, and `index.md` and `log.md` are never a concept, in any folder (MIF specification, section 3.3). A folder inside the bundle that has a `.mif/config.yaml` of its own, or that the bundle declares as a linked bundle, is another bundle and keeps its own concepts. After the `valid` line it prints one `warning:` line for each target that names no concept, for each target that more than one linked bundle holds, for each declared bundle that was not read (a URI, a folder that is not there, the bundle itself or a folder that holds it), and for files or folders of the bundle that could not be read, then one line that counts the targets found in the bundle, found in linked bundles, and unresolved. A target that does not resolve leaves the document valid and the exit code 0. A `linked_bundles` that cannot be used is the error `bundle-config-invalid`, exit code 2. Only folders are read, and the bundles a linked bundle declares are not followed.
 
-`ingest` embeds each document as passages: a summary passage (title, entity name, description, and the entity definition or first statement), then one or more passages per body section. Its result line reports the count as `passages=`. Given several files or a directory (every `.md` file with frontmatter beneath it, skipping hidden directories), it loads the model once, attempts every document (unless the store cannot be used, the model cannot be loaded, or the output cannot be written, which ends the run), prints one result line per document, reports each failure on stderr as one plain text line (`FILE: error: ...`, whatever `--format` says), and exits non-zero if any failed; `--changed-only` skips a document the store already holds with the same content and the same recorded path (see `--source-prefix` for what it is relative to; from another folder, or with the store named by another path, it may differ, and the document is embedded again). A second document with the `id` of one stored earlier in the same run is a failure. A store that is not there is created by `ingest` alone: a command that reads or removes creates none. `search` ranks each document by its best-matching passage. `--id-prefix`, `--source-prefix` (the path recorded at ingest, relative to the directory that holds the store's own directory: for `vault/.mif/vectors.db`, `vault`; for a store named `vectors.db` or `./vectors.db`, the current directory; for the default store, to the current directory at ingest), and `--namespace-prefix` limit which documents are ranked, and `--show-passage` appends the heading of the best-matching passage to each line as `[Heading]`; without it the output is `score  id`, as before. `find-similar` compares document vectors (the summary passage). `corpus-stats` for one root also reports `passages=` and `documents_without_passages=`, the documents not ingested since passages existed. `remove` deletes one document's vectors by id.
+### `roundtrip`, `emit-jsonld`, `emit-markdown`
 
-`search` ranks in one of two ways. `--mode hybrid`, the default, fuses the semantic ranking with a lexical one over passage text, so an identifier (`P23`) or an exact term is found by the passage that holds it; the score printed is then a reciprocal rank fusion value (at most `2/61`, shown to six decimal places), not a cosine similarity. `--mode semantic` ranks by cosine similarity alone and gives the order and scores of releases before 0.13.0. A document ingested before 0.13.0 has no stored text and is ranked by its vectors in either mode until it is ingested again; `corpus-stats` counts these as `documents_without_text=`. `--entity-type`, `--exclude-entity-type`, `--concept-type`, and `--exclude-concept-type` limit results by the document's `entity.entity_type` and `conceptType`; each takes one exact value and can be repeated.
+`roundtrip FILE` proves the round trip alone, without the schema. `emit-jsonld FILE` prints the JSON-LD of a document, and `emit-markdown FILE` the markdown of a JSON-LD file, which is all it takes. `--out` writes either to a file, and **replaces any file there**.
+
+### `ontology resolve`
+
+`ontology resolve ID --ontologies-dir DIR` prints the `extends` chain of an ontology. `DIR` holds the ontology definitions as YAML files, such as those of the [ontology corpus](https://github.com/modeled-information-format/ontologies).
+
+## Store and search documents
+
+Each project folder has a vector store of its own, under `$XDG_DATA_HOME/mif/stores`: the one for the current directory is used unless `--db-path` names another (see [Folders](https://github.com/modeled-information-format/mif-rs#folders)). The first `ingest` or `search` downloads the embedding model once, from `huggingface.co`; after that, no command needs the network.
+
+### `ingest`
+
+`ingest` lints, validates, proves a lossless round trip, computes an embedding, and stores it.
+
+It embeds each document as passages: a summary passage (title, entity name, description, and the entity definition or first statement), then one or more passages per body section. Its result line reports the count as `passages=`. Given several files or a directory (every `.md` file with frontmatter beneath it, skipping hidden directories), it loads the model once, attempts every document (unless the store cannot be used, the model cannot be loaded, or the output cannot be written, which ends the run), prints one result line per document, reports each failure on stderr as one plain text line (`FILE: error: ...`, whatever `--format` says), and exits non-zero if any failed; `--changed-only` skips a document the store already holds with the same content and the same recorded path (see `--source-prefix` for what it is relative to; from another folder, or with the store named by another path, it may differ, and the document is embedded again). A second document with the `id` of one stored earlier in the same run is a failure. A store that is not there is created by `ingest` alone: a command that reads or removes creates none.
+
+### `search`
+
+`search` ranks the ingested documents by how well they match a text. `--limit` defaults to 10.
+
+There are two ways to rank. `--mode hybrid`, the default, fuses the semantic ranking with a lexical one over passage text, so an identifier (`P23`) or an exact term is found by the passage that holds it; the score printed is then a reciprocal rank fusion value (at most `2/61`, shown to six decimal places), not a cosine similarity. `--mode semantic` ranks by cosine similarity alone and gives the order and scores of releases before 0.13.0. A document ingested before 0.13.0 has no stored text and is ranked by its vectors in either mode until it is ingested again; `corpus-stats` counts these as `documents_without_text=`. `--entity-type`, `--exclude-entity-type`, `--concept-type`, and `--exclude-concept-type` limit results by the document's `entity.entity_type` and `conceptType`; each takes one exact value and can be repeated.
+
+`search` ranks each document by its best-matching passage. `--id-prefix`, `--source-prefix` (the path recorded at ingest, relative to the directory that holds the store's own directory: for `vault/.mif/vectors.db`, `vault`; for a store named `vectors.db` or `./vectors.db`, the current directory; for the default store, to the current directory at ingest), and `--namespace-prefix` limit which documents are ranked, and `--show-passage` appends the heading of the best-matching passage to each line as `[Heading]`; without it the output is `score  id`, as before.
 
 With `--format json` given explicitly, `search` prints `{"matches": [...]}` instead of text lines. Each match has `id`, `score`, `cosine`, `bm25` (null when no passage holds a query term), `path`, `title`, `entity_type`, `concept_type`, `heading`, `text` (the matching passage's own text), and `span` (`start_char`, `end_char`, `start_line`, `end_line` in the document body: characters from 0 with the end exclusive, lines from 1), plus `root` for a multi-root search. Without the flag the output stays `score  id`, whatever the error format defaults to.
 
+### `get-passage`
+
 `get-passage ID --heading HEADING` prints that section of an ingested document as it was written, so a caller can read one section instead of the whole file. A heading that occurs more than once prints each occurrence. Without `--heading` it prints the document's summary and then any text before the first heading, which is what a match with a null `heading` points at; in JSON the summary is the entry with a null `span`. It accepts `--extra-db-path` and takes the document from the first root that holds it, and prints JSON (`id`, `sections` each with `heading`, `text`, `span`) under `--format json`.
+
+### `find-similar`
+
+`find-similar ID` ranks the ingested documents by similarity to one of them. `--limit` defaults to 10. `find-similar` compares document vectors (the summary passage).
+
+### `corpus-stats`
+
+`corpus-stats` reports the count and the embedding dimensionality over the vector store. `corpus-stats` for one root also reports `passages=` and `documents_without_passages=`, the documents not ingested since passages existed.
+
+### `remove` and `prune`
+
+`remove` deletes one document's vectors by id.
 
 `prune --root DIR` removes every stored document whose `id` no file under `DIR` has, counting `.md` and JSON-LD files, and any other file the document was stored from; `--dry-run` lists them. It stops, and removes nothing, if no stored document is found under `DIR`, or at a file that may be a stored document but gives no `id`: one that cannot be read, one with a mistake in its frontmatter, a `.jsonld` file that is no JSON, or one that a document was stored from and that names no `id` now. The error names the file. A folder that cannot be read stops it too. In a few cases the file of a document is not recognized, and the document is removed: the page of the error [`mif-cli-unclear-document`](https://modeled-information-format.github.io/mif-rs/references/errors/mif-cli-unclear-document/v1) lists them. Correct the file, or leave it out with `--ignore` if it is no document: `prune` removes what is stored for a document that is left out. `ingest` reports a page that opens with a `---` rule as a failed document, since it may be one with a mistake, and `prune` passes it over if it gives no `id`.
 
+### Leave files out: `--ignore`
+
 `ingest` and `prune` take a repeatable `--ignore GLOB`. A pattern with no `/` matches a file or directory name at any depth (`drafts`, `*.draft.md`); one with a `/` matches the path relative to the directory being walked (`notes/archive/**`). `*` and `?` stay within one path component and `**` crosses them; there is no negation. `prune` does not look in hidden directories, which `ingest` never ingests from, so a copy of a deleted document left in one (a trash folder, say) no longer keeps it in the store. The same holds for a file `ingest` was given by name from a hidden or ignored directory, from `node_modules`, or from a linked directory: `ingest` stores it, and the next `prune` removes it.
 
+### Search several stores: `--extra-db-path`
+
+`search`, `find-similar`, `corpus-stats`, and `get-passage` accept a repeatable `--extra-db-path` alongside `--db-path`, for example to layer a project's store with a shared central one:
+
+- `search` and `find-similar` merge matches from every store into one ranked list: `find-similar`, and `search --mode semantic`, by cosine similarity. In the default hybrid mode cosine similarities are ranked together and each document keeps the lexical rank it has in its own store.
+- `corpus-stats` reports a summed `total_count`, followed by one line per store with its own count and dim.
+- `get-passage` takes the document from the first store that holds it.
+
+## Errors
+
 The global `--format pretty|json` flag selects how errors render (defaults to `pretty` on a terminal, `json` otherwise): `pretty` prints plain `Error: ...` text; `json` renders a compact RFC 9457 `application/problem+json` envelope on stderr.
+
+Three kinds of message are plain text whatever `--format` says: a mistake in the arguments themselves, the `FILE: error: ...` line that `ingest` prints for each failed document, and `warning:` lines.
+
+Each problem has a page in the [error reference](https://mif-spec.dev/mif-rs/references/errors/), with its cause and what to do.
 
 ## License
 
