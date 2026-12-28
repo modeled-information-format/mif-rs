@@ -37,7 +37,7 @@ All documentation in this project follows the [Diátaxis framework](https://diat
 |---|---|---|---|
 | **How-to** | Task-oriented steps | "How do I…?" | Adding a new error variant, running tests |
 | **Reference** | Precise, factual lookup | "What is…?" | Lint tables, cargo profiles, API signatures |
-| **Explanation** | Design rationale | "Why does…?" | Why `thiserror`, why `panic = "abort"` |
+| **Explanation** | Design rationale | "Why does…?" | Why `thiserror`, why `panic = "unwind"` |
 | **Tutorial** | Learning-oriented walkthrough | "Teach me…" | (Not used in CLAUDE.md; use `docs/` for tutorials) |
 
 **Rules for contributors (human and AI):**
@@ -340,8 +340,8 @@ Set once at the workspace root (`[profile.*]` — not member-level; profiles are
 | Profile | Optimization | LTO | Codegen Units | Panic | Strip | Debug |
 |---|---|---|---|---|---|---|
 | `dev` | 0 | off | default | unwind | no | 1 (limited) |
-| `release` | 3 | thin | 1 | abort | yes | no |
-| `release-debug` | 3 | thin | 1 | abort | no | full |
+| `release` | 3 | thin | 1 | unwind | yes | no |
+| `release-debug` | 3 | thin | 1 | unwind | no | full |
 
 ---
 
@@ -379,9 +379,9 @@ A second, genuinely irreducible ambiguity this surfaced: a document's `@id`/`con
 
 Enabling `pedantic`, `nursery`, and `cargo` lint groups catches subtle issues early: missing docs, inefficient patterns, cargo metadata problems. The strict deny list (`unwrap_used`, `panic`, etc.) enforces that library code handles all errors explicitly, pushing failures to the API boundary where callers can make decisions.
 
-### Why `panic = "abort"` in Release
+### Why `panic = "unwind"` in Release
 
-Release builds use `panic = "abort"` to eliminate unwinding tables, reducing binary size. Combined with `strip = true` and `lto = "thin"`, this produces small, fast binaries for both binary crates. The `release-debug` profile inherits these optimizations but preserves debug symbols for profiling.
+Release builds use `panic = "unwind"`, so that a panic in one request fails that request and the server goes on. `mif-mcp` turns such a panic into an error for the client. `clippy::panic` does not prevent every panic: an index out of range or a panic in a dependency gets past it. Unwinding makes the binaries about 15% larger than `panic = "abort"`, which they used through 0.20.0 (ADR-010, ADR-027). `strip = true` and `lto = "thin"` keep them small. The `release-debug` profile inherits these optimizations but preserves debug symbols for profiling.
 
 ### Why Ban `openssl` and `atty`
 

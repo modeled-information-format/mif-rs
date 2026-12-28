@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`cargo-deny`**: a yanked crate is now an error.
 - **Release workflow**: the step that creates the GitHub Release always uses the
   built-in token, never the Homebrew one.
+- **Release builds**: a panic in one call to `mif-mcp` now fails that call, and the
+  server goes on. It used to end the server. The released programs are about 15%
+  larger, because they now unwind (`panic = "unwind"`).
 
 ### Fixed
 

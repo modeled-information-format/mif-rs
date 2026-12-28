@@ -88,7 +88,8 @@ opt-level = 0
 opt-level = 3
 lto = "thin"
 codegen-units = 1
-panic = "abort"
+# A panic fails one request of a server, not the whole server (ADR-027).
+panic = "unwind"
 strip = true
 
 [profile.release-debug]
