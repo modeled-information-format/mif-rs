@@ -31,7 +31,8 @@ pub const BUNDLE_CONFIG: &str = ".mif/config.yaml";
 /// this one follows the specification's definition of a concept.
 const RESERVED_FILES: [&str; 2] = ["index.md", "log.md"];
 
-/// The sub-namespaces of `urn:mif:` that never name a concept (§6.1).
+/// The sub-namespaces of `urn:mif:` that never name a concept (§6.1). MIF
+/// 1.6.0 has all but `bundle`, which the specification reserved after it.
 const RESERVED_URN_PREFIXES: [&str; 6] = [
     "urn:mif:entity:",
     "urn:mif:agent:",
