@@ -59,9 +59,9 @@ validation, or problem details.
 
 `mif-retrieval` searches MIF documents and answers questions from the graph
 they form. It has nine crates in its own repository, and it is built on seven
-crates of this one. Its owner chose a separate repository while the concept was
-being tested. That test no longer needs the separation, and the separation has a
-cost.
+crates of this one. Its owner first chose a separate repository. On 2026-12-28
+the owner decided to bring it into this workspace. The acceptance of the
+retrieval concept is still open, and this record does not decide it.
 
 ### Current Limitations
 
@@ -74,7 +74,7 @@ cost.
 3. **`mif-cli` cannot offer retrieval.** A person who wants both installs two
    programs from two releases.
 4. **A panic ends a server.** The retrieval server catches a panic so that it
-   fails one request. This workspace builds its releases with
+   fails one request. Releases of this workspace up to 0.20.0 are built with
    `panic = "abort"`, which would end the server instead. Cargo sets this for a
    whole build, not for one package.
 
@@ -233,9 +233,18 @@ whole workspace.
 
 1. A change that breaks retrieval fails in the pull request that makes it.
 2. Both programs give the same answers, because they run the same code.
-3. A panic fails one call. `mif-mcp` gains from this too: it already has code
-   that turns a failed job into an error, and `panic = "abort"` kept that code
-   from running.
+3. A panic does not end a server. `mif-mcp` gains from this too. This was tested on
+   2026-12-28 with release builds changed to panic on purpose. With `abort`, each
+   panic ended the server. With `unwind`, the server went on each time:
+
+   | What panicked | What the client got |
+   |---|---|
+   | A tool, or a batch job, with or without a task | An error |
+   | `get_job_progress`, or `resources/read` | No answer to that request |
+
+   The second row holds for every request that `mif-mcp` answers directly: lists,
+   resources, skills, and the state of tasks. The MCP library drops such a request
+   when it panics, so the client waits until its own time limit.
 
 ### Negative
 
