@@ -102,6 +102,7 @@ Via `pipeline.yml`, the `coverage` job runs unless the run is a
 | Install Rust toolchain | `dtolnay/rust-toolchain`, `toolchain: stable`, `components: llvm-tools-preview` |
 | Install cargo-llvm-cov | `taiki-e/install-action`, `tool: cargo-llvm-cov@0.9.1` |
 | Cache cargo registry | `actions/cache` |
+| Delete coverage data of earlier runs | `cargo llvm-cov clean --profraw-only`, because the cache restores the profile files of the run that saved it |
 | Generate coverage | One instrumented run, `cargo llvm-cov --all-features --workspace --no-report`, then `cargo llvm-cov report` as `--lcov`, `--html`, and `--json` |
 | Parse coverage percentage | `jq '.data[0].totals.lines.percent * 100 \| round / 100' coverage.json` |
 | Generate coverage report | Writes `coverage-report.md` (overall %, `cargo llvm-cov report --summary-only` embedded) |
