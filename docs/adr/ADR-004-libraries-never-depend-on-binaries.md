@@ -14,7 +14,7 @@ tags:
   - workspace
 status: accepted
 created: 2026-07-03
-updated: 2026-07-03
+updated: 2026-12-28
 author: zircote
 project: mif-rs
 audience:
@@ -29,6 +29,11 @@ related:
 ## Status
 
 Accepted
+
+Amended by [ADR-027: Merge mif-retrieval into the mif-rs
+Workspace](https://modeled-information-format.github.io/mif-rs/adr/adr-027-merge-mif-retrieval-into-mif-rs/)
+(proposed), which allows one library to hold command-line code, if only binaries
+depend on it. The rule for the seven libraries named here stands.
 
 ## Context
 
@@ -233,3 +238,18 @@ none reference either binary crate.
 
 **Action Required:** None — this ADR documents current, already-adopted
 practice.
+
+### 2026-12-28
+
+**Status:** Compliant
+
+**Findings:**
+
+| Finding | Files | Lines | Assessment |
+| --- | --- | --- | --- |
+| ADR-027 would add `mif-retrieval-commands`, a library with `clap` that only binaries use | Cargo.toml | members list | pending, by ADR-027 |
+
+**Summary:** The record holds today. The proposed crate is close to Option 3, which was
+rejected because the seven libraries would have depended on it. Here none may.
+
+**Action Required:** None until ADR-027 is accepted.

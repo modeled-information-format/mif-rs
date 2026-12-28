@@ -1,0 +1,317 @@
+---
+# Diátaxis: Explanation
+title: "Merge mif-retrieval into the mif-rs Workspace"
+description: "Bring the nine mif-retrieval crates into this workspace, keep the separate mif-retrieval binary, offer the same commands in mif-cli behind a feature that is off by default, and let release builds unwind so that one failed request does not stop a server."
+type: adr
+conceptType: semantic
+x-ontology:
+  id: mif-docs
+  version: "1.0.0"
+  entity_type: decision-record
+category: architecture
+tags:
+  - adr
+  - architecture
+  - workspace
+  - retrieval
+  - packaging
+status: proposed
+created: 2026-12-28
+updated: 2026-12-28
+author: zircote
+project: mif-rs
+audience:
+  - developers
+  - architects
+related:
+  - ADR-003-virtual-cargo-workspace.md
+  - ADR-004-libraries-never-depend-on-binaries.md
+  - ADR-010-release-profile-panic-abort.md
+  - ADR-015-local-embeddings-sqlite-vector-store.md
+  - ADR-019-mif-rh-crates-in-mif-rs-workspace.md
+  - ADR-023-xdg-folders-for-user-files.md
+  - ADR-024-mif-mcp-serves-skills-and-tasks.md
+  - ADR-026-retire-the-mif-rh-crates.md
+---
+
+# ADR-027: Merge mif-retrieval into the mif-rs Workspace
+
+## Status
+
+Proposed. When accepted, it amends:
+
+- [ADR-004](https://modeled-information-format.github.io/mif-rs/adr/adr-004-libraries-never-depend-on-binaries/):
+  one library may hold command-line code, if only binaries depend on it.
+- [ADR-010](https://modeled-information-format.github.io/mif-rs/adr/adr-010-release-profile-panic-abort/):
+  release builds unwind. The rest of that record stands.
+- [ADR-023](https://modeled-information-format.github.io/mif-rs/adr/adr-023-xdg-folders-for-user-files/):
+  retrieval keeps its own folders and configuration file.
+
+It also replaces two rules of the `mif-retrieval` repository: decision D1, that
+its code lives in a repository of its own, and Requirement 20.2, as far as that
+allows `mif-rs` crates only by their crates.io version. The rest of 20.2 stands:
+retrieval does not write its own parsing, projection, ontology resolution,
+validation, or problem details.
+
+## Context
+
+### Background and Problem Statement
+
+`mif-retrieval` searches MIF documents and answers questions from the graph
+they form. It has nine crates in its own repository, and it is built on seven
+crates of this one. Its owner chose a separate repository while the concept was
+being tested. That test no longer needs the separation, and the separation has a
+cost.
+
+### Current Limitations
+
+1. **It falls behind.** On 2026-12-28 it used version 0.18.1 of the `mif-*`
+   crates, while this workspace was at 0.20.0. A change here that breaks
+   retrieval is found only when someone raises the version there.
+2. **The two cannot be linked into one program as they are.** They use
+   `rusqlite` 0.43 and 0.44, and a program can hold only one copy of the SQLite
+   library that those link to.
+3. **`mif-cli` cannot offer retrieval.** A person who wants both installs two
+   programs from two releases.
+4. **A panic ends a server.** The retrieval server catches a panic so that it
+   fails one request. This workspace builds its releases with
+   `panic = "abort"`, which would end the server instead. Cargo sets this for a
+   whole build, not for one package.
+
+## Decision Drivers
+
+### Primary Decision Drivers
+
+1. **One change, one check**: a change to a shared library is tested against
+   retrieval in the same pull request.
+2. **Nothing is lost for present users**: the `mif-retrieval` command keeps its
+   name, its arguments, its index, and its answers.
+3. **One failed request does not end a server.**
+
+### Secondary Decision Drivers
+
+1. **`mif-cli` stays as small as it is** for people who do not want retrieval.
+2. **The public libraries stay free of command-line code**, as ADR-004 says.
+3. **No second copy to maintain.**
+
+## Considered Options
+
+### Option 1: Merge the crates, and keep two binaries (chosen)
+
+**Description**: The crates move here under their present names. The
+`mif-retrieval` binary is still built. A feature of `mif-cli` adds the same
+commands to it.
+
+**Advantages**:
+
+- A breaking change is found where it is made.
+- One lock file, so there is one `rusqlite` and one of each search-model
+  library.
+- One release carries versions that were tested together.
+
+**Disadvantages**:
+
+- The workspace roughly doubles in code, and every pull request checks all of
+  it.
+- Retrieval takes this workspace's version number, although it is younger than
+  the crates beside it.
+- Its tests have never run on Windows in CI.
+
+**Risk Assessment**:
+
+- **Technical Risk**: Medium. Features are shared across one build, so one crate
+  can change how another is compiled. See "Negative" below.
+- **Schedule Risk**: Medium. CI takes longer.
+- **Ecosystem Risk**: Low. The published crates keep their names and interfaces.
+
+### Option 2: Keep two repositories, and publish the retrieval crates
+
+**Description**: `mif-cli` depends on the retrieval crates from crates.io.
+
+**Advantages**:
+
+- Nothing moves, and each repository keeps its own pace.
+
+**Disadvantages**: The dependency runs in a circle between repositories:
+retrieval needs this workspace's libraries, and this workspace's program needs
+retrieval. Each breaking change then takes a release here, a release there, and
+another release here.
+
+**Risk Assessment**:
+
+- **Technical Risk**: Medium. `mif-cli` could link two versions of `mif-core`.
+- **Schedule Risk**: High. Three releases for one change.
+- **Ecosystem Risk**: Medium.
+
+### Option 3: Merge the crates, and drop the separate binary
+
+**Description**: `mif-cli` becomes the only program.
+
+**Advantages**:
+
+- One program to build, sign, and describe.
+
+**Disadvantages**: It breaks every MCP configuration and script that starts
+`mif-retrieval`, and everyone who uses `mif-cli` would carry the server and the
+graph code.
+
+**Risk Assessment**:
+
+- **Technical Risk**: Low.
+- **Schedule Risk**: Low.
+- **Ecosystem Risk**: High. Present users have to change their setup.
+
+### Option 4: Replace `mif-store` and `mif-mcp` with retrieval's
+
+**Description**: Merge the crates, and unify the two stores and the two servers
+at the same time.
+
+**Advantages**:
+
+- No two things that look alike.
+
+**Disadvantages**: They are not alike. `mif-store` keeps vectors and passages of
+documents that a person ingests. Retrieval's index also keeps edges, entities,
+scopes, and changes, and is rebuilt from a bundle. `mif-mcp` serves writing and
+validation. The retrieval server answers questions over one index.
+
+**Risk Assessment**:
+
+- **Technical Risk**: High. Two working stores and their data would change with
+  the move, so a fault could come from either.
+- **Schedule Risk**: High.
+- **Ecosystem Risk**: High. Present stores would have to be ingested again.
+
+## Decision
+
+**Crates.** The nine crates move to `crates/` under their present names. A tenth,
+`mif-retrieval-commands`, holds the command line that is now inside the
+`mif-retrieval` binary, so that both programs run the same code.
+
+**Programs.**
+
+- `mif-retrieval` is built and released as a separate binary.
+- `mif-cli` has a Cargo feature, `retrieval`, **off by default**. With it, the
+  commands are `mif-cli retrieval <command>`. They are grouped because both
+  programs have a `search`, and the two searches differ.
+- The released `mif-cli` is built without the feature.
+- The evaluation command, `eval`, is in the `mif-retrieval` binary only.
+
+**The rule of ADR-004.** `mif-retrieval-commands` depends on `clap`. Only binary
+crates may depend on it. No other library may, and it depends on no binary. The
+rule for the seven libraries does not change.
+
+**Panics.** `[profile.release]` uses `panic = "unwind"`. `strip`, thin LTO, and
+one code generation unit stay.
+
+**Folders.** Retrieval keeps the `mif-retrieval` folder under
+`$XDG_CONFIG_HOME` and `$XDG_DATA_HOME`, with its own `config.toml`. Both
+programs use it, so an index that one builds is found by the other. Downloaded
+models are kept where `mif_core::Folders` says, as now.
+
+**Stores and servers.** Both stores and both MCP servers stay.
+
+**Import.** The code is copied without its Git history. The commit that adds it
+names the commit it was copied from. This fits squash merges and signed commits,
+and the old repository keeps the history.
+
+**Publishing.** Eight crates are published on crates.io with the first release
+that has them: `mif-retrieval-core`, `-models`, `-ingest`, `-store`, `-graph`,
+`-pipeline`, `-mcp`, and `-commands`. crates.io refuses a `mif-cli` that depends
+on an unpublished crate, even an optional one. `mif-retrieval-eval` and
+`mif-retrieval-cli`, the crate of the binary, stay unpublished.
+
+**The old repository.** It is archived after that release, once everything that
+uses it has moved. Until then it gets no new features.
+
+**Telemetry.** `deny.toml` takes over retrieval's ban on telemetry crates, for the
+whole workspace.
+
+## Consequences
+
+### Positive
+
+1. A change that breaks retrieval fails in the pull request that makes it.
+2. Both programs give the same answers, because they run the same code.
+3. A panic fails one call. `mif-mcp` gains from this too: it already has code
+   that turns a failed job into an error, and `panic = "abort"` kept that code
+   from running.
+
+### Negative
+
+1. **Larger programs, for everyone.** Measured on macOS (Apple silicon) with Rust
+   1.101.0, before any retrieval code is added:
+
+   | Program | `abort` | `unwind` | Change |
+   |---|---|---|---|
+   | `mif-cli` | 13.17 MB | 15.12 MB | +15% |
+   | `mif-mcp` | 16.21 MB | 18.76 MB | +16% |
+
+2. **More to check.** The code and the CI time grow for every pull request.
+3. **Eight more public crates to maintain.** A published version can be yanked,
+   but not removed.
+4. **Shared features.** In one build, retrieval's `float_roundtrip` for
+   `serde_json` and, on macOS, Apple's math library for the search models also
+   reach `mif-cli`. The second may change a vector slightly. The tests of
+   `mif-cli`'s rankings have to pass unchanged with the feature on.
+5. **`git blame` stops at the copy.** Older history is in the archived repository.
+6. **Two builds of `mif-cli` to test.** The released `mif-cli` does not have
+   the feature, so CI has to build and test with it on and off.
+
+### Neutral
+
+1. `mif-cli` keeps its own `search`. Whether the two searches should become one is
+   a later question, and retrieval's evaluation can answer it.
+2. Retrieval's version goes from 0.1.0 to that of the workspace.
+3. How identifiers such as `urn:mif:<uuid>` are read does not change here. That
+   needs a decision of its own.
+
+## Decision Outcome
+
+Met when:
+
+- `mif-retrieval` and `mif-cli retrieval` print the same output for the same
+  arguments and index;
+- the workspace builds and passes its tests with the feature on and off;
+- the answers over the test bundle equal those of the last binary built from the
+  old repository;
+- `cargo metadata` shows no library that depends on `mif-retrieval-commands`;
+- a panic in one request leaves the server running.
+
+## Related Decisions
+
+- [ADR-003: Virtual Cargo Workspace, Not a Root Package](https://modeled-information-format.github.io/mif-rs/adr/adr-003-virtual-cargo-workspace/) — the workspace that the crates join.
+- [ADR-004: Library Crates Never Depend on the Binary Crates](https://modeled-information-format.github.io/mif-rs/adr/adr-004-libraries-never-depend-on-binaries/) — amended by this record.
+- [ADR-010: Release Profile](https://modeled-information-format.github.io/mif-rs/adr/adr-010-release-profile-panic-abort/) — amended by this record.
+- [ADR-015: Local Embeddings and a SQLite Brute-Force Vector Store](https://modeled-information-format.github.io/mif-rs/adr/adr-015-local-embeddings-sqlite-vector-store/) — the store that stays beside retrieval's index.
+- [ADR-019: mif-rh Crates Inside the mif-rs Workspace](https://modeled-information-format.github.io/mif-rs/adr/adr-019-mif-rh-crates-in-mif-rs-workspace/) — an earlier merge of this kind, for the same reason.
+- [ADR-023: XDG Folders for a User's Files](https://modeled-information-format.github.io/mif-rs/adr/adr-023-xdg-folders-for-user-files/) — amended by this record.
+- [ADR-024: mif-mcp Serves the mif-docs Skills and Runs Batch Jobs as Tasks](https://modeled-information-format.github.io/mif-rs/adr/adr-024-mif-mcp-serves-skills-and-tasks/) — the server that stays separate.
+- [ADR-026: Retire the mif-rh Crates](https://modeled-information-format.github.io/mif-rs/adr/adr-026-retire-the-mif-rh-crates/) — that engine was removed because nothing used it any more, not because of where it was.
+
+## Links
+
+- [The `mif-retrieval` repository](https://github.com/modeled-information-format/mif-retrieval)
+- [Retrieval's decision log](https://github.com/modeled-information-format/mif-retrieval/blob/main/docs/specs/graph-rag/design.md) — D1 and D2
+- [Cargo Book: `panic`](https://doc.rust-lang.org/cargo/reference/profiles.html#panic)
+- [Cargo Book: feature unification](https://doc.rust-lang.org/cargo/reference/features.html#feature-unification)
+
+## More Information
+
+- **Date**: 2026-12-28
+
+## Audit
+
+### 2026-12-28
+
+**Status:** Pending
+
+**Findings:**
+
+| Finding | Files | Lines | Assessment |
+| --- | --- | --- | --- |
+| Proposed, and not yet carried out | - | - | pending |
+
+**Summary:** This record is written before the change.
+
+**Action Required:** Audit it again when the crates are merged.
