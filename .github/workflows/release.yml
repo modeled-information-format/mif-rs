@@ -277,7 +277,7 @@ jobs:
       - name: Install cargo-audit
         # v2.67.25
         uses: >-
-          taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b
+          taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87
         with:
           tool: cargo-audit
 
@@ -581,7 +581,7 @@ jobs:
       - name: Create GitHub Release
         # v3.0.0
         uses: >-
-          softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3
+          softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5
         with:
           tag_name: ${{ github.ref_name }}
           name: Release ${{ needs.meta.outputs.version }}
