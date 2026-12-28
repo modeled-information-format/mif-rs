@@ -31,8 +31,8 @@ related:
 Accepted
 
 Amended by [ADR-027: Merge mif-retrieval into the mif-rs
-Workspace](https://modeled-information-format.github.io/mif-rs/adr/adr-027-merge-mif-retrieval-into-mif-rs/)
-(proposed), which allows one library to hold command-line code, if only binaries
+Workspace](https://modeled-information-format.github.io/mif-rs/adr/adr-027-merge-mif-retrieval-into-mif-rs/),
+which allows one library to hold command-line code, if only binaries
 depend on it. The rule for the seven libraries named here stands.
 
 ## Context
@@ -247,9 +247,9 @@ practice.
 
 | Finding | Files | Lines | Assessment |
 | --- | --- | --- | --- |
-| ADR-027 would add `mif-retrieval-commands`, a library with `clap` that only binaries use | Cargo.toml | members list | pending, by ADR-027 |
+| ADR-027 adds `mif-retrieval-commands`, a library with `clap` that only binaries use | Cargo.toml | members list | pending, by ADR-027 |
 
-**Summary:** The record holds today. The proposed crate is close to Option 3, which was
+**Summary:** The record holds today. The new crate is close to Option 3, which was
 rejected because the seven libraries would have depended on it. Here none may.
 
-**Action Required:** None until ADR-027 is accepted.
+**Action Required:** Audit it again when ADR-027 is carried out.

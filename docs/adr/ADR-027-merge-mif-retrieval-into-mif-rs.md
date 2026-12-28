@@ -15,7 +15,7 @@ tags:
   - workspace
   - retrieval
   - packaging
-status: proposed
+status: accepted
 created: 2026-12-28
 updated: 2026-12-28
 author: zircote
@@ -38,7 +38,7 @@ related:
 
 ## Status
 
-Proposed. When accepted, it amends:
+Accepted. Amends:
 
 - [ADR-004](https://modeled-information-format.github.io/mif-rs/adr/adr-004-libraries-never-depend-on-binaries/):
   one library may hold command-line code, if only binaries depend on it.
@@ -319,7 +319,7 @@ Met when:
 
 | Finding | Files | Lines | Assessment |
 | --- | --- | --- | --- |
-| Proposed, and not yet carried out | - | - | pending |
+| Accepted, and not yet carried out | - | - | pending |
 
 **Summary:** This record is written before the change.
 

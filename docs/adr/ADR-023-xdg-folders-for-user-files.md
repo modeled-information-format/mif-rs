@@ -35,8 +35,8 @@ Accepted. Amends [ADR-015](https://modeled-information-format.github.io/mif-rs/a
 where the store and the model are kept.
 
 Amended by [ADR-027: Merge mif-retrieval into the mif-rs
-Workspace](https://modeled-information-format.github.io/mif-rs/adr/adr-027-merge-mif-retrieval-into-mif-rs/)
-(proposed), which adds a second set of folders: retrieval keeps its index and its
+Workspace](https://modeled-information-format.github.io/mif-rs/adr/adr-027-merge-mif-retrieval-into-mif-rs/),
+which adds a second set of folders: retrieval keeps its index and its
 configuration in its own `mif-retrieval` folders.
 
 ## Context
@@ -134,9 +134,9 @@ precedence, and `the_default_store_is_in_the_data_folder` in
 
 | Finding | Files | Lines | Assessment |
 | --- | --- | --- | --- |
-| ADR-027 would add folders that `mif_core::Folders` does not choose | crates/mif-core/src/folders.rs | `Folders` | pending, by ADR-027 |
+| ADR-027 adds folders that `mif_core::Folders` does not choose | crates/mif-core/src/folders.rs | `Folders` | pending, by ADR-027 |
 
 **Summary:** The record holds today. Retrieval follows the same XDG rules under its own name,
 and keeps its downloaded models where `mif_core::Folders` says.
 
-**Action Required:** None until ADR-027 is accepted.
+**Action Required:** Audit it again when ADR-027 is carried out.

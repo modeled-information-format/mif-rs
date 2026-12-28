@@ -109,13 +109,13 @@ A record without a note is accepted and in force.
 - [ADR-001](https://modeled-information-format.github.io/mif-rs/adr/adr-001-use-architectural-decision-records/) — Use Architectural Decision Records
 - [ADR-002](https://modeled-information-format.github.io/mif-rs/adr/adr-002-documentation-directory-structure/) — Documentation Directory Structure
 - [ADR-003](https://modeled-information-format.github.io/mif-rs/adr/adr-003-virtual-cargo-workspace/) — Virtual Cargo Workspace, Not a Root Package
-- [ADR-004](https://modeled-information-format.github.io/mif-rs/adr/adr-004-libraries-never-depend-on-binaries/) — Library Crates Never Depend on the Binary Crates (amendment proposed in ADR-027)
+- [ADR-004](https://modeled-information-format.github.io/mif-rs/adr/adr-004-libraries-never-depend-on-binaries/) — Library Crates Never Depend on the Binary Crates (amended by ADR-027)
 - [ADR-005](https://modeled-information-format.github.io/mif-rs/adr/adr-005-per-crate-thiserror-error-enums/) — Per-Crate thiserror Error Enums, No Shared Top-Level Error Type
 - [ADR-006](https://modeled-information-format.github.io/mif-rs/adr/adr-006-vendor-json-schema-at-compile-time/) — Vendor the Canonical JSON Schema at Compile Time, Not Fetch at Validate Time
 - [ADR-007](https://modeled-information-format.github.io/mif-rs/adr/adr-007-generic-frontmatter-passthrough/) — Generic Frontmatter Pass-Through, Not a Curated Field List
 - [ADR-008](https://modeled-information-format.github.io/mif-rs/adr/adr-008-hand-written-core-types-not-codegen/) — Hand-Written Core Types, Not Schema-to-Rust Codegen
 - [ADR-009](https://modeled-information-format.github.io/mif-rs/adr/adr-009-pedantic-clippy-lint-groups/) — Pedantic, Nursery, and Cargo Clippy Lint Groups, Workspace-Wide
-- [ADR-010](https://modeled-information-format.github.io/mif-rs/adr/adr-010-release-profile-panic-abort/) — Release Profile: `panic = "abort"`, strip, and Thin LTO (amendment proposed in ADR-027)
+- [ADR-010](https://modeled-information-format.github.io/mif-rs/adr/adr-010-release-profile-panic-abort/) — Release Profile: `panic = "abort"`, strip, and Thin LTO (amended by ADR-027)
 - [ADR-011](https://modeled-information-format.github.io/mif-rs/adr/adr-011-ban-openssl-and-atty/) — Ban openssl and atty; Use rustls and std::io::IsTerminal
 - [ADR-012](https://modeled-information-format.github.io/mif-rs/adr/adr-012-cargo-chef-docker-layer-caching/) — cargo-chef Multi-Stage Docker Build for Dependency-Layer Caching
 - [ADR-013](https://modeled-information-format.github.io/mif-rs/adr/adr-013-chainguard-glibc-dynamic-container-base/) — Chainguard glibc-dynamic as the Container Runtime Base, Superseding distroless/cc-debian12
@@ -128,8 +128,8 @@ A record without a note is accepted and in force.
 - [ADR-020](https://modeled-information-format.github.io/mif-rs/adr/adr-020-mif-rh-mcp-stdio-only-transport/) — mif-rh-mcp Speaks stdio-Only MCP Transport (**deprecated**: see ADR-026)
 - [ADR-021](https://modeled-information-format.github.io/mif-rs/adr/adr-021-passage-level-embedding-and-search/) — Passage-Level Embedding and Best-Passage Search (amended by ADR-022)
 - [ADR-022](https://modeled-information-format.github.io/mif-rs/adr/adr-022-hybrid-search-and-stored-passage-text/) — Hybrid Search and Stored Passage Text
-- [ADR-023](https://modeled-information-format.github.io/mif-rs/adr/adr-023-xdg-folders-for-user-files/) — XDG Folders for a User's Files (amendment proposed in ADR-027)
+- [ADR-023](https://modeled-information-format.github.io/mif-rs/adr/adr-023-xdg-folders-for-user-files/) — XDG Folders for a User's Files (amended by ADR-027)
 - [ADR-024](https://modeled-information-format.github.io/mif-rs/adr/adr-024-mif-mcp-serves-skills-and-tasks/) — mif-mcp Serves the mif-docs Skills and Runs Batch Jobs as Tasks (amended by ADR-025)
 - [ADR-025](https://modeled-information-format.github.io/mif-rs/adr/adr-025-mif-mcp-serves-interactive-views/) — mif-mcp Serves Interactive Views as MCP Apps
 - [ADR-026](https://modeled-information-format.github.io/mif-rs/adr/adr-026-retire-the-mif-rh-crates/) — Retire the mif-rh Crates
-- [ADR-027](https://modeled-information-format.github.io/mif-rs/adr/adr-027-merge-mif-retrieval-into-mif-rs/) — Merge mif-retrieval into the mif-rs Workspace (**proposed**)
+- [ADR-027](https://modeled-information-format.github.io/mif-rs/adr/adr-027-merge-mif-retrieval-into-mif-rs/) — Merge mif-retrieval into the mif-rs Workspace

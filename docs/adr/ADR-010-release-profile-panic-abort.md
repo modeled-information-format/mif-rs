@@ -33,8 +33,8 @@ related:
 Accepted
 
 Amended by [ADR-027: Merge mif-retrieval into the mif-rs
-Workspace](https://modeled-information-format.github.io/mif-rs/adr/adr-027-merge-mif-retrieval-into-mif-rs/)
-(proposed), which has release builds unwind. `strip`, thin LTO, and the
+Workspace](https://modeled-information-format.github.io/mif-rs/adr/adr-027-merge-mif-retrieval-into-mif-rs/),
+which has release builds unwind. `strip`, thin LTO, and the
 `release-debug` profile stand.
 
 ## Context
@@ -313,10 +313,10 @@ a failed job into an error does not run.
 
 | Finding | Files | Lines | Assessment |
 | --- | --- | --- | --- |
-| ADR-027 would change `panic` to `"unwind"` | Cargo.toml | `[profile.release]` | pending, by ADR-027 |
+| ADR-027 changes `panic` to `"unwind"` | Cargo.toml | `[profile.release]` | pending, by ADR-027 |
 
 **Summary:** The record says that no code here needs to catch a panic. `mif-mcp` has since
 gained code that turns a failed job into an error, and the retrieval server
 catches a panic so that it fails one request. ADR-027 gives the cost in size.
 
-**Action Required:** None until ADR-027 is accepted.
+**Action Required:** Audit it again when ADR-027 is carried out.
