@@ -115,7 +115,7 @@ A record without a note is accepted and in force.
 - [ADR-007](https://modeled-information-format.github.io/mif-rs/adr/adr-007-generic-frontmatter-passthrough/) — Generic Frontmatter Pass-Through, Not a Curated Field List
 - [ADR-008](https://modeled-information-format.github.io/mif-rs/adr/adr-008-hand-written-core-types-not-codegen/) — Hand-Written Core Types, Not Schema-to-Rust Codegen
 - [ADR-009](https://modeled-information-format.github.io/mif-rs/adr/adr-009-pedantic-clippy-lint-groups/) — Pedantic, Nursery, and Cargo Clippy Lint Groups, Workspace-Wide
-- [ADR-010](https://modeled-information-format.github.io/mif-rs/adr/adr-010-release-profile-panic-abort/) — Release Profile: `panic = "abort"`, strip, and Thin LTO (amended by ADR-027)
+- [ADR-010](https://modeled-information-format.github.io/mif-rs/adr/adr-010-release-profile-panic-abort/) — Release Profile: `panic = "abort"`, strip, and Thin LTO (release builds now unwind: amended by ADR-027)
 - [ADR-011](https://modeled-information-format.github.io/mif-rs/adr/adr-011-ban-openssl-and-atty/) — Ban openssl and atty; Use rustls and std::io::IsTerminal
 - [ADR-012](https://modeled-information-format.github.io/mif-rs/adr/adr-012-cargo-chef-docker-layer-caching/) — cargo-chef Multi-Stage Docker Build for Dependency-Layer Caching
 - [ADR-013](https://modeled-information-format.github.io/mif-rs/adr/adr-013-chainguard-glibc-dynamic-container-base/) — Chainguard glibc-dynamic as the Container Runtime Base, Superseding distroless/cc-debian12

@@ -475,14 +475,15 @@ Met when:
 
 ### 2026-12-28
 
-**Status:** Pending
+**Status:** Partial
 
 **Findings:**
 
 | Finding | Files | Lines | Assessment |
 | --- | --- | --- | --- |
-| Accepted, and not yet carried out | - | - | pending |
+| Release builds unwind, and the server survived each panic that was tested | Cargo.toml | `[profile.release]` | compliant |
+| The crates, the command library, and the `mif-cli` feature | - | - | pending |
 
-**Summary:** This record is written before the change.
+**Summary:** The panic setting is carried out. The rest is not yet.
 
 **Action Required:** Audit it again when the crates are merged.
