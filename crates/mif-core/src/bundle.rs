@@ -32,12 +32,13 @@ pub const BUNDLE_CONFIG: &str = ".mif/config.yaml";
 const RESERVED_FILES: [&str; 2] = ["index.md", "log.md"];
 
 /// The sub-namespaces of `urn:mif:` that never name a concept (§6.1).
-const RESERVED_URN_PREFIXES: [&str; 5] = [
+const RESERVED_URN_PREFIXES: [&str; 6] = [
     "urn:mif:entity:",
     "urn:mif:agent:",
     "urn:mif:activity:",
     "urn:mif:conversation:",
     "urn:mif:vector:",
+    "urn:mif:bundle:",
 ];
 
 /// Errors from reading the links of a bundle.
@@ -797,6 +798,10 @@ mod tests {
             "urn:isbn:0451450523",
             "urn:mif:entity:person:ada",
             "urn:mif:agent:writer",
+            "urn:mif:activity:extraction:mem-001",
+            "urn:mif:conversation:conv-456",
+            "urn:mif:vector:550e8400-e29b-41d4-a716-446655440000",
+            "urn:mif:bundle:ncp-requirements",
         ] {
             assert_eq!(links.resolve(target), Resolution::NotAConcept, "{target}");
         }
