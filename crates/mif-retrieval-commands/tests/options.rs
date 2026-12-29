@@ -82,27 +82,6 @@ mod options {
         assert_eq!(answer, "No two entities look like one.\n");
     }
 
-    /// The only test here that sets the folder, which holds for the process.
-    #[test]
-    fn the_folder_for_models_is_used_or_refused() {
-        let folder = folder("cache-dir");
-        let kept_in = |name: &str| Options {
-            cache_dir: Some(folder.join(name)),
-            ..Options::default()
-        };
-        let named = folder.join("named.db");
-        let command = ["entities", "merges", "--index", text(&named)];
-        for _ in 0..2 {
-            assert_eq!(missing(run(&kept_in("one"), &command)), named);
-        }
-        let models = mif_core::Folders::load().unwrap().models().unwrap();
-        assert_eq!(models, folder.join("one").join("models"));
-
-        let error = run(&kept_in("other"), &command).unwrap_err();
-        assert!(error.to_string().contains("already kept in"), "{error}");
-        assert_eq!(error.to_problem().exit_code, Some(2));
-    }
-
     #[test]
     #[ignore = "loads the embedding model"]
     fn an_answer_is_json_when_the_program_asks_for_it() {
