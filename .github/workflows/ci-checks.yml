@@ -273,6 +273,31 @@ jobs:
       - name: Run cargo-deny
         run: cargo deny check
 
+  # Same check as `just eval-ci`: the fixture corpus with the vectors cached in
+  # eval/cache, so it downloads no search model. It fails when an arm falls
+  # below its baseline or a fast gate does not hold.
+  retrieval-eval:
+    name: Retrieval evaluation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Install Rust toolchain
+        # master
+        uses: >-
+          dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: ${{ inputs.rust-version }}
+
+      - name: Run the fast evaluation
+        run: >-
+          cargo run -q -p mif-retrieval-cli -- eval run --name fixture
+          --corpus fixtures/corpus
+          --vectors eval/cache/all-MiniLM-L6-v2-1110a243fdf4.bin
+          --rerank 20 --gates fast > /dev/null
+
   msrv:
     name: MSRV Check
     runs-on: ubuntu-latest
@@ -308,7 +333,7 @@ jobs:
   all-checks-pass:
     name: All Checks Pass
     if: always()
-    needs: [schema-drift, views, fmt, clippy, test, doc, deny, msrv]
+    needs: [schema-drift, views, fmt, clippy, test, doc, deny, retrieval-eval, msrv]
     runs-on: ubuntu-latest
     steps:
       - name: Check all jobs passed
@@ -320,6 +345,7 @@ jobs:
           TEST_RESULT: ${{ needs.test.result }}
           DOC_RESULT: ${{ needs.doc.result }}
           DENY_RESULT: ${{ needs.deny.result }}
+          RETRIEVAL_EVAL_RESULT: ${{ needs.retrieval-eval.result }}
           MSRV_RESULT: ${{ needs.msrv.result }}
         run: |
           if [[ "$SCHEMA_DRIFT_RESULT" != "success" ]] || \
@@ -329,6 +355,7 @@ jobs:
              [[ "$TEST_RESULT" != "success" ]] || \
              [[ "$DOC_RESULT" != "success" ]] || \
              [[ "$DENY_RESULT" != "success" ]] || \
+             [[ "$RETRIEVAL_EVAL_RESULT" != "success" ]] || \
              [[ "$MSRV_RESULT" != "success" ]]; then
             echo "One or more jobs failed"
             exit 1
