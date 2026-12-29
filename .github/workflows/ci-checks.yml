@@ -197,17 +197,17 @@ jobs:
       - name: Cache the sentence-transformers model
         # v5.0.3 — fetched from the network on first use (~90 MB). The key is
         # static because mif-embed pins one model (mif_embed::MODEL_ID). The
-        # path is mif-embed's own cache folder on Linux.
-        if: matrix.os == 'ubuntu-latest'
+        # path is mif-embed's own cache folder on Linux and on macOS.
+        if: matrix.os != 'windows-latest'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ~/.cache/mif/models
-          key: hf-all-MiniLM-L6-v2
+          key: hf-all-MiniLM-L6-v2-${{ runner.os }}
 
       - name: Load the model once
         # With an empty cache, tests that run side by side race to download
         # it, and all but one fail to get the lock.
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.os != 'windows-latest'
         env:
           MIF_MODEL_REQUIRED: "1"
         run: >-
@@ -216,11 +216,76 @@ jobs:
 
       - name: Run tests
         env:
-          # Tests that need the model skip where it cannot be loaded. On one
-          # system they must fail instead, or CI could pass without them.
-          MIF_MODEL_REQUIRED: ${{ matrix.os == 'ubuntu-latest' && '1' || '0' }}
+          # Tests that need the model skip where it cannot be loaded. On these
+          # two systems they must fail instead, or CI could pass without them.
+          # macOS is one of them because a build of the whole workspace computes
+          # the vectors there with Apple's math library (ADR-027).
+          MIF_MODEL_REQUIRED: ${{ matrix.os != 'windows-latest' && '1' || '0' }}
         # All of them run, so that one run shows every failure.
         run: cargo test --workspace --all-features --verbose --no-fail-fast
+
+  # Same check as `just test-alone`. The job `test` builds the whole workspace,
+  # which gives mif-cli and mif-mcp the features that the retrieval crates ask
+  # of shared dependencies. A release builds each program by itself, so it is
+  # tested in that form too, and mif-cli also with its feature `retrieval`.
+  test-alone:
+    name: Test alone (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    env:
+      MIF_MODEL_REQUIRED: "1"
+    steps:
+      - name: Checkout repository
+        # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Install Rust toolchain
+        # master
+        uses: >-
+          dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: ${{ inputs.rust-version }}
+
+      - name: Cache cargo registry
+        # v5.0.3
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: >-
+            ${{ runner.os }}-cargo-test-alone-${{
+            hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-test-alone-
+
+      - name: Cache the sentence-transformers model
+        # v5.0.3 — the same cache as in the job `test`.
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.cache/mif/models
+          key: hf-all-MiniLM-L6-v2-${{ runner.os }}
+
+      - name: Load the model once
+        # See the job `test`.
+        run: >-
+          cargo test -p mif-embed --lib --
+          embed_produces_a_unit_norm_384_dim_vector
+
+      - name: Test mif-cli
+        run: cargo test -p mif-cli --no-fail-fast
+
+      - name: Test mif-cli with retrieval
+        if: ${{ !cancelled() }}
+        run: cargo test -p mif-cli --features retrieval --no-fail-fast
+
+      - name: Test mif-mcp
+        if: ${{ !cancelled() }}
+        run: cargo test -p mif-mcp --no-fail-fast
 
   doc:
     name: Documentation
@@ -361,6 +426,13 @@ jobs:
           node site/scripts/gen-reference.mjs --check \
             target/debug/mif-retrieval "$index"
 
+      - name: Use the commands of mif-cli's feature retrieval
+        # Here because the cache above has the commit of the model that
+        # retrieval takes, which the cache of the test jobs may not have.
+        run: >-
+          cargo test -p mif-cli --features retrieval
+          --test retrieval_commands -- --ignored
+
   msrv:
     name: MSRV Check
     runs-on: ubuntu-latest
@@ -396,7 +468,7 @@ jobs:
   all-checks-pass:
     name: All Checks Pass
     if: always()
-    needs: [schema-drift, views, fmt, clippy, test, doc, site, deny, retrieval-eval, msrv]
+    needs: [schema-drift, views, fmt, clippy, test, test-alone, doc, site, deny, retrieval-eval, msrv]
     runs-on: ubuntu-latest
     steps:
       - name: Check all jobs passed
@@ -406,6 +478,7 @@ jobs:
           FMT_RESULT: ${{ needs.fmt.result }}
           CLIPPY_RESULT: ${{ needs.clippy.result }}
           TEST_RESULT: ${{ needs.test.result }}
+          TEST_ALONE_RESULT: ${{ needs.test-alone.result }}
           DOC_RESULT: ${{ needs.doc.result }}
           SITE_RESULT: ${{ needs.site.result }}
           DENY_RESULT: ${{ needs.deny.result }}
@@ -417,6 +490,7 @@ jobs:
              [[ "$FMT_RESULT" != "success" ]] || \
              [[ "$CLIPPY_RESULT" != "success" ]] || \
              [[ "$TEST_RESULT" != "success" ]] || \
+             [[ "$TEST_ALONE_RESULT" != "success" ]] || \
              [[ "$DOC_RESULT" != "success" ]] || \
              [[ "$SITE_RESULT" != "success" ]] || \
              [[ "$DENY_RESULT" != "success" ]] || \

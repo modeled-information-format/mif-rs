@@ -49,8 +49,7 @@ mod dependencies {
         broken
     }
 
-    #[test]
-    fn the_workspace_keeps_the_rules() {
+    fn metadata() -> Value {
         let output = Command::new(env!("CARGO"))
             .args(["metadata", "--no-deps", "--format-version", "1", "--locked"])
             .current_dir(env!("CARGO_MANIFEST_DIR"))
@@ -61,13 +60,36 @@ mod dependencies {
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );
-        let metadata: Value = serde_json::from_slice(&output.stdout).unwrap();
+        serde_json::from_slice(&output.stdout).unwrap()
+    }
+
+    #[test]
+    fn the_workspace_keeps_the_rules() {
+        let metadata = metadata();
         // A crate that was renamed would be kept to nobody.
         let packages = metadata["packages"].as_array().unwrap();
         for (kept, ..) in RULES {
             assert!(packages.iter().any(|p| p["name"] == kept), "no {kept}");
         }
         assert_eq!(broken(&metadata), Vec::<String>::new(), "see ADR-027");
+    }
+
+    /// The released `mif-cli` is built without its feature.
+    #[test]
+    fn mif_cli_has_retrieval_only_when_asked() {
+        let metadata = metadata();
+        let packages = metadata["packages"].as_array().unwrap();
+        let mif_cli = packages.iter().find(|p| p["name"] == "mif-cli").unwrap();
+        let on = |d: &&Value| d["name"].as_str().unwrap().starts_with("mif-retrieval-");
+        let dependencies = mif_cli["dependencies"].as_array().unwrap().iter();
+        let found: Vec<_> = dependencies.filter(on).collect();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0]["name"], "mif-retrieval-commands");
+        assert_eq!(found[0]["optional"], true);
+        assert_eq!(
+            mif_cli["features"],
+            json!({"retrieval": ["dep:mif-retrieval-commands"]})
+        );
     }
 
     #[test]

@@ -35,6 +35,13 @@ pre-push:
       fail_text: |
         A test failed. Run `cargo test --workspace --all-features` locally
         to see the failure, and do not push until it passes.
+    test-alone:
+      run: just test-alone
+      env:
+        RUSTFLAGS: "-D warnings"
+      fail_text: |
+        A test failed when mif-cli or mif-mcp was built by itself, as a
+        release builds it. Run `just test-alone` to see the failure.
     doc:
       run: cargo doc --workspace --no-deps --all-features
       env:

@@ -12,7 +12,7 @@ default:
 # CI checks more than this: see docs/runbooks/CI-TROUBLESHOOTING.md
 
 # Run the main checks: fmt, clippy, test, doc, deny, and the fast evaluation of retrieval
-check: fmt-check lint test doc-build deny eval-ci
+check: fmt-check lint test test-alone doc-build deny eval-ci
 
 # Build in debug mode
 build:
@@ -29,6 +29,13 @@ run BIN *ARGS:
 # Run all tests
 test:
     cargo test --all-features
+
+# Test mif-cli and mif-mcp by themselves, as a release builds them, and mif-cli with its feature
+# too. A build of the whole workspace gives them the features that the retrieval crates ask for
+test-alone:
+    cargo test -p mif-cli
+    cargo test -p mif-cli --features retrieval
+    cargo test -p mif-mcp
 
 # Run tests with stdout visible
 test-verbose:
@@ -204,7 +211,8 @@ test-views:
 # Compare each search model with its published Python code's results, and the committed vectors
 # with what the model computes now. The first run downloads the models that models.toml selects
 test-models:
-    cargo test --release -p mif-retrieval-models -p mif-retrieval-commands -p mif-retrieval-eval -- --ignored
+    cargo test --release -p mif-retrieval-models -p mif-retrieval-commands -p mif-retrieval-eval \
+        -p mif-cli --features mif-cli/retrieval -- --ignored
 
 # Fast evaluation: the fixture corpus with cached vectors, so no model is needed
 eval-ci:
