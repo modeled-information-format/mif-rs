@@ -291,3 +291,19 @@ moved to `mif-spec.dev`. The error addresses stay as they are, under
 change. They redirect to the new site.
 
 **Action Required:** None.
+
+### 2026-12-28
+
+**Status:** Partial
+
+**Findings:**
+
+| Finding | Files | Lines | Assessment |
+| --- | --- | --- | --- |
+| Six slugs of `mif-retrieval` clash with a page here or with each other, and none has a page | - | - | pending, by ADR-027 |
+| The tests find a slug only where it is written as `slug: "…"` | crates/mif-problem/src/lib.rs | `every_problem_meta_slug_is_workspace_unique`, `every_problem_meta_slug_has_a_doc_page` | pending, by ADR-027 |
+
+**Summary:** The rule of one error for each slug stands. ADR-027 brings the retrieval
+crates here, and lists the slugs that have to change first.
+
+**Action Required:** Audit it again when the retrieval crates are merged.

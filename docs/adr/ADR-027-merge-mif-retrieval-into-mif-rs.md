@@ -27,7 +27,9 @@ related:
   - ADR-003-virtual-cargo-workspace.md
   - ADR-004-libraries-never-depend-on-binaries.md
   - ADR-010-release-profile-panic-abort.md
+  - ADR-014-ghcr-package-visibility-manual-process.md
   - ADR-015-local-embeddings-sqlite-vector-store.md
+  - ADR-017-rfc9457-error-uri-hosted-on-pages.md
   - ADR-019-mif-rh-crates-in-mif-rs-workspace.md
   - ADR-023-xdg-folders-for-user-files.md
   - ADR-024-mif-mcp-serves-skills-and-tasks.md
@@ -199,8 +201,10 @@ validation. The retrieval server answers questions over one index.
 - The released `mif-cli` is built without the feature.
 - The evaluation command, `eval`, is in the `mif-retrieval` binary only.
 - The binary `mif-retrieval` is built from the crate `mif-retrieval-cli`, which
-  keeps its name. It is released in the same three ways as the other two
-  binaries, and three workflows need a change for that. The change that adds the
+  keeps its name. It is released in three ways, as the other two binaries are: in
+  the GitHub Release, as a container image, and as a Homebrew formula. It cannot
+  be installed with `cargo install` from crates.io, because its crate is not
+  published. Three workflows need a change. The change that adds the
   crate makes all three:
   - `release.yml` builds each binary with `-p` and the name of the binary, so it
     would look for a crate `mif-retrieval` and fail. The rehearsal in
@@ -210,12 +214,24 @@ validation. The retrieval server answers questions over one index.
   - `release-docker.yml` compares the binaries with a fixed list and stops on a
     difference, so no image at all would be built. The list, the build steps, and
     the collected digests get `mif-retrieval`. After the first push, the owner
-    makes the new image public by hand, as ADR-014 says.
+    makes the new image public by hand, as
+    [ADR-014](https://modeled-information-format.github.io/mif-rs/adr/adr-014-ghcr-package-visibility-manual-process/)
+    says.
   - `package-homebrew.yml` finds the crate already, but its formula builds from
     `crates/<binary>`, a folder that does not exist here, and it skips every crate
     with `publish = false`, which `mif-retrieval-cli` keeps. The path and that
     condition change. The workflow is turned off today, so no formula is published
     for any binary until the owner turns it on.
+
+**The global options of `mif-cli`.** They apply to `mif-cli retrieval` too, and none
+is accepted and then ignored:
+
+- `--data-dir` names the folder that holds the indexes, in place of
+  `$XDG_DATA_HOME/mif-retrieval` and of `index_dir` in retrieval's `config.toml`.
+  `--index` still names one file.
+- `--cache-dir` names the folder for downloaded models, as for the other commands.
+- `--format json` means the same as retrieval's own `--json`. `--format` also says how
+  an error is written, as for the other commands.
 
 **The rule of ADR-004.** Two published libraries hold what ADR-004 keeps out of
 libraries: `mif-retrieval-commands` depends on `clap`, and `mif-retrieval-mcp` on
@@ -242,6 +258,46 @@ models are kept where `mif_core::Folders` says, as now.
 **Import.** The code is copied without its Git history. The commit that adds it
 names the commit it was copied from. This fits squash merges and signed commits,
 and the old repository keeps the history.
+
+**What moves besides the crates.** No target folder exists here yet, so nothing is
+overwritten:
+
+| From `mif-retrieval` | To | Why |
+|---|---|---|
+| `fixtures/` | `fixtures/` | Tests of `-ingest`, `-mcp`, and `-eval` read it at `../../fixtures` |
+| `eval/` | `eval/` | Tests of `-eval` read `gold/`, `gold.lock`, `reviews/`, `allow-list.toml`, and `cache/` in it, and it is the default of `--eval-dir` |
+| `docs/specs/` | `docs/retrieval/specs/` | A test of `-store` compares the database schema with `graph-rag/design.md`. The path in that test changes |
+| `docs/tutorials/`, `how-to/`, `reference/`, `explanation/`, `proposals/`, `audits/` | `docs/retrieval/`, each under its own name | They are about retrieval. `docs/specs/` beside the `docs/spec/` that is here would be easy to mix up |
+| `site/scripts/gen-reference.mjs` | `site/scripts/` | It writes the reference pages from the program itself |
+
+- Pages about the old repository itself stay behind: its template, its gates, its
+  release pipeline, and how to build its site.
+- The entries for `eval/` in `.gitattributes` and `.gitignore` move too.
+- `just eval-ci`, the fast evaluation, becomes part of `just check` and a job in
+  `ci-checks.yml`. It needs no model.
+- The pages join this repository's site, under `/mif-rs/retrieval/`. The old address,
+  `mif-spec.dev/mif-retrieval/`, leads to them before the old repository is archived.
+
+**Error addresses.** Each error has an address with a slug, which
+[ADR-017](https://modeled-information-format.github.io/mif-rs/adr/adr-017-rfc9457-error-uri-hosted-on-pages/)
+wants to be unique in the workspace, with a page of its own. Retrieval has 48 slugs
+and none of the pages. Six slugs clash:
+
+| Slug | Used by |
+|---|---|
+| `invalid-document` | `-core`, and a page here |
+| `no-cache-dir` | `-models`, and a page here, for an error of earlier releases |
+| `duplicate-id` | `-ingest` and `-store` |
+| `sqlite` | `-store` and `-eval` |
+| `no-document` | `-graph` and `-mcp` |
+| `invalid-config` | `-cli` and `-eval` |
+
+The change that copies the crates makes each slug unique and writes its page, before
+the first publish, because a published address does not change. The tests in
+`mif-problem` find a slug only where it is written as `slug: "…"`. Most of retrieval's
+are set in another way: in a `match` that returns a tuple, or as an argument of a
+function. The same change makes the tests cover every way, and the slugs of existing
+pages too, so that no address of an earlier error is used again.
 
 **Publishing.** Eight crates are published on crates.io, the first time by hand
 and from then on by each release tag: `mif-retrieval-core`, `-models`, `-ingest`,
@@ -283,7 +339,7 @@ compares each crate on crates.io with the one it packages, and stops if they
 differ.
 
 **The old repository.** It is archived after step 4, once everything that uses it has
-moved. Until then it gets no new features.
+moved and its site's address leads here. Until then it gets no new features.
 
 **Telemetry.** `deny.toml` takes over retrieval's ban on telemetry crates, for the
 whole workspace.
@@ -370,6 +426,11 @@ Met when:
 
 - `mif-retrieval` and `mif-cli retrieval` print the same output for the same
   arguments and index;
+- with `mif-cli retrieval`, `--data-dir`, `--cache-dir`, and `--format` do what this
+  record says, each shown by a test;
+- each slug is used for one error only and has a page, and the tests in `mif-problem`
+  fail if that is not so, however the slug is set;
+- `just check` and CI run the fast evaluation, and it passes;
 - the workspace builds and passes its tests with the feature on and off, and so do
   `-p mif-cli` and `-p mif-mcp` by themselves;
 - the answers over a test bundle of valid documents equal those of the last binary
@@ -391,7 +452,9 @@ Met when:
 - [ADR-003: Virtual Cargo Workspace, Not a Root Package](https://modeled-information-format.github.io/mif-rs/adr/adr-003-virtual-cargo-workspace/) — the workspace that the crates join.
 - [ADR-004: Library Crates Never Depend on the Binary Crates](https://modeled-information-format.github.io/mif-rs/adr/adr-004-libraries-never-depend-on-binaries/) — amended by this record.
 - [ADR-010: Release Profile](https://modeled-information-format.github.io/mif-rs/adr/adr-010-release-profile-panic-abort/) — amended by this record.
+- [ADR-014: GHCR Package Visibility](https://modeled-information-format.github.io/mif-rs/adr/adr-014-ghcr-package-visibility-manual-process/) — why the new image is made public by hand.
 - [ADR-015: Local Embeddings and a SQLite Brute-Force Vector Store](https://modeled-information-format.github.io/mif-rs/adr/adr-015-local-embeddings-sqlite-vector-store/) — the store that stays beside retrieval's index.
+- [ADR-017: RFC 9457 Error-Type URIs](https://modeled-information-format.github.io/mif-rs/adr/adr-017-rfc9457-error-uri-hosted-on-pages/) — the rule for error addresses, which retrieval's errors have to meet.
 - [ADR-019: mif-rh Crates Inside the mif-rs Workspace](https://modeled-information-format.github.io/mif-rs/adr/adr-019-mif-rh-crates-in-mif-rs-workspace/) — an earlier merge of this kind, for the same reason.
 - [ADR-023: XDG Folders for a User's Files](https://modeled-information-format.github.io/mif-rs/adr/adr-023-xdg-folders-for-user-files/) — amended by this record.
 - [ADR-024: mif-mcp Serves the mif-docs Skills and Runs Batch Jobs as Tasks](https://modeled-information-format.github.io/mif-rs/adr/adr-024-mif-mcp-serves-skills-and-tasks/) — the server that stays separate.
