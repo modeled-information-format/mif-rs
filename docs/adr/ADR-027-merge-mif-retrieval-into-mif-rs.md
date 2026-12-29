@@ -352,16 +352,15 @@ whole workspace.
 2. Both programs give the same answers, because they run the same code.
 3. A panic does not end a server. `mif-mcp` gains from this too. This was tested on
    2026-12-28 with release builds changed to panic on purpose. With `abort`, each
-   panic ended the server. With `unwind`, the server went on each time:
+   panic ended the server. With `unwind`, the server went on each time, and the
+   client got an error: from a tool, a batch job, `get_job_progress`, the lists of
+   tools, resources, and skills, `resources/read`, and `tasks/get`.
 
-   | What panicked | What the client got |
-   |---|---|
-   | A tool, or a batch job, with or without a task | An error |
-   | `get_job_progress`, or `resources/read` | No answer to that request |
-
-   The second row holds for every request that `mif-mcp` answers directly: lists,
-   resources, skills, and the state of tasks. The MCP library drops such a request
-   when it panics, so the client waits until its own time limit.
+   Unwinding alone is not enough. The MCP library drops a request whose handler
+   panics, so the client would wait until its own time limit. `mif-mcp` therefore
+   catches a panic in one place, around every request. The error has a fixed text,
+   because the message of a panic may quote a document. That message goes to
+   standard error only.
 
 ### Negative
 

@@ -316,8 +316,8 @@ a failed job into an error does not run.
 | `panic` is now `"unwind"` | Cargo.toml | `[profile.release]` | changed, by ADR-027 |
 | `strip`, `lto`, `codegen-units`, and `release-debug` are as recorded | Cargo.toml | `[profile.release]`, `[profile.release-debug]` | compliant |
 
-**Summary:** The record says that no code here needs to catch a panic. `mif-mcp` has since
-gained code that turns a failed job into an error, and the retrieval server
-catches a panic so that it fails one request. ADR-027 gives the cost in size.
+**Summary:** The record says that no code here needs to catch a panic. `mif-mcp` now
+answers a request whose handler panics with an error, and goes on. The retrieval
+server does the same. ADR-027 gives the cost in size.
 
 **Action Required:** None.

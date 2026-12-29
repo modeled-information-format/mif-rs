@@ -381,7 +381,7 @@ Enabling `pedantic`, `nursery`, and `cargo` lint groups catches subtle issues ea
 
 ### Why `panic = "unwind"` in Release
 
-Release builds use `panic = "unwind"`, so that a panic does not end a server. In `mif-mcp`, a tool or batch job that panics answers with an error, because it runs under `spawn_blocking` and the failed join is reported. What the server answers directly (`get_job_progress`, and requests for lists, resources, skills, or tasks) gets no answer after a panic, but the server goes on. `clippy::panic` does not prevent every panic: an index out of range or a panic in a dependency gets past it. Unwinding makes the binaries about 15% larger than `panic = "abort"`, which they used through 0.20.0 (ADR-010, ADR-027). `strip = true` and `lto = "thin"` keep them small. The `release-debug` profile inherits these optimizations but preserves debug symbols for profiling.
+Release builds use `panic = "unwind"`, so that a panic does not end a server. In `mif-mcp`, every request that panics is answered with an error. A tool or batch job runs under `spawn_blocking`, and `Answering` in `server.rs` catches a panic in any other handler. The error has a fixed text: the message of a panic may quote a document, so it goes to standard error only. `clippy::panic` does not prevent every panic: an index out of range or a panic in a dependency gets past it. Unwinding makes the binaries about 15% larger than `panic = "abort"`, which they used through 0.20.0 (ADR-010, ADR-027). `strip = true` and `lto = "thin"` keep them small. The `release-debug` profile inherits these optimizations but preserves debug symbols for profiling.
 
 ### Why Ban `openssl` and `atty`
 

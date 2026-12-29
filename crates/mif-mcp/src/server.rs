@@ -7,10 +7,14 @@
 //! Tasks are held in memory: they do not outlive the server, and one that has
 //! ended is kept for a week.
 
+use std::borrow::Cow;
 use std::fmt::Write as _;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
+use std::pin::pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::task::Poll;
 use std::time::Duration;
 
 use mif_problem::ToProblem;
@@ -24,7 +28,7 @@ use rmcp::model::{
     ReadResourceDirectoryResult, ReadResourceRequestParams, ReadResourceResponse, ResultType,
     ServerCapabilities, ServerConfig, Tool, UpdateTaskParams,
 };
-use rmcp::service::RequestContext;
+use rmcp::service::{NotificationContext, RequestContext, Service, ServiceRole};
 use rmcp::task_manager::{TaskContext, TaskExit, TaskManager, TaskOptions};
 use rmcp::{ErrorData, RoleServer, ServerHandler};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
@@ -278,6 +282,65 @@ impl Drop for GivenUp {
     }
 }
 
+/// The answer to a request that ended without one, as after a panic. It says
+/// nothing of the cause: the message of a panic may quote a document, and
+/// the panic hook has already written it to standard error.
+#[must_use]
+fn unfinished() -> ErrorData {
+    ErrorData::internal_error(
+        "the request did not finish, because of a defect in the server",
+        None,
+    )
+}
+
+/// Does `work` on a thread that may block. When it panics, the answer is
+/// [`unfinished`].
+async fn off_the_runtime<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, ErrorData> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|_| unfinished())
+}
+
+/// A service that answers every request, one whose handler panics too. The
+/// MCP library drops such a request, and the client would wait for its answer.
+#[derive(Debug, Clone)]
+pub(crate) struct Answering<S>(pub(crate) S);
+
+impl<S: Service<RoleServer>> Service<RoleServer> for Answering<S> {
+    async fn handle_request(
+        &self,
+        request: <RoleServer as ServiceRole>::PeerReq,
+        context: RequestContext<RoleServer>,
+    ) -> Result<<RoleServer as ServiceRole>::Resp, ErrorData> {
+        let mut answer = pin!(self.0.handle_request(request, context));
+        // The handler is not polled again after a panic, and what the server
+        // shares between requests is behind locks.
+        std::future::poll_fn(|task| {
+            catch_unwind(AssertUnwindSafe(|| answer.as_mut().poll(task)))
+                .unwrap_or_else(|_| Poll::Ready(Err(unfinished())))
+        })
+        .await
+    }
+
+    async fn handle_notification(
+        &self,
+        notification: <RoleServer as ServiceRole>::PeerNot,
+        context: NotificationContext<RoleServer>,
+    ) -> Result<(), ErrorData> {
+        self.0.handle_notification(notification, context).await
+    }
+
+    fn get_info(&self) -> <RoleServer as ServiceRole>::Info {
+        self.0.get_info()
+    }
+
+    fn supported_protocol_versions(&self) -> Cow<'static, [ProtocolVersion]> {
+        self.0.supported_protocol_versions()
+    }
+}
+
 /// The answer to a call that was cancelled before its turn came.
 #[must_use]
 fn not_run() -> ErrorData {
@@ -321,7 +384,7 @@ async fn run_job(job: Job, client: String, watch: Watch) -> Result<(String, bool
         Job::Ingest(_) => turn(&watch).await,
         Job::Validate(_) => None,
     };
-    tokio::task::spawn_blocking(move || {
+    off_the_runtime(move || {
         let _permit = permit;
         match job.run(&client, &watch) {
             Ok(report) => {
@@ -344,10 +407,7 @@ async fn run_job(job: Job, client: String, watch: Watch) -> Result<(String, bool
         }
     })
     .await
-    .map_err(|error| {
-        jobs.settle(&key, run, "failed");
-        ErrorData::internal_error(format!("the job did not finish: {error}"), None)
-    })
+    .inspect_err(|_| jobs.settle(&key, run, "failed"))
 }
 
 /// Runs `job` as a task: its report on completion, or
@@ -490,15 +550,12 @@ impl ServerHandler for Server {
             if context.ct.is_cancelled() || self.stopping.load(Ordering::Relaxed) {
                 return Err(not_run());
             }
-            return tokio::task::spawn_blocking(move || {
+            return off_the_runtime(move || {
                 let _permit = permit;
                 let call = ToolCallContext::new(&Mif, request, context);
                 runtime.block_on(Mif::tool_router().call(call))
             })
-            .await
-            .map_err(|error| {
-                ErrorData::internal_error(format!("the call did not finish: {error}"), None)
-            })?
+            .await?
             .map(mark_problem);
         };
         let job = match job {
@@ -684,10 +741,87 @@ impl ServerHandler for Server {
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
+    use std::time::Duration;
 
+    use rmcp::model::{ErrorCode, ListToolsResult, PaginatedRequestParams};
+    use rmcp::service::RequestContext;
+    use rmcp::{ErrorData, RoleServer, ServerHandler, ServiceExt};
+    use serde_json::{Value, json};
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     use tokio::sync::Semaphore;
 
-    use super::{Jobs, Watch, turn};
+    use super::{Answering, Jobs, Watch, off_the_runtime, turn};
+
+    /// What a panic may quote, and no client may see.
+    const SECRET: &str = "a line of a document";
+
+    fn panics<T>() -> T {
+        std::iter::empty().next().expect(SECRET)
+    }
+
+    /// A server whose list of tools panics, before or after it has waited.
+    struct Panics {
+        waits: bool,
+    }
+
+    impl ServerHandler for Panics {
+        async fn list_tools(
+            &self,
+            _request: Option<PaginatedRequestParams>,
+            _context: RequestContext<RoleServer>,
+        ) -> Result<ListToolsResult, ErrorData> {
+            if self.waits {
+                tokio::task::yield_now().await;
+            }
+            panics()
+        }
+    }
+
+    /// What `server` answers to a list of its tools and to a ping after it.
+    async fn list_then_ping(server: Panics) -> [Value; 2] {
+        let (client, transport) = tokio::io::duplex(1 << 16);
+        let session = tokio::spawn(Answering(server).serve(transport));
+        let (answers, mut requests) = tokio::io::split(client);
+        let mut answers = BufReader::new(answers).lines();
+        let hello = json!({"protocolVersion": "2025-11-25", "capabilities": {},
+            "clientInfo": {"name": "test-client", "version": "0"}});
+        let mut replies = [Value::Null, Value::Null, Value::Null];
+        let asked = [
+            json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": hello}),
+            json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
+            json!({"jsonrpc": "2.0", "id": 2, "method": "ping"}),
+        ];
+        for (reply, request) in replies.iter_mut().zip(asked) {
+            let request = format!("{request}\n");
+            requests.write_all(request.as_bytes()).await.unwrap();
+            let line = tokio::time::timeout(Duration::from_secs(10), answers.next_line());
+            let line = line.await.expect("the request is answered");
+            *reply = serde_json::from_str(&line.unwrap().unwrap()).unwrap();
+        }
+        drop((requests, answers));
+        session.await.unwrap().unwrap().waiting().await.unwrap();
+        let [_, list, ping] = replies;
+        [list, ping]
+    }
+
+    #[tokio::test]
+    async fn a_request_that_panics_is_answered_and_so_is_the_next() {
+        for waits in [false, true] {
+            let [list, ping] = list_then_ping(Panics { waits }).await;
+            assert_eq!(list["error"]["code"], ErrorCode::INTERNAL_ERROR.0, "{list}");
+            assert!(!list.to_string().contains(SECRET), "{list}");
+            assert!(ping["result"].is_object(), "{ping}");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_message_of_a_panic_is_not_sent_to_the_client() {
+        let error = off_the_runtime(panics::<()>).await.unwrap_err();
+        assert_eq!(error.code, ErrorCode::INTERNAL_ERROR);
+        let sent = serde_json::to_string(&error).unwrap();
+        assert!(!sent.contains(SECRET), "{sent}");
+        assert!(sent.contains("did not finish"), "{sent}");
+    }
 
     #[tokio::test]
     async fn an_ingest_waits_for_its_turn_until_it_is_stopped() {

@@ -88,7 +88,8 @@ opt-level = 0
 opt-level = 3
 lto = "thin"
 codegen-units = 1
-# A panic ends one request of a server, not the server itself (ADR-027).
+# A panic fails one request of a server, which answers it with an error, and does
+# not end the server (ADR-027).
 panic = "unwind"
 strip = true
 
