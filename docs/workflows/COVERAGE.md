@@ -2,7 +2,7 @@
 id: ce185249-f76f-5318-aaf2-19f91e996345
 type: semantic
 created: '2026-07-02T00:00:00Z'
-modified: '2026-12-27T00:00:00Z'
+modified: '2026-12-28T00:00:00Z'
 namespace: reference/workflows
 title: ci-coverage.yml — GitHub Actions workflow reference
 tags:
@@ -102,7 +102,7 @@ Via `pipeline.yml`, the `coverage` job runs unless the run is a
 | Install Rust toolchain | `dtolnay/rust-toolchain`, `toolchain: stable`, `components: llvm-tools-preview` |
 | Install cargo-llvm-cov | `taiki-e/install-action`, `tool: cargo-llvm-cov@0.9.1` |
 | Cache cargo registry | `actions/cache` |
-| Delete coverage data of earlier runs | `cargo llvm-cov clean --workspace`, because the cache restores the profile files and test programs of the run that saved it |
+| Delete coverage data of earlier runs | `cargo llvm-cov clean --workspace`: deletes the workspace's profile files and test programs, and keeps the built dependencies |
 | Generate coverage | One instrumented run, `cargo llvm-cov --all-features --workspace --no-report`, then `cargo llvm-cov report` as `--lcov`, `--html`, and `--json` |
 | Parse coverage percentage | `jq '.data[0].totals.lines.percent * 100 \| round / 100' coverage.json` |
 | Generate coverage report | Writes `coverage-report.md` (overall %, `cargo llvm-cov report --summary-only` embedded) |
