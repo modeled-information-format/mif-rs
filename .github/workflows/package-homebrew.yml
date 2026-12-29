@@ -160,6 +160,15 @@ jobs:
           PKG=$(jq -c --arg bin "$BIN" \
             '.packages[] | select(any(.targets[]; (.kind | index("bin")) and .name == $bin))' \
             <<< "$META")
+          # The list of bins is that of the branch this runs from, and the tag
+          # can be older than a bin. Such a tag has nothing to package: every
+          # later step, a dry run's too, asks for publishable == 'true'.
+          if [ -z "$PKG" ]; then
+            echo "::notice::${GITHUB_REPOSITORY} at this tag has no" \
+              "binary '${BIN}'; its formula is left alone"
+            echo "publishable=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           DESC=$(jq -r '.description // ""' <<< "$PKG")
           LICENSE=$(jq -r '.license // "MIT"' <<< "$PKG")
           # Any workspace member with publish != false arms this channel,
