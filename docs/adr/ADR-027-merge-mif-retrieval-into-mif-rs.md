@@ -512,8 +512,8 @@ Met when:
 
 **Summary:** The merger of the code is carried out, and so is step 1 of "Publishing". Until
 the ten crates are published, no version tag may be pushed: `mif-cli` now depends on one of
-them. ADR-028 changed how many are published. If only the publishing is forgotten, the three
-tag workflows now stop before they publish anything, which "Negative" does not say yet.
+them. ADR-028 changed how many are published, and its consequences say what a tag does now if
+a step of the first publish is forgotten.
 
 **Action Required:** The owner carries out steps 2 to 4 before the next tag, with the commands
 in [RELEASING.md](../runbooks/RELEASING.md).

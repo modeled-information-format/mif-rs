@@ -112,6 +112,9 @@ build, sign, and describe, for a command that only the developers of `mif-retrie
   set up for ten crates. The first versions have no attestation.
 - The program from crates.io has a command, `eval`, that needs data from the repository.
   Without the folder `eval/`, each of its commands stops with a message that says so.
+- A step of the first publish can be forgotten. If it is the publishing, the three tag
+  workflows stop before they publish anything. If it is only Trusted Publishing, the tag
+  publishes some crates and fails on the rest.
 
 ### Neutral
 
@@ -156,7 +159,7 @@ Met when:
 | --- | --- | --- | --- |
 | Every crate is publishable, and a test holds the list | crates/mif-retrieval-commands/tests/dependencies.rs | `PUBLISHED` | compliant |
 | Only `mif-retrieval-cli` depends on `mif-retrieval-eval`, and a test keeps it so | crates/mif-retrieval-commands/tests/dependencies.rs | `RULES` | compliant |
-| `eval` without its data says where the data is | crates/mif-retrieval-cli/tests/eval.rs | `each_command_says_that_the_data_is_not_there` | compliant |
+| `eval` without its data says where the data is | crates/mif-retrieval-cli/tests/eval.rs | `refused_in` | compliant |
 | The packaged program installs, indexes, and searches | - | - | compliant |
 | The ten crates are not on crates.io | - | "Decision", the order of the first publish | pending |
 
