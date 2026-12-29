@@ -47,6 +47,7 @@ flowchart TB
   traversal["mif-retrieval-graph"]
   pipeline["mif-retrieval-pipeline"]
   mcp["mif-retrieval-mcp"]
+  commands["mif-retrieval-commands"]
   evaluation["mif-retrieval-eval"]
   cli["mif-retrieval-cli"]
   core --> store
@@ -59,8 +60,9 @@ flowchart TB
   pipeline --> mcp
   pipeline --> evaluation
   ingest --> evaluation
-  ingest --> cli
-  mcp --> cli
+  ingest --> commands
+  mcp --> commands
+  commands --> cli
   evaluation --> cli
 ```
 
@@ -73,8 +75,9 @@ flowchart TB
 | `mif-retrieval-graph` | Traversal, paths, dependents, changes, and personalized PageRank over the declared relationships |
 | `mif-retrieval-pipeline` | The path of a question: understanding it, routing, fusing, reranking, assembling the answer, checking claims |
 | `mif-retrieval-mcp` | The Model Context Protocol server |
+| `mif-retrieval-commands` | The commands, their settings, and the log, for every program that offers them |
 | `mif-retrieval-eval` | The evaluation harness: gold sets, arms, metrics, gates |
-| `mif-retrieval-cli` | The `mif-retrieval` binary |
+| `mif-retrieval-cli` | The `mif-retrieval` binary: those commands, and the evaluation |
 
 The command line and the server are two doors to the same code. The commands
 `impact`, `connect`, `changes`, and `gaps` call the server's tools and print

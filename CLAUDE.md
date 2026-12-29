@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 `mif-rs` is a Cargo **workspace** implementing the [MIF (Modeled Information
 Format)](https://mif-spec.dev) specification in Rust (edition 2024, MSRV
-1.95). Eighteen members: the nine below, in dependency order, and the nine
+1.95). Nineteen members: the nine below, in dependency order, and the ten
 `mif-retrieval-*` crates after them.
 
 | Crate | Kind | Purpose |
@@ -32,8 +32,9 @@ The `mif-retrieval-*` crates search MIF documents and answer questions from the 
 | `mif-retrieval-ingest` | library | Reads a folder of MIF documents, validates it, finds personal data (PII), resolves entities, finds what changed, and updates an index |
 | `mif-retrieval-pipeline` | library | One search from question to results: route, retrieve, fuse, filter, rerank, assemble |
 | `mif-retrieval-mcp` | library | The MCP server over standard input and output: eleven tools, five prompts, and resources, with the graph view and the skill that it serves. Not `mif-mcp` |
+| `mif-retrieval-commands` | library | The command line that programs share: the commands `index`, `search`, `impact`, `connect`, `changes`, `gaps`, `serve`, and `entities`, with their settings, log, and exit codes. `Command::run(&Options)` returns the answer or a problem |
 | `mif-retrieval-eval` | library | The evaluation: gold sets, retrieval arms, gates, and the acceptance run |
-| `mif-retrieval-cli` | binary | The program `mif-retrieval`, with the commands `index`, `search`, `impact`, `connect`, `changes`, `gaps`, `serve`, `entities`, and `eval` |
+| `mif-retrieval-cli` | binary | The program `mif-retrieval`: the commands of `mif-retrieval-commands`, and `eval` |
 
 `mif-rh`, `mif-rh-cli`, and `mif-rh-mcp`, the research-harness engine, are retired (ADR-026). Their error pages under `docs/references/errors/` stay, because released versions link to them.
 
@@ -328,7 +329,7 @@ All public items require doc comments (`missing_docs = "warn"` workspace-wide). 
 
 | Test type | Location |
 |---|---|
-| Search-model tests | `#[ignore]`d tests in `mif-retrieval-models` and `mif-retrieval-eval`; `just test-models` runs them |
+| Search-model tests | `#[ignore]`d tests in `mif-retrieval-models`, `mif-retrieval-commands`, and `mif-retrieval-eval`; `just test-models` runs them |
 | Unit tests | `#[cfg(test)] mod tests` inside each crate's source files |
 | Doc tests | `///` examples on public items |
 | Integration tests | `crates/{mif-cli,mif-mcp,mif-retrieval-*}/tests/` — binary-level and cross-module behavior; prefer these over in-file `#[cfg(test)]` blocks for binary behavior. `mif-cli`'s `retrieval.rs` is the search-ranking regression test: documents that share a long boilerplate opening must each be found by text past the model's input window. Its `hybrid.rs` covers hybrid ranking, the JSON match payload, the type filters, `get-passage`, and `--ignore`. Its `output.rs` covers a reader of the output that ends early |
@@ -383,7 +384,7 @@ The crates share a dependency chain rooted at `mif-problem`, then `mif-core`, an
 
 The binaries `mif-cli` and `mif-mcp` are thin consumers of the seven library crates' (`mif-core`, `mif-schema`, `mif-ontology`, `mif-problem`, `mif-frontmatter`, `mif-embed`, `mif-store`) public APIs, not the other way around. The libraries are published independently and meant to be genuinely reusable by third parties who have no interest in a CLI or an MCP server — CLI/MCP-specific concerns (argument parsing, tool-schema derivation) stay out of the library layer entirely.
 
-`mif-retrieval-mcp` is the exception that ADR-027 allows: it is a library, and it depends on `rmcp`. Only binary crates may depend on it. `mif-retrieval-eval` uses `rmcp` as a client, and only `mif-retrieval-cli` may depend on it.
+ADR-027 allows two exceptions. `mif-retrieval-commands` depends on `clap`, and only binary crates may depend on it. `mif-retrieval-mcp` depends on `rmcp`, and only `mif-retrieval-commands` and binary crates may depend on it. `mif-retrieval-eval`, which is never published, uses `rmcp` as a client, and only `mif-retrieval-cli` may depend on it. The test `crates/mif-retrieval-commands/tests/dependencies.rs` checks these rules with `cargo metadata`.
 
 ### Why `thiserror` for Errors
 

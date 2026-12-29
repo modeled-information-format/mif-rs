@@ -195,6 +195,7 @@ flowchart LR
     PL["mif-retrieval-pipeline: filter, hybrid, graph, fuse, rerank, assemble, claims"]
     MCP["mif-retrieval-mcp: eleven tools over stdio"]
     EV["mif-retrieval-eval: gold set, arms, gates"]
+    CMD["mif-retrieval-commands: the commands, settings, and log"]
     CLI["mif-retrieval-cli: the mif-retrieval binary"]
   end
   subgraph UP["Published crates used"]
@@ -213,8 +214,9 @@ flowchart LR
   EMB --> PL
   PL --> MCP
   EV --> PL
-  CLI --> ING
-  CLI --> MCP
+  CMD --> ING
+  CMD --> MCP
+  CLI --> CMD
   CLI --> EV
 ```
 
@@ -230,7 +232,8 @@ flowchart LR
 | `mif-retrieval-pipeline` | Query understanding, date expressions, routing, fusion, reranking, freshness and trust factors, context assembly, claim checks | 4 to 10 |
 | `mif-retrieval-mcp` | The MCP server on rmcp 3.13 over standard input and output | 12 |
 | `mif-retrieval-eval` | Gold-set generator, arms runner, metrics, statistics, calibration, gates, reports | 13, 14, 15 |
-| `mif-retrieval-cli` | The `mif-retrieval` binary | All |
+| `mif-retrieval-commands` | The commands that programs share, their settings, and the log | All |
+| `mif-retrieval-cli` | The `mif-retrieval` binary, with the evaluation command | All |
 
 Workspace settings copy `mif-release`: edition 2024, `rust-version = "1.95"`,
 `license = "MIT"`, `unsafe_code = "forbid"`, clippy `all`, `pedantic`,
@@ -1642,7 +1645,7 @@ when it opens.
 ### Logging (satisfies Requirement 22)
 
 `mif-retrieval-core` defines the log events as Rust types (`Event`), and
-`mif-retrieval-cli` writes them, one JSON object per line, to standard error
+`mif-retrieval-commands` writes them, one JSON object per line, to standard error
 or to the file named by `--log-file` or `log.file`. `--log-level` or
 `log.level` is `off`, `error`, `warn`, or `info` (the default). Standard
 output carries only MCP messages while the server runs (Requirement 22.1).

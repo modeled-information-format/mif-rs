@@ -199,7 +199,7 @@ library crate's own problem type. One adds to the detail: an error that ends
 - [mif-retrieval-eval-served/v1](/mif-rs/references/errors/mif-retrieval-eval-served/v1/)
 - [mif-retrieval-eval-git/v1](/mif-rs/references/errors/mif-retrieval-eval-git/v1/)
 
-## Retrieval: command line (`mif-retrieval-cli`)
+## Retrieval: command line (`mif-retrieval-commands`)
 
 - [mif-retrieval-cli-invalid-config/v1](/mif-rs/references/errors/mif-retrieval-cli-invalid-config/v1/)
 

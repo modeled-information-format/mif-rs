@@ -27,7 +27,7 @@ verification; do not proceed past a failure — fix it or stop and report.
 
 This workspace publishes **9 crates** — `mif-core`, `mif-problem`, `mif-schema`,
 `mif-frontmatter`, `mif-ontology`, `mif-embed`, `mif-store`
-(libraries), `mif-cli`, `mif-mcp` (binaries) — and holds nine more, `mif-retrieval-*`,
+(libraries), `mif-cli`, `mif-mcp` (binaries) — and holds ten more, `mif-retrieval-*`,
 which carry `publish = false` for now and give the third binary, `mif-retrieval`,
 with **one shared version** (`version.workspace = true` on every member).
 A release ships every publishable crate together, at the same version

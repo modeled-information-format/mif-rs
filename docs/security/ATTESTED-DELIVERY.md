@@ -102,7 +102,7 @@ concern, not a single artifact.
 
 Nine workspace members — `mif-core`, `mif-problem`, `mif-schema`,
 `mif-frontmatter`, `mif-ontology`, `mif-embed`, `mif-store`, `mif-cli`, `mif-mcp`
-— are on crates.io. The nine `mif-retrieval-*` crates carry `publish = false` in
+— are on crates.io. The ten `mif-retrieval-*` crates carry `publish = false` in
 their `crates/<name>/Cargo.toml` for now
 ([ADR-027](https://modeled-information-format.github.io/mif-rs/adr/adr-027-merge-mif-retrieval-into-mif-rs/)). `publish.yml` and
 `package-homebrew.yml` both resolve a `publishable` boolean from `cargo

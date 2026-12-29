@@ -86,7 +86,8 @@ description: Every command of the mif-retrieval binary, with its arguments and o
 
 Every command of the \`mif-retrieval\` binary, as \`${version}\` prints it with
 \`--help\`. This page is written by \`just docs-reference\` from the program
-itself; change the help text in \`crates/mif-retrieval-cli\`, not this page.
+itself; change the help text in \`crates/mif-retrieval-commands\`, or for
+\`eval\` in \`crates/mif-retrieval-cli\`, not this page.
 
 A command that reads an index takes the folder of the bundle (\`<ROOT>\`) or
 \`--index <FILE>\` for an index file, such as one loaded from a release.

@@ -79,7 +79,7 @@ in the body.
 Nine crates are published on crates.io, and none of them carries a
 `publish = false` line. `publish.yml`'s guard job reads
 `.packages[] | select(.publish != [])` from `cargo metadata`, not a hardcoded
-crate list, so it treats those nine as publishable. The nine `mif-retrieval-*`
+crate list, so it treats those nine as publishable. The ten `mif-retrieval-*`
 crates carry `publish = false`, so it leaves them out.
 [ADR-027](https://modeled-information-format.github.io/mif-rs/adr/adr-027-merge-mif-retrieval-into-mif-rs/)
 says how eight of them are published for the first time.

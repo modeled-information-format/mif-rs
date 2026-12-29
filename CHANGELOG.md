@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Issues**: a question form. GitHub Discussions is off, so questions and RFCs
   go in issues.
 - **`mif-retrieval`**: the program that searches MIF documents and answers
-  questions from the graph they form is now part of this workspace, as nine crates
+  questions from the graph they form is now part of this workspace, as ten crates
   named `mif-retrieval-*` ([ADR-027](docs/adr/ADR-027-merge-mif-retrieval-into-mif-rs.md)).
   It came from the repository of the same name, at commit
   `ce65ffacf3c8e545839ef2f23f25e75388b39061`, and takes this workspace's version
@@ -20,8 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `mif-cli` and `mif-mcp`. Its commands are the same, and so are its index and its
   answers for documents that follow the MIF specification.
   On Windows, a document can also be named with backslashes, as in `notes\a.md`,
-  and the path of a bundle is shown in its usual form. The crates are not on
-  crates.io yet.
+  and the path of a bundle is shown in its usual form. The commands
+  are in the library `mif-retrieval-commands`, so that another program can offer
+  them. The crates are not on crates.io yet.
 - **`mif-retrieval` no longer indexes some documents**: it now uses the validator
   of this workspace. That refuses a date and time without seconds or a time zone
   (`2026-07-02T10:30:00`), a value that is no date (`soon`), and an address that is

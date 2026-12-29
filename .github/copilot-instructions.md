@@ -200,7 +200,7 @@ that needs it.
 ### Async Code
 
 Only the MCP servers, `mif-mcp` and `mif-retrieval-mcp`, and their callers in
-`mif-retrieval-cli` and `mif-retrieval-eval` use async Rust (`rmcp` with the
+`mif-retrieval-commands` and `mif-retrieval-eval` use async Rust (`rmcp` with the
 `transport-io` feature) over stdio — via `tokio` (`rt-multi-thread`, `macros`,
 `io-std` features). There is no outbound async HTTP client (`reqwest` is not a
 workspace dependency); don't introduce one without an explicit reason. The
