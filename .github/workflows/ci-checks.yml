@@ -298,12 +298,23 @@ jobs:
           --vectors eval/cache/all-MiniLM-L6-v2-1110a243fdf4.bin
           --rerank 20 --gates fast > /dev/null
 
-      - name: Cache the sentence-transformers model
-        # v5.0.3 — the cache that the test job fills and reads.
+      - name: Find the commit of the embedding model
+        id: model
+        run: |
+          revision="$(awk -F'"' '/^\[/ { table = $0 }
+            table == "[embedders.all-MiniLM-L6-v2]" && /^revision/ { print $2 }' \
+            crates/mif-retrieval-models/models.toml)"
+          test -n "$revision"
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+
+      - name: Cache the embedding model
+        # v5.0.3 — not the cache of the test job: that one holds whatever
+        # commit was the newest when it was filled, and mif-retrieval refuses
+        # every commit but its own. Into an empty folder it downloads that one.
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ~/.cache/mif/models
-          key: hf-all-MiniLM-L6-v2
+          key: hf-all-MiniLM-L6-v2-${{ steps.model.outputs.revision }}
 
       - name: Setup Node
         # v6.4.0
