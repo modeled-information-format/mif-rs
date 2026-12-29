@@ -16,7 +16,7 @@ use mif_retrieval_store::Index;
 use crate::entities::{described, shown};
 use crate::log::{Log, LogArgs};
 use crate::options::Options;
-use crate::settings::{CommandError, Config, Folders, bundle, must_exist};
+use crate::settings::{CommandError, Config, Folders, as_json, bundle, must_exist};
 
 #[derive(Debug, Args)]
 pub struct IndexArgs {
@@ -84,10 +84,7 @@ impl IndexArgs {
         let json = options.json(self.json);
         let (build, file) = logged(&log, || self.index(&config, &folders))?;
         if json {
-            let text = serde_json::to_string_pretty(&build);
-            return text
-                .map(|text| text + "\n")
-                .map_err(|e| CommandError::Settings(e.to_string()));
+            return as_json(&build);
         }
         Ok(describe(&build, &file))
     }

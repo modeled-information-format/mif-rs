@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 
 use crate::open::OpenArgs;
 use crate::options::Options;
-use crate::settings::CommandError;
+use crate::settings::{CommandError, as_json};
 
 /// The problem that no document has a name.
 const NO_DOCUMENT: &str = "/mif-retrieval-mcp-no-document/";
@@ -72,10 +72,7 @@ impl Common {
         let answer = engine.call(tool, arguments, &());
         let answer = answer.map_err(|refusal| CommandError::Refused(refusal.problem))?;
         if options.json(self.json) {
-            let text = serde_json::to_string_pretty(&answer);
-            return text
-                .map(|text| text + "\n")
-                .map_err(|e| CommandError::Settings(e.to_string()));
+            return as_json(&answer);
         }
         Ok(describe(&answer))
     }

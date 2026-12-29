@@ -339,6 +339,7 @@ Arguments:
 Options:
       --index <FILE>   The index file [default: the one that `index` writes]
       --config <FILE>  The configuration file [default: $XDG_CONFIG_HOME/mif-retrieval/config.toml, if there is one]
+      --json           Write the answer as JSON: the merges with their identifiers, both entities of each, and why they may be one
   -h, --help           Print help
 ```
 
@@ -356,6 +357,7 @@ Arguments:
 Options:
       --index <FILE>   The index file [default: the one that `index` writes]
       --config <FILE>  The configuration file [default: $XDG_CONFIG_HOME/mif-retrieval/config.toml, if there is one]
+      --json           Write the answer as JSON: the merges with their identifiers, both entities of each, and why they may be one
   -h, --help           Print help
 ```
 
@@ -373,6 +375,7 @@ Arguments:
 Options:
       --index <FILE>   The index file [default: the one that `index` writes]
       --config <FILE>  The configuration file [default: $XDG_CONFIG_HOME/mif-retrieval/config.toml, if there is one]
+      --json           Write the answer as JSON: the merges with their identifiers, both entities of each, and why they may be one
   -h, --help           Print help
 ```
 

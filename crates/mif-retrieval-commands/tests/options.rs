@@ -111,18 +111,35 @@ mod options {
         let document = "---\nid: 00000000-0000-4000-8000-000000000001\ntype: semantic\n\
                         created: 2026-01-01T00:00:00Z\ntitle: Pump\n---\n\n# Pump\n\nIt is new.\n";
         std::fs::write(kb.join("pump.md"), document).unwrap();
+        // Two documents about one valve, for the commands of `entities`.
+        for n in [2, 3] {
+            let valve = format!(
+                "---\nid: 00000000-0000-4000-8000-00000000000{n}\ntype: semantic\n\
+                 created: 2026-01-01T00:00:00Z\ntitle: Valve {n}\nentity:\n  name: Valve\n  \
+                 entity_type: part\n---\n\n# Valve {n}\n\nIt is open.\n"
+            );
+            std::fs::write(kb.join(format!("valve-{n}.md")), valve).unwrap();
+        }
         let of = |format| Options {
             data_dir: Some(folder.join("given")),
             cache_dir: mif_core::Folders::load().unwrap().cache,
             format,
         };
-        let commands: [&[&str]; 6] = [
-            &["index", text(&kb), "--log-level", "off"],
+        let index = ["index", text(&kb), "--log-level", "off"];
+        run(&of(None), &index).unwrap();
+        let list = run(&of(None), &["entities", "merges", text(&kb), "--json"]).unwrap();
+        let list: serde_json::Value = serde_json::from_str(&list).unwrap();
+        let merge = list["merges"][0]["merge_id"].as_str().unwrap();
+        let commands: [&[&str]; 9] = [
+            &index,
             &["search", text(&kb), "Is the pump new?"],
             &["impact", text(&kb), "Pump"],
             &["connect", text(&kb), "Pump", "--to", "pump.md"],
             &["changes", text(&kb), "--since", "2026-01-01"],
             &["gaps", text(&kb)],
+            &["entities", "merges", text(&kb)],
+            &["entities", "accept", text(&kb), merge],
+            &["entities", "unmerge", text(&kb), merge],
         ];
         for command in commands {
             let is_json = |format, command: &[&str]| {

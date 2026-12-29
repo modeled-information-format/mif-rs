@@ -10,7 +10,7 @@ use serde::Serialize;
 
 use crate::open::OpenArgs;
 use crate::options::Options;
-use crate::settings::CommandError;
+use crate::settings::{CommandError, as_json};
 
 #[derive(Debug, Args)]
 #[command(allow_missing_positional = true)]
@@ -129,10 +129,7 @@ impl SearchArgs {
         }
         let answer = answer(&index, found, &opened.who, self.limit)?;
         if options.json(self.json) {
-            let text = serde_json::to_string_pretty(&answer);
-            return text
-                .map(|text| text + "\n")
-                .map_err(|e| CommandError::Settings(e.to_string()));
+            return as_json(&answer);
         }
         Ok(describe(&answer))
     }

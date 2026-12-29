@@ -22,7 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   On Windows, a document can also be named with backslashes, as in `notes\a.md`,
   and the path of a bundle is shown in its usual form. The commands
   are in the library `mif-retrieval-commands`, so that another program can offer
-  them. The crates are not on crates.io yet.
+  them. `entities merges`, `entities accept`, and `entities unmerge` take `--json`
+  too. The crates are not on crates.io yet.
 - **`mif-retrieval` no longer indexes some documents**: it now uses the validator
   of this workspace. That refuses a date and time without seconds or a time zone
   (`2026-07-02T10:30:00`), a value that is no date (`soon`), and an address that is

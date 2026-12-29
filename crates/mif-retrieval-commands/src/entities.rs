@@ -8,9 +8,10 @@ use clap::{Args, Subcommand};
 use mif_retrieval_core::{Evidence, Instant, Merge, MergeStatus};
 use mif_retrieval_ingest::{Decision, called, decide};
 use mif_retrieval_store::Index;
+use serde::Serialize;
 
 use crate::options::Options;
-use crate::settings::{CommandError, must_be_indexed};
+use crate::settings::{CommandError, as_json, must_be_indexed};
 
 #[derive(Debug, Subcommand)]
 pub enum EntitiesCommand {
@@ -37,6 +38,10 @@ pub struct Place {
     /// $XDG_CONFIG_HOME/mif-retrieval/config.toml, if there is one].
     #[arg(long, value_name = "FILE")]
     config: Option<PathBuf>,
+    /// Write the answer as JSON: the merges with their identifiers, both
+    /// entities of each, and why they may be one.
+    #[arg(long)]
+    json: bool,
 }
 
 #[derive(Debug, Args)]
@@ -61,9 +66,16 @@ impl EntitiesCommand {
     pub fn run(self, options: &Options) -> Result<String, CommandError> {
         match self {
             Self::Merges(place) => {
+                let json = options.json(place.json);
                 let mut index = place.open(options)?;
                 let writer = index.writer()?;
                 let (merges, names) = (writer.merges()?, called(&writer.entities()?));
+                if json {
+                    let merges = merges.iter().map(|m| MergeAnswer::of(m, &names));
+                    return as_json(&MergesAnswer {
+                        merges: merges.collect(),
+                    });
+                }
                 if merges.is_empty() {
                     return Ok("No two entities look like one.\n".to_string());
                 }
@@ -77,9 +89,55 @@ impl EntitiesCommand {
 
 impl DecideArgs {
     fn decide(self, options: &Options, decision: Decision) -> Result<String, CommandError> {
+        let json = options.json(self.place.json);
         let mut index = self.place.open(options)?;
         let merge = decide(&mut index, &self.merge_id, decision, Instant::now())?;
-        Ok(described(&merge, &called(&index.writer()?.entities()?)))
+        let names = called(&index.writer()?.entities()?);
+        if json {
+            return as_json(&MergeAnswer::of(&merge, &names));
+        }
+        Ok(described(&merge, &names))
+    }
+}
+
+/// What `entities merges` answers in JSON.
+#[derive(Debug, Serialize)]
+struct MergesAnswer<'a> {
+    merges: Vec<MergeAnswer<'a>>,
+}
+
+/// A merge in JSON.
+#[derive(Debug, Serialize)]
+struct MergeAnswer<'a> {
+    merge_id: &'a str,
+    status: MergeStatus,
+    /// The entity that stands for both when the merge is accepted.
+    kept: EntityAnswer<'a>,
+    /// The other.
+    merged: EntityAnswer<'a>,
+    evidence: &'a Evidence,
+}
+
+#[derive(Debug, Serialize)]
+struct EntityAnswer<'a> {
+    urn: &'a str,
+    /// Null when no document names it any more.
+    name: Option<&'a str>,
+}
+
+impl<'a> MergeAnswer<'a> {
+    fn of(merge: &'a Merge, names: &'a BTreeMap<String, String>) -> Self {
+        let entity = |urn: &'a str| EntityAnswer {
+            urn,
+            name: names.get(urn).map(String::as_str),
+        };
+        Self {
+            merge_id: &merge.merge_id,
+            status: merge.status,
+            kept: entity(&merge.kept),
+            merged: entity(&merge.merged),
+            evidence: &merge.evidence,
+        }
     }
 }
 
@@ -108,4 +166,78 @@ pub fn shown(urn: &str, names: &BTreeMap<String, String>) -> String {
     names
         .get(urn)
         .map_or_else(|| urn.to_string(), |name| format!("'{name}' ({urn})"))
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::Parser;
+    use mif_problem::OutputFormat;
+    use serde_json::{Value, json};
+
+    use super::*;
+    use crate::index::tests::indexed;
+
+    #[derive(Parser)]
+    struct Program {
+        #[command(subcommand)]
+        command: EntitiesCommand,
+    }
+
+    #[test]
+    fn a_merge_is_answered_in_json_too() {
+        let folder = std::env::temp_dir().join(format!("mif-merges-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let (root, file) = (folder.join("kb"), folder.join("kb.db"));
+        std::fs::create_dir_all(&root).unwrap();
+        let write = |n: u8| {
+            let text = format!(
+                "---\nid: 00000000-0000-4000-8000-00000000000{n}\ntype: semantic\n\
+                 created: 2026-01-01T00:00:00Z\ntitle: Tape\nentity:\n  name: Tape\n  \
+                 entity_type: tool\n---\n\n# Tape\n\nIt is number {n}.\n"
+            );
+            std::fs::write(root.join(format!("{n}.md")), text).unwrap();
+        };
+        let run = |options: &Options, arguments: &[&str]| {
+            let place = ["--index", file.to_str().unwrap()];
+            let all = [&["entities"], arguments, &place].concat();
+            Program::parse_from(all).command.run(options).unwrap()
+        };
+        let read = |text: String| serde_json::from_str::<Value>(&text).unwrap();
+        let (plain, json) = (
+            Options::default(),
+            Options {
+                format: Some(OutputFormat::Json),
+                ..Options::default()
+            },
+        );
+
+        write(1);
+        indexed(&root, &file, false).unwrap();
+        let none = json!({"merges": []});
+        assert_eq!(read(run(&json, &["merges"])), none);
+        assert_eq!(read(run(&plain, &["merges", "--json"])), none);
+
+        write(2);
+        indexed(&root, &file, false).unwrap();
+        let list = read(run(&json, &["merges"]));
+        let merge = &list["merges"][0];
+        let id = merge["merge_id"].as_str().unwrap();
+        let tape = |n: u8| {
+            let urn = format!("urn:mif:00000000-0000-4000-8000-00000000000{n}");
+            json!({"urn": urn, "name": "Tape"})
+        };
+        let of = |status: &str| {
+            json!({"merge_id": id, "status": status, "kept": tape(1), "merged": tape(2),
+                   "evidence": {"alias": "tape"}})
+        };
+        assert_eq!(list, json!({"merges": [of("proposed")]}));
+        assert_eq!(read(run(&json, &["accept", id])), of("accepted"));
+        assert_eq!(
+            read(run(&plain, &["unmerge", id, "--json"])),
+            of("reversed")
+        );
+        let line = run(&plain, &["merges"]);
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert!(line.contains(" reversed: 'Tape' (urn:mif:"), "{line}");
+    }
 }

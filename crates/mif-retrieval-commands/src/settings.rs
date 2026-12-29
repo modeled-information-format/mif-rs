@@ -13,7 +13,7 @@ use mif_retrieval_mcp::{ServeError, ToolError};
 use mif_retrieval_models::{ModelError, Models};
 use mif_retrieval_pipeline::{PipelineError, Routing};
 use mif_retrieval_store::StoreError;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::log::LogSettings;
 
@@ -348,6 +348,13 @@ fn file_name(root: &Path) -> String {
     let name = root.file_name().unwrap_or_default().to_string_lossy();
     let digest = content_hash(&root.to_string_lossy());
     format!("{name}-{}.db", &digest[..12])
+}
+
+/// `answer` as JSON, for a program to read.
+pub fn as_json(answer: &impl Serialize) -> Result<String, CommandError> {
+    serde_json::to_string_pretty(answer)
+        .map(|text| text + "\n")
+        .map_err(|e| CommandError::Settings(e.to_string()))
 }
 
 /// Fails unless there is an index `file`.
