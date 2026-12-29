@@ -1,6 +1,6 @@
 [package]
 name = "mif-retrieval-eval"
-description = "The mif-retrieval evaluation harness: gold-set generator, arms, metrics, statistics, and gates"
+description = "The evaluation harness behind mif-retrieval eval: gold sets, arms, metrics, statistics, and gates"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,7 +10,6 @@ homepage.workspace = true
 readme = "README.md"
 keywords = ["mif", "retrieval", "evaluation"]
 categories = ["development-tools"]
-publish = false
 
 [lints]
 workspace = true

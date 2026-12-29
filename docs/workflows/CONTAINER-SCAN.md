@@ -122,8 +122,7 @@ Severity levels: `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `UNKNOWN`.
 is `true` immediately — the container chain is **active**, not dormant. This
 is a deliberate split from the separate `crates-publishable` gate (any
 member with `publish != false`), which governs crates.io and Homebrew
-instead. Only `mif-retrieval-eval` and
-`mif-retrieval-cli` carry `publish = false`.
+instead. No crate carries `publish = false` today.
 
 `gate-image`/`attest-container-scan` deliberately scan and attest only the
 **first** resolved bin (`fromJson(needs.docker.outputs.bins)[0]`), not every

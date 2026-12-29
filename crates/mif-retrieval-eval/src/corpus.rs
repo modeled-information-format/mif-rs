@@ -1,4 +1,4 @@
-//! Reading a MIF vault into documents and resolved edges.
+//! Reading a bundle of MIF documents into documents and resolved edges.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -47,7 +47,7 @@ impl CorpusDoc {
     }
 }
 
-/// A MIF vault: its documents in path order, and what was skipped.
+/// A bundle of MIF documents: its documents in path order, and what was skipped.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Corpus {
     docs: Vec<CorpusDoc>,

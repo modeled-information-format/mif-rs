@@ -65,14 +65,10 @@ credential store; it is never checked into `Cargo.toml`.
 
 ## Step 3 — (Optional) Restrict which registries the crate may publish to
 
-All but two crates of this workspace set no `publish` field in their
+The crates of this workspace set no `publish` field in their
 `[package]` table. Cargo's default (`publish = true`) then leaves a crate free to
 publish to any registry, including `internal`, with no `Cargo.toml` change
 required — skip straight to Step 4.
-
-`mif-retrieval-eval` and `mif-retrieval-cli` set `publish = false`, so Cargo refuses to
-publish them to any registry. To publish one to yours, set `publish = ["internal"]` in its
-`Cargo.toml`. `mif-retrieval-cli` depends on `mif-retrieval-eval`, so it needs both.
 
 Only add an explicit allow-list if you want to *restrict* a crate to a
 specific set of registries (for example, to prevent an internal-only crate

@@ -36,8 +36,7 @@ entity:
 Cut a tagged release of `mif-rs` and confirm it landed on every
 distribution channel: GitHub Releases (multi-platform binaries for
 `mif-cli`, `mif-mcp`, and `mif-retrieval`), crates.io (every workspace crate
-without `publish = false`, which only `mif-retrieval-eval` and `mif-retrieval-cli` carry), and
-the container images on GHCR. For the full
+without `publish = false`, which none carries today), and the container images on GHCR. For the full
 pre-release checklist, monitoring detail, rollback, and hotfix procedures,
 see [`RELEASING.md`](https://modeled-information-format.github.io/mif-rs/runbooks/releasing/); this guide covers the direct
 path from a version bump to a verified, live release.

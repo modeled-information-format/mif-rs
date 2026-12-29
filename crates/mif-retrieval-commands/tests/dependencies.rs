@@ -15,9 +15,8 @@ mod dependencies {
         ("mif-retrieval-eval", &["mif-retrieval-cli"], false),
     ];
 
-    /// The crates that a release publishes. `mif-retrieval-eval` and
-    /// `mif-retrieval-cli` are not among them.
-    const PUBLISHED: [&str; 17] = [
+    /// The crates that a release publishes: all of them, today (ADR-028).
+    const PUBLISHED: [&str; 19] = [
         "mif-cli",
         "mif-core",
         "mif-embed",
@@ -25,8 +24,10 @@ mod dependencies {
         "mif-mcp",
         "mif-ontology",
         "mif-problem",
+        "mif-retrieval-cli",
         "mif-retrieval-commands",
         "mif-retrieval-core",
+        "mif-retrieval-eval",
         "mif-retrieval-graph",
         "mif-retrieval-ingest",
         "mif-retrieval-mcp",
@@ -105,7 +106,7 @@ mod dependencies {
         let published = packages.iter().filter(|p| p["publish"] != json!([]));
         let mut names: Vec<_> = published.map(|p| p["name"].as_str().unwrap()).collect();
         names.sort_unstable();
-        assert_eq!(names, PUBLISHED, "see ADR-027");
+        assert_eq!(names, PUBLISHED, "see ADR-028");
     }
 
     /// crates.io refuses a crate that depends on one that it does not have. Cargo

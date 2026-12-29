@@ -57,7 +57,8 @@ cargo install mif-cli --locked
 cargo install mif-mcp --locked
 ```
 
-The program `mif-retrieval` is not on crates.io. Build it from the repository:
+The program `mif-retrieval` is in the crate `mif-retrieval-cli`, which is not on crates.io yet.
+Until the next release, build it from the repository:
 
 ```bash
 cargo install --locked --git https://github.com/modeled-information-format/mif-rs mif-retrieval-cli

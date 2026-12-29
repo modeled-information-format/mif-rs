@@ -1,10 +1,14 @@
 //! The evaluation harness of `mif-retrieval`.
 //!
-//! [`Corpus`] reads a MIF vault, from a folder or from a Git commit, and
+//! [`Corpus`] reads a bundle of MIF documents, from a folder or from a Git commit, and
 //! resolves the edges its documents author. [`generate`] walks those edges and
 //! fills six question templates, giving the gold set ([`GoldItem`]) every
-//! later stage is measured on. Later tasks of the concept plan
-//! (`docs/retrieval/specs/graph-rag/tasks.md`) add the arms, metrics, and gates.
+//! later stage is measured on. [`run_arm`] asks an [`Arm`], which is one way to
+//! search, those questions, and [`summarize`] scores and compares the arms. A
+//! [`GateSet`] and a [`Baseline`] say whether the scores are good enough.
+//!
+//! This is the harness behind `mif-retrieval eval`, and is made for that command
+//! alone: its interface can change in any release before 1.0.
 
 mod acceptance;
 mod adopt;

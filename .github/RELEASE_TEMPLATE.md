@@ -38,14 +38,15 @@ Download pre-built binaries for your platform:
 ```bash
 cargo install mif-cli@VERSION
 cargo install mif-mcp@VERSION
+cargo install mif-retrieval-cli@VERSION
 ```
 
 ### crates.io Libraries
 
 The workspace crates are published independently at the same version.
 These are the libraries to build on. The `mif-retrieval-*` crates are parts of
-`mif-retrieval`, and are not listed (`mif-cli` and `mif-mcp` are binaries —
-install those via `cargo install` above):
+`mif-retrieval`, and are not listed (`mif-cli`, `mif-mcp`, and `mif-retrieval-cli`
+are binaries — install those via `cargo install` above):
 
 ```bash
 cargo add mif-core@VERSION

@@ -173,8 +173,7 @@ jobs:
           LICENSE=$(jq -r '.license // "MIT"' <<< "$PKG")
           # Any workspace member with publish != false arms this channel,
           # for every bin: a formula builds from source, so it does not
-          # need the bin's own crate to be on crates.io. The crate of
-          # mif-retrieval is not.
+          # need the bin's own crate to be on crates.io.
           PUBLISHABLE=$(jq -r \
             '[.packages[] | select(.publish != [])] | length > 0' <<< "$META")
           # The folder of the crate, which need not have the bin's name.

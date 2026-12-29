@@ -100,10 +100,10 @@ concern, not a single artifact.
 
 ## Why the machinery honors a `publish = false` switch
 
-Two of the nineteen workspace members, `mif-retrieval-eval` and `mif-retrieval-cli`,
-carry `publish = false` in their `crates/<name>/Cargo.toml`. A release publishes the
-other seventeen
-([ADR-027](https://modeled-information-format.github.io/mif-rs/adr/adr-027-merge-mif-retrieval-into-mif-rs/)). `publish.yml` and
+No workspace member carries `publish = false` in its `crates/<name>/Cargo.toml`
+today, so a release publishes them all
+([ADR-028](https://modeled-information-format.github.io/mif-rs/adr/adr-028-publish-the-mif-retrieval-program/)).
+One can carry it, and the workflows then leave it out. `publish.yml` and
 `package-homebrew.yml` both resolve a `publishable` boolean from `cargo
 metadata` (`select(.publish != [])`) at runtime rather than hardcoding a crate
 list, precisely so that a workspace member can carry `publish = false` and
@@ -230,8 +230,8 @@ The pipeline splits evidence production into a cheap, repeated merge-time pass a
 a rarer, digest-bound deploy-time pass because those two passes answer different
 questions to different audiences. The dynamic, per-crate `publish = false` check
 keeps attestation unconditional while leaving external distribution a
-deliberate, reversible-until-irreversible decision — even though, today, 17 of
-the 19 crates opt into distribution. Re-signing gate verdicts over a published source snapshot,
+deliberate, reversible-until-irreversible decision — even though, today, every
+crate opts into distribution. Re-signing gate verdicts over a published source snapshot,
 verifying fail-closed before the GitHub Release exists, authenticating to crates.io via
 OIDC instead of a stored secret, and re-attesting the registry-served `.crate`
 rather than a local build are all instances of the same underlying discipline:

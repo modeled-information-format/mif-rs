@@ -21,7 +21,7 @@ Format)](https://mif-spec.dev) specification in Rust (edition 2024, MSRV
 | `mif-cli` | binary | CLI, twelve subcommands: `validate`, `ontology resolve`, `ingest`, `search`, `get-passage`, `find-similar`, `corpus-stats`, `remove`, `prune`, `roundtrip`, `emit-jsonld`, `emit-markdown` (the last three mirror the equivalent `mif-mcp` tools). Its Cargo feature `retrieval`, off by default and in no release, adds the commands of `mif-retrieval-commands` as `mif-cli retrieval <command>` |
 | `mif-mcp` | binary | MCP server exposing fourteen tools: `validate_mif_document`, `resolve_ontology_reference`, `ingest_mif_document`, `search_documents`, `get_passage`, `find_similar_documents`, `corpus_stats`, `remove_document`, `roundtrip_mif_document`, `emit_jsonld_document`, `emit_markdown_document`, and the batch tools `validate_mif_corpus`, `ingest_mif_corpus` (each a task for a client that supports MCP tasks) and `check_document_set`. It also serves the mif-docs skills over the MCP skills extension, vendored under `crates/mif-mcp/skills/` from one `mif-docs-plugin` release (`VENDOR.json` pins it; `just vendor-skills <tag>` moves the pin; never edit the vendored files by hand). See ADR-024 |
 
-The `mif-retrieval-*` crates search MIF documents and answer questions from the graph they form. They came from the `mif-retrieval` repository (ADR-027), and all but `mif-retrieval-eval` and `mif-retrieval-cli` are published by a release. The other eight are not on crates.io yet: the owner publishes them by hand the first time (`docs/runbooks/RELEASING.md`). In dependency order:
+The `mif-retrieval-*` crates search MIF documents and answer questions from the graph they form. They came from the `mif-retrieval` repository (ADR-027), and a release publishes them all (ADR-028). They are not on crates.io yet: the owner publishes them by hand the first time (`docs/runbooks/RELEASING.md`). In dependency order:
 
 | Crate | Kind | Purpose |
 |---|---|---|
@@ -385,7 +385,7 @@ The crates share a dependency chain rooted at `mif-problem`, then `mif-core`, an
 
 The binaries `mif-cli` and `mif-mcp` are thin consumers of the seven library crates' (`mif-core`, `mif-schema`, `mif-ontology`, `mif-problem`, `mif-frontmatter`, `mif-embed`, `mif-store`) public APIs, not the other way around. The libraries are published independently and meant to be genuinely reusable by third parties who have no interest in a CLI or an MCP server — CLI/MCP-specific concerns (argument parsing, tool-schema derivation) stay out of the library layer entirely.
 
-ADR-027 allows two exceptions. `mif-retrieval-commands` depends on `clap`, and only binary crates may depend on it. `mif-retrieval-mcp` depends on `rmcp`, and only `mif-retrieval-commands` and binary crates may depend on it. `mif-retrieval-eval`, which is never published, uses `rmcp` as a client, and only `mif-retrieval-cli` may depend on it. The test `crates/mif-retrieval-commands/tests/dependencies.rs` checks these rules with `cargo metadata`.
+ADR-027 allows two exceptions. `mif-retrieval-commands` depends on `clap`, and only binary crates may depend on it. `mif-retrieval-mcp` depends on `rmcp`, and only `mif-retrieval-commands` and binary crates may depend on it. `mif-retrieval-eval` uses `rmcp` as a client, and only `mif-retrieval-cli` may depend on it. The test `crates/mif-retrieval-commands/tests/dependencies.rs` checks these rules with `cargo metadata`.
 
 ### Why `thiserror` for Errors
 

@@ -1,6 +1,6 @@
 [package]
 name = "mif-retrieval-cli"
-description = "The mif-retrieval binary"
+description = "Search MIF documents by words and by meaning, and ask the graph that they form"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,9 +8,8 @@ license.workspace = true
 repository.workspace = true
 homepage.workspace = true
 readme = "README.md"
-keywords = ["mif", "retrieval", "cli"]
+keywords = ["mif", "retrieval", "search", "graph", "mcp"]
 categories = ["command-line-utilities"]
-publish = false
 
 [lints]
 workspace = true
