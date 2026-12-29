@@ -298,6 +298,29 @@ jobs:
           --vectors eval/cache/all-MiniLM-L6-v2-1110a243fdf4.bin
           --rerank 20 --gates fast > /dev/null
 
+      - name: Cache the sentence-transformers model
+        # v5.0.3 — the cache that the test job fills and reads.
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.cache/mif/models
+          key: hf-all-MiniLM-L6-v2
+
+      - name: Setup Node
+        # v6.4.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          # Node 24 is the current Active LTS.
+          node-version: '24'
+
+      - name: Check that the reference pages are current
+        # The same commands as `just docs-reference --check`.
+        run: |
+          index="$(mktemp -d)/fixture.db"
+          target/debug/mif-retrieval index fixtures/corpus --index "$index" \
+            --log-level off > /dev/null
+          node site/scripts/gen-reference.mjs --check \
+            target/debug/mif-retrieval "$index"
+
   msrv:
     name: MSRV Check
     runs-on: ubuntu-latest

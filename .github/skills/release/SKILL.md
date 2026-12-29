@@ -143,6 +143,7 @@ locations (missing one ships inconsistent metadata):
 | --- | --- |
 | `Cargo.toml` | `[workspace.package].version`, which every member inherits, and the `version` in every `[workspace.dependencies.mif-*]` entry. `just check-versions` compares them all, and must print `<X.Y.Z>` |
 | `Cargo.lock` | run `cargo check --workspace` after the Toml edit — never hand-edit |
+| `docs/retrieval/reference/` | run `just docs-reference` after the Toml edit: the pages hold the version, and CI fails on old ones |
 | `CHANGELOG.md` | insert `## [<X.Y.Z>] - <today>` under `## [Unreleased]`, with breaking changes first |
 | `README.md` | a row for the version in the table under "MIF specification compatibility" |
 | `SECURITY.md` | any `<bin>-<version>-<platform>` example versions, for every binary crate that appears |
@@ -281,7 +282,7 @@ gh release download v<X.Y.Z> --repo <owner>/<repo>
 # Expect (<bin count> x 5) + 3 assets: one binary per (bin, platform) cell,
 # plus one combined mif-rs-<X.Y.Z>-sbom.cdx.json, one
 # mif-rs-<X.Y.Z>-source.tar.gz, one mif-rs-<X.Y.Z>-checksums.txt.
-# (13 today: 2 bins x 5 platforms + 3.)
+# (18 today: 3 bins x 5 platforms + 3.)
 
 for BIN in $BINS; do
   for PLATFORM in linux-amd64 linux-arm64 macos-arm64 macos-amd64 windows-amd64.exe; do

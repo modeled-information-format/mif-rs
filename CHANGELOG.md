@@ -18,7 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ce65ffacf3c8e545839ef2f23f25e75388b39061`, and takes this workspace's version
   number. From the next release on it is a binary and a container image beside
   `mif-cli` and `mif-mcp`. Its commands, its index, and its answers are the same.
-  The crates are not on crates.io yet.
+  On Windows, a document can also be named with backslashes, as in `notes\a.md`,
+  and the path of a bundle is shown in its usual form. The crates are not on
+  crates.io yet.
 - **Error addresses of `mif-retrieval`**: each problem has a page, and an address
   of its own. Ten slugs that were general, or that two crates shared, now start
   with the name of the crate: `invalid-document` is

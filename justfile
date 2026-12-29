@@ -224,7 +224,7 @@ eval-sanity:
     python3 -I eval/sanity/fetch.py
     cargo build -q --release -p mif-retrieval-cli
     for name in multihop-rag frames; do \
-        target/release/mif-retrieval eval run --name "$name" --eval-dir eval/sanity \
+        "${CARGO_TARGET_DIR:-target}/release/mif-retrieval" eval run --name "$name" --eval-dir eval/sanity \
             --corpus "eval/sanity/corpus/$name" --no-baseline \
             --reuse-vectors "eval/sanity/corpus/$name.bin" \
             --report "eval/reports/sanity-$name.json"; \
@@ -236,14 +236,14 @@ eval-full: test-models eval-sanity
     : "${MIF_RETRIEVAL_GOLD_CORPUS:?set it to a design-patterns-for-ai clone}"
     : "${MIF_RETRIEVAL_PLUGIN_REPO:?set it to an obsidian-plugin clone}"
     cargo build -q --release -p mif-retrieval-cli
-    target/release/mif-retrieval eval run --name proving --corpus fixtures/proving/corpus \
+    "${CARGO_TARGET_DIR:-target}/release/mif-retrieval" eval run --name proving --corpus fixtures/proving/corpus \
         --time 20 --gates full --plugin-repo "$MIF_RETRIEVAL_PLUGIN_REPO" \
         --report eval/reports/proving.json
-    target/release/mif-retrieval eval run --name design-patterns-for-ai \
+    "${CARGO_TARGET_DIR:-target}/release/mif-retrieval" eval run --name design-patterns-for-ai \
         --corpus "$MIF_RETRIEVAL_GOLD_CORPUS" --time 20 --gates full \
         --plugin-repo "$MIF_RETRIEVAL_PLUGIN_REPO" \
         --report eval/reports/design-patterns-for-ai.json
-    node eval/parity/compare.mjs target/release/mif-retrieval \
+    node eval/parity/compare.mjs "${CARGO_TARGET_DIR:-target}/release/mif-retrieval" \
         "$MIF_RETRIEVAL_PLUGIN_REPO" "$MIF_RETRIEVAL_GOLD_CORPUS"
 
 # The whole use case: a release, its index, a served index asked over MCP, and every gate.
@@ -260,12 +260,14 @@ view-trial out="target/view-trial":
         "$program" index fixtures/corpus --index "$index" --log-level off > /dev/null && \
         node eval/view-trial/trial.mjs "$program" "$index" {{out}}
 
+# With --check nothing is written, and it fails if a page is out of date. The first run
+# downloads the embedding model.
 # Write docs/retrieval/reference/cli.md and mcp-server.md from the program itself
-docs-reference:
+docs-reference *args:
     cargo build -q -p mif-retrieval-cli
     index="$(mktemp -d)/fixture.db" && \
-        target/debug/mif-retrieval index fixtures/corpus --index "$index" --log-level off > /dev/null && \
-        node site/scripts/gen-reference.mjs target/debug/mif-retrieval "$index"
+        "${CARGO_TARGET_DIR:-target}/debug/mif-retrieval" index fixtures/corpus --index "$index" --log-level off > /dev/null && \
+        node site/scripts/gen-reference.mjs {{args}} "${CARGO_TARGET_DIR:-target}/debug/mif-retrieval" "$index"
 
 # === Release ===
 

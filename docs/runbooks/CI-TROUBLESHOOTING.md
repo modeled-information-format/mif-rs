@@ -448,7 +448,7 @@ To merge when the checks pass, use `gh pr merge <number> --auto --squash`.
 | Documentation | `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features` | Yes |
 | Cargo Deny | `cargo deny check` | Yes |
 | MSRV | `cargo +1.95 check --workspace --all-features` | Yes |
-| Retrieval evaluation | `just eval-ci` | Yes |
+| Retrieval evaluation | `just eval-ci` and `just docs-reference --check` | Yes |
 | Coverage | `cargo llvm-cov --workspace --all-features` (90% threshold) | No — separate workflow (`ci-coverage.yml`) |
 | CodeQL (SAST) | Static analysis, no local equivalent | No — separate workflow (`quality-gates.yml`) |
 | Security Audit | `just audit` | No — separate workflow (`security-audit.yml`) |

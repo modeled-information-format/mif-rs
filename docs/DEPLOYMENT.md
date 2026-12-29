@@ -112,7 +112,8 @@ last check stops crates.io publishing, but not the GitHub Release or the images.
 ## Step 3 — Merge the version bump, then tag
 
 ```bash
-git add Cargo.toml Cargo.lock CHANGELOG.md README.md
+just docs-reference   # the reference pages of mif-retrieval hold the version
+git add Cargo.toml Cargo.lock CHANGELOG.md README.md docs/retrieval/reference
 git commit -m "chore(release): vX.Y.Z"
 git push -u origin release/vX.Y.Z
 gh pr create --title "chore(release): vX.Y.Z" --body "<what the release contains>"

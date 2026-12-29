@@ -135,14 +135,14 @@ it needs: the `docker` job in `pipeline.yml`, for example, declares
 
 ### A new binary crate
 
-Three workflows build something for each binary. Change them in the pull request
-that adds the crate:
+Three workflows build something for each binary. One needs a change, in the pull
+request that adds the crate:
 
 | Workflow | What it needs |
 |---|---|
 | `release-docker.yml` | Always: the binary in the `expected` list, a metadata step and a build step for its image, and its digest in the collect step. Until then the job stops, and no image is built for any binary |
-| `release.yml` | Only if the crate and the binary have different names: the build step passes the binary's name to `cargo build -p`, which takes the name of a crate |
-| `package-homebrew.yml` | Only if the names differ, or the crate has `publish = false`: the formula builds from `crates/<binary>`, and a crate that is not published gets no formula. This workflow is turned off today |
+| `release.yml` | Nothing: it finds every binary, and the crate it is built from, with `cargo metadata` |
+| `package-homebrew.yml` | Nothing: it finds the binary and the folder of its crate in the same way. This workflow is turned off today |
 
 The first push of a new binary's image creates a new GHCR package. Make it
 public by hand, because GitHub's API has no operation for that
@@ -208,7 +208,8 @@ git switch -c release/vX.Y.Z origin/main
 - [ ] Commit, push the branch, and open the pull request:
   ```bash
   cargo check --workspace   # updates Cargo.lock for the new version — never hand-edit it
-  git add Cargo.toml Cargo.lock CHANGELOG.md README.md
+  just docs-reference       # the reference pages of mif-retrieval hold the version
+  git add Cargo.toml Cargo.lock CHANGELOG.md README.md docs/retrieval/reference
   git commit -m "chore(release): vX.Y.Z"
   git push -u origin release/vX.Y.Z
   gh pr create --title "chore(release): vX.Y.Z" --body "<what the release contains>"
@@ -475,7 +476,8 @@ version pin, all in the root `Cargo.toml` (see
 # Edit the version fields in Cargo.toml, CHANGELOG.md, and the README table
 just check-versions       # every pin has the new version
 cargo check --workspace   # updates Cargo.lock
-git add <the files of the fix> Cargo.toml Cargo.lock CHANGELOG.md README.md
+just docs-reference       # the reference pages hold the version
+git add <the files of the fix> Cargo.toml Cargo.lock CHANGELOG.md README.md docs/retrieval/reference
 git commit -m "fix: <description of the critical fix>"
 ```
 

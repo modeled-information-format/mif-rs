@@ -28,10 +28,10 @@ The `mif-retrieval-*` crates search MIF documents and answer questions from the 
 | `mif-retrieval-core` | library | Documents, passages, scopes, provenance, namespaces, time, decay, PII detection |
 | `mif-retrieval-models` | library | The embedder and the reranker, both run locally with candle, and the registry of pinned models |
 | `mif-retrieval-store` | library | The index: one `SQLite` file with its schema, its scope filter, full text, and vectors. No relation to `mif-store` |
-| `mif-retrieval-graph` | library | The graph: neighborhoods, paths, changes, impact, personalized `PageRank`, and its MCP App view |
+| `mif-retrieval-graph` | library | The graph: neighborhoods, paths, changes, impact, and personalized `PageRank` |
 | `mif-retrieval-ingest` | library | Reads a folder of MIF documents, validates it, resolves entities, finds what changed, and updates an index |
 | `mif-retrieval-pipeline` | library | One search from question to results: route, retrieve, fuse, filter, rerank, assemble |
-| `mif-retrieval-mcp` | library | The MCP server over standard input and output: eleven tools, five prompts, and resources. Not `mif-mcp` |
+| `mif-retrieval-mcp` | library | The MCP server over standard input and output: eleven tools, five prompts, and resources, with the graph view and the skill that it serves. Not `mif-mcp` |
 | `mif-retrieval-eval` | library | The evaluation: gold sets, retrieval arms, gates, and the acceptance run |
 | `mif-retrieval-cli` | binary | The program `mif-retrieval`, with the commands `index`, `search`, `impact`, `connect`, `changes`, `gaps`, `serve`, `entities`, and `eval` |
 
@@ -85,7 +85,8 @@ just msrv             # cargo +1.95 check — the MSRV gate
 just mutants          # cargo-mutants mutation testing
 just eval-ci          # The fast retrieval evaluation, without a search model
 just test-models      # The tests that load the real search models; downloads them once. Run by hand
-just docs-reference   # Rewrite docs/retrieval/reference/{cli,mcp-server}.md from the program
+just docs-reference   # Rewrite docs/retrieval/reference/{cli,mcp-server}.md from the program; run it after a change to a command, a tool, or the version
+just check-versions   # Compare the pin of every mif-* crate with the workspace version
 ```
 
 <details>
@@ -109,7 +110,8 @@ cargo fmt --all -- --check && cargo clippy --workspace --all-targets --all-featu
 
 </details>
 
-CI also requires `schema-drift`, `views`, and `msrv`, and treats a rustdoc
+CI also requires `schema-drift`, `views`, `msrv`, and current retrieval
+reference pages (`just docs-reference --check`), and treats a rustdoc
 warning as an error, which `just check` does not. `docs/runbooks/CI-TROUBLESHOOTING.md`
 lists each CI job with its local command.
 
@@ -176,7 +178,7 @@ lists each CI job with its local command.
 | `crates/mif-ontology/src/{confidence,entity_type}.rs` | The MIF-level classification model (ADR-020): `EntityType` with `embedding_doc()`, confidence tiers, `CalibrationConfig`, `assign_tier`. `entity_type.rs` also holds `EntityType::entity_schema`/`check_entity`/`properties` and `EntityViolation` |
 | `crates/mif-cli/src/main.rs`, `crates/mif-mcp/src/main.rs` | Thin binaries calling straight into the library crates' public functions |
 | `crates/mif-retrieval-*/src/` | The retrieval crates. `docs/retrieval/explanation/architecture.md` says what each does |
-| `crates/mif-retrieval-graph/view/`, `crates/mif-retrieval-mcp/skill/` | The graph view and the skill that the retrieval server serves |
+| `crates/mif-retrieval-mcp/src/view/`, `crates/mif-retrieval-mcp/src/skill/` | The graph view and the skill that the retrieval server serves |
 | `fixtures/`, `eval/` | Invented documents that the retrieval tests read, and the gold sets and baselines of the evaluation. See the `README.md` in each |
 | `docs/retrieval/` | The documentation of `mif-retrieval`, with its specification. A test compares the index's schema with `specs/graph-rag/design.md` |
 | `clippy.toml` | Clippy thresholds and test-mode exemptions (workspace-root, applies to all members) |
@@ -315,7 +317,7 @@ All public items require doc comments (`missing_docs = "warn"` workspace-wide). 
 
 - **Licenses**: permissive only; `deny.toml`'s `[licenses] allow` is the list. When a new dependency's license isn't in the allow-list yet, verify it's genuinely a safe permissive license before adding it (`cargo deny check licenses` names the exact crate/license) — don't blanket-allow.
 - **Sources**: crates.io only; unknown registries and git sources denied.
-- **Bans**: `openssl` (use `rustls`), `atty` (use `std::io::IsTerminal`), and the telemetry crates `opentelemetry`, `sentry`, `posthog-rs`, and `segment`: these programs send nothing about a user off the machine (ADR-027).
+- **Bans**: `openssl` (use `rustls`), `atty` (use `std::io::IsTerminal`), and the telemetry crates `opentelemetry`, `opentelemetry_sdk`, `opentelemetry-otlp`, and `tracing-opentelemetry`: these programs send nothing about a user off the machine (ADR-027).
 - **Advisories**: a vulnerability and a yanked crate are errors. An unsound or unmaintained crate is an error only if the workspace depends on it directly. One advisory is ignored: `RUSTSEC-2026-0543` (`chrono`, unmaintained). `osv-scanner.toml` and `security-audit.yml` also ignore `RUSTSEC-2024-0436` (`paste`).
 - **Wildcards**: wildcard version requirements denied.
 - **Multiple versions**: set to `warn`, not `deny` — real-world dependency graphs (this one included: `hashbrown` 0.16 vs 0.17 via `jsonschema` vs `serde_norway`) routinely carry duplicate transitive versions that aren't worth pinning around.
