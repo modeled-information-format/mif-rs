@@ -9,3 +9,6 @@ crates/mif-mcp/ui/dist/** -text linguist-generated=true
 # so every checkout has the same ones. (A document checked out with CRLF line
 # endings is read as its LF twin; this rule is not what makes it readable.)
 crates/mif-mcp/evals/corpus/** -text
+# Cached vectors of the retrieval evaluation: a JSON header, then raw floats
+eval/cache/*.bin binary
+eval/cache/*.recorded binary
