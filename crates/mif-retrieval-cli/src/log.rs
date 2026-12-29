@@ -145,7 +145,9 @@ fn place(panic: &PanicHookInfo<'_>) -> (String, u32) {
 /// user: `serde-1.0.0/src/lib.rs`.
 fn in_crate(file: &str) -> String {
     let file = file.replace('\\', "/");
-    if Path::new(&file).is_relative() && !file.contains(':') {
+    // Read from the text: a program can hold a path of the system it was built
+    // on, and Windows calls one without a drive relative.
+    if !file.starts_with('/') && !file.contains(':') {
         return file;
     }
     let crates = file.split_once("/registry/src/").map(|(_, rest)| rest);
@@ -196,6 +198,8 @@ mod tests {
                 "x-1.0/y.rs",
             ),
             ("/home/ann/work/z.rs", "z.rs"),
+            ("/rustc/0a1b2c/library/core/src/option.rs", "option.rs"),
+            ("\\\\server\\ann\\work\\z.rs", "z.rs"),
         ] {
             assert_eq!(in_crate(file), logged);
         }
