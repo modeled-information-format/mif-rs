@@ -35,7 +35,7 @@ Rust implementation of the [MIF (Modeled Information Format)](https://mif-spec.d
 | [`mif-retrieval-cli`](crates/mif-retrieval-cli) | binary | The program `mif-retrieval`: searches a folder of MIF documents by words and by meaning, answers questions from the graph of their relationships, and serves both to an agent over MCP |
 
 `mif-retrieval` has libraries of its own, `mif-retrieval-*`. They are parts of the program, and
-not an interface to build on. The program and its libraries are not on crates.io yet.
+not an interface to build on.
 `mif-cli` offers the same commands, as `mif-cli retrieval <command>`,
 [when it is built with the feature `retrieval`](docs/retrieval/how-to/build-mif-cli-with-retrieval.md).
 See the [documentation of `mif-retrieval`](docs/retrieval/index.md).
@@ -55,6 +55,7 @@ files against that release's immutable mirror at
 
 | mif-rs | MIF specification | Notes |
 |---|---|---|
+| 0.21.0 | 1.6.0 | The program `mif-retrieval` is part of this workspace, and `mif-cli` offers its commands when it is built with the feature `retrieval`. A panic no longer ends the `mif-mcp` server, and `mif-cli` ends with exit code 101 after one. `mif-core` no longer calls a `urn:mif:bundle:` identifier malformed |
 | 0.20.0 | 1.6.0 | `mif-rh`, `mif-rh-cli` and `mif-rh-mcp` are retired. **Breaking:** `check_document_set` takes a path target from the root of the bundle, so a set that was complete by a looser match is so no longer; `mif-mcp` refuses to write, or to ingest without a named store, while the project folder is the root of the file system; `mif_store::StoreError` is `non_exhaustive`. A command that reads never creates a store, and `mif-cli prune` removes only documents that are gone |
 | 0.19.1 | 1.6.0 | `mif-schema` checks a field's `format` (`date-time`, `date`, `uri`) as well as its type, so `invalidatedAtTime: yesterday` is invalid; a date alone is accepted in a `date-time` field. The help and documentation no longer say an `extends` chain has three tiers. |
 | 0.19.0 | 1.6.0 | Links between bundles: `mif-core` resolves a `urn:mif:<uuid>` target in the bundles a bundle declares under `linked_bundles`, `mif-cli validate` adds `--resolve`, and `mif-mcp`'s `check_document_set` adds `resolve_links`; the vendored schemas carry the `provenance.wasRevisionOf` and `invalidatedAtTime` fields |
@@ -75,15 +76,10 @@ files against that release's immutable mirror at
 The tools, with Rust 1.95 or later and a C compiler:
 
 ```bash
-cargo install mif-cli mif-mcp
+cargo install --locked mif-cli mif-mcp mif-retrieval-cli
 ```
 
-The program `mif-retrieval` is in the crate `mif-retrieval-cli`, which is not on crates.io yet.
-Until the next release, build it from the repository:
-
-```bash
-cargo install --locked --git https://github.com/modeled-information-format/mif-rs mif-retrieval-cli
-```
+The crate `mif-retrieval-cli` installs the program `mif-retrieval`.
 
 Without Rust, take a ready-made binary for Linux, macOS, or Windows from a
 [GitHub Release](docs/distribution/PACKAGE-MANAGERS.md#from-a-github-release), or

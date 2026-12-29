@@ -6,7 +6,7 @@ description: Every command of the mif-retrieval binary, with its arguments and o
 
 # Command line
 
-Every command of the `mif-retrieval` binary, as `mif-retrieval 0.20.0` prints it with
+Every command of the `mif-retrieval` binary, as `mif-retrieval 0.21.0` prints it with
 `--help`. This page is written by `just docs-reference` from the program
 itself; change the help text in `crates/mif-retrieval-commands`, or for
 `eval` in `crates/mif-retrieval-cli`, not this page.

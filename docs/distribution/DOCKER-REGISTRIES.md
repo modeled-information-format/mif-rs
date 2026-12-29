@@ -47,7 +47,7 @@ One container image per binary crate, built and pushed by
 | Registry | GitHub Container Registry (`ghcr.io`) — the only registry this repo publishes to |
 | Image (mif-cli) | `ghcr.io/modeled-information-format/mif-rs/mif-cli` |
 | Image (mif-mcp) | `ghcr.io/modeled-information-format/mif-rs/mif-mcp` |
-| Image (mif-retrieval) | `ghcr.io/modeled-information-format/mif-rs/mif-retrieval`, from the first release after 0.20.0 |
+| Image (mif-retrieval) | `ghcr.io/modeled-information-format/mif-rs/mif-retrieval`, from 0.21.0 on |
 | Platforms, release (`v*.*.*` tag) | `linux/amd64`, `linux/arm64` |
 | Platforms, push to `main` | `linux/amd64` only |
 | User | `nonroot`; there is no shell in the image |
@@ -75,10 +75,10 @@ and has no `linux/arm64` image. Use a version tag. Tags have no `v`.
 
 ```bash
 docker run --rm -v "$PWD:/work" -w /work \
-  ghcr.io/modeled-information-format/mif-rs/mif-cli:0.20.0 validate document.md
+  ghcr.io/modeled-information-format/mif-rs/mif-cli:0.21.0 validate document.md
 
 docker run --rm -i -v "$PWD:/work" -w /work \
-  ghcr.io/modeled-information-format/mif-rs/mif-mcp:0.20.0
+  ghcr.io/modeled-information-format/mif-rs/mif-mcp:0.21.0
 ```
 
 | Option | Why |
@@ -96,7 +96,7 @@ shell fills in the project's folder now, so the server always works on this one:
 ```bash
 claude mcp add mif-mcp -- docker run --rm -i \
   -v "$PWD:/work" -w /work -v mif-home:/home/nonroot \
-  ghcr.io/modeled-information-format/mif-rs/mif-mcp:0.20.0
+  ghcr.io/modeled-information-format/mif-rs/mif-mcp:0.21.0
 ```
 
 ## Build gating
@@ -128,7 +128,7 @@ after the other in a single job, and passes on the digest of each.
 
 ```bash
 gh attestation verify \
-  oci://ghcr.io/modeled-information-format/mif-rs/mif-cli:0.20.0 \
+  oci://ghcr.io/modeled-information-format/mif-rs/mif-cli:0.21.0 \
   --repo modeled-information-format/mif-rs \
   --signer-workflow modeled-information-format/.github/.github/workflows/sign-and-attest.yml
 ```
