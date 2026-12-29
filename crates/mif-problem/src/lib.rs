@@ -846,21 +846,51 @@ mod tests {
                 .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
     }
 
+    /// The length of what `code` starts with, when that is a comment to the end
+    /// of the line or a character: a quote in either opens no string.
+    fn comment_or_character(code: &str) -> Option<usize> {
+        if code.starts_with("//") {
+            return Some(code.find('\n').unwrap_or(code.len()));
+        }
+        let quoted = code.strip_prefix('\'')?;
+        let first = quoted.chars().next()?;
+        // What a backslash escapes may be a quote itself, so the end is after it.
+        let from = if first == '\\' { 2 } else { first.len_utf8() };
+        let end = from + quoted.get(from..)?.find('\'')?;
+        // Otherwise it is a lifetime, and the quote found is another one's.
+        (first == '\\' || end == from).then_some(end + 2)
+    }
+
+    /// The text of the string literal that `code` starts with, and what follows
+    /// it. A raw one, `r#"..."#`, ends at a quote with as many hashes.
+    fn string_literal(code: &str) -> Option<(&str, &str)> {
+        if let Some(raw) = code.strip_prefix('r') {
+            let hashes = raw.len() - raw.trim_start_matches('#').len();
+            let text = raw[hashes..].strip_prefix('"')?;
+            return text.split_once(&format!("\"{}", "#".repeat(hashes)));
+        }
+        let text = code.strip_prefix('"')?;
+        let mut escaped = false;
+        let end = text.find(|c: char| {
+            let ends = c == '"' && !escaped;
+            escaped = c == '\\' && !escaped;
+            ends
+        })?;
+        Some((&text[..end], &text[end + 1..]))
+    }
+
     /// Every string literal in `code`, each with what follows it.
     fn string_literals(code: &str) -> Vec<(&str, &str)> {
         let mut literals = Vec::new();
         let mut rest = code;
-        while let Some(start) = rest.find('"') {
-            let text = &rest[start + 1..];
-            let mut escaped = false;
-            let end = text.find(|c: char| {
-                let ends = c == '"' && !escaped;
-                escaped = c == '\\' && !escaped;
-                ends
-            });
-            let Some(end) = end else { break };
-            rest = &text[end + 1..];
-            literals.push((&text[..end], rest));
+        while let Some(next) = rest.chars().next() {
+            if let Some((text, after)) = string_literal(rest) {
+                literals.push((text, after));
+                rest = after;
+                continue;
+            }
+            let passed = comment_or_character(rest).unwrap_or_else(|| next.len_utf8());
+            rest = &rest[passed..];
         }
         literals
     }
@@ -960,6 +990,29 @@ mod tests {
         }
         slugs.retain(|set| !DELEGATED.contains(&set.slug.as_str()));
         slugs
+    }
+
+    #[test]
+    fn a_quote_that_opens_no_string_hides_none() {
+        let code = r##"
+            let quote = '"'; f("one"); // it's "none"
+            let (a, b) = ('\'', '\\'); g::<'a>("two", '\u{22}', 'é');
+            let raw = r#"a "raw" text"#; h(r"three\", "fo\"ur"); fn i<'b>(b: &'b str) {}
+            let r = r#type; j("five");
+"##;
+        let found: Vec<&str> = string_literals(code)
+            .iter()
+            .map(|(text, _)| *text)
+            .collect();
+        let expected = [
+            "one",
+            "two",
+            "a \"raw\" text",
+            "three\\",
+            "fo\\\"ur",
+            "five",
+        ];
+        assert_eq!(found, expected);
     }
 
     #[test]
