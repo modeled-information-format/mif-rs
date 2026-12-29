@@ -35,9 +35,18 @@ permissions:
 # Two runs must not push to the tap at the same time. The group is for the whole
 # run and not for each job: GitHub keeps one waiting job in a group and cancels
 # the one that waited before it, so with three formulas one would be lost. In
-# the same way a third run replaces one that waits.
+# the same way a third run that pushes replaces one that waits. A run that
+# pushes nothing has a group of its own, so that it can replace no other: keep
+# this condition the same as the `if` of the job `homebrew` together with that
+# of its steps that push.
 concurrency:
-  group: homebrew-tap-push-${{ github.repository }}
+  group: >-
+    homebrew-tap-push-${{ github.repository }}-${{
+    (github.event_name != 'workflow_run' ||
+    (github.event.workflow_run.conclusion == 'success' &&
+    startsWith(github.event.workflow_run.head_branch, 'v')))
+    && github.event.inputs.dry_run != 'true'
+    && 'push' || github.run_id }}
   cancel-in-progress: false
 
 jobs:
@@ -83,7 +92,8 @@ jobs:
         bin: ${{ fromJson(needs.meta.outputs.bins) }}
     # workflow_run fires for every Release completion, including branch
     # dry-runs — only proceed for successful tag runs (head_branch is the
-    # tag name for tag-triggered runs).
+    # tag name for tag-triggered runs). The group at the top of this file has
+    # the same condition: change both.
     if: >-
       github.event_name != 'workflow_run' ||
       (github.event.workflow_run.conclusion == 'success' &&
