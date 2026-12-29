@@ -246,18 +246,20 @@ impl ReviewArgs {
     }
 }
 
-/// The lock in `eval_dir`. An installed program does not have that folder, so
-/// this says where it is.
+/// The lock in `eval_dir`. An installed program does not have that folder, and a
+/// project can have another one of that name, so this says where the data is.
 pub fn gold_lock(eval_dir: &Path) -> Result<GoldLock, EvalError> {
-    if !eval_dir.is_dir() {
+    let file = eval_dir.join("gold.lock");
+    if !file.is_file() {
         return Err(EvalError::Config(format!(
-            "there is no folder '{}' with the data of the evaluation. That data is in the \
-             repository of mif-rs, and not in the installed program: run this command at the \
-             root of a clone, or name the folder with --eval-dir",
-            eval_dir.display()
+            "the folder '{}' with the data of the evaluation is not here: there is no file \
+             '{}'. That data is in the repository of mif-rs, and not in the installed program: \
+             run this command at the root of a clone, or name the folder with --eval-dir",
+            eval_dir.display(),
+            file.display()
         )));
     }
-    GoldLock::load(&eval_dir.join("gold.lock"))
+    GoldLock::load(&file)
 }
 
 /// The gold file of the corpus `name`.
