@@ -44,5 +44,6 @@ tempfile.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+tokio = { version = "1.52.3", features = ["io-util"] }
 rusqlite.workspace = true
 sha2.workspace = true

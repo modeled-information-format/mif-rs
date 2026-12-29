@@ -352,16 +352,17 @@ whole workspace.
 2. Both programs give the same answers, because they run the same code.
 3. A panic does not end a server. `mif-mcp` gains from this too. This was tested on
    2026-12-28 with release builds changed to panic on purpose. With `abort`, each
-   panic ended the server. With `unwind`, the server went on each time:
+   panic ended the server. With `unwind`, the server went on each time, and the
+   client got an error: from a tool, a batch job, `get_job_progress`, the lists of
+   tools, resources, and skills, `resources/read`, and `tasks/get`.
 
-   | What panicked | What the client got |
-   |---|---|
-   | A tool, or a batch job, with or without a task | An error |
-   | `get_job_progress`, or `resources/read` | No answer to that request |
-
-   The second row holds for every request that `mif-mcp` answers directly: lists,
-   resources, skills, and the state of tasks. The MCP library drops such a request
-   when it panics, so the client waits until its own time limit.
+   Unwinding alone is not enough. The MCP library drops a request whose handler
+   panics, so the client would wait until its own time limit. `mif-mcp` therefore
+   catches a panic around every request. A tool call then answers as every other
+   call that fails does, with a problem in text and `isError: true`. For a batch job
+   the problem also says how many documents the job was done with. Any other request
+   gets a protocol error. Neither holds the message of the panic, because that may
+   quote a document. The message goes to standard error only.
 
 ### Negative
 
@@ -475,14 +476,15 @@ Met when:
 
 ### 2026-12-28
 
-**Status:** Pending
+**Status:** Partial
 
 **Findings:**
 
 | Finding | Files | Lines | Assessment |
 | --- | --- | --- | --- |
-| Accepted, and not yet carried out | - | - | pending |
+| Release builds unwind, and the server survived each panic that was tested | Cargo.toml | `[profile.release]` | compliant |
+| The crates, the command library, and the `mif-cli` feature | - | - | pending |
 
-**Summary:** This record is written before the change.
+**Summary:** The panic setting is carried out. The rest is not yet.
 
 **Action Required:** Audit it again when the crates are merged.

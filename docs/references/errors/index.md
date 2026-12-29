@@ -120,6 +120,7 @@ library crate's own problem type. One adds to the detail: an error that ends
 - [mif-mcp-invalid-arguments/v1](/mif-rs/references/errors/mif-mcp-invalid-arguments/v1/)
 - [mif-mcp-no-project/v1](/mif-rs/references/errors/mif-mcp-no-project/v1/)
 - [mif-mcp-outside-project/v1](/mif-rs/references/errors/mif-mcp-outside-project/v1/)
+- [mif-mcp-unfinished/v1](/mif-rs/references/errors/mif-mcp-unfinished/v1/)
 - [mif-cli-invalid-ignore-pattern/v1](/mif-rs/references/errors/mif-cli-invalid-ignore-pattern/v1/)
 
 ## Retired: research-harness engine (`mif-rh`)
