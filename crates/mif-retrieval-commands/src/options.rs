@@ -31,7 +31,9 @@ pub struct Options {
     pub data_dir: Option<PathBuf>,
     /// The folder for downloaded models, in place of the one that
     /// [`mif_core::Folders`] finds. It holds for the whole process: see
-    /// [`mif_core::set_folder_arguments`].
+    /// [`mif_core::set_folder_arguments`], which only the first call sets. A
+    /// program that also sets the data folder of `mif_core` therefore calls that
+    /// itself, with both folders, before it runs a command.
     pub cache_dir: Option<PathBuf>,
     /// How to write an answer. `Json` is the same as the `--json` of a command
     /// that has one. Give only what the user asked for, and not what
@@ -75,7 +77,7 @@ impl Options {
         }
         let used = used.unwrap_or_default();
         Err(CommandError::Settings(format!(
-            "the models are already kept in '{}', not in '{}'",
+            "the folders of this process are already set: its models are kept in '{}', not in '{}'",
             used.display(),
             folder.display()
         )))

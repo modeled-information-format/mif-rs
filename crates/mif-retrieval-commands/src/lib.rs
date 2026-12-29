@@ -5,6 +5,12 @@
 //! command prints an answer or ends the process itself. Two things of a command
 //! do not come back: what it logs, and what `serve` writes to its client.
 //!
+//! `index` and `serve` replace the panic hook of the process (see
+//! [`std::panic::set_hook`]) unless their log is off, and do not put the earlier one
+//! back: a panic is then logged without its message, which may quote a document. This
+//! suits a program that ends after one command. A program that goes on sets its own
+//! hook again.
+//!
 //! Only a program may depend on this crate, because it holds command-line code
 //! ([ADR-027](https://modeled-information-format.github.io/mif-rs/adr/adr-027-merge-mif-retrieval-into-mif-rs/)).
 //!
@@ -75,6 +81,9 @@ impl Command {
     /// Runs the command as `options` say, and returns its answer, with a line
     /// break at the end. The answer of `serve`, once its client has left, is
     /// empty.
+    ///
+    /// `index` and `serve` replace the panic hook of the process for good, unless
+    /// their log is off.
     ///
     /// # Errors
     ///
