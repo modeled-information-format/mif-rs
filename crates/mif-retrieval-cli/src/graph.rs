@@ -10,7 +10,7 @@ use mif_retrieval_mcp::{Engine, Settings};
 use serde_json::{Map, Value, json};
 
 use crate::open::OpenArgs;
-use crate::settings::CommandError;
+use crate::settings::{CommandError, document};
 
 /// What every one of the commands takes.
 #[derive(Debug, Args)]
@@ -94,7 +94,7 @@ pub struct ImpactArgs {
 impl ImpactArgs {
     pub fn run(self) -> Result<String, CommandError> {
         let asked = json!({
-            "concept": self.concept,
+            "concept": document(self.concept),
             "include_expired": self.include_expired,
             "as_of": self.as_of,
         });
@@ -131,8 +131,8 @@ impl ConnectArgs {
     pub fn run(mut self) -> Result<String, CommandError> {
         // The page is of the lines about both; the paths are few.
         let asked = json!({
-            "from": self.from,
-            "to": self.to,
+            "from": document(self.from),
+            "to": document(self.to),
             "max_hops": self.max_hops,
             "limit": self.paths,
             "include_text": true,

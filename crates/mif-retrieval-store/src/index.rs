@@ -38,6 +38,8 @@ impl Index {
     /// the file and the folders above it are made for the user alone: an index
     /// holds the text of the documents. The files that `SQLite` puts beside it
     /// get the same permissions.
+    ///
+    /// On Windows they get the permissions of the folder that they are made in.
     pub fn create(path: &Path) -> Result<Self, StoreError> {
         create_private(path).map_err(|source| StoreError::Create {
             path: path.display().to_string(),

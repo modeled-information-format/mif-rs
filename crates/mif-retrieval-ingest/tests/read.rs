@@ -65,6 +65,8 @@ mod read {
             let mut read = 0;
             for file in &files {
                 let path = file.strip_prefix(&root).unwrap().to_str().unwrap();
+                // A bundle path has slashes on Windows too.
+                let path = &path.replace(std::path::MAIN_SEPARATOR, "/");
                 let text = std::fs::read_to_string(file).unwrap();
                 let found = checking(PersonalDataCheck::Report).read(path, &text, &mut report);
                 read += usize::from(found.is_some());

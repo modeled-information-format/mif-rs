@@ -3,8 +3,6 @@
 
 #[cfg(test)]
 mod schema {
-    use std::fs::Permissions;
-    use std::os::unix::fs::PermissionsExt;
     use std::path::{Path, PathBuf};
 
     use mif_problem::ToProblem;
@@ -15,15 +13,19 @@ mod schema {
     fn folder(name: &str) -> PathBuf {
         let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
         if path.exists() {
-            std::fs::set_permissions(&path, Permissions::from_mode(0o755)).unwrap();
+            // A test that failed may have left it read-only.
+            #[cfg(unix)]
+            set_mode(&path, 0o755);
             std::fs::remove_dir_all(&path).unwrap();
         }
         std::fs::create_dir_all(&path).unwrap();
         path
     }
 
+    #[cfg(unix)]
     fn set_mode(path: &Path, mode: u32) {
-        std::fs::set_permissions(path, Permissions::from_mode(mode)).unwrap();
+        let mode = std::os::unix::fs::PermissionsExt::from_mode(mode);
+        std::fs::set_permissions(path, mode).unwrap();
     }
 
     fn add_passage(db: &Connection, doc: &str, ord: i64, body: &str) {
@@ -112,6 +114,9 @@ mod schema {
         assert!(index.check().is_err());
     }
 
+    /// On Unix only: Windows has no folder mode that keeps a file from being
+    /// made, and no `?` in a name.
+    #[cfg(unix)]
     #[test]
     fn a_file_that_cannot_be_written_opens_as_it_is() {
         // The folder too, as on a read-only mount, then the file alone.
@@ -131,6 +136,8 @@ mod schema {
         }
     }
 
+    /// On Unix only, for the same reason.
+    #[cfg(unix)]
     #[test]
     fn unmerged_writes_in_a_read_only_folder_are_never_ignored() {
         let path = folder("wal-source").join("i.db");

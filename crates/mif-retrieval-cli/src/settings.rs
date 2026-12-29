@@ -314,8 +314,44 @@ impl Config {
 
 /// The whole path of the bundle at `root`.
 pub fn bundle(root: &Path) -> Result<PathBuf, CommandError> {
-    root.canonicalize()
-        .map_err(|e| CommandError::Settings(format!("the bundle '{}': {e}", root.display())))
+    let whole = root
+        .canonicalize()
+        .map_err(|e| CommandError::Settings(format!("the bundle '{}': {e}", root.display())))?;
+    if cfg!(windows)
+        && let Some(plain) = whole.to_str().and_then(plain_windows_path)
+    {
+        return Ok(PathBuf::from(plain));
+    }
+    Ok(whole)
+}
+
+/// The usual form, `C:\folder`, of a whole Windows path that is given as
+/// `\\?\C:\folder`. Not every program that is handed a path, such as Git, takes
+/// that one, and no user writes it. `None` when only that form names the folder:
+/// Windows drops a dot or a space at the end of a name from the usual one.
+fn plain_windows_path(path: &str) -> Option<&str> {
+    let plain = path.strip_prefix(r"\\?\")?;
+    let on_a_drive = plain.as_bytes().get(1) == Some(&b':');
+    let kept = plain.split('\\').all(|name| !name.ends_with(['.', ' ']));
+    (on_a_drive && kept).then_some(plain)
+}
+
+/// What the user calls a document, with the path of one as the index has it.
+/// Windows users write, and the shell completes, `notes\a.md`.
+pub fn document(named: String) -> String {
+    if cfg!(windows) {
+        return with_slashes(named);
+    }
+    named
+}
+
+/// `named` with slashes when it is the path of a document. An identifier has no
+/// backslash, and a title may keep its own.
+fn with_slashes(named: String) -> String {
+    if Path::new(&named).extension().is_some_and(|e| e == "md") {
+        return named.replace('\\', "/");
+    }
+    named
 }
 
 /// The name of the index of the bundle at `root`: its folder's name, and what
@@ -359,6 +395,20 @@ mod tests {
     }
 
     #[test]
+    fn a_whole_windows_path_gets_its_usual_form() {
+        assert_eq!(plain_windows_path(r"\\?\C:\a\kb"), Some(r"C:\a\kb"));
+        for kept in [r"C:\a", r"\\?\UNC\server\kb", r"\\?\C:\a.\kb", "/a/kb"] {
+            assert_eq!(plain_windows_path(kept), None, "{kept}");
+        }
+    }
+
+    #[test]
+    fn a_path_with_backslashes_names_a_document() {
+        let named = |text: &str| with_slashes(text.to_string());
+        assert_eq!(named(r"notes\a.md"), "notes/a.md");
+        assert_eq!(named(r"The \ Key"), r"The \ Key");
+    }
+    #[test]
     fn folders_follow_the_xdg_specification() {
         let home = Some(Path::new("/home/a"));
         let defaults = Folders::of(|_| None, home).unwrap();
@@ -368,9 +418,11 @@ mod tests {
             Path::new("/home/a/.local/share/mif-retrieval")
         );
 
-        let set = Folders::of(|name| Some(Path::new("/x").join(name)), None).unwrap();
-        assert_eq!(set.config, Path::new("/x/XDG_CONFIG_HOME/mif-retrieval"));
-        assert_eq!(set.data, Path::new("/x/XDG_DATA_HOME/mif-retrieval"));
+        // A whole path on every system, which `/x` is not on Windows.
+        let base = std::env::temp_dir();
+        let set = Folders::of(|name| Some(base.join(name)), None).unwrap();
+        assert_eq!(set.config, base.join("XDG_CONFIG_HOME/mif-retrieval"));
+        assert_eq!(set.data, base.join("XDG_DATA_HOME/mif-retrieval"));
 
         let relative = Folders::of(|_| Some(PathBuf::from("x")), home).unwrap();
         assert_eq!(relative.data, defaults.data);
