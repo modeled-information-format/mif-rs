@@ -10,7 +10,6 @@ homepage.workspace = true
 readme = "README.md"
 keywords = ["mif", "retrieval", "graph"]
 categories = ["algorithms"]
-publish = false
 
 [lints]
 workspace = true

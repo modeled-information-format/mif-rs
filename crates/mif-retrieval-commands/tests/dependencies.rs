@@ -15,6 +15,28 @@ mod dependencies {
         ("mif-retrieval-eval", &["mif-retrieval-cli"], false),
     ];
 
+    /// The crates that a release publishes. `mif-retrieval-eval` and
+    /// `mif-retrieval-cli` are not among them.
+    const PUBLISHED: [&str; 17] = [
+        "mif-cli",
+        "mif-core",
+        "mif-embed",
+        "mif-frontmatter",
+        "mif-mcp",
+        "mif-ontology",
+        "mif-problem",
+        "mif-retrieval-commands",
+        "mif-retrieval-core",
+        "mif-retrieval-graph",
+        "mif-retrieval-ingest",
+        "mif-retrieval-mcp",
+        "mif-retrieval-models",
+        "mif-retrieval-pipeline",
+        "mif-retrieval-store",
+        "mif-schema",
+        "mif-store",
+    ];
+
     /// Whether `package` is a program and has no library.
     fn is_binary(package: &Value) -> bool {
         let kinds = |target: &Value| target["kind"].as_array().cloned().unwrap_or_default();
@@ -72,6 +94,38 @@ mod dependencies {
             assert!(packages.iter().any(|p| p["name"] == kept), "no {kept}");
         }
         assert_eq!(broken(&metadata), Vec::<String>::new(), "see ADR-027");
+    }
+
+    /// A new crate is published by hand the first time, so this list changes
+    /// only on purpose: see `docs/runbooks/RELEASING.md`.
+    #[test]
+    fn a_release_publishes_the_crates_that_were_decided() {
+        let metadata = metadata();
+        let packages = metadata["packages"].as_array().unwrap();
+        let published = packages.iter().filter(|p| p["publish"] != json!([]));
+        let mut names: Vec<_> = published.map(|p| p["name"].as_str().unwrap()).collect();
+        names.sort_unstable();
+        assert_eq!(names, PUBLISHED, "see ADR-027");
+    }
+
+    /// crates.io refuses a crate that depends on one that it does not have. Cargo
+    /// leaves out a development dependency without a version when it packages.
+    #[test]
+    fn no_published_crate_depends_on_an_unpublished_one() {
+        let metadata = metadata();
+        let packages = metadata["packages"].as_array().unwrap();
+        for package in packages {
+            let name = package["name"].as_str().unwrap();
+            if !PUBLISHED.contains(&name) {
+                continue;
+            }
+            let needed = package["dependencies"].as_array().unwrap().iter();
+            let needed = needed.filter(|d| !d["path"].is_null());
+            for on in needed.filter(|d| d["kind"] != "dev" || d["req"] != "*") {
+                let on = on["name"].as_str().unwrap();
+                assert!(PUBLISHED.contains(&on), "{name} depends on {on}");
+            }
+        }
     }
 
     /// The released `mif-cli` is built without its feature.

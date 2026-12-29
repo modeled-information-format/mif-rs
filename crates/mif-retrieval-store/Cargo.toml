@@ -10,7 +10,6 @@ homepage.workspace = true
 readme = "README.md"
 keywords = ["mif", "retrieval", "sqlite"]
 categories = ["database"]
-publish = false
 
 [lints]
 workspace = true

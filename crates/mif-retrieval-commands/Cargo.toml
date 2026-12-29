@@ -10,7 +10,6 @@ homepage.workspace = true
 readme = "README.md"
 keywords = ["mif", "retrieval", "cli"]
 categories = ["command-line-utilities"]
-publish = false
 
 [lints]
 workspace = true

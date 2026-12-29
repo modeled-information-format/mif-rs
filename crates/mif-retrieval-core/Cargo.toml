@@ -1,6 +1,6 @@
 [package]
 name = "mif-retrieval-core"
-description = "Core types, the edge-type registry, validity, scopes and principals, the edge reader, target resolution, and the store trait of mif-retrieval"
+description = "The types that the mif-retrieval crates share: documents, scopes, relationships, validity, and log events"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,7 +10,6 @@ homepage.workspace = true
 readme = "README.md"
 keywords = ["mif", "retrieval", "graph"]
 categories = ["data-structures"]
-publish = false
 
 [lints]
 workspace = true

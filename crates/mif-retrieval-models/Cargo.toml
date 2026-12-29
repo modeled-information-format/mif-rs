@@ -10,7 +10,8 @@ homepage.workspace = true
 readme = "README.md"
 keywords = ["mif", "retrieval", "embedding"]
 categories = ["science"]
-publish = false
+# What the models give in Python, 224 kB, which only a test reads.
+exclude = ["tests/reference", "tests/reference.rs"]
 
 [lints]
 workspace = true
