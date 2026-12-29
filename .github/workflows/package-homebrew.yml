@@ -32,6 +32,14 @@ name: Homebrew Package
 permissions:
   contents: read
 
+# Two runs must not push to the tap at the same time. The group is for the whole
+# run and not for each job: GitHub keeps one waiting job in a group and cancels
+# the one that waited before it, so with three formulas one would be lost. In
+# the same way a third run replaces one that waits.
+concurrency:
+  group: homebrew-tap-push-${{ github.repository }}
+  cancel-in-progress: false
+
 jobs:
   # Resolves the [[bin]] target list once so the per-bin formula job below
   # can matrix over it — every bin target across the workspace, not just
@@ -65,16 +73,11 @@ jobs:
     needs: [meta]
     runs-on: macos-latest
     environment: release
-    # Every matrix cell pushes to the SAME external homebrew-tap repo. The
-    # group deliberately omits matrix.bin so all cells contend for one
-    # slot and run one at a time (cancel-in-progress: false — a later
-    # cell must wait and still push its own formula, not be cancelled),
-    # otherwise two concurrent `git push`es to the same tap branch race and
-    # the second one fails outright on a plain non-fast-forward rejection.
-    concurrency:
-      group: homebrew-tap-push-${{ github.repository }}
-      cancel-in-progress: false
+    # Every matrix cell pushes to the same homebrew-tap repository, so they
+    # run one after the other: of two pushes at once, Git rejects the second
+    # as not a fast-forward.
     strategy:
+      max-parallel: 1
       fail-fast: false
       matrix:
         bin: ${{ fromJson(needs.meta.outputs.bins) }}
