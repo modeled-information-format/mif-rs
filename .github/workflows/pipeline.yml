@@ -36,7 +36,7 @@ permissions:
 jobs:
   # -----------------------------------------------------------
   # Gate — resolve two independent booleans from cargo metadata, workspace-
-  # wide (never .packages[0] — this is a 5-member workspace):
+  # wide (never .packages[0]):
   #   - crates-publishable: does ANY member have publish != false? Gates
   #     nothing about binaries; a library can be publish=true long before
   #     any bin target exists.
