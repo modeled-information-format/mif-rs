@@ -603,6 +603,18 @@ enum McpError {
         /// What had become of the documents before that.
         so_far: String,
     },
+    /// A tool panicked. Nothing here says why: the message of a panic may
+    /// quote a document, and is written to standard error alone.
+    #[error(
+        "the call did not finish, because of a defect in the server{}",
+        so_far.map_or_else(String::new, |(done, total)| {
+            format!(". Before that, it was done with {done} of {total} documents")
+        })
+    )]
+    Unfinished {
+        /// How many documents of how many a batch job was done with.
+        so_far: Option<(usize, usize)>,
+    },
     /// A JSON-LD projection could not be serialized to JSON text.
     #[error("failed to serialize JSON-LD: {source}")]
     JsonSerialize {
@@ -697,6 +709,13 @@ impl McpError {
                 status: 500,
                 exit_code: 1,
             },
+            Self::Unfinished { .. } => ProblemMeta {
+                slug: "mif-mcp-unfinished",
+                version: "v1",
+                title: "The call did not finish",
+                status: 500,
+                exit_code: 1,
+            },
             // Schema/Ontology/Frontmatter/Embed/Store carry their own
             // `ProblemMeta` internally; see `to_problem` below, which
             // delegates to them directly.
@@ -784,6 +803,11 @@ impl ToProblem for McpError {
                 "For JSON-LD, correct the syntax. `emit_markdown_document` takes nothing \
                      else. For another tool, open a markdown document with a block of YAML \
                      frontmatter between two lines that are exactly `---`.",
+            ),
+            Self::Unfinished { .. } => self.advise(
+                "Report what the server wrote to standard error. A corpus ingest keeps the \
+                     documents that it had stored; with `changed_only`, the next one leaves \
+                     them alone.",
             ),
             Self::Ended { source, .. } => {
                 let mut problem = source.to_problem();
@@ -2276,7 +2300,7 @@ async fn serve() -> anyhow::Result<()> {
     };
     let server = server::Server::new(catalog, built_in, problem, !arguments.no_apps);
     let stopping = server.stopping();
-    let ended = server::Answering(server)
+    let ended = server::answering(server)
         .serve(stdio())
         .await?
         .waiting()

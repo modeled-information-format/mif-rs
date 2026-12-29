@@ -358,9 +358,11 @@ whole workspace.
 
    Unwinding alone is not enough. The MCP library drops a request whose handler
    panics, so the client would wait until its own time limit. `mif-mcp` therefore
-   catches a panic in one place, around every request. The error has a fixed text,
-   because the message of a panic may quote a document. That message goes to
-   standard error only.
+   catches a panic around every request. A tool call then answers as every other
+   call that fails does, with a problem in text and `isError: true`. For a batch job
+   the problem also says how many documents the job was done with. Any other request
+   gets a protocol error. Neither holds the message of the panic, because that may
+   quote a document. The message goes to standard error only.
 
 ### Negative
 
