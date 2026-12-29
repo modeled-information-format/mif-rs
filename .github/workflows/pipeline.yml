@@ -43,7 +43,7 @@ jobs:
   #   - has-bin-target: does ANY member have a [[bin]] target? Gates the
   #     docker chain. mif-cli and mif-mcp are real from day one, so this is
   #     true immediately, but stays dynamic rather than hardcoded so a
-  #     future third binary crate needs zero workflow changes.
+  #     further binary crate needs no change to this gate.
   # -----------------------------------------------------------
   gate:
     name: Resolve Publish/Build Gates
@@ -141,8 +141,8 @@ jobs:
       packages: write
     # Container build is gated on whether the workspace has any [[bin]]
     # target — true from day one here (mif-cli, mif-mcp), but resolved
-    # dynamically rather than hardcoded so a future binary crate needs no
-    # workflow changes to join the docker chain.
+    # dynamically rather than hardcoded. A further binary crate still needs
+    # its own build step in release-docker.yml, which stops without one.
     if: >-
       needs.gate.outputs.has-bin-target == 'true'
       && (github.event_name != 'workflow_dispatch'

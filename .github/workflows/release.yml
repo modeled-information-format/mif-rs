@@ -64,7 +64,8 @@ jobs:
           META=$(cargo metadata --no-deps --locked --format-version 1)
           # Every [[bin]] target across the workspace, not just .packages[0] —
           # this repo builds mif-cli and mif-mcp, and dynamic resolution means
-          # a future third binary crate needs zero workflow changes.
+          # a further binary needs no change here if its crate has the
+          # same name. The build job passes the binary's name to `-p`.
           BINS=$(jq -c \
             '[.packages[].targets[] | select(.kind | index("bin")) | .name] | unique' \
             <<< "$META")
