@@ -196,6 +196,11 @@ validation. The retrieval server answers questions over one index.
   programs have a `search`, and the two searches differ.
 - The released `mif-cli` is built without the feature.
 - The evaluation command, `eval`, is in the `mif-retrieval` binary only.
+- The binary `mif-retrieval` is built from the crate `mif-retrieval-cli`, which
+  keeps its name. `release.yml` and `package-homebrew.yml` take a binary and its
+  crate to have the same name, so they could not build it, and a release would
+  fail after its tag is public. The change that adds the crate has them look up
+  the crate of each binary with `cargo metadata`.
 
 **The rule of ADR-004.** `mif-retrieval-commands` depends on `clap`. Only binary
 crates may depend on it. No other library may, and it depends on no binary. The
@@ -219,7 +224,31 @@ and the old repository keeps the history.
 that has them: `mif-retrieval-core`, `-models`, `-ingest`, `-store`, `-graph`,
 `-pipeline`, `-mcp`, and `-commands`. crates.io refuses a `mif-cli` that depends
 on an unpublished crate, even an optional one. `mif-retrieval-eval` and
-`mif-retrieval-cli`, the crate of the binary, stay unpublished.
+`mif-retrieval-cli`, the crate of the binary, stay unpublished, so no published
+crate may depend on them.
+
+A tag cannot publish these eight the first time. `publish.yml` signs in with
+crates.io Trusted Publishing, which can be set up only for a crate that exists.
+So the owner publishes each of the eight once by hand. They need the `mif-*`
+crates of the same version on crates.io, and those are published by a tag. The
+order that works uses the version that is already released:
+
+1. Merge the change that makes the eight publishable. Leave the workspace at the
+   version of the last release, whose `mif-*` crates are on crates.io.
+2. From `main`, the owner publishes the eight at that version with
+   `cargo publish -p <crate>`: `mif-retrieval-core`, `-models`, `-store`, `-graph`,
+   `-ingest`, `-pipeline`, `-mcp`, `-commands`. Each depends only on crates before
+   it. crates.io by default takes five new crates at once and then one every ten
+   minutes, so the last three have to wait.
+3. The owner sets up Trusted Publishing for each: this repository, `publish.yml`,
+   environment `release`.
+4. Raise the version and push the tag. The tag publishes every crate, as now.
+
+This holds while the eight compile against the released `mif-*` crates, which
+`cargo publish` checks. Until step 2 is done, no change that retrieval needs may be
+made to a `mif-*` crate. If one has to be, the only order left is that the owner
+publishes the seven `mif-*` libraries by hand too, at the new version and before
+the tag. That is a choice for the owner.
 
 **The old repository.** It is archived after that release, once everything that
 uses it has moved. Until then it gets no new features.
@@ -259,12 +288,16 @@ whole workspace.
 2. **More to check.** The code and the CI time grow for every pull request.
 3. **Eight more public crates to maintain.** A published version can be yanked,
    but not removed.
-4. **Shared features.** In one build, retrieval's `float_roundtrip` for
+4. **A first publish by hand.** The owner publishes eight crates and sets up
+   Trusted Publishing for each before the first tag that includes them. If that is
+   forgotten, the tag publishes some crates and fails on the rest. These first
+   versions have no attestation, because `publish.yml` did not publish them.
+5. **Shared features.** In one build, retrieval's `float_roundtrip` for
    `serde_json` and, on macOS, Apple's math library for the search models also
    reach `mif-cli`. The second may change a vector slightly. The tests of
    `mif-cli`'s rankings have to pass unchanged with the feature on.
-5. **`git blame` stops at the copy.** Older history is in the archived repository.
-6. **Two builds of `mif-cli` to test.** The released `mif-cli` does not have
+6. **`git blame` stops at the copy.** Older history is in the archived repository.
+7. **Two builds of `mif-cli` to test.** The released `mif-cli` does not have
    the feature, so CI has to build and test with it on and off.
 
 ### Neutral
@@ -285,6 +318,10 @@ Met when:
 - the answers over the test bundle equal those of the last binary built from the
   old repository;
 - `cargo metadata` shows no library that depends on `mif-retrieval-commands`;
+- the release and Homebrew workflows find the crate of each binary, and build
+  `mif-retrieval`;
+- the eight crates exist on crates.io, each with Trusted Publishing, before the
+  first tag that includes them;
 - a panic in one request leaves the server running.
 
 ## Related Decisions
