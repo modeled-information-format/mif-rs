@@ -1829,6 +1829,7 @@ dependencies = [
  "mif-frontmatter",
  "mif-ontology",
  "mif-problem",
+ "mif-retrieval-commands",
  "mif-schema",
  "mif-store",
  "serde_json",

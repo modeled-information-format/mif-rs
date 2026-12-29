@@ -8,6 +8,9 @@
 //! envelope when `--format json` is given or stderr is not a terminal (see
 //! [`mif_problem::OutputFormat::select`]).
 
+#[cfg(feature = "retrieval")]
+mod retrieval;
+
 use std::collections::{HashMap, HashSet};
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
@@ -26,11 +29,21 @@ struct Cli {
     /// Error rendering format. Defaults to `pretty` on a terminal and `json`
     /// otherwise. Given as `json`, it also makes `search` and `get-passage`
     /// print their results as JSON; without the flag they print text.
+    #[cfg_attr(
+        feature = "retrieval",
+        doc = "For the commands of `retrieval`, `json` means the same as `--json`."
+    )]
     #[arg(long, global = true, value_parser = ["pretty", "json"])]
     format: Option<String>,
     /// The folder for vector stores that are not named by a path. Defaults to
     /// the `data_dir` in `$XDG_CONFIG_HOME/mif/config.toml`, or else
     /// `$XDG_DATA_HOME/mif`.
+    #[cfg_attr(
+        feature = "retrieval",
+        doc = "For the commands of `retrieval`, the folder for indexes instead. It \
+               defaults to the `index_dir` in `$XDG_CONFIG_HOME/mif-retrieval/config.toml`, \
+               or else `$XDG_DATA_HOME/mif-retrieval`."
+    )]
     #[arg(long, global = true, value_name = "DIR")]
     data_dir: Option<PathBuf>,
     /// The folder for downloaded models. Defaults to the `cache_dir` in
@@ -38,7 +51,21 @@ struct Cli {
     #[arg(long, global = true, value_name = "DIR")]
     cache_dir: Option<PathBuf>,
     #[command(subcommand)]
-    command: Command,
+    command: AnyCommand,
+}
+
+/// The commands of this program, and those that a feature adds.
+#[derive(Debug, Subcommand)]
+enum AnyCommand {
+    #[command(flatten)]
+    Mif(Command),
+    /// Search a folder of MIF documents and answer questions from the graph
+    /// that they form, as the program `mif-retrieval` does. These commands use
+    /// an index of their own, and not the vector stores of `ingest` and
+    /// `search`.
+    #[cfg(feature = "retrieval")]
+    #[command(subcommand)]
+    Retrieval(mif_retrieval_commands::Command),
 }
 
 #[derive(Debug, Subcommand)]
@@ -703,10 +730,15 @@ fn output_advice() -> mif_problem::SuggestedFix {
 /// Returns [`CliError::Write`] if the output cannot be written for any other
 /// reason, such as a full disk.
 fn say(line: &str) -> Result<(), CliError> {
+    print(format_args!("{line}\n"))
+}
+
+/// Prints `text` as it is on stdout.
+fn print(text: std::fmt::Arguments<'_>) -> Result<(), CliError> {
     use std::io::Write as _;
 
     let mut out = std::io::stdout().lock();
-    match writeln!(out, "{line}").and_then(|()| out.flush()) {
+    match out.write_fmt(text).and_then(|()| out.flush()) {
         Err(source) if source.kind() != std::io::ErrorKind::BrokenPipe => Err(CliError::Write {
             path: STANDARD_OUTPUT.to_owned(),
             source,
@@ -730,7 +762,26 @@ fn main() -> ExitCode {
     });
     let format = OutputFormat::select(cli.format.as_deref(), std::io::stderr().is_terminal());
     let json = cli.format.as_deref() == Some("json");
-    match run(&cli.command, json).and_then(|message| say(&message)) {
+    match cli.command {
+        AnyCommand::Mif(command) => finish(
+            run(&command, json).and_then(|message| say(&message)),
+            format,
+        ),
+        #[cfg(feature = "retrieval")]
+        AnyCommand::Retrieval(command) => {
+            let options = mif_retrieval_commands::Options {
+                data_dir: cli.data_dir,
+                cache_dir: cli.cache_dir,
+                format: cli.format.map(|_| format),
+            };
+            retrieval::run(command, &options, format)
+        },
+    }
+}
+
+/// Reports an error, if there is one, and returns the exit code.
+fn finish<E: ToProblem>(done: Result<(), E>, format: OutputFormat) -> ExitCode {
+    match done {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             complain(format_args!("{}", error.render(format)));
