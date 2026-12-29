@@ -37,10 +37,10 @@ pub enum CommandError {
     Store(#[from] StoreError),
     /// Searching failed.
     #[error(transparent)]
-    Pipeline(#[from] PipelineError),
+    Pipeline(Box<PipelineError>),
     /// The server failed.
     #[error(transparent)]
-    Tool(#[from] ToolError),
+    Tool(Box<ToolError>),
     /// A tool refused a call, or failed.
     #[error("{}", .0.detail)]
     Refused(Box<ProblemDetails>),
@@ -50,6 +50,22 @@ pub enum CommandError {
     /// The embedding model failed.
     #[error(transparent)]
     Model(#[from] ModelError),
+    /// The folder for models is not known.
+    #[error(transparent)]
+    Folders(#[from] mif_core::FoldersError),
+}
+
+// The two largest are boxed, so that a program can hold this error in its own.
+impl From<PipelineError> for CommandError {
+    fn from(error: PipelineError) -> Self {
+        Self::Pipeline(Box::new(error))
+    }
+}
+
+impl From<ToolError> for CommandError {
+    fn from(error: ToolError) -> Self {
+        Self::Tool(Box::new(error))
+    }
 }
 
 impl ToProblem for CommandError {
@@ -62,7 +78,10 @@ impl ToProblem for CommandError {
             Self::Tool(error) => error.to_problem(),
             Self::Refused(problem) => problem.as_ref().clone(),
             Self::Serve(error) => error.to_problem(),
+            Self::Folders(error) => error.to_problem(),
             Self::Settings(_) => ProblemMeta {
+                // From the crate that these settings came from. An address
+                // that programs may know does not change.
                 slug: "mif-retrieval-cli-invalid-config",
                 version: "v1",
                 title: "Invalid configuration",
@@ -85,15 +104,17 @@ pub struct Folders {
 
 impl Folders {
     /// The folders that the environment names, or their defaults under the
-    /// home folder.
-    pub fn of_environment() -> Result<Self, CommandError> {
+    /// home folder; the indexes are in `data` when it is given.
+    pub fn of_environment(data: Option<PathBuf>) -> Result<Self, CommandError> {
         Self::of(
+            data,
             |name| std::env::var_os(name).map(PathBuf::from),
             std::env::home_dir().as_deref(),
         )
     }
 
     fn of(
+        data: Option<PathBuf>,
         variable: impl Fn(&str) -> Option<PathBuf>,
         home: Option<&Path>,
     ) -> Result<Self, CommandError> {
@@ -109,7 +130,7 @@ impl Folders {
         };
         Ok(Self {
             config: base("XDG_CONFIG_HOME", ".config")?,
-            data: base("XDG_DATA_HOME", ".local/share")?,
+            data: data.map_or_else(|| base("XDG_DATA_HOME", ".local/share"), Ok)?,
         })
     }
 }
@@ -383,22 +404,28 @@ mod tests {
     #[test]
     fn folders_follow_the_xdg_specification() {
         let home = Some(Path::new("/home/a"));
-        let defaults = Folders::of(|_| None, home).unwrap();
+        let defaults = Folders::of(None, |_| None, home).unwrap();
         assert_eq!(defaults.config, Path::new("/home/a/.config/mif-retrieval"));
         assert_eq!(
             defaults.data,
             Path::new("/home/a/.local/share/mif-retrieval")
         );
 
+        // A folder that is given needs neither its variable nor a home.
+        let config = |name: &str| (name == "XDG_CONFIG_HOME").then(std::env::temp_dir);
+        Folders::of(None, config, None).unwrap_err();
+        let given = Folders::of(Some("here".into()), config, None).unwrap();
+        assert_eq!(given.data, Path::new("here"));
+
         // A whole path on every system, which `/x` is not on Windows.
         let base = std::env::temp_dir();
-        let set = Folders::of(|name| Some(base.join(name)), None).unwrap();
+        let set = Folders::of(None, |name| Some(base.join(name)), None).unwrap();
         assert_eq!(set.config, base.join("XDG_CONFIG_HOME/mif-retrieval"));
         assert_eq!(set.data, base.join("XDG_DATA_HOME/mif-retrieval"));
 
-        let relative = Folders::of(|_| Some(PathBuf::from("x")), home).unwrap();
+        let relative = Folders::of(None, |_| Some(PathBuf::from("x")), home).unwrap();
         assert_eq!(relative.data, defaults.data);
-        Folders::of(|_| None, None).unwrap_err();
+        Folders::of(None, |_| None, None).unwrap_err();
     }
 
     #[test]

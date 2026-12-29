@@ -204,7 +204,7 @@ test-views:
 # Compare each search model with its published Python code's results, and the committed vectors
 # with what the model computes now. The first run downloads the models that models.toml selects
 test-models:
-    cargo test --release -p mif-retrieval-models -p mif-retrieval-eval -- --ignored
+    cargo test --release -p mif-retrieval-models -p mif-retrieval-commands -p mif-retrieval-eval -- --ignored
 
 # Fast evaluation: the fixture corpus with cached vectors, so no model is needed
 eval-ci:

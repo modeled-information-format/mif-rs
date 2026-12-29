@@ -1930,7 +1930,6 @@ name = "mif-retrieval-cli"
 version = "0.20.0"
 dependencies = [
  "clap",
- "mif-problem",
  "mif-retrieval-commands",
  "mif-retrieval-core",
  "mif-retrieval-eval",
@@ -1947,6 +1946,7 @@ version = "0.20.0"
 dependencies = [
  "clap",
  "globset",
+ "mif-core",
  "mif-ontology",
  "mif-problem",
  "mif-retrieval-core",

@@ -8,6 +8,7 @@ use mif_retrieval_core::{Principal, Scope};
 use mif_retrieval_models::Embedder;
 use mif_retrieval_pipeline::{Reranking, Routing};
 
+use crate::options::Options;
 use crate::settings::{CommandError, Config, Folders, RerankCandidates, must_be_indexed};
 
 #[derive(Debug, Args)]
@@ -63,10 +64,8 @@ pub struct Opened {
 
 impl OpenArgs {
     /// The folders and the configuration file.
-    pub fn configuration(&self) -> Result<(Folders, Config), CommandError> {
-        let folders = Folders::of_environment()?;
-        let config = Config::load(self.config.as_deref(), &folders)?;
-        Ok((folders, config))
+    pub fn configuration(&self, options: &Options) -> Result<(Folders, Config), CommandError> {
+        options.configuration(self.config.as_deref())
     }
 
     /// Finds the index and loads the models.

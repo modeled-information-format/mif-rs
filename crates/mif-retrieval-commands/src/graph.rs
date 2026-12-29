@@ -10,6 +10,7 @@ use mif_retrieval_mcp::{Engine, Settings};
 use serde_json::{Map, Value, json};
 
 use crate::open::OpenArgs;
+use crate::options::Options;
 use crate::settings::CommandError;
 
 /// The problem that no document has a name.
@@ -36,11 +37,12 @@ impl Common {
     /// answer with `describe` unless JSON was asked for.
     fn call(
         self,
+        options: &Options,
         tool: &str,
         mut arguments: Map<String, Value>,
         describe: fn(&Value) -> String,
     ) -> Result<String, CommandError> {
-        let (folders, config) = self.open.configuration()?;
+        let (folders, config) = self.open.configuration(options)?;
         let opened = self.open.open(&folders, &config)?;
         let engine = Engine::new(Settings {
             file: opened.file,
@@ -69,7 +71,7 @@ impl Common {
         }
         let answer = engine.call(tool, arguments, &());
         let answer = answer.map_err(|refusal| CommandError::Refused(refusal.problem))?;
-        if self.json {
+        if options.json(self.json) {
             let text = serde_json::to_string_pretty(&answer);
             return text
                 .map(|text| text + "\n")
@@ -119,14 +121,18 @@ pub struct ImpactArgs {
 }
 
 impl ImpactArgs {
-    pub fn run(self) -> Result<String, CommandError> {
+    pub fn run(self, options: &Options) -> Result<String, CommandError> {
         let asked = json!({
             "concept": self.concept,
             "include_expired": self.include_expired,
             "as_of": self.as_of,
         });
-        self.common
-            .call("mif_retrieval_trace_impact", arguments(asked), impact)
+        self.common.call(
+            options,
+            "mif_retrieval_trace_impact",
+            arguments(asked),
+            impact,
+        )
     }
 }
 
@@ -155,7 +161,7 @@ pub struct ConnectArgs {
 }
 
 impl ConnectArgs {
-    pub fn run(mut self) -> Result<String, CommandError> {
+    pub fn run(mut self, options: &Options) -> Result<String, CommandError> {
         // The page is of the lines about both; the paths are few.
         let asked = json!({
             "from": self.from,
@@ -168,8 +174,12 @@ impl ConnectArgs {
             "lines_offset": std::mem::take(&mut self.common.offset),
             "as_of": self.as_of,
         });
-        self.common
-            .call("mif_retrieval_find_path", arguments(asked), connect)
+        self.common.call(
+            options,
+            "mif_retrieval_find_path",
+            arguments(asked),
+            connect,
+        )
     }
 }
 
@@ -208,7 +218,7 @@ pub struct ChangesArgs {
 }
 
 impl ChangesArgs {
-    pub fn run(self) -> Result<String, CommandError> {
+    pub fn run(self, options: &Options) -> Result<String, CommandError> {
         let name = |kind: &Happened| match kind {
             Happened::Created => "created",
             Happened::Modified => "modified",
@@ -223,8 +233,12 @@ impl ChangesArgs {
             "entity_type": self.entity_type,
             "concept_type": self.concept_type,
         });
-        self.common
-            .call("mif_retrieval_list_changes", arguments(asked), changes)
+        self.common.call(
+            options,
+            "mif_retrieval_list_changes",
+            arguments(asked),
+            changes,
+        )
     }
 }
 
@@ -258,7 +272,7 @@ pub struct GapsArgs {
 }
 
 impl GapsArgs {
-    pub fn run(self) -> Result<String, CommandError> {
+    pub fn run(self, options: &Options) -> Result<String, CommandError> {
         let name = |kind: &Lack| match kind {
             Lack::OneSided => "one-sided",
             Lack::BrokenTarget => "broken-target",
@@ -272,7 +286,7 @@ impl GapsArgs {
             "as_of": self.as_of,
         });
         self.common
-            .call("mif_retrieval_find_gaps", arguments(asked), gaps)
+            .call(options, "mif_retrieval_find_gaps", arguments(asked), gaps)
     }
 }
 

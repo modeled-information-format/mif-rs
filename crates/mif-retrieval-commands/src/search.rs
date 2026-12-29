@@ -9,6 +9,7 @@ use mif_retrieval_store::Index;
 use serde::Serialize;
 
 use crate::open::OpenArgs;
+use crate::options::Options;
 use crate::settings::CommandError;
 
 #[derive(Debug, Args)]
@@ -95,13 +96,13 @@ struct Document {
 }
 
 impl SearchArgs {
-    pub fn run(self) -> Result<String, CommandError> {
+    pub fn run(self, options: &Options) -> Result<String, CommandError> {
         if !(1..=DEPTH).contains(&self.limit) {
             return Err(CommandError::Settings(format!(
                 "--limit must be from 1 to {DEPTH}"
             )));
         }
-        let (folders, config) = self.open.configuration()?;
+        let (folders, config) = self.open.configuration(options)?;
         let opened = self.open.open(&folders, &config)?;
         let query = Query {
             text: self.question,
@@ -127,7 +128,7 @@ impl SearchArgs {
             found.reranked = Reranked::Failed(problem);
         }
         let answer = answer(&index, found, &opened.who, self.limit)?;
-        if self.json {
+        if options.json(self.json) {
             let text = serde_json::to_string_pretty(&answer);
             return text
                 .map(|text| text + "\n")

@@ -9,7 +9,8 @@ use mif_retrieval_core::{Evidence, Instant, Merge, MergeStatus};
 use mif_retrieval_ingest::{Decision, called, decide};
 use mif_retrieval_store::Index;
 
-use crate::settings::{CommandError, Config, Folders, must_be_indexed};
+use crate::options::Options;
+use crate::settings::{CommandError, must_be_indexed};
 
 #[derive(Debug, Subcommand)]
 pub enum EntitiesCommand {
@@ -48,9 +49,8 @@ pub struct DecideArgs {
 }
 
 impl Place {
-    fn open(self) -> Result<Index, CommandError> {
-        let folders = Folders::of_environment()?;
-        let config = Config::load(self.config.as_deref(), &folders)?;
+    fn open(self, options: &Options) -> Result<Index, CommandError> {
+        let (folders, config) = options.configuration(self.config.as_deref())?;
         let file = config.named_or_of(self.index, &folders, self.root.as_deref())?;
         must_be_indexed(&file)?;
         Ok(Index::open(&file)?)
@@ -58,10 +58,10 @@ impl Place {
 }
 
 impl EntitiesCommand {
-    pub fn run(self) -> Result<String, CommandError> {
+    pub fn run(self, options: &Options) -> Result<String, CommandError> {
         match self {
             Self::Merges(place) => {
-                let mut index = place.open()?;
+                let mut index = place.open(options)?;
                 let writer = index.writer()?;
                 let (merges, names) = (writer.merges()?, called(&writer.entities()?));
                 if merges.is_empty() {
@@ -69,15 +69,15 @@ impl EntitiesCommand {
                 }
                 Ok(merges.iter().map(|m| described(m, &names)).collect())
             },
-            Self::Accept(args) => args.decide(Decision::Accept),
-            Self::Unmerge(args) => args.decide(Decision::Unmerge),
+            Self::Accept(args) => args.decide(options, Decision::Accept),
+            Self::Unmerge(args) => args.decide(options, Decision::Unmerge),
         }
     }
 }
 
 impl DecideArgs {
-    fn decide(self, decision: Decision) -> Result<String, CommandError> {
-        let mut index = self.place.open()?;
+    fn decide(self, options: &Options, decision: Decision) -> Result<String, CommandError> {
+        let mut index = self.place.open(options)?;
         let merge = decide(&mut index, &self.merge_id, decision, Instant::now())?;
         Ok(described(&merge, &called(&index.writer()?.entities()?)))
     }

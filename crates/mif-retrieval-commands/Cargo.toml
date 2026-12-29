@@ -25,6 +25,7 @@ mif-retrieval-core.workspace = true
 mif-retrieval-ingest.workspace = true
 mif-retrieval-store.workspace = true
 serde_json.workspace = true
+mif-core.workspace = true
 mif-ontology.workspace = true
 mif-problem.workspace = true
 mif-retrieval-mcp.workspace = true

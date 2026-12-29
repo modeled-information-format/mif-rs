@@ -6,6 +6,7 @@ use mif_retrieval_mcp::{Engine, Settings, serve_stdio};
 
 use crate::log::{Log, LogArgs};
 use crate::open::OpenArgs;
+use crate::options::Options;
 use crate::settings::CommandError;
 
 #[derive(Debug, Args)]
@@ -25,8 +26,8 @@ pub struct ServeArgs {
 
 impl ServeArgs {
     /// Serves until the client leaves.
-    pub fn run(self) -> Result<String, CommandError> {
-        let (folders, mut config) = self.open.configuration()?;
+    pub fn run(self, options: &Options) -> Result<String, CommandError> {
+        let (folders, mut config) = self.open.configuration(options)?;
         let log = Log::open(self.log, std::mem::take(&mut config.log))?;
         log.take_panics();
         let opened = self.open.open(&folders, &config)?;

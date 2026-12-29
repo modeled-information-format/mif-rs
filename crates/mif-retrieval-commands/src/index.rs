@@ -15,6 +15,7 @@ use mif_retrieval_store::Index;
 
 use crate::entities::{described, shown};
 use crate::log::{Log, LogArgs};
+use crate::options::Options;
 use crate::settings::{CommandError, Config, Folders, bundle, must_exist};
 
 #[derive(Debug, Args)]
@@ -73,15 +74,14 @@ impl From<PiiCheck> for PersonalDataCheck {
 }
 
 impl IndexArgs {
-    pub fn run(mut self) -> Result<String, CommandError> {
-        let folders = Folders::of_environment()?;
-        let mut config = Config::load(self.config.as_deref(), &folders)?;
+    pub fn run(mut self, options: &Options) -> Result<String, CommandError> {
+        let (folders, mut config) = options.configuration(self.config.as_deref())?;
         let log = Log::open(
             std::mem::take(&mut self.log),
             std::mem::take(&mut config.log),
         )?;
         log.take_panics();
-        let json = self.json;
+        let json = options.json(self.json);
         let (build, file) = logged(&log, || self.index(&config, &folders))?;
         if json {
             let text = serde_json::to_string_pretty(&build);
