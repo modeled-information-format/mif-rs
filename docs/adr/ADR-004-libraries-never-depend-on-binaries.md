@@ -33,8 +33,10 @@ Accepted
 Amended by [ADR-027: Merge mif-retrieval into the mif-rs
 Workspace](https://modeled-information-format.github.io/mif-rs/adr/adr-027-merge-mif-retrieval-into-mif-rs/),
 which allows two more libraries: one with command-line code, which only binaries
-use, and one with an MCP server, which only binaries and the first one use. The
-rule for the seven libraries named here stands.
+use, and one with an MCP server, which only binaries and the first one use. A
+third, `mif-retrieval-eval`, is not published, uses `rmcp` as a client, and may be
+used only by the binary crate `mif-retrieval-cli`. The rule for the seven libraries
+named here stands.
 
 ## Context
 
@@ -250,6 +252,7 @@ practice.
 | --- | --- | --- | --- |
 | ADR-027 adds `mif-retrieval-commands`, a library with `clap` that only binaries use | Cargo.toml | members list | pending, by ADR-027 |
 | ADR-027 adds `mif-retrieval-mcp`, a library with `rmcp` that only binaries and `mif-retrieval-commands` use | Cargo.toml | members list | pending, by ADR-027 |
+| ADR-027 adds `mif-retrieval-eval`, an unpublished library with `rmcp` that only `mif-retrieval-cli` uses | Cargo.toml | members list | pending, by ADR-027 |
 
 **Summary:** The record holds today. The new crates are close to Option 3, which was
 rejected because the seven libraries would have depended on it. Here none may.

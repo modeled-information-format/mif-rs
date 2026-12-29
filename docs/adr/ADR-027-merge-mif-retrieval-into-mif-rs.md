@@ -42,7 +42,7 @@ Accepted. Amends:
 
 - [ADR-004](https://modeled-information-format.github.io/mif-rs/adr/adr-004-libraries-never-depend-on-binaries/):
   one library may hold command-line code, and one an MCP server, if no other
-  library is built on them.
+  library is built on them. An unpublished one may hold an MCP client.
 - [ADR-010](https://modeled-information-format.github.io/mif-rs/adr/adr-010-release-profile-panic-abort/):
   release builds unwind. The rest of that record stands.
 - [ADR-023](https://modeled-information-format.github.io/mif-rs/adr/adr-023-xdg-folders-for-user-files/):
@@ -203,7 +203,9 @@ validation. The retrieval server answers questions over one index.
   binaries, and three workflows need a change for that. The change that adds the
   crate makes all three:
   - `release.yml` builds each binary with `-p` and the name of the binary, so it
-    would look for a crate `mif-retrieval` and fail. It has to look up the crate
+    would look for a crate `mif-retrieval` and fail. The rehearsal in
+    `docs/runbooks/RELEASING.md` shows this before the tag; if it is skipped, the
+    release fails after its tag is public. The workflow has to look up the crate
     with `cargo metadata`.
   - `release-docker.yml` compares the binaries with a fixed list and stops on a
     difference, so no image at all would be built. The list, the build steps, and
@@ -241,9 +243,9 @@ models are kept where `mif_core::Folders` says, as now.
 names the commit it was copied from. This fits squash merges and signed commits,
 and the old repository keeps the history.
 
-**Publishing.** Eight crates are published on crates.io with the first release
-that has them: `mif-retrieval-core`, `-models`, `-ingest`, `-store`, `-graph`,
-`-pipeline`, `-mcp`, and `-commands`. crates.io refuses a `mif-cli` that depends
+**Publishing.** Eight crates are published on crates.io, the first time by hand
+and from then on by each release tag: `mif-retrieval-core`, `-models`, `-ingest`,
+`-store`, `-graph`, `-pipeline`, `-mcp`, and `-commands`. crates.io refuses a `mif-cli` that depends
 on an unpublished crate, even an optional one. `mif-retrieval-eval` and
 `mif-retrieval-cli`, the crate of the binary, stay unpublished, so no published
 crate may depend on them.
@@ -319,14 +321,16 @@ whole workspace.
 3. **Eight more public crates to maintain.** A published version can be yanked,
    but not removed.
 4. **A first publish by hand.** The owner publishes eight crates and sets up
-   Trusted Publishing for each before the first tag that includes them. If that is
+   Trusted Publishing for each before the first tag that publishes them. If that is
    forgotten, the tag publishes some crates and fails on the rest. These first
    versions have no attestation, because `publish.yml` did not publish them.
 5. **Shared features.** Cargo joins the features of all crates that it builds
-   together. So a build of the whole workspace gives `mif-cli` and `mif-mcp`
-   retrieval's `float_roundtrip` for `serde_json` and, on macOS, Apple's math
-   library for the search models, **also with the `retrieval` feature off**. The
-   second may change a vector slightly. The `Dockerfile` and the tests in CI build
+   together. So a build of the whole workspace gives `mif-cli` and `mif-mcp` the
+   features that retrieval asks for, **also with the `retrieval` feature off**.
+   Among them are extra features of `rusqlite`, `clap`, and `rmcp`. Two can change
+   results: `float_roundtrip` for `serde_json`, which reads some decimal numbers
+   more exactly, and, on macOS, Apple's math library for the search models, which
+   may change a vector slightly. The `Dockerfile` and the tests in CI build
    the whole workspace, while `release.yml` builds one crate at a time with `-p`, so
    the tests would not cover what is released. The change that adds the feature
    therefore also builds and tests with `-p mif-cli` and `-p mif-mcp`, and the tests
@@ -342,13 +346,15 @@ whole workspace.
    (`2026-07-02T10:30:00`), a value that is no date (`soon`), and an address that is
    relative or has letters outside ASCII that are not percent-encoded. `index` skips
    such a document and reports it, and loading a release that holds one is refused.
+   An index that exists keeps the old content of such a document until the document
+   is mended or removed.
    The owner decided on 2026-12-28 that documents follow the specification.
    Retrieval's decision D18, to read a time without a zone as Coordinated Universal
    Time, now holds only for what a person types in an argument or a question, and
    for the dates in a relationship's `metadata`.
-9. **Another exit code after a panic.** On Linux and macOS a program that panicked
-   was ended by a signal, which a shell shows as 134. It now ends with exit code
-   101.
+9. **Another exit code after a panic.** On Linux and macOS, a panic in `mif-cli`
+   ended it by a signal, which a shell shows as 134. It now ends with exit code
+   101. A server goes on, as "Positive" says.
 
 ### Neutral
 
@@ -370,13 +376,14 @@ Met when:
   built from the old repository;
 - `cargo metadata` shows no library that depends on `mif-retrieval-commands`, and
   none but that one that depends on `mif-retrieval-mcp`;
+- it also shows that only `mif-retrieval-cli` depends on `mif-retrieval-eval`;
 - a release has the `mif-retrieval` binary for every platform, and its container
   image;
 - the formula that `package-homebrew.yml` would write for `mif-retrieval` builds
   from `crates/mif-retrieval-cli`;
 - the tests of `mif-cli`'s rankings run, and do not skip, on Ubuntu and on macOS;
 - the eight crates exist on crates.io, each with Trusted Publishing, before the
-  first tag that includes them;
+  first tag that publishes them;
 - a panic in one request leaves the server running.
 
 ## Related Decisions
