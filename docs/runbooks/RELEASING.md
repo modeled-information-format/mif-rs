@@ -191,6 +191,8 @@ just check-publishable     # must say: every crate to publish can be published
 cargo logout
 ```
 
+Delete the token at <https://crates.io/settings/tokens> too.
+
 Try the program as a person would get it. This replaces a `mif-retrieval` that
 `cargo install` installed before:
 
@@ -198,8 +200,6 @@ Try the program as a person would get it. This replaces a `mif-retrieval` that
 cargo install --locked mif-retrieval-cli
 mif-retrieval --version    # must say 0.20.0
 ```
-
-Delete the token at <https://crates.io/settings/tokens> too.
 
 If it stops halfway, nothing has to be undone. `just check-publishable` names the crates
 that are still missing. Go on with the first of them, in the order above:
@@ -429,7 +429,7 @@ Pushing a `v*.*.*` tag triggers these workflows in parallel:
 | Workflow | File | What it does |
 |---|---|---|
 | **Release** | `release.yml` | Builds every binary (`mif-cli`, `mif-mcp`, `mif-retrieval`) across 5 platforms each (`{bin}-{version}-{platform}`), resolved dynamically from `cargo metadata` — with SLSA build provenance, generates + attests a CycloneDX SBOM, verifies every attestation **fail-closed**, then creates the GitHub Release with auto-generated notes |
-| **Publish** | `publish.yml` | Publishes every publishable workspace member to crates.io independently, in dependency order, each via its own crates.io Trusted Publishing (OIDC) config — then downloads each registry-served `.crate`, byte-compares it, and attests it. All 17 crates are expected to have Trusted Publishing configured and publish cleanly — verify per-crate configuration (see Prerequisites) rather than assuming it from publication status alone |
+| **Publish** | `publish.yml` | Publishes every publishable workspace member to crates.io independently, in dependency order, each via its own crates.io Trusted Publishing (OIDC) config — then downloads each registry-served `.crate`, byte-compares it, and attests it. Every crate is expected to have Trusted Publishing configured and to publish cleanly — verify per-crate configuration (see Prerequisites) rather than assuming it from publication status alone |
 | **Pipeline (container)** | `pipeline.yml` | Builds and pushes one multi-platform container image (linux/amd64, linux/arm64) **per binary crate** to `ghcr.io/modeled-information-format/mif-rs/{bin}` (`mif-cli`, `mif-mcp`, `mif-retrieval`) — the bin matrix is resolved dynamically from `cargo metadata` — each pushed first, then signed/attested by the central signer workflow and verified |
 
 After the Release workflow completes, `package-homebrew.yml` fires via

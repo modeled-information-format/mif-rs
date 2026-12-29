@@ -114,7 +114,7 @@ gh workflow run publish.yml
 Complete the one-time setup per crate: crates.io crate Settings > Trusted
 Publishing > add this repo, workflow `publish.yml`, environment `release`
 (not `copilot` — that was the upstream template's environment name before
-this repo renamed it). Each of the 17 crates needs this linkage
+this repo renamed it). Each crate needs this linkage
 independently.
 
 ### crates.io publish fails with "crate already exists"
