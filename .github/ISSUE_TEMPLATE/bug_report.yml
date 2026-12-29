@@ -71,6 +71,7 @@ body:
       options:
         - mif-cli
         - mif-mcp
+        - mif-retrieval
         - One of the libraries
         - Documentation
         - Not sure

@@ -71,7 +71,8 @@ Determine scope:
 
 - [ ] Is the vulnerability in this workspace's own code (`mif-core`,
       `mif-schema`, `mif-ontology`, `mif-problem`, `mif-frontmatter`,
-      `mif-embed`, `mif-store`, `mif-cli`, `mif-mcp`), or in a dependency?
+      `mif-embed`, `mif-store`, `mif-cli`, `mif-mcp`, `mif-retrieval-*`), or in a
+      dependency?
 - [ ] Which published versions are affected?
 - [ ] What's the attack vector — network, local, physical?
 - [ ] Any evidence of exploitation in the wild?
@@ -137,7 +138,8 @@ While the fix is in review:
 Verify deployment before notifying anyone:
 
 - [ ] GitHub Release created with binaries and attestations.
-- [ ] Container images `mif-rs/mif-cli` and `mif-rs/mif-mcp` pushed to
+- [ ] Container images `mif-rs/mif-cli`, `mif-rs/mif-mcp`, and
+      `mif-rs/mif-retrieval` pushed to
       `ghcr.io/modeled-information-format`, with the tag `X.Y.(Z+1)` (no `v`).
 - [ ] Affected crates updated on crates.io.
 - [ ] Binaries pass a smoke test on at least one platform.
@@ -189,7 +191,7 @@ assessing "why didn't this get caught earlier."
 | CodeQL (SAST) | `quality-gates.yml` (`sast` job, calls `reusable-sast-codeql.yml`) | Push to `main`, every PR, weekly Monday 06:00 UTC | Static analysis, Rust code patterns |
 | OSV-Scanner (SCA) | `quality-gates.yml` (`sca` job, calls `reusable-sca-osv.yml`) | Push to `main`, every PR, weekly | Known vulnerabilities against `Cargo.lock`, `fail-on-severity: high` |
 | Trivy (IaC + license) | `quality-gates.yml` (`trivy` job, `scan-iac: true`) | Push to `main`, every PR, weekly | Dockerfile/manifest misconfig, license issues |
-| Trivy (container image) | `pipeline.yml` (`gate-image` job) | Push to `main`/tags | Vulnerabilities in the `mif-cli` image, which shares its base and dependencies with `mif-mcp`, bound to the image digest via attestation |
+| Trivy (container image) | `pipeline.yml` (`gate-image` job) | Push to `main`/tags | Vulnerabilities in the `mif-cli` image, which shares its base and lock file with the other images, bound to the image digest via attestation |
 | OpenSSF Scorecard | `quality-gates.yml` (`posture` job, calls `reusable-scorecard.yml`) | Push to `main`; weekly | Supply-chain posture score |
 | pin-check | `pipeline.yml` (`pin-check` job) | Every push/PR | Every `uses:` is pinned to a full commit SHA |
 

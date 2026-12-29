@@ -40,12 +40,12 @@ provenance:
 # How to Release mif-rs
 
 Create, monitor, and — if needed — roll back a release of the `mif-rs`
-workspace: 9 crates (`mif-core`, `mif-problem`, `mif-schema`,
+workspace: the 9 published crates (`mif-core`, `mif-problem`, `mif-schema`,
 `mif-frontmatter`, `mif-ontology`, `mif-embed`, `mif-store`, `mif-cli`,
 `mif-mcp`) published independently to
-crates.io, plus attested binaries for the two binary crates (`mif-cli`,
-`mif-mcp`) and one container image per binary
-crate.
+crates.io, plus attested binaries for `mif-cli`, `mif-mcp`, and
+`mif-retrieval`, and one container image per binary. The `mif-retrieval-*`
+crates carry `publish = false` for now, so no tag publishes them.
 
 > **Prefer the `/release` skill.** Releases are orchestrated end-to-end by
 > the `/release` skill (`.github/skills/release/SKILL.md`): release-prep PR,
@@ -55,7 +55,7 @@ crate.
 
 ## Version Numbering (SemVer)
 
-All 9 crates share one workspace version (`version.workspace = true` in
+All crates share one workspace version (`version.workspace = true` in
 every crate's `Cargo.toml`, set once in `[workspace.package]`). This project
 follows [Semantic Versioning 2.0.0](https://semver.org/):
 
@@ -76,12 +76,13 @@ in the body.
 
 ### Publication gate
 
-All 9 crates are published on crates.io. None of
-the 9 carries a `publish = false` line, so `publish.yml`'s guard job (which
-reads `.packages[] | select(.publish != [])` from `cargo metadata`, not a
-hardcoded crate list) treats every workspace member as publishable — no
-publish-gate flag to flip, and no per-crate onboarding step remains
-outstanding.
+Nine crates are published on crates.io, and none of them carries a
+`publish = false` line. `publish.yml`'s guard job reads
+`.packages[] | select(.publish != [])` from `cargo metadata`, not a hardcoded
+crate list, so it treats those nine as publishable. The nine `mif-retrieval-*`
+crates carry `publish = false`, so it leaves them out.
+[ADR-027](https://modeled-information-format.github.io/mif-rs/adr/adr-027-merge-mif-retrieval-into-mif-rs/)
+says how eight of them are published for the first time.
 
 Republishing the next release requires a **version bump in two places**,
 both in the root `Cargo.toml`: bump `[workspace.package].version`, **and**
@@ -190,14 +191,14 @@ git switch -c release/vX.Y.Z origin/main
       specification compatibility"
 - [ ] Run the full local check suite:
   ```bash
-  just check    # fmt-check + lint + test + doc-build + deny
+  just check    # fmt-check + lint + test + doc-build + deny + eval-ci
   just msrv     # cargo +1.95 check --all-features
   ```
   CI checks more than this: see
   [CI-TROUBLESHOOTING.md](https://modeled-information-format.github.io/mif-rs/runbooks/ci-troubleshooting/#quick-reference-ci-jobs-and-local-equivalents)
-- [ ] Build both release binaries locally to verify:
+- [ ] Build the release binaries locally to verify:
   ```bash
-  cargo build --release -p mif-cli -p mif-mcp
+  cargo build --release -p mif-cli -p mif-mcp -p mif-retrieval-cli
   ```
 - [ ] Compare `CHANGELOG.md` with the commits since the last tag. It is written
       by hand, so add what is missing:
@@ -262,9 +263,9 @@ Pushing a `v*.*.*` tag triggers these workflows in parallel:
 
 | Workflow | File | What it does |
 |---|---|---|
-| **Release** | `release.yml` | Builds every binary crate (`mif-cli`, `mif-mcp`) across 5 platforms each (`{bin}-{version}-{platform}`), resolved dynamically from `cargo metadata` — with SLSA build provenance, generates + attests a CycloneDX SBOM, verifies every attestation **fail-closed**, then creates the GitHub Release with auto-generated notes |
-| **Publish** | `publish.yml` | Publishes every publishable workspace member (all 9 crates: `mif-core`, `mif-problem`, `mif-schema`, `mif-frontmatter`, `mif-ontology`, `mif-embed`, `mif-store`, `mif-cli`, `mif-mcp`) to crates.io independently, in dependency order, each via its own crates.io Trusted Publishing (OIDC) config — then downloads each registry-served `.crate`, byte-compares it, and attests it. All 9 crates are expected to have Trusted Publishing configured and publish cleanly — verify per-crate configuration (see Prerequisites) rather than assuming it from publication status alone |
-| **Pipeline (container)** | `pipeline.yml` | Builds and pushes one multi-platform container image (linux/amd64, linux/arm64) **per binary crate** to `ghcr.io/modeled-information-format/mif-rs/{bin}` (`mif-cli`, `mif-mcp`) — the bin matrix is resolved dynamically from `cargo metadata` — each pushed first, then signed/attested by the central signer workflow and verified |
+| **Release** | `release.yml` | Builds every binary (`mif-cli`, `mif-mcp`, `mif-retrieval`) across 5 platforms each (`{bin}-{version}-{platform}`), resolved dynamically from `cargo metadata` — with SLSA build provenance, generates + attests a CycloneDX SBOM, verifies every attestation **fail-closed**, then creates the GitHub Release with auto-generated notes |
+| **Publish** | `publish.yml` | Publishes every publishable workspace member (9 crates: `mif-core`, `mif-problem`, `mif-schema`, `mif-frontmatter`, `mif-ontology`, `mif-embed`, `mif-store`, `mif-cli`, `mif-mcp`) to crates.io independently, in dependency order, each via its own crates.io Trusted Publishing (OIDC) config — then downloads each registry-served `.crate`, byte-compares it, and attests it. All 9 crates are expected to have Trusted Publishing configured and publish cleanly — verify per-crate configuration (see Prerequisites) rather than assuming it from publication status alone |
+| **Pipeline (container)** | `pipeline.yml` | Builds and pushes one multi-platform container image (linux/amd64, linux/arm64) **per binary crate** to `ghcr.io/modeled-information-format/mif-rs/{bin}` (`mif-cli`, `mif-mcp`, `mif-retrieval`) — the bin matrix is resolved dynamically from `cargo metadata` — each pushed first, then signed/attested by the central signer workflow and verified |
 
 After the Release workflow completes, `package-homebrew.yml` fires via
 `workflow_run` and regenerates the tap formula(e) in `{owner}/homebrew-tap`
@@ -329,9 +330,9 @@ Run through this after all workflows complete.
   ```bash
   gh release view vX.Y.Z
   ```
-- [ ] **Binary assets** are attached for both binary crates, on every
+- [ ] **Binary assets** are attached for every binary, on every
       platform (`{bin}-{version}-{platform}` per binary — `mif-cli`,
-      `mif-mcp` each across linux-amd64,
+      `mif-mcp`, `mif-retrieval` each across linux-amd64,
       linux-arm64, macos-amd64, macos-arm64, windows-amd64.exe), plus SBOM
       and checksum assets:
   ```bash
@@ -341,7 +342,7 @@ Run through this after all workflows complete.
       [SECURITY.md](https://github.com/modeled-information-format/mif-rs/blob/main/SECURITY.md#verifying-release-artifacts)):
   ```bash
   gh release download vX.Y.Z --repo modeled-information-format/mif-rs
-  for BIN in mif-cli mif-mcp; do
+  for BIN in mif-cli mif-mcp mif-retrieval; do
     gh attestation verify "${BIN}-X.Y.Z-linux-amd64" \
       --repo modeled-information-format/mif-rs
     gh attestation verify "${BIN}-X.Y.Z-linux-amd64" \
@@ -351,10 +352,12 @@ Run through this after all workflows complete.
   shasum -a 256 -c *-X.Y.Z-checksums.txt
   ```
 - [ ] **Release notes** are generated correctly
-- [ ] **Container images** are pushed — one per binary crate. Image tags have
-      no `v`:
+- [ ] **Container images** are pushed — one per binary. Image tags have
+      no `v`. GitHub keeps a new image private until the owner makes it public
+      by hand, which `mif-retrieval` needs after its first push
+      ([ADR-014](https://modeled-information-format.github.io/mif-rs/adr/adr-014-ghcr-package-visibility-manual-process/)):
   ```bash
-  for BIN in mif-cli mif-mcp; do
+  for BIN in mif-cli mif-mcp mif-retrieval; do
     docker pull ghcr.io/modeled-information-format/mif-rs/${BIN}:X.Y.Z
     docker pull ghcr.io/modeled-information-format/mif-rs/${BIN}:latest
   done
@@ -423,7 +426,7 @@ that starts the release and publishing workflows.
    copies nothing and builds nothing. It needs `docker login ghcr.io` with a
    token that has the `write:packages` scope:
    ```bash
-   for BIN in mif-cli mif-mcp; do
+   for BIN in mif-cli mif-mcp mif-retrieval; do
      IMAGE=ghcr.io/modeled-information-format/mif-rs/${BIN}
      docker buildx imagetools create --tag "${IMAGE}:latest" "${IMAGE}:<good-version>"
    done
@@ -436,7 +439,7 @@ that starts the release and publishing workflows.
    docker buildx imagetools inspect ghcr.io/modeled-information-format/mif-rs/mif-cli:<good-version>
    ```
 3. **Delete the bad version** on GitHub, for each affected package
-   (`mif-rs/mif-cli`, `mif-rs/mif-mcp`): Packages > `<package>` > Package
+   (`mif-rs/mif-cli`, `mif-rs/mif-mcp`, `mif-rs/mif-retrieval`): Packages > `<package>` > Package
    versions > Delete. Do this last: it removes every tag that still points at
    that image.
 4. **Tell users** which version to use, by its full number.
@@ -507,7 +510,7 @@ cargo yank --version X.Y.Z <crate-name>
 
 ## Changelog and Release Notes
 
-`CHANGELOG.md` (workspace root, covering all 9 crates under the shared
+`CHANGELOG.md` (workspace root, covering all crates under the shared
 version) is maintained by hand (Keep a Changelog format) and updated
 **before** tagging: the release-prep step moves the `## [Unreleased]`
 entries under a new `## [X.Y.Z] - <date>` heading (the `/release` skill does
@@ -541,7 +544,7 @@ Use the section that matches the kind of change:
 ### GitHub Releases
 
 - **URL:** https://github.com/modeled-information-format/mif-rs/releases
-- **Binaries:** `mif-cli`, `mif-mcp`
+- **Binaries:** `mif-cli`, `mif-mcp`, `mif-retrieval`
 - **Platforms:** Linux (amd64, arm64), macOS (amd64, arm64), Windows (amd64)
 - **Attestations:** SLSA build provenance + CycloneDX SBOM attestation per
   binary; verify per
@@ -550,7 +553,7 @@ Use the section that matches the kind of change:
 ### Container Image (GHCR)
 
 - **Registry:** `ghcr.io/modeled-information-format/mif-rs/{bin}` — one image
-  per binary crate (`mif-cli`, `mif-mcp`)
+  per binary (`mif-cli`, `mif-mcp`, `mif-retrieval`)
 - **Platforms:** linux/amd64 and linux/arm64 for a release; linux/amd64 only
   for a build from `main`
 - **Base image:** `chainguard/glibc-dynamic` (minimal attack surface, rebuilt from source continuously)
@@ -587,6 +590,7 @@ cargo install mif-mcp
 
 # From source
 cargo install --git https://github.com/modeled-information-format/mif-rs mif-cli
+cargo install --git https://github.com/modeled-information-format/mif-rs mif-retrieval-cli
 ```
 
 ---

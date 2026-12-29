@@ -57,6 +57,12 @@ cargo install mif-cli --locked
 cargo install mif-mcp --locked
 ```
 
+`mif-retrieval` is not on crates.io. Build it from the repository:
+
+```bash
+cargo install --locked --git https://github.com/modeled-information-format/mif-rs mif-retrieval-cli
+```
+
 ### From a GitHub Release
 
 ```bash
@@ -77,7 +83,8 @@ If `mif-cli` is not found, add `~/.local/bin` to your `PATH`. The newest version
 is on the [releases page](https://github.com/modeled-information-format/mif-rs/releases/latest).
 
 Every release attaches attested binaries named `{bin}-{version}-{platform}`
-for each of the two binaries (`mif-cli` and `mif-mcp`), across `linux-amd64`, `linux-arm64`,
+for each of the binaries (`mif-cli`, `mif-mcp`, and from the first release after 0.20.0
+`mif-retrieval`), across `linux-amd64`, `linux-arm64`,
 `macos-amd64`, `macos-arm64`, `windows-amd64` (with `.exe`) — plus one combined CycloneDX
 SBOM and one `mif-rs-{version}-checksums.txt`. See
 [SECURITY.md](../../SECURITY.md#verifying-release-artifacts) for the full

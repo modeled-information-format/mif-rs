@@ -6,7 +6,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 `mif-rs` is a Cargo **workspace** implementing the [MIF (Modeled Information
 Format)](https://mif-spec.dev) specification in Rust (edition 2024, MSRV
-1.95). Nine members, in dependency order:
+1.95). Eighteen members: the nine below, in dependency order, and the nine
+`mif-retrieval-*` crates after them.
 
 | Crate | Kind | Purpose |
 |---|---|---|
@@ -19,6 +20,20 @@ Format)](https://mif-spec.dev) specification in Rust (edition 2024, MSRV
 | `mif-store` | library | `SQLite`-backed vector store for document and passage embeddings, passage text, and section markdown (`rusqlite`, bundled): `query` ranks by reciprocal rank fusion of brute-force cosine similarity and FTS5 `bm25` (or cosine alone, as `search` does), `top_k_similar` by document vector |
 | `mif-cli` | binary | CLI, twelve subcommands: `validate`, `ontology resolve`, `ingest`, `search`, `get-passage`, `find-similar`, `corpus-stats`, `remove`, `prune`, `roundtrip`, `emit-jsonld`, `emit-markdown` (the last three mirror the equivalent `mif-mcp` tools) |
 | `mif-mcp` | binary | MCP server exposing fourteen tools: `validate_mif_document`, `resolve_ontology_reference`, `ingest_mif_document`, `search_documents`, `get_passage`, `find_similar_documents`, `corpus_stats`, `remove_document`, `roundtrip_mif_document`, `emit_jsonld_document`, `emit_markdown_document`, and the batch tools `validate_mif_corpus`, `ingest_mif_corpus` (each a task for a client that supports MCP tasks) and `check_document_set`. It also serves the mif-docs skills over the MCP skills extension, vendored under `crates/mif-mcp/skills/` from one `mif-docs-plugin` release (`VENDOR.json` pins it; `just vendor-skills <tag>` moves the pin; never edit the vendored files by hand). See ADR-024 |
+
+The `mif-retrieval-*` crates search MIF documents and answer questions from the graph they form. They came from the `mif-retrieval` repository (ADR-027), and all have `publish = false` for now. In dependency order:
+
+| Crate | Kind | Purpose |
+|---|---|---|
+| `mif-retrieval-core` | library | Documents, passages, scopes, provenance, namespaces, time, decay, PII detection |
+| `mif-retrieval-models` | library | The embedder and the reranker, both run locally with candle, and the registry of pinned models |
+| `mif-retrieval-store` | library | The index: one `SQLite` file with its schema, its scope filter, full text, and vectors. No relation to `mif-store` |
+| `mif-retrieval-graph` | library | The graph: neighborhoods, paths, changes, impact, personalized `PageRank`, and its MCP App view |
+| `mif-retrieval-ingest` | library | Reads a folder of MIF documents, validates it, resolves entities, finds what changed, and updates an index |
+| `mif-retrieval-pipeline` | library | One search from question to results: route, retrieve, fuse, filter, rerank, assemble |
+| `mif-retrieval-mcp` | library | The MCP server over standard input and output: eleven tools, five prompts, and resources. Not `mif-mcp` |
+| `mif-retrieval-eval` | library | The evaluation: gold sets, retrieval arms, gates, and the acceptance run |
+| `mif-retrieval-cli` | binary | The program `mif-retrieval`, with the commands `index`, `search`, `impact`, `connect`, `changes`, `gaps`, `serve`, `entities`, and `eval` |
 
 `mif-rh`, `mif-rh-cli`, and `mif-rh-mcp`, the research-harness engine, are retired (ADR-026). Their error pages under `docs/references/errors/` stay, because released versions link to them.
 
@@ -61,13 +76,16 @@ All documentation in this project follows the [Diátaxis framework](https://diat
 
 ```bash
 just                  # List all recipes
-just check            # The main checks (fmt + clippy + test + doc + deny), workspace-wide
+just check            # The main checks (fmt + clippy + test + doc + deny + eval-ci), workspace-wide
 just build            # Debug build (workspace)
 just build-release    # Release build (workspace)
 just test-single NAME # One test by name
 just coverage         # llvm-cov coverage (coverage-html for the report)
 just msrv             # cargo +1.95 check — the MSRV gate
 just mutants          # cargo-mutants mutation testing
+just eval-ci          # The fast retrieval evaluation, without a search model
+just test-models      # The tests that load the real search models; downloads them once. Run by hand
+just docs-reference   # Rewrite docs/retrieval/reference/{cli,mcp-server}.md from the program
 ```
 
 <details>
@@ -86,7 +104,7 @@ cargo doc --workspace --no-deps --all-features
 cargo +nightly miri test -p <crate>
 
 # The main checks (run before pushing)
-cargo fmt --all -- --check && cargo clippy --workspace --all-targets --all-features -- -D warnings && cargo test --workspace --all-features && RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features && cargo deny check
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --all-features -- -D warnings && cargo test --workspace --all-features && RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features && cargo deny check && just eval-ci
 ```
 
 </details>
@@ -101,7 +119,8 @@ lists each CI job with its local command.
    dependency chain — every crate but `mif-problem` depends on `mif-problem`;
    `mif-schema`, `mif-embed`, and `mif-store` also depend on `mif-core`;
    `mif-frontmatter` on `mif-schema` for its tests only; `mif-ontology` on `mif-core` and
-   `mif-schema`; `mif-cli`/`mif-mcp` on all seven libraries.
+   `mif-schema`; `mif-cli`/`mif-mcp` on all seven libraries. The
+   `mif-retrieval-*` crates may depend on the seven, and none of the seven on them.
 2. Annotate with `#[must_use]` if it returns a value without side effects.
 3. Use `const fn` only where the compiler actually allows it — see "Why Not
    All Builders Are `const fn`" below; a struct-field reassignment that
@@ -125,8 +144,8 @@ lists each CI job with its local command.
 1. Add the variant to the relevant crate's error enum (`mif_schema::MifSchemaError`, `mif_ontology::OntologyError`), derived with `thiserror::Error`.
 2. Include a `#[error("...")]` format string with meaningful context.
 3. Prefer structured variants (named fields, e.g. `{ path: String, source: ... }`) over tuple variants when there are multiple pieces of context.
-4. If the crate's error enum implements `ToProblem` (`mif-core`, `mif-schema`, `mif-ontology`, `mif-frontmatter`, `mif-embed`, `mif-store`, `mif-cli`'s `CliError`, and `mif-mcp`'s `McpError` all do), you must also add a corresponding match arm in `to_problem()` (and typically `meta()`) for the new variant — the match is exhaustive, so omitting this fails to compile.
-5. Add the page `docs/references/errors/<slug>/v1.md`, declared as Reference, and list it in `docs/references/errors/index.md`. A test in `mif-problem` fails without the page.
+4. If the crate's error enum implements `ToProblem` (`mif-core`, `mif-schema`, `mif-ontology`, `mif-frontmatter`, `mif-embed`, `mif-store`, `mif-cli`'s `CliError`, `mif-mcp`'s `McpError`, and every `mif-retrieval-*` crate's error all do), you must also add a corresponding match arm in `to_problem()` (and typically `meta()`) for the new variant — the match is exhaustive, so omitting this fails to compile.
+5. Choose a slug that no other error has or had: in a `mif-retrieval-*` crate, start a general one with the name of the crate. Add the page `docs/references/errors/<slug>/v1.md`, declared as Reference, and list it in `docs/references/errors/index.md`. Tests in `mif-problem` fail without the page, and when two crates use one slug.
 6. Add a test exercising the new failure path, and run `just check`.
 
 ---
@@ -156,6 +175,10 @@ lists each CI job with its local command.
 | `crates/mif-store/src/hybrid.rs` | `VectorStore::query` (`SearchQuery`, `SearchMode`: semantic, or hybrid by reciprocal rank fusion with FTS5 `bm25`), `VectorStore::sections` (`StoredSection`), `multi_root_query`, `multi_root_sections` |
 | `crates/mif-ontology/src/{confidence,entity_type}.rs` | The MIF-level classification model (ADR-020): `EntityType` with `embedding_doc()`, confidence tiers, `CalibrationConfig`, `assign_tier`. `entity_type.rs` also holds `EntityType::entity_schema`/`check_entity`/`properties` and `EntityViolation` |
 | `crates/mif-cli/src/main.rs`, `crates/mif-mcp/src/main.rs` | Thin binaries calling straight into the library crates' public functions |
+| `crates/mif-retrieval-*/src/` | The retrieval crates. `docs/retrieval/explanation/architecture.md` says what each does |
+| `crates/mif-retrieval-graph/view/`, `crates/mif-retrieval-mcp/skill/` | The graph view and the skill that the retrieval server serves |
+| `fixtures/`, `eval/` | Invented documents that the retrieval tests read, and the gold sets and baselines of the evaluation. See the `README.md` in each |
+| `docs/retrieval/` | The documentation of `mif-retrieval`, with its specification. A test compares the index's schema with `specs/graph-rag/design.md` |
 | `clippy.toml` | Clippy thresholds and test-mode exemptions (workspace-root, applies to all members) |
 | `rustfmt.toml` | Formatter settings (workspace-root) |
 | `deny.toml` | Supply chain policy: licenses, bans, source restrictions (workspace-root) |
@@ -292,7 +315,7 @@ All public items require doc comments (`missing_docs = "warn"` workspace-wide). 
 
 - **Licenses**: permissive only; `deny.toml`'s `[licenses] allow` is the list. When a new dependency's license isn't in the allow-list yet, verify it's genuinely a safe permissive license before adding it (`cargo deny check licenses` names the exact crate/license) — don't blanket-allow.
 - **Sources**: crates.io only; unknown registries and git sources denied.
-- **Bans**: `openssl` (use `rustls`), `atty` (use `std::io::IsTerminal`).
+- **Bans**: `openssl` (use `rustls`), `atty` (use `std::io::IsTerminal`), and the telemetry crates `opentelemetry`, `sentry`, `posthog-rs`, and `segment`: these programs send nothing about a user off the machine (ADR-027).
 - **Advisories**: a vulnerability and a yanked crate are errors. An unsound or unmaintained crate is an error only if the workspace depends on it directly. One advisory is ignored: `RUSTSEC-2026-0543` (`chrono`, unmaintained). `osv-scanner.toml` and `security-audit.yml` also ignore `RUSTSEC-2024-0436` (`paste`).
 - **Wildcards**: wildcard version requirements denied.
 - **Multiple versions**: set to `warn`, not `deny` — real-world dependency graphs (this one included: `hashbrown` 0.16 vs 0.17 via `jsonschema` vs `serde_norway`) routinely carry duplicate transitive versions that aren't worth pinning around.
@@ -303,9 +326,10 @@ All public items require doc comments (`missing_docs = "warn"` workspace-wide). 
 
 | Test type | Location |
 |---|---|
+| Search-model tests | `#[ignore]`d tests in `mif-retrieval-models` and `mif-retrieval-eval`; `just test-models` runs them |
 | Unit tests | `#[cfg(test)] mod tests` inside each crate's source files |
 | Doc tests | `///` examples on public items |
-| Integration tests | `crates/{mif-cli,mif-mcp}/tests/` — binary-level and cross-module behavior; prefer these over in-file `#[cfg(test)]` blocks for binary behavior. `mif-cli`'s `retrieval.rs` is the search-ranking regression test: documents that share a long boilerplate opening must each be found by text past the model's input window. Its `hybrid.rs` covers hybrid ranking, the JSON match payload, the type filters, `get-passage`, and `--ignore`. Its `output.rs` covers a reader of the output that ends early |
+| Integration tests | `crates/{mif-cli,mif-mcp,mif-retrieval-*}/tests/` — binary-level and cross-module behavior; prefer these over in-file `#[cfg(test)]` blocks for binary behavior. `mif-cli`'s `retrieval.rs` is the search-ranking regression test: documents that share a long boilerplate opening must each be found by text past the model's input window. Its `hybrid.rs` covers hybrid ranking, the JSON match payload, the type filters, `get-passage`, and `--ignore`. Its `output.rs` covers a reader of the output that ends early |
 
 **Property test pattern** (if adding `proptest` to a crate that needs it — not currently a workspace dependency):
 
@@ -327,7 +351,7 @@ mod property_tests {
 
 CI runs through `pipeline.yml` (which calls `ci-checks.yml`) and `quality-gates.yml`; pull requests also run `style-gate.yml`, `spell-check.yml`, `code-quality.yml`, and `secrets-scan.yml`. Only `CI Checks / All Checks Pass` and `pin-check / pin-check` are required to merge. Releases run through tag-triggered `release.yml` and `publish.yml`. `package-homebrew.yml` starts when `release.yml` completes, and is turned off today. Every security-gate job across `quality-gates.yml` (`sast`, `sca`, `posture`, `trivy`) and `pipeline.yml` (`pin-check`, `validate-workflows`, `docker-sign`, `docker-verify`, `gate-image`, `attest-container-scan`) calls **`modeled-information-format/.github`**'s reusable workflow catalog, not `attested-delivery/.github` — this repo forked from `attested-delivery/rust-template`, but as a member of the `modeled-information-format` org it uses the org's own security-gate infrastructure, matching every other repo in this workspace's ecosystem. (The two files don't share job *names* beyond `reusable-trivy.yml`, called by both `quality-gates.yml`'s `trivy` job and `pipeline.yml`'s `gate-image` job.)
 
-**Multi-crate, multi-binary, not single-package**: `publish.yml`'s guard/publish logic and `release.yml`/`package-homebrew.yml`'s binary-resolution logic are driven dynamically off `cargo metadata` (`.packages[] | select(...)`, never `.packages[0]`) so they scale to any number of workspace members and `[[bin]]` targets — both binaries (`mif-cli`, `mif-mcp`) build on every release, and a further binary joins them with no change to that logic only if its crate has the same name as the binary: `release.yml` builds with `-p <binary>`, and `package-homebrew.yml` builds from `crates/<binary>` and skips a crate with `publish = false`. `release-docker.yml` always needs a change: a build step, the binary in its list, and its digest. See `docs/runbooks/RELEASING.md` for the full procedure.
+**Multi-crate, multi-binary, not single-package**: `publish.yml`'s guard/publish logic and `release.yml`/`package-homebrew.yml`'s binary-resolution logic are driven dynamically off `cargo metadata` (`.packages[] | select(...)`, never `.packages[0]`) so they scale to any number of workspace members and `[[bin]]` targets — the three binaries (`mif-cli`, `mif-mcp`, `mif-retrieval`) build on every release, and a further binary joins them with no change to that logic. The crate of a binary may have another name, as `mif-retrieval-cli` has: the workflows look it up. `release-docker.yml` always needs a change: a build step, the binary in its list, and its digest. See `docs/runbooks/RELEASING.md` for the full procedure.
 
 **`environment: release`** gates `publish.yml`/`release.yml`/`package-homebrew.yml` (renamed from the template's `copilot`) — it has no protection rules today, so pushing a version tag publishes at once. A required reviewer on it in repo Settings would add an approval step.
 
@@ -351,11 +375,13 @@ Set once at the workspace root (`[profile.*]` — not member-level; profiles are
 
 ### Why a Virtual Workspace, Not a Root Package
 
-Nine crates share a dependency chain rooted at `mif-problem`, then `mif-core`, and fanning out through `mif-schema`, `mif-ontology`, `mif-frontmatter`, `mif-embed`, and `mif-store` to the two binaries (`mif-cli`, `mif-mcp`), and are versioned/released together. A workspace gives real path dependencies during development, one shared `Cargo.lock`, and CI that catches a breaking `mif-core` change in the same PR that introduces it. The root manifest has no `[package]` section (a *virtual* workspace) since no code lives at the workspace root itself — every crate is a real member under `crates/`.
+The crates share a dependency chain rooted at `mif-problem`, then `mif-core`, and fanning out through `mif-schema`, `mif-ontology`, `mif-frontmatter`, `mif-embed`, and `mif-store` to the binaries `mif-cli` and `mif-mcp` and to the `mif-retrieval-*` crates, and are versioned/released together. A workspace gives real path dependencies during development, one shared `Cargo.lock`, and CI that catches a breaking `mif-core` change in the same PR that introduces it. The root manifest has no `[package]` section (a *virtual* workspace) since no code lives at the workspace root itself — every crate is a real member under `crates/`.
 
 ### Why the Libraries Don't Depend on the Binaries
 
-The two binaries (`mif-cli`, `mif-mcp`) are thin consumers of the seven library crates' (`mif-core`, `mif-schema`, `mif-ontology`, `mif-problem`, `mif-frontmatter`, `mif-embed`, `mif-store`) public APIs, not the other way around. The libraries are published independently and meant to be genuinely reusable by third parties who have no interest in a CLI or an MCP server — CLI/MCP-specific concerns (argument parsing, tool-schema derivation) stay out of the library layer entirely.
+The binaries `mif-cli` and `mif-mcp` are thin consumers of the seven library crates' (`mif-core`, `mif-schema`, `mif-ontology`, `mif-problem`, `mif-frontmatter`, `mif-embed`, `mif-store`) public APIs, not the other way around. The libraries are published independently and meant to be genuinely reusable by third parties who have no interest in a CLI or an MCP server — CLI/MCP-specific concerns (argument parsing, tool-schema derivation) stay out of the library layer entirely.
+
+`mif-retrieval-mcp` is the exception that ADR-027 allows: it is a library, and it depends on `rmcp`. Only binary crates may depend on it. `mif-retrieval-eval` uses `rmcp` as a client, and only `mif-retrieval-cli` may depend on it.
 
 ### Why `thiserror` for Errors
 

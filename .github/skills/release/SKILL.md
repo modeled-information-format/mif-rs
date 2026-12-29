@@ -25,9 +25,10 @@ either an explicit version (`/release v1.4.0`) or a bump type
 current `[workspace.package].version`. Every phase below ends with a
 verification; do not proceed past a failure — fix it or stop and report.
 
-This is a **9-crate workspace** — `mif-core`, `mif-problem`, `mif-schema`,
+This workspace publishes **9 crates** — `mif-core`, `mif-problem`, `mif-schema`,
 `mif-frontmatter`, `mif-ontology`, `mif-embed`, `mif-store`
-(libraries), `mif-cli`, `mif-mcp` (binaries) —
+(libraries), `mif-cli`, `mif-mcp` (binaries) — and holds nine more, `mif-retrieval-*`,
+which carry `publish = false` for now and give the third binary, `mif-retrieval`,
 with **one shared version** (`version.workspace = true` on every member).
 A release ships every publishable crate together, at the same version
 number; there is no per-crate version skew. Names are never hardcoded:
@@ -89,13 +90,12 @@ NOTES
 ## Phase 0 — Preflight
 
 0. **Publication gate** — this project ships from `mif-rs`, where each
-   of the 9 crates' publication is controlled independently via an
+   crate's publication is controlled independently via an
    optional `publish` line in `crates/<name>/Cargo.toml` (the workflows
    read this via `cargo metadata`; a crate with `publish = false` is
-   excluded from `cargo publish --workspace` and from Homebrew updates).
-   None of the 9 crates sets this line today, so all are publishable by
-   Cargo's default — a crate would only gain one if it needed
-   restricting. This is
+   excluded from `cargo publish --workspace`).
+   The 9 published crates have no such line. The `mif-retrieval-*` crates
+   set `publish = false` for now. This is
    separate from `pipeline.yml`'s `has-bin-target` gate, which is a single
    workspace-wide boolean — true whenever *any* member has a `[[bin]]`
    target — and controls whether the container chain runs at all; it does

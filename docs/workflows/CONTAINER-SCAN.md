@@ -75,7 +75,7 @@ The `gate-image`/`attest-container-scan` jobs in `pipeline.yml` are event-driven
 (not scheduled): they run when `github.event_name != 'pull_request'` and,
 for `workflow_dispatch`, only when `inputs.stage` is `all` or `docker`. They
 additionally require `needs.gate.outputs.has-bin-target == 'true'` — true from
-day one in this workspace, since `mif-cli` and `mif-mcp` are real `[[bin]]`
+day one in this workspace, since `mif-cli`, `mif-mcp`, and `mif-retrieval` are real `[[bin]]`
 targets (see "Current repository state" below for why this differs from the
 `crates-publishable` gate that governs crates.io/Homebrew).
 
@@ -117,18 +117,19 @@ Severity levels: `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `UNKNOWN`.
 
 `docker`, `gate-image`, and `attest-container-scan` are gated on
 `needs.gate.outputs.has-bin-target == 'true'`, resolved dynamically from
-`cargo metadata` (any workspace member with a `[[bin]]` target). `mif-cli`
-and `mif-mcp` are real binaries from day one in this workspace, so this gate
+`cargo metadata` (any workspace member with a `[[bin]]` target). `mif-cli`,
+`mif-mcp`, and `mif-retrieval` are real binaries in this workspace, so this gate
 is `true` immediately — the container chain is **active**, not dormant. This
 is a deliberate split from the separate `crates-publishable` gate (any
 member with `publish != false`), which governs crates.io and Homebrew
-instead. All 9 crates are published today.
+instead. Nine crates are published today; the
+`mif-retrieval-*` crates carry `publish = false` for now.
 
 `gate-image`/`attest-container-scan` deliberately scan and attest only the
-**first** resolved bin (`fromJson(needs.docker.outputs.bins)[0]`), not both
-`mif-cli` and `mif-mcp` — `reusable-trivy.yml` uploads its SARIF under a
+**first** resolved bin (`fromJson(needs.docker.outputs.bins)[0]`), not every
+one — `reusable-trivy.yml` uploads its SARIF under a
 fixed artifact name (`container-scan-sarif`), so a second matrix cell
-calling it in the same run would collide on that name. Both images share the
+calling it in the same run would collide on that name. The images share the
 same base image (`chainguard/glibc-dynamic`) and the same dependency tree (the
 Dockerfile builds from one workspace checkout), so scanning one is
 representative of the other for base-image/dependency CVEs. The filesystem

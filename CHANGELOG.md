@@ -11,8 +11,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Issues**: a question form. GitHub Discussions is off, so questions and RFCs
   go in issues.
+- **`mif-retrieval`**: the program that searches MIF documents and answers
+  questions from the graph they form is now part of this workspace, as nine crates
+  named `mif-retrieval-*` ([ADR-027](docs/adr/ADR-027-merge-mif-retrieval-into-mif-rs.md)).
+  It came from the repository of the same name, at commit
+  `ce65ffacf3c8e545839ef2f23f25e75388b39061`, and takes this workspace's version
+  number. From the next release on it is a binary and a container image beside
+  `mif-cli` and `mif-mcp`. Its commands, its index, and its answers are the same.
+  The crates are not on crates.io yet.
+- **Error addresses of `mif-retrieval`**: each problem has a page, and an address
+  of its own. Ten slugs that were general, or that two crates shared, now start
+  with the name of the crate: `invalid-document` is
+  `mif-retrieval-core-invalid-document`, for example.
+- **`just eval-ci`**: the fast evaluation of retrieval runs in `just check` and in
+  CI. `just test-models` runs the tests that load the search models, by hand.
+- **Documentation**: the pages of `mif-retrieval` are in `docs/retrieval/`, and on
+  the site under `/mif-rs/retrieval/`.
 
 ### Changed
+
+- **Dependency policy**: `cargo-deny` refuses telemetry crates in the whole
+  workspace.
 
 - **Documentation**: the guides, the error pages, and the README files were
   checked against the code and corrected. The quick start has a document that

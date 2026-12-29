@@ -32,6 +32,10 @@ Rust implementation of the [MIF (Modeled Information Format)](https://mif-spec.d
 | [`mif-store`](crates/mif-store) | library | `SQLite` vector store for document embeddings |
 | [`mif-cli`](crates/mif-cli) | binary | Command-line interface (`validate`, `ontology resolve`, `ingest`, `search`, `get-passage`, `find-similar`, `corpus-stats`, `remove`, `prune`, `roundtrip`, `emit-jsonld`, `emit-markdown`) |
 | [`mif-mcp`](crates/mif-mcp) | binary | MCP server exposing most of the same operations as tools (not `prune`), whole-directory validation and ingestion as tasks, and the mif-docs skills |
+| [`mif-retrieval-cli`](crates/mif-retrieval-cli) | binary | The program `mif-retrieval`: searches a folder of MIF documents by words and by meaning, answers questions from the graph of their relationships, and serves both to an agent over MCP |
+
+`mif-retrieval` is made of eight more libraries, `mif-retrieval-*`. They and its program are
+not on crates.io yet. See the [documentation of `mif-retrieval`](docs/retrieval/index.md).
 
 `mif-rh`, `mif-rh-cli`, and `mif-rh-mcp`, the research-harness engine, are retired. Version
 0.19.1 is their last release: it stays on crates.io and gets no more fixes
@@ -69,6 +73,13 @@ The tools, with Rust 1.95 or later and a C compiler:
 
 ```bash
 cargo install mif-cli mif-mcp
+```
+
+`mif-retrieval` is not on crates.io. Build it from a clone, or from the next
+release on, take it from there as below:
+
+```bash
+cargo install --locked --git https://github.com/modeled-information-format/mif-rs mif-retrieval-cli
 ```
 
 Without Rust, take a ready-made binary for Linux, macOS, or Windows from a
@@ -182,7 +193,7 @@ CI (`pipeline.yml`, `quality-gates.yml`) runs formatting, lint, tests, docs,
 supply-chain checks, and the org's SAST/SCA/Trivy scans on every push to
 `main` and every PR. Scorecard runs on a push and on a schedule, not on a PR.
 Releases are tag-triggered (`release.yml`, `publish.yml`) and produce SLSA-attested, multi-platform binaries
-for `mif-cli` and `mif-mcp`, plus crates.io publication via Trusted
+for `mif-cli`, `mif-mcp`, and `mif-retrieval`, plus crates.io publication via Trusted
 Publishing. See [`docs/runbooks/RELEASING.md`](docs/runbooks/RELEASING.md)
 for the full procedure and [`SECURITY.md`](SECURITY.md#verifying-release-artifacts)
 for artifact verification commands.

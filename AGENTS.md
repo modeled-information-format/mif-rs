@@ -18,7 +18,7 @@ before you commit.
 
 ## File Structure
 
-Virtual Cargo workspace, 9 members under `crates/`:
+Virtual Cargo workspace, 18 members under `crates/`:
 
 ```text
 crates/
@@ -31,6 +31,7 @@ crates/
   mif-store/src/        # SQLite vector store for document embeddings
   mif-cli/src/          # CLI binary (twelve subcommands — see this repo's CLAUDE.md for the full list)
   mif-mcp/src/          # MCP server binary (fourteen tools — see this repo's CLAUDE.md for the full list)
+  mif-retrieval-*/src/  # Search and graph retrieval: eight libraries, and the binary mif-retrieval in mif-retrieval-cli
 ```
 
 ## Build and Test Commands
@@ -42,6 +43,7 @@ cargo clippy --workspace --all-targets --all-features -- -D warnings # Lint
 cargo fmt --all -- --check                                           # Check formatting
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features # Build docs
 cargo deny check                                                     # Supply chain audit
+just eval-ci                                                         # Fast retrieval evaluation, no search model
 ```
 
 ## Code Rules

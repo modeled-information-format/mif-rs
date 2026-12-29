@@ -65,7 +65,7 @@ gh run rerun <run-id>            # re-run the entire workflow
 ## Step 2 — Reproduce locally
 
 `mif-rs` is orchestrated top-level by `pipeline.yml`, which calls
-`ci-checks.yml` (schema-drift, views, fmt, clippy, test, doc, deny, msrv), `ci-coverage.yml`
+`ci-checks.yml` (schema-drift, views, fmt, clippy, test, doc, deny, msrv, retrieval-eval), `ci-coverage.yml`
 (coverage), and the org's `pin-check` / `validate-workflows` (actionlint)
 reusable workflows. Pull requests also run `quality-gates.yml`, `style-gate.yml`,
 `secrets-scan.yml`, `spell-check.yml`, and `code-quality.yml`. Two checks are
@@ -74,7 +74,7 @@ required to merge: `CI Checks / All Checks Pass` and `pin-check / pin-check`.
 Reproduce the main checks locally:
 
 ```bash
-just check                # formatting, clippy, tests, documentation, cargo-deny
+just check                # formatting, clippy, tests, documentation, cargo-deny, retrieval evaluation
 RUSTDOCFLAGS="-D warnings" just doc-build   # as CI does: a broken doc link is an error
 just msrv                 # builds with Rust 1.95 (rustup toolchain install 1.95)
 just schema-drift         # needs the network, curl, and jq
@@ -358,9 +358,9 @@ calling org reusables). `pin-check / pin-check` is required to merge;
 on a PR it builds without pushing (`push: ${{ github.event_name !=
 'pull_request' }}`). The job itself is gated on `needs.gate.outputs.has-bin-target
 == 'true'` (dynamically resolved from `cargo metadata`, not hardcoded) —
-true from day one here, since `mif-cli` and `mif-mcp` both carry `[[bin]]`
-targets — so the docker job always runs; it is not tied to any crate's
-publish status (every workspace crate is already published — see
+true from day one here, since `mif-cli`, `mif-mcp`, and `mif-retrieval-cli` carry
+`[[bin]]` targets — so the docker job always runs; it is not tied to any crate's
+publish status (see
 [RELEASING.md](https://modeled-information-format.github.io/mif-rs/runbooks/releasing/)).
 
 | Error | Cause | Fix |
@@ -368,7 +368,7 @@ publish status (every workspace crate is already published — see
 | `failed to solve: Dockerfile: not found` | Missing `Dockerfile` | Confirm it still exists at the repo root |
 | `COPY failed: file not found` | Wrong path in `Dockerfile` | Check paths match the `crates/<name>/` layout |
 | `denied: denied` on push | Missing registry permissions | Confirm that `pipeline.yml`'s `docker` job still declares `packages: write` |
-| `unknown: BIN` / build fails immediately | Missing `--build-arg BIN=<name>` | The `Dockerfile` requires `BIN` (`mif-cli` or `mif-mcp`) to select which workspace binary to build — no default |
+| `unknown: BIN` / build fails immediately | Missing `--build-arg BIN=<name>` | The `Dockerfile` requires `BIN` (`mif-cli`, `mif-mcp`, or `mif-retrieval`) to select which workspace binary to build — no default |
 
 The `Dockerfile` uses `cargo-chef` for dependency-layer caching (a `chef`/
 `planner`/`builder` multi-stage split): the dependency-only layer is cached
@@ -394,9 +394,9 @@ docker buildx build --platform linux/amd64,linux/arm64 \
 
 **Workflow:** `release.yml`, **Trigger:** push of a `v*.*.*` tag.
 
-The release matrix builds the two binaries (`mif-cli`, `mif-mcp`)
-across 5 platforms, and `publish.yml` publishes
-all 9 crates (`mif-core`, `mif-problem`, `mif-schema`,
+The release matrix builds the three binaries (`mif-cli`, `mif-mcp`,
+`mif-retrieval`) across 5 platforms, and `publish.yml` publishes
+the 9 crates without `publish = false` (`mif-core`, `mif-problem`, `mif-schema`,
 `mif-frontmatter`, `mif-ontology`, `mif-embed`, `mif-store`,
 `mif-cli`, `mif-mcp`)
 independently to crates.io. See
@@ -448,6 +448,7 @@ To merge when the checks pass, use `gh pr merge <number> --auto --squash`.
 | Documentation | `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features` | Yes |
 | Cargo Deny | `cargo deny check` | Yes |
 | MSRV | `cargo +1.95 check --workspace --all-features` | Yes |
+| Retrieval evaluation | `just eval-ci` | Yes |
 | Coverage | `cargo llvm-cov --workspace --all-features` (90% threshold) | No — separate workflow (`ci-coverage.yml`) |
 | CodeQL (SAST) | Static analysis, no local equivalent | No — separate workflow (`quality-gates.yml`) |
 | Security Audit | `just audit` | No — separate workflow (`security-audit.yml`) |

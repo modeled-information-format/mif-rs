@@ -53,7 +53,7 @@ Most crates' error enums additionally implement `mif_problem::ToProblem`, mappin
 each variant to an RFC 9457 `application/problem+json` envelope (`ProblemDetails`)
 via a per-variant `ProblemMeta`. This match is exhaustive — adding a new error
 variant to one of these enums (`mif-core`, `mif-schema`, `mif-ontology`, `mif-frontmatter`,
-`mif-embed`, `mif-store`, `mif-cli`'s `CliError`, `mif-mcp`'s `McpError`) requires
+`mif-embed`, `mif-store`, `mif-cli`'s `CliError`, `mif-mcp`'s `McpError`, and the error of every `mif-retrieval-*` crate) requires
 adding a corresponding arm in `to_problem()` (and typically `meta()`), or the
 crate fails to compile with a non-exhaustive-match error. It also needs a page,
 `docs/references/errors/<slug>/v1.md`, or a test fails.
@@ -199,7 +199,8 @@ that needs it.
 
 ### Async Code
 
-Only `mif-mcp` uses async Rust, for its MCP server (`rmcp` with the
+Only the MCP servers, `mif-mcp` and `mif-retrieval-mcp`, and their callers in
+`mif-retrieval-cli` and `mif-retrieval-eval` use async Rust (`rmcp` with the
 `transport-io` feature) over stdio — via `tokio` (`rt-multi-thread`, `macros`,
 `io-std` features). There is no outbound async HTTP client (`reqwest` is not a
 workspace dependency); don't introduce one without an explicit reason. The

@@ -9,7 +9,8 @@ name: Publish to crates.io
 # environment `release`. This workspace publishes 9 crates independently
 # (mif-core, mif-problem, mif-schema, mif-frontmatter, mif-ontology,
 # mif-embed, mif-store, mif-cli, mif-mcp) — repeat the Trusted Publishing
-# linkage once per crate.
+# linkage once per crate. The mif-retrieval-* crates have `publish = false`
+# for now, so no tag publishes them (ADR-027).
 
 "on":
   push:
@@ -27,12 +28,11 @@ jobs:
   # A workspace member with `publish = false` is excluded from
   # `cargo publish --workspace`; a member with no `publish` line, or
   # `publish = true`, is included. This gate looks at every member, not
-  # just .packages[0] — every workspace member (mif-core, mif-problem,
-  # mif-schema, mif-frontmatter, mif-ontology, mif-embed, mif-store,
-  # mif-cli, mif-mcp) is checked independently. None sets an explicit
-  # `publish` line today, so all are publishable by Cargo's default; a
-  # future crate that needs restricting would add its own `publish` line
-  # in its Cargo.toml, and this gate picks it up with no workflow change.
+  # just .packages[0]: mif-core, mif-problem, mif-schema, mif-frontmatter,
+  # mif-ontology, mif-embed, mif-store, mif-cli, and mif-mcp set no
+  # `publish` line, so they are publishable by Cargo's default. The
+  # mif-retrieval-* crates set `publish = false`. When one of them loses
+  # that line, this gate picks it up with no workflow change.
   guard:
     name: Publish Gate
     runs-on: ubuntu-latest

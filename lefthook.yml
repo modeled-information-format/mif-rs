@@ -49,3 +49,8 @@ pre-push:
       fail_text: |
         `cargo deny check` found a supply-chain policy violation (license,
         advisory, banned crate, or untrusted source) — see deny.toml.
+    eval:
+      run: just eval-ci
+      fail_text: |
+        The fast retrieval evaluation failed: a rate fell below the recorded
+        baseline, or the recorded vectors are out of date. It says which.
