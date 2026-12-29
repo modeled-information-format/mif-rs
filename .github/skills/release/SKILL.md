@@ -218,7 +218,7 @@ multiple conditions — report each as it lands):
    Verify Attestations, Create Release — all success.
 2. **Publish run** (`publish.yml`). Expect: pre-publish checks, Trusted
    Publishing auth, a "Resolve unpublished members" step naming which of
-   the 9 crates are actually being published this run (already-live
+   the crates are actually being published this run (already-live
    versions are skipped, not an error), `cargo publish`, then the
    crate-attestation steps ("Download published crates from registry"
    and "Attest crate provenance" — both now loop over every publishable

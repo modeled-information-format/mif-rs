@@ -133,7 +133,7 @@ git push origin vX.Y.Z
 ```
 
 The tag push triggers `release.yml` (binaries + SBOM + attestations + the
-GitHub Release), `publish.yml` (crates.io, for all 17 publishable workspace
+GitHub Release), `publish.yml` (crates.io, for every publishable workspace
 members), and — on a non-PR push — `pipeline.yml`'s container chain.
 There is no Homebrew release today: that workflow is turned off. See
 [`ATTESTED-DELIVERY.md`](https://modeled-information-format.github.io/mif-rs/security/attested-delivery/) for why the pipeline

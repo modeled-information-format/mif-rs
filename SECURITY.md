@@ -206,7 +206,7 @@ passed).
 The `.crate` archive served by crates.io is downloaded back from the
 registry after publish, byte-compared against the locally packaged
 archive, and attested — the attestation covers the bytes the registry
-actually serves. This runs for every one of the 9 published crates; the
+actually serves. This runs for every published crate; the
 example below uses `mif-cli`:
 
 ```bash

@@ -198,7 +198,9 @@ that are still missing. Go on with the first of them, in the order above:
 | It does not compile | Stop. The released `mif-*` crates do not have what it needs. ADR-027 says how to go on |
 
 A crate that is published with a mistake is corrected in the next release. To keep others
-from using it until then, run `cargo yank --version 0.20.0 <crate>`.
+from using it until then, yank it: on its page at crates.io, under **Versions**, or with
+`cargo yank --version 0.20.0 <crate>`. The command needs a new token with the scope `yank`,
+because the one made above cannot do it.
 
 **3. Set up Trusted Publishing** for each of the eight. Open
 `https://crates.io/crates/<crate>/settings`, and under **Trusted Publishing** add:
@@ -218,6 +220,9 @@ version. In the same pull request, correct the pages that say that the crates ar
 ```bash
 git grep -n 'not on crates.io yet'
 ```
+
+Correct also the last audit in `docs/adr/ADR-027-merge-mif-retrieval-into-mif-rs.md`: its row
+"The eight crates are not on crates.io", its summary, and its required action.
 
 The first versions have no attestation, because `publish.yml` did not publish them.
 
