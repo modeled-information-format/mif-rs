@@ -46,8 +46,8 @@ The pipeline this skill drives (all already wired in `.github/workflows/`):
 ```
 prep PR ──merge──> tag push ──┬─> release.yml  (test + audit gates → bin x platform
                               │    matrix, every [[bin]] target x 5 platforms
-                              │    (2 bins x 5 = 10 cells today) → provenance + SBOM
-                              │    attestations → fail-closed verify → GitHub Release)
+                              │    → provenance + SBOM attestations
+                              │    → fail-closed verify → GitHub Release)
                               ├─> publish.yml  (pre-publish checks → crates.io
                               │    Trusted Publishing → download each registry
                               │    .crate → sha256 match → attest all)
@@ -208,10 +208,9 @@ multiple conditions — report each as it lands):
 
 1. **Release run** (`release.yml`). Expect: Resolve Project Metadata,
    Test, Cargo Audit, one Build job per (bin, platform) cell — every
-   `[[bin]]` target across 5 platforms, resolved from `cargo metadata`
-   (10 cells today: 2 bins x 5 platforms), SBOM (generate + attest, one
-   combined SBOM covering every binary), Verify Attestations, Create
-   Release — all success.
+   `[[bin]]` target across 5 platforms, resolved from `cargo metadata`,
+   SBOM (generate + attest, one combined SBOM covering every binary),
+   Verify Attestations, Create Release — all success.
 2. **Publish run** (`publish.yml`). Expect: pre-publish checks, Trusted
    Publishing auth, a "Resolve unpublished members" step naming which of
    the 9 crates are actually being published this run (already-live
@@ -223,7 +222,7 @@ multiple conditions — report each as it lands):
 3. **Pipeline run** (`pipeline.yml`, container chain on the tag).
    Expect: one Docker build/push job for all images, then Sign and Attest
    Image (central signer) and Verify Image Attestations, each **once per
-   bin** (2 today; the matrix is resolved from `cargo metadata`) — all
+   bin** (the matrix is resolved from `cargo metadata`) — all
    success. The Trivy image-scan gate
    (`gate-image`/`attest-container-scan`) runs **once**, against the
    first resolved bin only — this is deliberate (the org's
@@ -282,7 +281,6 @@ gh release download v<X.Y.Z> --repo <owner>/<repo>
 # Expect (<bin count> x 5) + 3 assets: one binary per (bin, platform) cell,
 # plus one combined mif-rs-<X.Y.Z>-sbom.cdx.json, one
 # mif-rs-<X.Y.Z>-source.tar.gz, one mif-rs-<X.Y.Z>-checksums.txt.
-# (18 today: 3 bins x 5 platforms + 3.)
 
 for BIN in $BINS; do
   for PLATFORM in linux-amd64 linux-arm64 macos-arm64 macos-amd64 windows-amd64.exe; do

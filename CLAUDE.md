@@ -25,11 +25,11 @@ The `mif-retrieval-*` crates search MIF documents and answer questions from the 
 
 | Crate | Kind | Purpose |
 |---|---|---|
-| `mif-retrieval-core` | library | Documents, passages, scopes, provenance, namespaces, time, decay, PII detection |
+| `mif-retrieval-core` | library | Documents, passages, scopes, provenance, namespaces, time, decay |
 | `mif-retrieval-models` | library | The embedder and the reranker, both run locally with candle, and the registry of pinned models |
 | `mif-retrieval-store` | library | The index: one `SQLite` file with its schema, its scope filter, full text, and vectors. No relation to `mif-store` |
 | `mif-retrieval-graph` | library | The graph: neighborhoods, paths, changes, impact, and personalized `PageRank` |
-| `mif-retrieval-ingest` | library | Reads a folder of MIF documents, validates it, resolves entities, finds what changed, and updates an index |
+| `mif-retrieval-ingest` | library | Reads a folder of MIF documents, validates it, finds personal data (PII), resolves entities, finds what changed, and updates an index |
 | `mif-retrieval-pipeline` | library | One search from question to results: route, retrieve, fuse, filter, rerank, assemble |
 | `mif-retrieval-mcp` | library | The MCP server over standard input and output: eleven tools, five prompts, and resources, with the graph view and the skill that it serves. Not `mif-mcp` |
 | `mif-retrieval-eval` | library | The evaluation: gold sets, retrieval arms, gates, and the acceptance run |
@@ -353,7 +353,7 @@ mod property_tests {
 
 CI runs through `pipeline.yml` (which calls `ci-checks.yml`) and `quality-gates.yml`; pull requests also run `style-gate.yml`, `spell-check.yml`, `code-quality.yml`, and `secrets-scan.yml`. Only `CI Checks / All Checks Pass` and `pin-check / pin-check` are required to merge. Releases run through tag-triggered `release.yml` and `publish.yml`. `package-homebrew.yml` starts when `release.yml` completes, and is turned off today. Every security-gate job across `quality-gates.yml` (`sast`, `sca`, `posture`, `trivy`) and `pipeline.yml` (`pin-check`, `validate-workflows`, `docker-sign`, `docker-verify`, `gate-image`, `attest-container-scan`) calls **`modeled-information-format/.github`**'s reusable workflow catalog, not `attested-delivery/.github` — this repo forked from `attested-delivery/rust-template`, but as a member of the `modeled-information-format` org it uses the org's own security-gate infrastructure, matching every other repo in this workspace's ecosystem. (The two files don't share job *names* beyond `reusable-trivy.yml`, called by both `quality-gates.yml`'s `trivy` job and `pipeline.yml`'s `gate-image` job.)
 
-**Multi-crate, multi-binary, not single-package**: `publish.yml`'s guard/publish logic and `release.yml`/`package-homebrew.yml`'s binary-resolution logic are driven dynamically off `cargo metadata` (`.packages[] | select(...)`, never `.packages[0]`) so they scale to any number of workspace members and `[[bin]]` targets — the three binaries (`mif-cli`, `mif-mcp`, `mif-retrieval`) build on every release, and a further binary joins them with no change to that logic. The crate of a binary may have another name, as `mif-retrieval-cli` has: the workflows look it up. `release-docker.yml` always needs a change: a build step, the binary in its list, and its digest. See `docs/runbooks/RELEASING.md` for the full procedure.
+**Multi-crate, multi-binary, not single-package**: `publish.yml`'s guard/publish logic and `release.yml`/`package-homebrew.yml`'s binary-resolution logic are driven dynamically off `cargo metadata` (`.packages[] | select(...)`, never `.packages[0]`) so they scale to any number of workspace members and `[[bin]]` targets — the binaries (`mif-cli`, `mif-mcp`, `mif-retrieval`) build on every release, and a further binary joins them with no change to that logic. The crate of a binary may have another name, as `mif-retrieval-cli` has: the workflows look it up. `release-docker.yml` always needs a change: a build step, the binary in its list, and its digest. See `docs/runbooks/RELEASING.md` for the full procedure.
 
 **`environment: release`** gates `publish.yml`/`release.yml`/`package-homebrew.yml` (renamed from the template's `copilot`) — it has no protection rules today, so pushing a version tag publishes at once. A required reviewer on it in repo Settings would add an approval step.
 

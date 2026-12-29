@@ -310,7 +310,7 @@ under two hours, nearly all of it for the container images.
 
 | Stage | Expected duration | Common failure point |
 |---|---|---|
-| Build Binaries (2 bins x 5 platforms) | 3-7 min each, in parallel, plus any wait for a macOS machine | The macos-amd64 leg (cross-target on `macos-latest`), for any binary |
+| Build Binaries (each binary x 5 platforms) | 3-7 min each, in parallel, plus any wait for a macOS machine | The macos-amd64 leg (cross-target on `macos-latest`), for any binary |
 | Test + Cargo Audit gates | 15 min | New advisory in `Cargo.lock` (audit scans the raw lockfile; deny may not have flagged it) |
 | SBOM (generate + attest) | ~1 min | Attestation permissions (`id-token`, `attestations`) |
 | Verify Attestations | 1-2 min | Fail-closed gate: any missing/unverifiable attestation blocks the release |
@@ -384,8 +384,12 @@ Run through this after all workflows complete.
   ```bash
   cargo install mif-cli --locked
   cargo install mif-mcp --locked
+  # mif-retrieval-cli is not on crates.io:
+  cargo install --locked mif-retrieval-cli --tag vX.Y.Z \
+    --git https://github.com/modeled-information-format/mif-rs
   mif-cli --version
   mif-mcp --version
+  mif-retrieval --version
   ```
 
 ---

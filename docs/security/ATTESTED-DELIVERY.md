@@ -218,7 +218,7 @@ without approval. Rules set under **Settings > Environments > release** would
 apply to all three workflows. Separately, `release.yml`'s
 metadata-resolution `meta` job reads *every* `[[bin]]` target workspace-wide via
 `cargo metadata`'s `.packages[].targets[]`, never `.packages[0]` — it already
-builds the three binaries of this workspace (`mif-cli`, `mif-mcp`, and
+builds the binaries of this workspace (`mif-cli`, `mif-mcp`, and
 `mif-retrieval`) across every platform, and a further binary joins them with no
 change to `release.yml`. `meta` also looks up the crate of each binary, because
 `mif-retrieval` is built from the crate `mif-retrieval-cli`. A container image

@@ -177,6 +177,7 @@ cargo search mif-cli
 ```bash
 docker run --rm ghcr.io/modeled-information-format/mif-rs/mif-cli:X.Y.Z --version
 docker run --rm ghcr.io/modeled-information-format/mif-rs/mif-mcp:X.Y.Z --version
+docker run --rm ghcr.io/modeled-information-format/mif-rs/mif-retrieval:X.Y.Z --version
 ```
 
 Image tags have no `v`.

@@ -412,7 +412,7 @@ docker buildx build --platform linux/amd64,linux/arm64 \
 
 **Workflow:** `release.yml`, **Trigger:** push of a `v*.*.*` tag.
 
-The release matrix builds the three binaries (`mif-cli`, `mif-mcp`,
+The release matrix builds the binaries (`mif-cli`, `mif-mcp`,
 `mif-retrieval`) across 5 platforms, and `publish.yml` publishes
 the 9 crates without `publish = false` (`mif-core`, `mif-problem`, `mif-schema`,
 `mif-frontmatter`, `mif-ontology`, `mif-embed`, `mif-store`,

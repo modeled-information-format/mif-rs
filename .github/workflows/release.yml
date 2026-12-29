@@ -515,7 +515,7 @@ jobs:
           # (bin-count platform binaries per bin x 5 platforms) + SBOM
           # document + source snapshot tarball. A partial set must never
           # reach the release. Computed from bin-count, not hardcoded, so a
-          # future third binary crate doesn't silently desync this check.
+          # further binary crate doesn't silently desync this check.
           EXPECTED=$(( BIN_COUNT * 5 + 2 ))
           if [ "${#files[@]}" -ne "$EXPECTED" ]; then
             echo "::error::expected ${EXPECTED} artifacts, found ${#files[@]}"

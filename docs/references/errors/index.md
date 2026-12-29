@@ -6,9 +6,9 @@ title: "Error reference"
 description: "The RFC 9457 Problem Details catalog that every mif-rs crate emits."
 ---
 
-Six library crates in this workspace (`mif-core`, `mif-schema`,
-`mif-ontology`, `mif-frontmatter`, `mif-embed`, `mif-store`),
-two binaries (`mif-cli`, `mif-mcp`), and the nine `mif-retrieval-*` crates map
+The library crates `mif-core`, `mif-schema`, `mif-ontology`,
+`mif-frontmatter`, `mif-embed`, and `mif-store`, the binaries `mif-cli` and
+`mif-mcp`, and the `mif-retrieval-*` crates, with the binary `mif-retrieval`, map
 their errors to an [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457)
 `application/problem+json` envelope via the shared `mif_problem` crate. Each
 problem type gets a stable, versioned `type` URI of the form:

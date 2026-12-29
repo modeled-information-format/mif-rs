@@ -111,9 +111,8 @@ Resolved once in the upstream `meta` job (`needs: [meta, build]`), from
 **Current repository state**: `cargo metadata` resolves `bins` to
 `["mif-cli", "mif-mcp", "mif-retrieval"]` in this workspace. `meta` fails only if the *entire* workspace has zero `[[bin]]`
 targets (`::error::no [[bin]] target found in the workspace`), which is not
-the case here. The `build` job matrixes over `bin x platform` (3 bins x 5
-platforms = 15 build legs), so `sbom` downloads and attests binaries for
-all three.
+the case here. The `build` job matrixes over `bin x platform` (5
+platforms), so `sbom` downloads and attests the binaries for all of them.
 
 ## SBOM contents (shape)
 

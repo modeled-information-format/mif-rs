@@ -107,8 +107,8 @@ claude mcp add mif-mcp -- docker run --rm -i \
 | Pull request | Image is built, not pushed (`push: false`) |
 | Push to a branch or tag | Image is built and pushed |
 
-`has-bin-target` is read from `cargo metadata`. A third binary crate needs its
-own build step in `release-docker.yml`, which fails if a binary has none.
+`has-bin-target` is read from `cargo metadata`. Each binary crate needs
+its own build step in `release-docker.yml`, which fails if a binary has none.
 
 ## Signing and verification
 
