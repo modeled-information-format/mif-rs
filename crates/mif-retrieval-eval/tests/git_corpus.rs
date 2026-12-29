@@ -3,11 +3,12 @@
 #[cfg(test)]
 mod git_corpus {
     use std::path::Path;
-    use std::process::Command;
+    use std::process::{Command, Stdio};
 
     use mif_retrieval_eval::{Corpus, EvalError, require_checkout};
 
-    fn git(repo: &Path, args: &[&str]) {
+    /// Runs Git in `repo`, and returns what it prints.
+    fn git(repo: &Path, args: &[&str]) -> String {
         let mut command = Command::new("git");
         // Git sets these for hooks, and they win over `-C`: without this, a
         // test run from a hook would commit to the repository being merged.
@@ -16,7 +17,7 @@ mod git_corpus {
                 command.env_remove(name);
             }
         }
-        let ok = command
+        let out = command
             .args([
                 "-c",
                 "user.name=Test",
@@ -32,10 +33,11 @@ mod git_corpus {
             .arg("-C")
             .arg(repo)
             .args(args)
-            .status()
-            .unwrap()
-            .success();
-        assert!(ok, "git {args:?}");
+            .stderr(Stdio::inherit())
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}");
+        String::from_utf8(out.stdout).unwrap().trim().to_string()
     }
 
     #[test]
@@ -63,11 +65,8 @@ mod git_corpus {
         // A clone that lacks the pinned commit, or has another checked out, is
         // refused with both commits named.
         let head = require_checkout(&repo, "HEAD").unwrap_err().to_string();
-        let at = head
-            .split_whitespace()
-            .find(|word| word.len() == 40)
-            .unwrap()
-            .to_string();
+        let at = git(&repo, &["rev-parse", "HEAD"]);
+        assert!(head.contains(&at), "{head}");
         assert_eq!(require_checkout(&repo, &at).unwrap(), at);
         let error = Corpus::from_git(&repo, "no-such-commit").unwrap_err();
         assert!(matches!(error, EvalError::Gate(_)));
