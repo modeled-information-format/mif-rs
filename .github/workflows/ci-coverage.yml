@@ -54,13 +54,15 @@ jobs:
             ${{ runner.os }}-cargo-cov-
 
       - name: Delete coverage data of earlier runs
-        # The cache holds `target`, and with it the profile files of the run
-        # that saved it: `--no-report` below does not delete them. A program
-        # that meets one from another build cannot merge into it, and says so
-        # on standard error, after the one problem that the tests expect.
-        # Such files would also count in the report.
+        # The cache holds `target`, and with it the profile files and the test
+        # programs of the run that saved it: `--no-report` below deletes
+        # neither. A program that meets a profile file from another build
+        # cannot merge into it, and says so on standard error, after the one
+        # problem that the tests expect. An old program without its profile
+        # file counts in the report as code that no test ran. `--workspace`
+        # deletes both, and keeps the built dependencies.
         run: |
-          cargo llvm-cov clean --profraw-only
+          cargo llvm-cov clean --workspace
 
       - name: Run instrumented tests
         # Run the instrumented workspace test suite exactly ONCE and stop
