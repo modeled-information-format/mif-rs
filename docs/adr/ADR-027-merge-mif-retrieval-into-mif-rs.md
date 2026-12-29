@@ -378,8 +378,10 @@ whole workspace.
 3. **Eight more public crates to maintain.** A published version can be yanked,
    but not removed.
 4. **A first publish by hand.** The owner publishes eight crates and sets up
-   Trusted Publishing for each before the first tag that publishes them. If that is
-   forgotten, the tag publishes some crates and fails on the rest. These first
+   Trusted Publishing for each before the first tag that publishes them. If the
+   publishing is forgotten, the three tag workflows stop before they publish
+   anything. If only Trusted Publishing is forgotten, the tag publishes some crates
+   and fails on the rest. These first
    versions have no attestation, because `publish.yml` did not publish them.
 5. **Shared features.** Cargo joins the features of all crates that it builds
    together. So a build of the whole workspace gives `mif-cli` and `mif-mcp` the
@@ -500,6 +502,7 @@ Met when:
 | `mif-cli` offers the same commands behind the feature `retrieval`, off by default, and the three global options apply | crates/mif-cli/src/main.rs, crates/mif-cli/src/retrieval.rs | `AnyCommand` | compliant |
 | Only binary crates depend on the command library, and a test keeps it so | crates/mif-retrieval-commands/tests/dependencies.rs | `RULES` | compliant |
 | `mif-cli` and `mif-mcp` are tested by themselves, and the model is required on macOS | .github/workflows/ci-checks.yml | `test-alone`, `test` | compliant |
+| A tag stops before anything is published, while a crate cannot be published | .github/scripts/check-publishable.sh | release.yml, pipeline.yml, publish.yml | compliant |
 | The eight crates are not on crates.io | crates/mif-retrieval-*/Cargo.toml | `publish = false` | pending |
 
 **Summary:** The merger of the code is carried out. Until the eight crates are published,

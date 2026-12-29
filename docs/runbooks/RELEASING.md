@@ -86,10 +86,32 @@ says how eight of them are published for the first time.
 
 **Push no version tag before those eight are on crates.io.** `mif-cli` has an optional
 dependency on `mif-retrieval-commands`, and crates.io refuses a crate that depends on one
-that it does not have, even an optional one. `publish.yml` then fails in its dry run and
-publishes nothing, while `release.yml`, which the same tag starts, makes the GitHub Release
-public. If a release is needed first, take back the change that added the feature
-`retrieval` to `mif-cli`.
+that it does not have, even an optional one. A tag starts three workflows at once:
+`publish.yml` for the crates, `release.yml` for the public GitHub Release, and
+`pipeline.yml`, which pushes the images of all three programs. Each first runs
+`.github/scripts/check-publishable.sh`, and stops before it publishes anything
+when a crate cannot be published. The tag is then there, with no release. Run the
+same check before you tag:
+
+```bash
+just check-publishable
+```
+
+If a release is needed first, take back the change that added the feature `retrieval` to
+`mif-cli`.
+
+### Publish a new crate for the first time
+
+The release check names a crate in two cases:
+
+- **It is not on crates.io.** Trusted Publishing can be set up only for a crate that
+  exists, so the owner publishes the first version by hand (`cargo login`, then
+  `cargo publish -p <crate>`, in dependency order), and then sets it up. See
+  [Secrets and Setup for Publishing](#secrets-and-setup-for-publishing).
+- **It depends on a crate with `publish = false`.** Publish that crate too, or take the
+  dependency out.
+
+If the check says that it cannot tell, crates.io gave no clear answer. Run it again later.
 
 Republishing the next release requires a **version bump in two places**,
 both in the root `Cargo.toml`: bump `[workspace.package].version`, **and**
@@ -171,6 +193,10 @@ git switch -c release/vX.Y.Z origin/main
 
 - [ ] All CI checks pass on `main` (check
       [Actions](https://github.com/modeled-information-format/mif-rs/actions))
+- [ ] Every crate can be published. **Do not tag while this fails**:
+  ```bash
+  just check-publishable
+  ```
 - [ ] Update the workspace version in the root `Cargo.toml` — **both**
       places:
   ```toml
@@ -196,7 +222,7 @@ git switch -c release/vX.Y.Z origin/main
       specification compatibility"
 - [ ] Run the full local check suite:
   ```bash
-  just check    # fmt-check + lint + test + test-alone + doc-build + deny + eval-ci
+  just check    # fmt-check + lint + test + test-alone + doc-build + deny + eval-ci + test-release-check
   just msrv     # cargo +1.95 check --all-features
   ```
   CI checks more than this: see
@@ -246,6 +272,7 @@ git switch main
 git pull --ff-only
 git log -1 --oneline   # must show the release commit
 cargo deny check       # stop here if it fails
+just check-publishable # stop here if it fails
 git tag -a vX.Y.Z -m "Release vX.Y.Z"
 ```
 
@@ -505,6 +532,7 @@ gh pr merge <number> --squash
 git switch main
 git pull --ff-only
 cargo deny check       # stop here if it fails
+just check-publishable # stop here if it fails
 git tag -a "vX.Y.(Z+1)" -m "Release vX.Y.(Z+1)"
 git push origin "vX.Y.(Z+1)"
 ```

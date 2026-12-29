@@ -58,6 +58,17 @@ jobs:
         with:
           toolchain: stable
 
+      # A tag starts this workflow, pipeline.yml, and publish.yml at the same time.
+      # Each runs this check first, so that none makes anything public when the
+      # crates cannot follow. A rehearsal only reports.
+      - name: Check that every crate can be published
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            .github/scripts/check-publishable.sh
+          else
+            .github/scripts/check-publishable.sh --report
+          fi
+
       - name: Resolve binary names and version from cargo metadata
         id: meta
         run: |

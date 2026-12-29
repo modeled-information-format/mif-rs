@@ -127,6 +127,7 @@ approve.** A version on crates.io can never be replaced.
 gh pr merge <number> --squash
 git switch main
 git pull --ff-only
+just check-publishable   # stop here if it fails
 git tag -a vX.Y.Z -m "Release vX.Y.Z"
 git push origin vX.Y.Z
 ```

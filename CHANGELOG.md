@@ -47,6 +47,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`just test-alone`**: `just check` and CI also test `mif-cli` and `mif-mcp` by
   themselves, as a release builds them. CI now loads the embedding model on macOS too,
   so the tests that need it no longer skip there.
+- **Release workflows**: a version tag now stops before anything is published when a
+  crate to publish depends on one with `publish = false`, or has never been on
+  crates.io. `just check-publishable` runs the same check.
 - **`just eval-ci`**: the fast evaluation of retrieval runs in `just check` and in
   CI. `just test-models` runs the tests that load the search models, by hand.
 - **Documentation**: the pages of `mif-retrieval` are in `docs/retrieval/`, and on

@@ -435,6 +435,8 @@ common failure points are:
 | Error | Cause | Fix |
 |---|---|---|
 | `tag vA.B.C does not match Cargo.toml version X.Y.Z`, in `publish.yml` | Workspace `version` doesn't match the tag | Nothing reached crates.io. `release.yml` and `pipeline.yml` do not compare the two, so they can still publish a GitHub Release and images with the wrong version: [roll those back](https://modeled-information-format.github.io/mif-rs/runbooks/releasing/#rollback-procedures). Then set every version field ([checklist](https://modeled-information-format.github.io/mif-rs/runbooks/releasing/#pre-release-checklist)), and release with a new tag |
+| `depends on ..., which has publish = false`, or `is not on crates.io`, in the step "Check that every crate can be published" | A crate to publish needs one that is not published, or has never been published | Nothing was published: `release.yml`, `pipeline.yml`, and `publish.yml` all stop here. [Publish the new crate by hand](https://modeled-information-format.github.io/mif-rs/runbooks/releasing/#publish-a-new-crate-for-the-first-time), then run the failed jobs of all three again |
+| `cannot tell if ... is on crates.io`, in the same step | crates.io gave no clear answer | Nothing was published. When crates.io answers again, run the failed jobs of all three workflows again |
 | `detected yanked crate`, in `publish.yml` | A crate in `Cargo.lock` was withdrawn after the last check | Nothing reached crates.io, and running it again does not help, because the tag fixes `Cargo.lock`. Run `cargo update -p <crate>`, and release a new version. The GitHub Release and the images of this tag can exist by then |
 | macos-amd64 build fails | Cross-target leg (`x86_64-apple-darwin` on `macos-latest`) | Check the toolchain step's `targets:` input; the other 4 legs build natively |
 | Cargo Audit gate fails | Real advisory in `Cargo.lock` | Fix via a normal PR first (see [DEPENDENCY-UPDATES.md](https://modeled-information-format.github.io/mif-rs/runbooks/dependency-updates/)), then restart the release |
@@ -476,7 +478,7 @@ To merge when the checks pass, use `gh pr merge <number> --auto --squash`.
 | Test (ubuntu/macos/windows) | `cargo test --workspace --all-features --verbose` | Yes |
 | Test alone (ubuntu/macos) | `just test-alone` | Yes |
 | Documentation | `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features` | Yes |
-| Cargo Deny | `cargo deny check` | Yes |
+| Cargo Deny | `cargo deny check`, and `just test-release-check` | Yes |
 | MSRV | `cargo +1.95 check --workspace --all-features` | Yes |
 | Retrieval evaluation | `just eval-ci`, `just docs-reference --check`, and `just test-models` (for `mif-cli`) | Yes |
 | Coverage | `cargo llvm-cov --workspace --all-features` (90% threshold) | No — separate workflow (`ci-coverage.yml`) |

@@ -98,9 +98,8 @@ git checkout -b security/fix-<advisory-id>
 just check
 ```
 
-`just check` runs `fmt-check`, `lint`, `test`, `test-alone`, `doc-build`, `deny`, and
-`eval-ci`. CI
-checks more: see
+`just check` runs `fmt-check`, `lint`, `test`, `test-alone`, `doc-build`, `deny`,
+`eval-ci`, and `test-release-check`. CI checks more: see
 [CI-TROUBLESHOOTING.md](https://modeled-information-format.github.io/mif-rs/runbooks/ci-troubleshooting/#quick-reference-ci-jobs-and-local-equivalents).
 Also run the advisory scan directly, with the two exceptions that
 `security-audit.yml` accepts:

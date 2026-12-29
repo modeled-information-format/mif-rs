@@ -77,7 +77,7 @@ All documentation in this project follows the [Diátaxis framework](https://diat
 
 ```bash
 just                  # List all recipes
-just check            # The main checks (fmt + clippy + test + test-alone + doc + deny + eval-ci), workspace-wide
+just check            # The main checks (fmt + clippy + test + test-alone + doc + deny + eval-ci + test-release-check), workspace-wide
 just build            # Debug build (workspace)
 just build-release    # Release build (workspace)
 just test-single NAME # One test by name
@@ -88,6 +88,7 @@ just eval-ci          # The fast retrieval evaluation, without a search model
 just test-models      # The tests that load the real search models; downloads them once. Run by hand
 just docs-reference   # Rewrite docs/retrieval/reference/{cli,mcp-server}.md from the program; run it after a change to a command, a tool, or the version
 just check-versions   # Compare the pin of every mif-* crate with the workspace version
+just check-publishable # Ask crates.io if every crate can be published; a release tag runs the same check
 ```
 
 <details>
@@ -106,7 +107,7 @@ cargo doc --workspace --no-deps --all-features
 cargo +nightly miri test -p <crate>
 
 # The main checks (run before pushing)
-cargo fmt --all -- --check && cargo clippy --workspace --all-targets --all-features -- -D warnings && cargo test --workspace --all-features && just test-alone && RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features && cargo deny check && just eval-ci
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --all-features -- -D warnings && cargo test --workspace --all-features && just test-alone && RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features && cargo deny check && just eval-ci && just test-release-check
 ```
 
 </details>

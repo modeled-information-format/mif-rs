@@ -11,8 +11,8 @@ default:
 
 # CI checks more than this: see docs/runbooks/CI-TROUBLESHOOTING.md
 
-# Run the main checks: fmt, clippy, test, test-alone, doc, deny, and eval-ci
-check: fmt-check lint test test-alone doc-build deny eval-ci
+# Run the main checks: fmt, clippy, test, test-alone, doc, deny, eval-ci, test-release-check
+check: fmt-check lint test test-alone doc-build deny eval-ci test-release-check
 
 # Build in debug mode
 build:
@@ -292,6 +292,14 @@ check-versions:
             if (!n || version == "") { print "no version or no pin found"; bad = 1 } \
             if (!bad) print "all " n " pins have the version " version; \
             exit bad }' Cargo.toml
+
+# Check that no crate to publish is missing on crates.io or needs one that is not published
+check-publishable:
+    .github/scripts/check-publishable.sh
+
+# Test check-publishable with invented crates, without the network
+test-release-check:
+    .github/scripts/check-publishable.test.sh
 
 # Dry-run a crates.io publish
 publish-dry:

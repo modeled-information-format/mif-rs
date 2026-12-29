@@ -126,6 +126,11 @@ NOTES
    - Tag does not already exist (`git tag -l v<X.Y.Z>`, and check remote).
    - `cargo deny check` passes now, on the commit to tag. `publish.yml`
      refuses a yanked crate, while `release.yml` and `pipeline.yml` do not.
+   - `just check-publishable` passes. If it fails, stop: do not tag, and do not
+     work around it. The message names each crate that crates.io does not have, or
+     that depends on one with `publish = false`. The owner publishes a new crate by
+     hand first: see "Publish a new crate for the first time" in
+     `docs/runbooks/RELEASING.md`. The three tag workflows run the same check.
    - `CHANGELOG.md` has content under `## [Unreleased]` — a release with
      an empty changelog means something is off; ask the user what this
      release contains.

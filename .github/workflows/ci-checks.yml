@@ -367,6 +367,11 @@ jobs:
       - name: Run cargo-deny
         run: cargo deny check
 
+      # The check that stops a release whose crates cannot be published. A tag
+      # needs it to work the first time.
+      - name: Test the release check
+        run: .github/scripts/check-publishable.test.sh
+
   # Same check as `just eval-ci`: the fixture corpus with the vectors cached in
   # eval/cache, so it downloads no search model. It fails when an arm falls
   # below its baseline or a fast gate does not hold.
