@@ -65,7 +65,7 @@ gh run rerun <run-id>            # re-run the entire workflow
 ## Step 2 — Reproduce locally
 
 `mif-rs` is orchestrated top-level by `pipeline.yml`, which calls
-`ci-checks.yml` (schema-drift, views, fmt, clippy, test, doc, site, deny, msrv, retrieval-eval), `ci-coverage.yml`
+`ci-checks.yml` (schema-drift, views, fmt, clippy, test, test-alone, doc, site, deny, msrv, retrieval-eval), `ci-coverage.yml`
 (coverage), and the org's `pin-check` / `validate-workflows` (actionlint)
 reusable workflows. Pull requests also run `quality-gates.yml`, `style-gate.yml`,
 `secrets-scan.yml`, `spell-check.yml`, and `code-quality.yml`. Two checks are
@@ -74,7 +74,7 @@ required to merge: `CI Checks / All Checks Pass` and `pin-check / pin-check`.
 Reproduce the main checks locally:
 
 ```bash
-just check                # formatting, clippy, tests, documentation, cargo-deny, retrieval evaluation
+just check                # formatting, clippy, tests, tests of single programs, documentation, cargo-deny, retrieval evaluation
 RUSTDOCFLAGS="-D warnings" just doc-build   # as CI does: a broken doc link is an error
 just msrv                 # builds with Rust 1.95 (rustup toolchain install 1.95)
 just schema-drift         # needs the network, curl, and jq
@@ -89,6 +89,7 @@ Raw `cargo` equivalents, if you need to run one check in isolation:
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --all-features --verbose
+cargo test -p mif-cli && cargo test -p mif-cli --features retrieval && cargo test -p mif-mcp
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features
 cargo deny check
 cargo +1.95 check --workspace --all-features
@@ -231,6 +232,16 @@ If a test passes on one OS but fails on another, check for: hardcoded `/` or
 `\` path separators (use `std::path::PathBuf`), `\n` vs `\r\n` assumptions,
 temp-directory path format differences (`std::env::temp_dir()`), or Unix
 permission checks that need feature-gating on Windows.
+
+If only the `test-alone` job fails, run `just test-alone`. That job builds `mif-cli`
+and `mif-mcp` one at a time, as a release does. A build of the whole workspace turns
+on more features of the crates that they share with the `mif-retrieval-*` crates, so a
+program can compile or pass there and not by itself. `cargo tree -p mif-cli -e features`
+shows which features it has.
+
+On Ubuntu and macOS, `MIF_MODEL_REQUIRED=1` makes the tests that need the embedding model
+fail, and not skip, when it cannot be loaded. The step "Load the model once" downloads it
+first. If that step fails, Hugging Face could not be reached: run the job again.
 
 For a flaky test, run it repeatedly before assuming it's a real regression:
 
@@ -463,10 +474,11 @@ To merge when the checks pass, use `gh pr merge <number> --auto --squash`.
 | Format | `cargo fmt --all -- --check` | Yes |
 | Clippy | `cargo clippy --workspace --all-targets --all-features -- -D warnings` | Yes |
 | Test (ubuntu/macos/windows) | `cargo test --workspace --all-features --verbose` | Yes |
+| Test alone (ubuntu/macos) | `just test-alone` | Yes |
 | Documentation | `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features` | Yes |
 | Cargo Deny | `cargo deny check` | Yes |
 | MSRV | `cargo +1.95 check --workspace --all-features` | Yes |
-| Retrieval evaluation | `just eval-ci` and `just docs-reference --check` | Yes |
+| Retrieval evaluation | `just eval-ci`, `just docs-reference --check`, and `just test-models` (for `mif-cli`) | Yes |
 | Coverage | `cargo llvm-cov --workspace --all-features` (90% threshold) | No — separate workflow (`ci-coverage.yml`) |
 | CodeQL (SAST) | Static analysis, no local equivalent | No — separate workflow (`quality-gates.yml`) |
 | Security Audit | `just audit` | No — separate workflow (`security-audit.yml`) |

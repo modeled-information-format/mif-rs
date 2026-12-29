@@ -33,12 +33,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the old content of the document until you correct or remove it. To correct it,
   write the time zone (`2026-07-02T10:30:00Z`) or the date alone (`2026-07-02`),
   and the whole address, percent-encoded. Then run `mif-retrieval index` again.
+- **`mif-cli`**: a Cargo feature, `retrieval`, adds the commands of `mif-retrieval`
+  as `mif-cli retrieval <command>`, all but `eval`. It is off by default, and the
+  released `mif-cli` is built without it: its commands and its dependencies are the
+  same as before. `--data-dir`, `--cache-dir`, and `--format` apply to these commands
+  too. Both programs use the same indexes.
 - **Error addresses of `mif-retrieval`**: each problem has a page, and an address
   of its own. The 41 slugs that were general, or that two crates shared, now start
   with the name of the crate: `invalid-document` is
   `mif-retrieval-core-invalid-document`, for example. Of the four of the search
   models, only the last word is kept: `model-fetch` is `mif-retrieval-models-fetch`,
   and `models-config` is `mif-retrieval-models-config`.
+- **`just test-alone`**: `just check` and CI also test `mif-cli` and `mif-mcp` by
+  themselves, as a release builds them. CI now loads the embedding model on macOS too,
+  so the tests that need it no longer skip there.
 - **`just eval-ci`**: the fast evaluation of retrieval runs in `just check` and in
   CI. `just test-models` runs the tests that load the search models, by hand.
 - **Documentation**: the pages of `mif-retrieval` are in `docs/retrieval/`, and on

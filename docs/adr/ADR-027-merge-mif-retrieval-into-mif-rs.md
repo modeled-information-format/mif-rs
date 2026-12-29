@@ -17,7 +17,7 @@ tags:
   - packaging
 status: accepted
 created: 2026-12-28
-updated: 2026-12-28
+updated: 2026-12-29
 author: zircote
 project: mif-rs
 audience:
@@ -488,3 +488,21 @@ Met when:
 **Summary:** The panic setting is carried out. The rest is not yet.
 
 **Action Required:** Audit it again when the crates are merged.
+
+### 2026-12-29
+
+**Status:** Partial
+
+**Findings:**
+
+| Finding | Files | Lines | Assessment |
+| --- | --- | --- | --- |
+| `mif-cli` offers the same commands behind the feature `retrieval`, off by default, and the three global options apply | crates/mif-cli/src/main.rs, crates/mif-cli/src/retrieval.rs | `AnyCommand` | compliant |
+| Only binary crates depend on the command library, and a test keeps it so | crates/mif-retrieval-commands/tests/dependencies.rs | `RULES` | compliant |
+| `mif-cli` and `mif-mcp` are tested by themselves, and the model is required on macOS | .github/workflows/ci-checks.yml | `test-alone`, `test` | compliant |
+| The eight crates are not on crates.io | crates/mif-retrieval-*/Cargo.toml | `publish = false` | pending |
+
+**Summary:** The merger of the code is carried out. Until the eight crates are published,
+no version tag may be pushed: `mif-cli` now depends on one of them.
+
+**Action Required:** Publish the eight crates as "Publishing" says, before the next tag.

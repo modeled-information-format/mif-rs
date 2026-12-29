@@ -18,7 +18,7 @@ Format)](https://mif-spec.dev) specification in Rust (edition 2024, MSRV
 | `mif-frontmatter` | library | Markdown-frontmatter <-> JSON-LD projection and lossless round-trip proof, ported from the `MIF` repo's `mif_convert.py`, generalized beyond it (see "Why Generic Frontmatter Pass-Through" below) |
 | `mif-embed` | library | Local (offline-after-first-fetch) sentence embeddings via `candle`, `sentence-transformers/all-MiniLM-L6-v2`, and the split of a document into the passages embedded for it |
 | `mif-store` | library | `SQLite`-backed vector store for document and passage embeddings, passage text, and section markdown (`rusqlite`, bundled): `query` ranks by reciprocal rank fusion of brute-force cosine similarity and FTS5 `bm25` (or cosine alone, as `search` does), `top_k_similar` by document vector |
-| `mif-cli` | binary | CLI, twelve subcommands: `validate`, `ontology resolve`, `ingest`, `search`, `get-passage`, `find-similar`, `corpus-stats`, `remove`, `prune`, `roundtrip`, `emit-jsonld`, `emit-markdown` (the last three mirror the equivalent `mif-mcp` tools) |
+| `mif-cli` | binary | CLI, twelve subcommands: `validate`, `ontology resolve`, `ingest`, `search`, `get-passage`, `find-similar`, `corpus-stats`, `remove`, `prune`, `roundtrip`, `emit-jsonld`, `emit-markdown` (the last three mirror the equivalent `mif-mcp` tools). Its Cargo feature `retrieval`, off by default and in no release, adds the commands of `mif-retrieval-commands` as `mif-cli retrieval <command>` |
 | `mif-mcp` | binary | MCP server exposing fourteen tools: `validate_mif_document`, `resolve_ontology_reference`, `ingest_mif_document`, `search_documents`, `get_passage`, `find_similar_documents`, `corpus_stats`, `remove_document`, `roundtrip_mif_document`, `emit_jsonld_document`, `emit_markdown_document`, and the batch tools `validate_mif_corpus`, `ingest_mif_corpus` (each a task for a client that supports MCP tasks) and `check_document_set`. It also serves the mif-docs skills over the MCP skills extension, vendored under `crates/mif-mcp/skills/` from one `mif-docs-plugin` release (`VENDOR.json` pins it; `just vendor-skills <tag>` moves the pin; never edit the vendored files by hand). See ADR-024 |
 
 The `mif-retrieval-*` crates search MIF documents and answer questions from the graph they form. They came from the `mif-retrieval` repository (ADR-027), and all have `publish = false` for now. In dependency order:
@@ -77,7 +77,7 @@ All documentation in this project follows the [Diátaxis framework](https://diat
 
 ```bash
 just                  # List all recipes
-just check            # The main checks (fmt + clippy + test + doc + deny + eval-ci), workspace-wide
+just check            # The main checks (fmt + clippy + test + test-alone + doc + deny + eval-ci), workspace-wide
 just build            # Debug build (workspace)
 just build-release    # Release build (workspace)
 just test-single NAME # One test by name
@@ -106,7 +106,7 @@ cargo doc --workspace --no-deps --all-features
 cargo +nightly miri test -p <crate>
 
 # The main checks (run before pushing)
-cargo fmt --all -- --check && cargo clippy --workspace --all-targets --all-features -- -D warnings && cargo test --workspace --all-features && RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features && cargo deny check && just eval-ci
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --all-features -- -D warnings && cargo test --workspace --all-features && just test-alone && RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features && cargo deny check && just eval-ci
 ```
 
 </details>
@@ -329,7 +329,7 @@ All public items require doc comments (`missing_docs = "warn"` workspace-wide). 
 
 | Test type | Location |
 |---|---|
-| Search-model tests | `#[ignore]`d tests in `mif-retrieval-models`, `mif-retrieval-commands`, and `mif-retrieval-eval`; `just test-models` runs them |
+| Search-model tests | `#[ignore]`d tests in `mif-retrieval-models`, `mif-retrieval-commands`, `mif-retrieval-eval`, and `mif-cli` (feature `retrieval`); `just test-models` runs them |
 | Unit tests | `#[cfg(test)] mod tests` inside each crate's source files |
 | Doc tests | `///` examples on public items |
 | Integration tests | `crates/{mif-cli,mif-mcp,mif-retrieval-*}/tests/` — binary-level and cross-module behavior; prefer these over in-file `#[cfg(test)]` blocks for binary behavior. `mif-cli`'s `retrieval.rs` is the search-ranking regression test: documents that share a long boilerplate opening must each be found by text past the model's input window. Its `hybrid.rs` covers hybrid ranking, the JSON match payload, the type filters, `get-passage`, and `--ignore`. Its `output.rs` covers a reader of the output that ends early |

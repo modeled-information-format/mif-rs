@@ -35,7 +35,9 @@ Rust implementation of the [MIF (Modeled Information Format)](https://mif-spec.d
 | [`mif-retrieval-cli`](crates/mif-retrieval-cli) | binary | The program `mif-retrieval`: searches a folder of MIF documents by words and by meaning, answers questions from the graph of their relationships, and serves both to an agent over MCP |
 
 `mif-retrieval` is made of nine more libraries, `mif-retrieval-*`. They and its program are
-not on crates.io yet. See the [documentation of `mif-retrieval`](docs/retrieval/index.md).
+not on crates.io yet. `mif-cli` offers the same commands, as `mif-cli retrieval <command>`,
+[when it is built with the feature `retrieval`](docs/retrieval/how-to/build-mif-cli-with-retrieval.md).
+See the [documentation of `mif-retrieval`](docs/retrieval/index.md).
 
 `mif-rh`, `mif-rh-cli`, and `mif-rh-mcp`, the research-harness engine, are retired. Version
 0.19.1 is their last release: it stays on crates.io and gets no more fixes

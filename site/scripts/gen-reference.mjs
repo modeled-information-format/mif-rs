@@ -92,6 +92,10 @@ itself; change the help text in \`crates/mif-retrieval-commands\`, or for
 A command that reads an index takes the folder of the bundle (\`<ROOT>\`) or
 \`--index <FILE>\` for an index file, such as one loaded from a release.
 
+A \`mif-cli\` that was [built with the feature \`retrieval\`](../how-to/build-mif-cli-with-retrieval.md)
+has the same commands, without \`eval\`, as \`mif-cli retrieval <command>\`. They also take
+its global options \`--data-dir\`, \`--cache-dir\`, and \`--format\`.
+
 | Command | Does |
 | --- | --- |
 ${rows.join("\n")}

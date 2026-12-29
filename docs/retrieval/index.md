@@ -27,6 +27,7 @@ the `mif-retrieval` command. An agent asks through its Model Context Protocol
 | Guide | Summary |
 | --- | --- |
 | [Connect an agent](how-to/connect-an-agent.md) | Serve an index to an agent over the Model Context Protocol |
+| [Build mif-cli with retrieval](how-to/build-mif-cli-with-retrieval.md) | Have the same commands in `mif-cli`, in place of a second program |
 
 ## Reference
 

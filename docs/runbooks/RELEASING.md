@@ -84,6 +84,13 @@ crates carry `publish = false`, so it leaves them out.
 [ADR-027](https://modeled-information-format.github.io/mif-rs/adr/adr-027-merge-mif-retrieval-into-mif-rs/)
 says how eight of them are published for the first time.
 
+**Push no version tag before those eight are on crates.io.** `mif-cli` has an optional
+dependency on `mif-retrieval-commands`, and crates.io refuses a crate that depends on one
+that it does not have, even an optional one. `publish.yml` then fails in its dry run and
+publishes nothing, while `release.yml`, which the same tag starts, makes the GitHub Release
+public. If a release is needed first, take back the change that added the feature
+`retrieval` to `mif-cli`.
+
 Republishing the next release requires a **version bump in two places**,
 both in the root `Cargo.toml`: bump `[workspace.package].version`, **and**
 bump the `version` field in every `[workspace.dependencies.mif-*]` entry
@@ -189,7 +196,7 @@ git switch -c release/vX.Y.Z origin/main
       specification compatibility"
 - [ ] Run the full local check suite:
   ```bash
-  just check    # fmt-check + lint + test + doc-build + deny + eval-ci
+  just check    # fmt-check + lint + test + test-alone + doc-build + deny + eval-ci
   just msrv     # cargo +1.95 check --all-features
   ```
   CI checks more than this: see
