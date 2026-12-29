@@ -328,30 +328,27 @@ pub fn bundle(root: &Path) -> Result<PathBuf, CommandError> {
 /// The usual form, `C:\folder`, of a whole Windows path that is given as
 /// `\\?\C:\folder`. Not every program that is handed a path, such as Git, takes
 /// that one, and no user writes it. `None` when only that form names the folder:
-/// Windows drops a dot or a space at the end of a name from the usual one.
+/// Windows drops a dot or a space at the end of a name from the usual one, and
+/// reads the name of a device, such as `NUL` or `con.txt`, as that device.
 fn plain_windows_path(path: &str) -> Option<&str> {
     let plain = path.strip_prefix(r"\\?\")?;
     let on_a_drive = plain.as_bytes().get(1) == Some(&b':');
-    let kept = plain.split('\\').all(|name| !name.ends_with(['.', ' ']));
-    (on_a_drive && kept).then_some(plain)
+    let kept = |name: &str| !name.ends_with(['.', ' ']) && !is_windows_device(name);
+    (on_a_drive && plain.split('\\').all(kept)).then_some(plain)
 }
 
-/// What the user calls a document, with the path of one as the index has it.
-/// Windows users write, and the shell completes, `notes\a.md`.
-pub fn document(named: String) -> String {
-    if cfg!(windows) {
-        return with_slashes(named);
+/// Whether Windows reads the file name `name` as a device, whatever its
+/// extension.
+fn is_windows_device(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or_default();
+    let stem = stem.trim_end().to_ascii_uppercase();
+    if let Some(port) = stem
+        .strip_prefix("COM")
+        .or_else(|| stem.strip_prefix("LPT"))
+    {
+        return matches!(port.as_bytes(), [b'1'..=b'9']);
     }
-    named
-}
-
-/// `named` with slashes when it is the path of a document. An identifier has no
-/// backslash, and a title may keep its own.
-fn with_slashes(named: String) -> String {
-    if Path::new(&named).extension().is_some_and(|e| e == "md") {
-        return named.replace('\\', "/");
-    }
-    named
+    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
 }
 
 /// The name of the index of the bundle at `root`: its folder's name, and what
@@ -403,11 +400,27 @@ mod tests {
     }
 
     #[test]
-    fn a_path_with_backslashes_names_a_document() {
-        let named = |text: &str| with_slashes(text.to_string());
-        assert_eq!(named(r"notes\a.md"), "notes/a.md");
-        assert_eq!(named(r"The \ Key"), r"The \ Key");
+    fn a_path_through_the_name_of_a_device_keeps_its_long_form() {
+        for name in [
+            "CON",
+            "prn",
+            "Aux",
+            "nul.txt",
+            "COM1",
+            "lpt9.tar.gz",
+            "con .md",
+        ] {
+            let path = format!(r"\\?\C:\{name}\kb");
+            assert_eq!(plain_windows_path(&path), None, "{name}");
+        }
+        for name in [
+            "console", "COM", "COM0", "com10", "lpt", "my.con", "nullable",
+        ] {
+            let path = format!(r"\\?\C:\{name}\kb");
+            assert_eq!(plain_windows_path(&path), Some(&path[4..]), "{name}");
+        }
     }
+
     #[test]
     fn folders_follow_the_xdg_specification() {
         let home = Some(Path::new("/home/a"));

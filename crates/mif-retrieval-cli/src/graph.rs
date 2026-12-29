@@ -10,7 +10,10 @@ use mif_retrieval_mcp::{Engine, Settings};
 use serde_json::{Map, Value, json};
 
 use crate::open::OpenArgs;
-use crate::settings::{CommandError, document};
+use crate::settings::CommandError;
+
+/// The problem that no document has a name.
+const NO_DOCUMENT: &str = "/mif-retrieval-mcp-no-document/";
 
 /// What every one of the commands takes.
 #[derive(Debug, Args)]
@@ -56,6 +59,14 @@ impl Common {
             arguments.insert("offset".to_string(), json!(self.offset));
         }
         arguments.retain(|_, value| !value.is_null());
+        let documents = arguments
+            .iter_mut()
+            .filter(|(key, _)| cfg!(windows) && ["concept", "from", "to"].contains(&key.as_str()));
+        for (_, value) in documents {
+            if let Value::String(name) = value {
+                *name = as_indexed(&engine, name);
+            }
+        }
         let answer = engine.call(tool, arguments, &());
         let answer = answer.map_err(|refusal| CommandError::Refused(refusal.problem))?;
         if self.json {
@@ -65,6 +76,22 @@ impl Common {
                 .map_err(|e| CommandError::Settings(e.to_string()));
         }
         Ok(describe(&answer))
+    }
+}
+
+/// The document that a Windows user calls `name`, as the index names it: with
+/// slashes for the backslashes of a path, unless a document has the name as it
+/// is, as a title may.
+fn as_indexed(engine: &Engine, name: &str) -> String {
+    if !name.contains('\\') {
+        return name.to_string();
+    }
+    let asked = arguments(json!({"concept": name}));
+    match engine.call("mif_retrieval_get_concept", asked, &()) {
+        Err(refusal) if refusal.problem.problem_type.contains(NO_DOCUMENT) => {
+            name.replace('\\', "/")
+        },
+        _ => name.to_string(),
     }
 }
 
@@ -94,7 +121,7 @@ pub struct ImpactArgs {
 impl ImpactArgs {
     pub fn run(self) -> Result<String, CommandError> {
         let asked = json!({
-            "concept": document(self.concept),
+            "concept": self.concept,
             "include_expired": self.include_expired,
             "as_of": self.as_of,
         });
@@ -131,8 +158,8 @@ impl ConnectArgs {
     pub fn run(mut self) -> Result<String, CommandError> {
         // The page is of the lines about both; the paths are few.
         let asked = json!({
-            "from": document(self.from),
-            "to": document(self.to),
+            "from": self.from,
+            "to": self.to,
             "max_hops": self.max_hops,
             "limit": self.paths,
             "include_text": true,
@@ -463,9 +490,59 @@ fn gaps(answer: &Value) -> String {
 
 #[cfg(test)]
 mod tests {
+    use mif_retrieval_core::{EventId, Principal};
+    use mif_retrieval_mcp::{Engine, Settings};
+    use mif_retrieval_pipeline::Routing;
     use serde_json::json;
 
-    use super::{changes, connect, counted, impact, plain};
+    use super::{as_indexed, changes, connect, counted, impact, plain};
+    use crate::index::tests::{fake, indexed};
+
+    #[test]
+    fn a_path_with_backslashes_names_its_document_and_a_title_keeps_its_own() {
+        let folder = std::env::temp_dir().join(format!("mif-retrieval-named-{}", EventId::new()));
+        let root = folder.join("bundle");
+        std::fs::create_dir_all(root.join("notes")).unwrap();
+        // Two have one title, which names neither, but is no path either.
+        let titles = [
+            ("a", "A note"),
+            ("b", r"The \ Key"),
+            ("c", r"Twice\told"),
+            ("d", r"Twice\told"),
+        ];
+        for (number, (name, title)) in titles.iter().enumerate() {
+            let text = format!(
+                "---\nid: 00000000-0000-4000-8000-00000000000{number}\ntype: semantic\n\
+                 created: 2026-01-01T00:00:00Z\ntitle: '{title}'\n---\n\n# {title}\n\nText.\n"
+            );
+            std::fs::write(root.join(format!("notes/{name}.md")), text).unwrap();
+        }
+        let file = folder.join("index.db");
+        assert_eq!(indexed(&root, &file, false).unwrap().added, 4);
+        let engine = Engine::new(Settings {
+            file,
+            who: Principal::implicit_local(),
+            embedder: Box::new(fake(false)),
+            reranking: Ok(None),
+            routing: Routing::built_in().unwrap(),
+            calibration: mif_ontology::CalibrationConfig::default(),
+            now: None,
+            log: Box::new(|_| {}),
+        })
+        .unwrap();
+        for (name, expected) in [
+            (r"notes\a", "notes/a"),
+            (r"notes\a.md", "notes/a.md"),
+            ("notes/a", "notes/a"),
+            ("A note", "A note"),
+            (r"The \ Key", r"The \ Key"),
+            (r"Twice\told", r"Twice\told"),
+        ] {
+            assert_eq!(as_indexed(&engine, name), expected);
+        }
+        drop(engine);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
 
     #[test]
     fn text_is_written_without_the_tags_of_its_document() {

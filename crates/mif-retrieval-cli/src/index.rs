@@ -270,8 +270,9 @@ fn notice_text(kind: &NoticeKind) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use mif_ontology::CalibrationConfig;
+    use mif_retrieval_ingest::IngestError;
     use mif_retrieval_models::{Embedder, ModelError, ModelId};
 
     use super::*;
@@ -292,7 +293,16 @@ mod tests {
     }
 
     /// The same vector for every text, or a failure that quotes the first.
-    struct Fake(ModelId, bool);
+    pub struct Fake(ModelId, bool);
+
+    /// One that works, or one that is `broken`.
+    pub fn fake(broken: bool) -> Fake {
+        let id = ModelId {
+            repository: "a/b".to_string(),
+            revision: "c".to_string(),
+        };
+        Fake(id, broken)
+    }
 
     impl Embedder for Fake {
         fn id(&self) -> &ModelId {
@@ -315,6 +325,26 @@ mod tests {
         }
     }
 
+    /// Brings the index `file` up to date with the bundle at `root`.
+    pub fn indexed(root: &Path, file: &Path, broken: bool) -> Result<Build, IngestError> {
+        let embedder = fake(broken);
+        let indexer = Indexer {
+            reader: Reader {
+                personal_data: PersonalDataCheck::Report,
+            },
+            extractor: Extractor {
+                scopes: ScopeRules::load(&root.join("none.toml")).unwrap(),
+                ontologies: Ontologies::of_bundle(root).unwrap(),
+                release: None,
+                indexed_at: Instant::now(),
+            },
+            embedder: &embedder,
+            ignore: GlobSet::empty(),
+            calibration: CalibrationConfig::default(),
+        };
+        indexer.run(root, &mut Index::open(file).unwrap())
+    }
+
     /// The log says what the indexer did and nothing of what it read: not the
     /// text, a credential, personal data, the name of a document, or the
     /// detail of a problem that quotes them.
@@ -333,28 +363,9 @@ mod tests {
         let memory = Memory::default();
         let log = Log::to(LogLevel::Info, memory.clone());
         let run = |broken: bool| {
-            let id = ModelId {
-                repository: "a/b".to_string(),
-                revision: "c".to_string(),
-            };
-            let embedder = Fake(id, broken);
-            let indexer = Indexer {
-                reader: Reader {
-                    personal_data: PersonalDataCheck::Report,
-                },
-                extractor: Extractor {
-                    scopes: ScopeRules::load(&folder.join("none.toml")).unwrap(),
-                    ontologies: Ontologies::of_bundle(&root).unwrap(),
-                    release: None,
-                    indexed_at: Instant::now(),
-                },
-                embedder: &embedder,
-                ignore: GlobSet::empty(),
-                calibration: CalibrationConfig::default(),
-            };
-            let mut index = Index::open(&folder.join(format!("{broken}.db"))).unwrap();
+            let file = folder.join(format!("{broken}.db"));
             logged(&log, || {
-                Ok((indexer.run(&root, &mut index)?, PathBuf::new()))
+                Ok((indexed(&root, &file, broken)?, PathBuf::new()))
             })
         };
         let (build, _) = run(false).unwrap();
