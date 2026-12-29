@@ -25,11 +25,11 @@ provenance:
     '@type': prov:Agent
 relationships:
   - type: derived-from
-    target: /docs/specs/graph-rag-scale/design.md
+    target: /docs/retrieval/specs/graph-rag-scale/design.md
   - type: derived-from
-    target: /docs/specs/graph-rag-scale/requirements.md
+    target: /docs/retrieval/specs/graph-rag-scale/requirements.md
   - type: depends-on
-    target: /docs/specs/graph-rag/tasks.md
+    target: /docs/retrieval/specs/graph-rag/tasks.md
 ontology:
   '@type': OntologyReference
   id: mif-docs

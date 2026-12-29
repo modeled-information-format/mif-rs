@@ -1,5 +1,5 @@
 # Releases the whole fixture vault with mif-release, for the concept acceptance
-# (docs/specs/graph-rag/design.md, "Concept acceptance"). build.py puts it into
+# (docs/retrieval/specs/graph-rag/design.md, "Concept acceptance"). build.py puts it into
 # the vault it writes as release-profile.yaml.
 interfaceVersion: 0.1.0
 name: seed-library

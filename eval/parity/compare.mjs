@@ -4,7 +4,7 @@
 // The plugin runs as its own Node harness serves it, without Obsidian, at the
 // commit in eval/plugin.lock; the documents are those of the commit in
 // eval/gold.lock. Differences that are intended are in
-// docs/reference/plugin-parity.md, and are evened out here, each where the
+// docs/retrieval/reference/plugin-parity.md, and are evened out here, each where the
 // comment says so.
 //
 // Usage: node eval/parity/compare.mjs <mif-retrieval binary> <plugin clone> <corpus clone>

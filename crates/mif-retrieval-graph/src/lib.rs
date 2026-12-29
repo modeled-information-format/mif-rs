@@ -5,7 +5,7 @@
 //!
 //! A [`Graph`] is loaded per query, for one principal and one instant. Its
 //! primitives are ports of the Obsidian plugin's, at the commit in
-//! `eval/plugin.lock`; `docs/reference/plugin-parity.md` lists what differs.
+//! `eval/plugin.lock`; `docs/retrieval/reference/plugin-parity.md` lists what differs.
 //!
 //! A [`RankGraph`] ranks documents by how near they are to where a question
 //! starts, by personalized PageRank.

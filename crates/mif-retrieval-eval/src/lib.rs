@@ -4,7 +4,7 @@
 //! resolves the edges its documents author. [`generate`] walks those edges and
 //! fills six question templates, giving the gold set ([`GoldItem`]) every
 //! later stage is measured on. Later tasks of the concept plan
-//! (`docs/specs/graph-rag/tasks.md`) add the arms, metrics, and gates.
+//! (`docs/retrieval/specs/graph-rag/tasks.md`) add the arms, metrics, and gates.
 
 mod acceptance;
 mod adopt;

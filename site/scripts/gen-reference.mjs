@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Writes docs/reference/cli.md and docs/reference/mcp-server.md from the
+// Writes cli.md and mcp-server.md in docs/retrieval/reference/ from the
 // program itself, so the two pages say what the code does:
 //
 //   - the command line, from `--help` of every command and subcommand;
@@ -24,7 +24,7 @@ if (!bin || !index) {
   console.error("usage: gen-reference.mjs [--check] <mif-retrieval binary> <index file>");
   process.exit(2);
 }
-const docs = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "docs", "reference");
+const docs = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "docs", "retrieval", "reference");
 
 // ---------------------------------------------------------------- command line
 

@@ -25,11 +25,11 @@ provenance:
     '@type': prov:Agent
 relationships:
   - type: derived-from
-    target: /docs/specs/graph-rag/requirements.md
+    target: /docs/retrieval/specs/graph-rag/requirements.md
   - type: realized-by
-    target: /docs/specs/graph-rag/tasks.md
+    target: /docs/retrieval/specs/graph-rag/tasks.md
   - type: relates-to
-    target: /docs/specs/graph-rag-scale/design.md
+    target: /docs/retrieval/specs/graph-rag-scale/design.md
 citations:
   - '@type': Citation
     citationType: repository
@@ -1000,7 +1000,7 @@ answers over the pinned `design-patterns-for-ai` commit. The plugin is pinned
 by commit in `eval/plugin.lock` (starting at `50a12c8`). Orders compare UTF-16
 code units, as the plugin's `<` does (D18). Rust's `to_lowercase` and
 JavaScript's `toLowerCase` differ for a few characters; titles with such
-characters are listed in `docs/reference/plugin-parity.md` with every other
+characters are listed in `docs/retrieval/reference/plugin-parity.md` with every other
 intended difference, and the parity corpus check reports any it meets.
 
 ### Personalized PageRank (satisfies Requirements 8.1 to 8.3)
@@ -1966,7 +1966,7 @@ citation or the target of a relationship. That is part of its text, and does not
 count as named by the server. The command fails when a gate did, its own or one
 of a run's, after it has written the report.
 
-The tutorial `docs/tutorials/run-the-concept.md` walks a reader through the
+The tutorial `docs/retrieval/tutorials/run-the-concept.md` walks a reader through the
 same steps by hand.
 
 ## Data models
@@ -2076,12 +2076,12 @@ request 375 of `MIF`, merged on 2026-12-18 as proposed records.)
 | ModernBERT or Qwen3 output in candle differs from the reference | Reference tests at cosine 0.999; tensor-name check at load; MiniLM stays available |
 | A larger embedding model is slow to index with | Index build gate; the small model is the default (D9) |
 | The gold set favors graph-shaped questions | Single-hop and negative templates; the held-out split; owner review of at least 150 items with an acceptance rule; MultiHop-RAG and FRAMES sanity runs |
-| Plugin parity drifts | Parity is limited to the normative rules; the plugin is pinned by commit; differences are recorded in `docs/reference/plugin-parity.md` |
+| Plugin parity drifts | Parity is limited to the normative rules; the plugin is pinned by commit; differences are recorded in `docs/retrieval/reference/plugin-parity.md` |
 | Graph expansion opens a pivot path to forbidden documents | Masking at every hop, pivot depth and amplification metrics, access-control tests for every tool and arm |
 | The loader cannot merge into `mif-release` while crates are unpublished | D28 keeps it on a branch; publishing and merging are in the scale spec set |
 
 ## Relationships
 
-- derived-from [Requirements](/docs/specs/graph-rag/requirements.md)
-- realized-by [Tasks](/docs/specs/graph-rag/tasks.md)
-- relates-to [Scale design](/docs/specs/graph-rag-scale/design.md)
+- derived-from [Requirements](/docs/retrieval/specs/graph-rag/requirements.md)
+- realized-by [Tasks](/docs/retrieval/specs/graph-rag/tasks.md)
+- relates-to [Scale design](/docs/retrieval/specs/graph-rag-scale/design.md)

@@ -23,12 +23,12 @@ connection once.
 ## 1. Build the program
 
 ```sh
-git clone https://github.com/modeled-information-format/mif-retrieval.git
-cd mif-retrieval
+git clone https://github.com/modeled-information-format/mif-rs.git
+cd mif-rs
 cargo install --path crates/mif-retrieval-cli
 ```
 
-`mif-retrieval --version` now prints `mif-retrieval 0.1.0`.
+`mif-retrieval --version` now prints the name of the program and its version.
 
 ## 2. Index the folder
 

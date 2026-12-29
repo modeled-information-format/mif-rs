@@ -17,7 +17,7 @@ side by side in one folder, with these names:
 
 ```text
 mif-release/      on the branch main
-mif-retrieval/
+mif-rs/
 ```
 
 Open a terminal in the folder that holds both. Everything the lesson makes goes
@@ -27,8 +27,8 @@ into a new folder beside them, `concept`.
 
 ```sh
 cargo build --release --manifest-path mif-release/Cargo.toml -p mif-release-cli
-cargo build --release --manifest-path mif-retrieval/Cargo.toml -p mif-retrieval-cli
-export PATH="$PWD/mif-release/target/release:$PWD/mif-retrieval/target/release:$PATH"
+cargo build --release --manifest-path mif-rs/Cargo.toml -p mif-retrieval-cli
+export PATH="$PWD/mif-release/target/release:$PWD/mif-rs/target/release:$PATH"
 mif-retrieval --version
 ```
 
@@ -39,7 +39,7 @@ The last command prints the program's name and version.
 ```sh
 mkdir concept
 cd concept
-python3 ../mif-retrieval/fixtures/release/build.py bundle
+python3 ../mif-rs/fixtures/release/build.py bundle
 ls bundle
 ```
 
@@ -85,7 +85,7 @@ relationship types are:
 ```sh
 cat > loader.yaml <<'YAML'
 index: index.db
-scopes: ../mif-retrieval/fixtures/scopes.toml
+scopes: ../mif-rs/fixtures/scopes.toml
 definitions: bundle
 YAML
 ```
@@ -185,7 +185,7 @@ To start over, delete the folder `concept`.
 `just acceptance` does the same and then measures it: it asks every held-out
 question of the proving bundle and of the pinned vault, `design-patterns-for-ai`,
 and writes a report. What it needs is at the top of
-[`eval/acceptance/run.sh`](../../eval/acceptance/run.sh).
+[`eval/acceptance/run.sh`](../../../eval/acceptance/run.sh).
 
 From here:
 

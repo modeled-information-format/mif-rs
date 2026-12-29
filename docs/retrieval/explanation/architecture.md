@@ -30,12 +30,12 @@ Two things follow from it:
   reranker, score text and generate none. Both run on the machine.
 - **Parsing is not done here.** Reading front matter, projecting it,
   resolving ontologies, validating, and splitting passages come from the
-  published [`mif-rs`](https://github.com/modeled-information-format/mif-rs)
-  crates.
+  other crates of [`mif-rs`](https://github.com/modeled-information-format/mif-rs),
+  the workspace that these are part of.
 
-## The workspace
+## The crates
 
-Nine crates. An arrow reads "is used by"; a dependency that is also reached
+Nine crates, all named `mif-retrieval-*`. An arrow reads "is used by"; a dependency that is also reached
 through another crate is left out.
 
 ```mermaid
@@ -127,5 +127,5 @@ enterprises, hosted models, audit, and purge are designed in the
   for exactly what each tool and command takes.
 - [Parity with the Obsidian plugin](../reference/plugin-parity.md) for where the
   graph answers come from.
-- [The attested pipeline model](attested-pipeline.md) for how the repository
+- [Attested delivery](../../security/ATTESTED-DELIVERY.md) for how the repository
   builds and releases.

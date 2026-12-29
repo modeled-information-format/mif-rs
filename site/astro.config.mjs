@@ -3,19 +3,22 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "astro/config";
+import { satteri } from "@astrojs/markdown-satteri";
 import starlight from "@astrojs/starlight";
 import starlightLlmsTxt from "starlight-llms-txt";
 import astroMermaid from "astro-mermaid";
+import retrievalLinks from "./src/plugins/retrieval-links.mjs";
 
 // mif-rs documentation site — Astro + Starlight, modeled on the org's
 // doc-site (same llms.txt + Mermaid + mif-brand wiring). Deployed to project
 // Pages at /mif-rs. The error-reference catalog (docs/references/errors/),
-// the ADR log (docs/adr/), docs/DEPLOYMENT.md, docs/runbooks/, and
-// docs/security/ are sourced via src/content/docs symlinks (see
+// the ADR log (docs/adr/), docs/DEPLOYMENT.md, docs/runbooks/, docs/security/,
+// and the pages of mif-retrieval (docs/retrieval/) are sourced via src/content/docs symlinks (see
 // src/content.config.ts) — the error catalog's markdown is also
 // mif_problem::ERROR_TYPE_BASE_URI's dereference target, not just site content.
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const githubRepo = "https://github.com/modeled-information-format/mif-rs";
+const base = "/mif-rs";
 
 // Driven by `cargo metadata`, not a hand-written list — mirrors this repo's
 // own publish.yml/release.yml convention of resolving workspace members
@@ -50,7 +53,7 @@ function crateSidebarItems() {
 
 export default defineConfig({
   site: "https://mif-spec.dev",
-  base: "/mif-rs",
+  base,
   // The decision records were renamed from NNNN-title to ADR-NNN-title in
   // December 2026. Each old route redirects to the record's new route.
   redirects: {
@@ -85,6 +88,13 @@ export default defineConfig({
   // file to its real repo-root path, where the site's own node_modules can't
   // be found during dev/build.
   vite: { resolve: { preserveSymlinks: true } },
+  // The default processor of Astro 7, with one plugin for docs/retrieval/.
+  // astro-mermaid adds its own to it.
+  markdown: {
+    processor: satteri({
+      mdastPlugins: [retrievalLinks({ repoRoot, base, repoUrl: githubRepo })],
+    }),
+  },
   integrations: [
     astroMermaid(),
     starlight({
@@ -109,6 +119,50 @@ export default defineConfig({
           items: [
             { label: "Error catalog", link: "/references/errors/" },
             { label: "Rust API docs (rustdoc)", link: "/rustdoc/mif_core/" },
+          ],
+        },
+        {
+          label: "Retrieval",
+          items: [
+            { label: "Overview", link: "/retrieval/" },
+            {
+              label: "Tutorials",
+              items: [{ autogenerate: { directory: "retrieval/tutorials" } }],
+            },
+            {
+              label: "How-to guides",
+              items: [{ autogenerate: { directory: "retrieval/how-to" } }],
+            },
+            {
+              label: "Reference",
+              items: [{ autogenerate: { directory: "retrieval/reference" } }],
+            },
+            {
+              label: "Explanation",
+              items: [{ autogenerate: { directory: "retrieval/explanation" } }],
+            },
+            {
+              label: "Specifications",
+              collapsed: true,
+              items: [
+                { label: "Concept: requirements", link: "/retrieval/specs/graph-rag/requirements/" },
+                { label: "Concept: design and decision log", link: "/retrieval/specs/graph-rag/design/" },
+                { label: "Concept: tasks", link: "/retrieval/specs/graph-rag/tasks/" },
+                { label: "Scale: requirements", link: "/retrieval/specs/graph-rag-scale/requirements/" },
+                { label: "Scale: design", link: "/retrieval/specs/graph-rag-scale/design/" },
+                { label: "Scale: tasks", link: "/retrieval/specs/graph-rag-scale/tasks/" },
+              ],
+            },
+            {
+              label: "Proposals to the specification",
+              collapsed: true,
+              items: [{ autogenerate: { directory: "retrieval/proposals" } }],
+            },
+            {
+              label: "Audits",
+              collapsed: true,
+              items: [{ autogenerate: { directory: "retrieval/audits" } }],
+            },
           ],
         },
         {
@@ -146,7 +200,6 @@ export default defineConfig({
             { label: "MIF home", link: "https://mif-spec.dev/" },
             { label: "Ecosystem docs", link: "https://mif-spec.dev/docs/" },
             { label: "mif-release", link: "https://mif-spec.dev/mif-release/" },
-            { label: "mif-retrieval", link: "https://mif-spec.dev/mif-retrieval/" },
             { label: "mif-docs", link: "https://mif-spec.dev/mif-docs-plugin/" },
             { label: "Ontology corpus", link: "https://mif-spec.dev/ontologies/" },
             { label: "Plugin marketplace", link: "https://mif-spec.dev/claude-code-plugins/" },

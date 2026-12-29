@@ -25,11 +25,11 @@ provenance:
     '@type': prov:Agent
 relationships:
   - type: derived-from
-    target: /docs/specs/graph-rag-scale/requirements.md
+    target: /docs/retrieval/specs/graph-rag-scale/requirements.md
   - type: realized-by
-    target: /docs/specs/graph-rag-scale/tasks.md
+    target: /docs/retrieval/specs/graph-rag-scale/tasks.md
   - type: depends-on
-    target: /docs/specs/graph-rag/design.md
+    target: /docs/retrieval/specs/graph-rag/design.md
 citations:
   - '@type': Citation
     citationType: article
@@ -654,6 +654,6 @@ under `docs/security/red-team/`.
 
 ## Relationships
 
-- derived-from [Requirements](/docs/specs/graph-rag-scale/requirements.md)
-- realized-by [Tasks](/docs/specs/graph-rag-scale/tasks.md)
-- depends-on [Concept design](/docs/specs/graph-rag/design.md)
+- derived-from [Requirements](/docs/retrieval/specs/graph-rag-scale/requirements.md)
+- realized-by [Tasks](/docs/retrieval/specs/graph-rag-scale/tasks.md)
+- depends-on [Concept design](/docs/retrieval/specs/graph-rag/design.md)
