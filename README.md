@@ -34,8 +34,8 @@ Rust implementation of the [MIF (Modeled Information Format)](https://mif-spec.d
 | [`mif-mcp`](crates/mif-mcp) | binary | MCP server exposing most of the same operations as tools (not `prune`), whole-directory validation and ingestion as tasks, and the mif-docs skills |
 | [`mif-retrieval-cli`](crates/mif-retrieval-cli) | binary | The program `mif-retrieval`: searches a folder of MIF documents by words and by meaning, answers questions from the graph of their relationships, and serves both to an agent over MCP |
 
-`mif-retrieval` is made of nine more libraries, `mif-retrieval-*`. They and its program are
-not on crates.io yet. `mif-cli` offers the same commands, as `mif-cli retrieval <command>`,
+`mif-retrieval` is made of nine more libraries, `mif-retrieval-*`. They are
+not on crates.io yet. Eight of them will be, for `mif-cli` to use. `mif-cli` offers the same commands, as `mif-cli retrieval <command>`,
 [when it is built with the feature `retrieval`](docs/retrieval/how-to/build-mif-cli-with-retrieval.md).
 See the [documentation of `mif-retrieval`](docs/retrieval/index.md).
 
@@ -77,7 +77,7 @@ The tools, with Rust 1.95 or later and a C compiler:
 cargo install mif-cli mif-mcp
 ```
 
-`mif-retrieval` is not on crates.io. Build it from a clone, or from the next
+The program `mif-retrieval` is not on crates.io. Build it from the repository, or from the next
 release on, take it from there as below:
 
 ```bash

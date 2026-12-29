@@ -57,7 +57,7 @@ cargo install mif-cli --locked
 cargo install mif-mcp --locked
 ```
 
-`mif-retrieval` is not on crates.io. Build it from the repository:
+The program `mif-retrieval` is not on crates.io. Build it from the repository:
 
 ```bash
 cargo install --locked --git https://github.com/modeled-information-format/mif-rs mif-retrieval-cli
@@ -113,7 +113,7 @@ gh workflow run publish.yml
 Complete the one-time setup per crate: crates.io crate Settings > Trusted
 Publishing > add this repo, workflow `publish.yml`, environment `release`
 (not `copilot` — that was the upstream template's environment name before
-this repo renamed it). Each of the 9 crates needs this linkage
+this repo renamed it). Each of the 17 crates needs this linkage
 independently.
 
 ### crates.io publish fails with "crate already exists"

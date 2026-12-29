@@ -42,8 +42,9 @@ cargo install mif-mcp@VERSION
 
 ### crates.io Libraries
 
-Nine workspace crates are published independently at the same version.
-These are the 7 library crates (`mif-cli` and `mif-mcp` are binaries —
+The workspace crates are published independently at the same version.
+These are the libraries to build on. The `mif-retrieval-*` crates are parts of
+`mif-retrieval`, and are not listed (`mif-cli` and `mif-mcp` are binaries —
 install those via `cargo install` above):
 
 ```bash

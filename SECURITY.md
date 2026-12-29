@@ -37,10 +37,10 @@ We follow responsible disclosure practices:
 
 ### Scope
 
-This policy applies to all 9 published `mif-rs` workspace crates (`mif-core`,
+This policy applies to every crate of the `mif-rs` workspace (`mif-core`,
 `mif-problem`, `mif-schema`, `mif-frontmatter`, `mif-ontology`, `mif-embed`,
-`mif-store`, `mif-cli`, `mif-mcp`), to the `mif-retrieval-*` crates, which are not on
-crates.io yet, and to the published artifacts of all of them. `mif-rh`, `mif-rh-cli`,
+`mif-store`, `mif-cli`, `mif-mcp`, and the `mif-retrieval-*` crates), and to the
+published artifacts of all of them. `mif-rh`, `mif-rh-cli`,
 and `mif-rh-mcp` are retired and get no security fixes. Third-party
 dependencies are managed via `cargo-deny` and audited regularly through our CI
 pipeline.

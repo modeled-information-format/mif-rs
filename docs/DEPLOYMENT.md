@@ -36,7 +36,7 @@ entity:
 Cut a tagged release of `mif-rs` and confirm it landed on every
 distribution channel: GitHub Releases (multi-platform binaries for
 `mif-cli`, `mif-mcp`, and `mif-retrieval`), crates.io (every workspace crate
-without `publish = false`, which the `mif-retrieval-*` crates carry for now), and
+without `publish = false`, which only `mif-retrieval-eval` and `mif-retrieval-cli` carry), and
 the container images on GHCR. For the full
 pre-release checklist, monitoring detail, rollback, and hotfix procedures,
 see [`RELEASING.md`](https://modeled-information-format.github.io/mif-rs/runbooks/releasing/); this guide covers the direct
@@ -133,7 +133,7 @@ git push origin vX.Y.Z
 ```
 
 The tag push triggers `release.yml` (binaries + SBOM + attestations + the
-GitHub Release), `publish.yml` (crates.io, for all 9 publishable workspace
+GitHub Release), `publish.yml` (crates.io, for all 17 publishable workspace
 members), and — on a non-PR push — `pipeline.yml`'s container chain.
 There is no Homebrew release today: that workflow is turned off. See
 [`ATTESTED-DELIVERY.md`](https://modeled-information-format.github.io/mif-rs/security/attested-delivery/) for why the pipeline

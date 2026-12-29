@@ -503,9 +503,13 @@ Met when:
 | Only binary crates depend on the command library, and a test keeps it so | crates/mif-retrieval-commands/tests/dependencies.rs | `RULES` | compliant |
 | `mif-cli` and `mif-mcp` are tested by themselves, and the model is required on macOS | .github/workflows/ci-checks.yml | `test-alone`, `test` | compliant |
 | A tag stops before anything is published, while a crate cannot be published | .github/scripts/check-publishable.sh | release.yml, pipeline.yml, publish.yml | compliant |
-| The eight crates are not on crates.io | crates/mif-retrieval-*/Cargo.toml | `publish = false` | pending |
+| Eight crates are publishable, `mif-retrieval-eval` and `mif-retrieval-cli` are not, and a test keeps it so | crates/mif-retrieval-commands/tests/dependencies.rs | `PUBLISHED` | compliant |
+| The eight work with the released `mif-*` 0.20.0: their tests pass, and `mif-retrieval` gives the same answers built with either | - | - | compliant |
+| The eight crates are not on crates.io | - | "Publishing", steps 2 to 4 | pending |
 
-**Summary:** The merger of the code is carried out. Until the eight crates are published,
-no version tag may be pushed: `mif-cli` now depends on one of them.
+**Summary:** The merger of the code is carried out, and so is step 1 of "Publishing". Until
+the eight crates are published, no version tag may be pushed: `mif-cli` now depends on one of
+them.
 
-**Action Required:** Publish the eight crates as "Publishing" says, before the next tag.
+**Action Required:** The owner carries out steps 2 to 4 before the next tag, with the commands
+in [RELEASING.md](../runbooks/RELEASING.md).

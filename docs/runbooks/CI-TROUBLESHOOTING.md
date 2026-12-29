@@ -425,10 +425,8 @@ docker buildx build --platform linux/amd64,linux/arm64 \
 
 The release matrix builds the binaries (`mif-cli`, `mif-mcp`,
 `mif-retrieval`) across 5 platforms, and `publish.yml` publishes
-the 9 crates without `publish = false` (`mif-core`, `mif-problem`, `mif-schema`,
-`mif-frontmatter`, `mif-ontology`, `mif-embed`, `mif-store`,
-`mif-cli`, `mif-mcp`)
-independently to crates.io. See
+the 17 crates without `publish = false` (all but `mif-retrieval-eval` and
+`mif-retrieval-cli`) independently to crates.io. See
 [RELEASING.md](https://modeled-information-format.github.io/mif-rs/runbooks/releasing/) for the full chain and monitoring steps; the
 common failure points are:
 

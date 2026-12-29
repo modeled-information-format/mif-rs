@@ -40,12 +40,16 @@ provenance:
 # How to Release mif-rs
 
 Create, monitor, and — if needed — roll back a release of the `mif-rs`
-workspace: the 9 published crates (`mif-core`, `mif-problem`, `mif-schema`,
-`mif-frontmatter`, `mif-ontology`, `mif-embed`, `mif-store`, `mif-cli`,
-`mif-mcp`) published independently to
-crates.io, plus attested binaries for `mif-cli`, `mif-mcp`, and
-`mif-retrieval`, and one container image per binary. The `mif-retrieval-*`
-crates carry `publish = false` for now, so no tag publishes them.
+workspace: 17 crates published independently to crates.io, plus attested
+binaries for `mif-cli`, `mif-mcp`, and `mif-retrieval`, and one container image
+per binary. The 17 are `mif-core`, `mif-problem`, `mif-schema`,
+`mif-frontmatter`, `mif-ontology`, `mif-embed`, `mif-store`, `mif-cli`, `mif-mcp`,
+`mif-retrieval-core`, `mif-retrieval-models`, `mif-retrieval-store`,
+`mif-retrieval-graph`, `mif-retrieval-ingest`, `mif-retrieval-pipeline`,
+`mif-retrieval-mcp`, and `mif-retrieval-commands`.
+
+**The eight `mif-retrieval-*` crates are not on crates.io yet.** Until the owner has
+[published them by hand](#publish-the-eight-retrieval-crates), no version can be released.
 
 > **Prefer the `/release` skill.** Releases are orchestrated end-to-end by
 > the `/release` skill (`.github/skills/release/SKILL.md`): release-prep PR,
@@ -76,17 +80,15 @@ in the body.
 
 ### Publication gate
 
-Nine crates are published on crates.io, and none of them carries a
-`publish = false` line. `publish.yml`'s guard job reads
-`.packages[] | select(.publish != [])` from `cargo metadata`, not a hardcoded
-crate list, so it treats those nine as publishable. The ten `mif-retrieval-*`
-crates carry `publish = false`, so it leaves them out.
-[ADR-027](https://modeled-information-format.github.io/mif-rs/adr/adr-027-merge-mif-retrieval-into-mif-rs/)
-says how eight of them are published for the first time.
+A release publishes every crate without a `publish = false` line. `publish.yml`'s guard
+job reads `.packages[] | select(.publish != [])` from `cargo metadata`, not a hardcoded
+crate list. Only `mif-retrieval-eval` and `mif-retrieval-cli` carry that line
+([ADR-027](https://modeled-information-format.github.io/mif-rs/adr/adr-027-merge-mif-retrieval-into-mif-rs/)),
+and the test `crates/mif-retrieval-commands/tests/dependencies.rs` holds the list of the 17
+that do not.
 
-**Push no version tag before those eight are on crates.io.** `mif-cli` has an optional
-dependency on `mif-retrieval-commands`, and crates.io refuses a crate that depends on one
-that it does not have, even an optional one. A tag starts three workflows at once:
+A tag cannot publish a crate for the first time, because Trusted Publishing can be set up
+only for a crate that exists. A tag starts three workflows at once:
 `publish.yml` for the crates, `release.yml` for the public GitHub Release, and
 `pipeline.yml`, which pushes the images of all three programs. Each first runs
 `.github/scripts/check-publishable.sh`, and stops before it publishes anything
@@ -97,22 +99,127 @@ same check before you tag:
 just check-publishable
 ```
 
-If a release is needed first, take back the change that added the feature `retrieval` to
-`mif-cli`.
+The check cannot see whether Trusted Publishing is set up for a crate. If it is missing for
+one, `publish.yml` publishes some crates and fails, while the GitHub Release and the images
+become public.
 
 ### Publish a new crate for the first time
 
 The release check names a crate in two cases:
 
-- **It is not on crates.io.** Trusted Publishing can be set up only for a crate that
-  exists, so the owner publishes the first version by hand (`cargo login`, then
-  `cargo publish -p <crate>`, in dependency order), and then sets it up. See
-  [Secrets and Setup for Publishing](#secrets-and-setup-for-publishing).
+- **It is not on crates.io.** The owner publishes the first version by hand, and then sets
+  up Trusted Publishing. [The eight retrieval crates](#publish-the-eight-retrieval-crates)
+  show the commands.
 - **It depends on a crate with `publish = false`.** Publish that crate too, or take the
   dependency out, in a pull request. If a tag is already there, it stays without a release,
   because it fixes the manifests: release with a new version.
 
 If the check says that it cannot tell, crates.io gave no clear answer. Run it again later.
+
+### Publish the eight retrieval crates
+
+Only the owner does this, once. It publishes the eight at the version of the last release,
+0.20.0, because the `mif-*` crates that they need are on crates.io at that version. Allow
+about an hour. ADR-027 calls these steps 2 to 4.
+
+**From the merge of the change that makes the eight publishable until step 3 below is done:**
+
+- push no `v*` tag;
+- do not raise the version;
+- merge no change to a `mif-*` crate that the retrieval crates need. If one is needed first,
+  [ADR-027](https://modeled-information-format.github.io/mif-rs/adr/adr-027-merge-mif-retrieval-into-mif-rs/)
+  says how.
+
+**1. Prepare.** Work on `main`, not on a branch:
+
+```bash
+git switch main
+git pull --ff-only
+git status --porcelain     # must print nothing
+just check-versions        # must say 0.20.0
+just check-publishable     # must name the eight, and nothing else
+```
+
+Then rehearse it. This packages the eight and builds them with the released `mif-*` crates,
+as the real commands do, and publishes nothing:
+
+```bash
+cargo publish --dry-run -p mif-retrieval-core -p mif-retrieval-models \
+  -p mif-retrieval-store -p mif-retrieval-graph -p mif-retrieval-ingest \
+  -p mif-retrieval-pipeline -p mif-retrieval-mcp -p mif-retrieval-commands
+```
+
+Make a token at <https://crates.io/settings/tokens> with the scope `publish-new`, for the
+crates `mif-retrieval-*`, that expires in one day. Then give it to Cargo:
+
+```bash
+cargo login
+```
+
+**2. Publish.** Run one line at a time, in this order, because each crate needs only those
+before it. Cargo waits until crates.io lists the crate. **A published version can never be
+replaced or removed.**
+
+```bash
+cargo publish -p mif-retrieval-core
+cargo publish -p mif-retrieval-models
+cargo publish -p mif-retrieval-store
+cargo publish -p mif-retrieval-graph
+cargo publish -p mif-retrieval-ingest
+```
+
+crates.io by default takes five new crates at once, and then one every ten minutes. So wait
+ten minutes before each of the last three:
+
+```bash
+cargo publish -p mif-retrieval-pipeline
+cargo publish -p mif-retrieval-mcp
+cargo publish -p mif-retrieval-commands
+```
+
+Check that all are there, and then take the token back:
+
+```bash
+just check-publishable     # must say: every crate to publish can be published
+cargo logout
+```
+
+Delete the token at <https://crates.io/settings/tokens> too.
+
+If it stops halfway, nothing has to be undone. `just check-publishable` names the crates
+that are still missing. Go on with the first of them, in the order above:
+
+| Message | What to do |
+|---|---|
+| `429 Too Many Requests` | Wait until the time that the message names, and repeat the command |
+| `already exists` | The crate is there. Go on with the next one |
+| A timeout while Cargo waits for the crate | The upload has ended. Run `just check-publishable`: if the crate is no longer named, go on |
+| `no matching package named ...` | A crate before it is missing, or crates.io does not list it yet. Wait a minute, and publish the missing one |
+| It does not compile | Stop. The released `mif-*` crates do not have what it needs. ADR-027 says how to go on |
+
+A crate that is published with a mistake is corrected in the next release. To keep others
+from using it until then, run `cargo yank --version 0.20.0 <crate>`.
+
+**3. Set up Trusted Publishing** for each of the eight. Open
+`https://crates.io/crates/<crate>/settings`, and under **Trusted Publishing** add:
+
+| Field | Value |
+|---|---|
+| Repository owner | `modeled-information-format` |
+| Repository name | `mif-rs` |
+| Workflow filename | `publish.yml` |
+| Environment | `release` |
+
+No tool checks this step, so go through all eight.
+
+**4. Release.** Follow the [Pre-Release Checklist](#pre-release-checklist) with the next
+version. In the same pull request, correct the pages that say that the crates are not there:
+
+```bash
+git grep -n 'not on crates.io yet'
+```
+
+The first versions have no attestation, because `publish.yml` did not publish them.
 
 Republishing the next release requires a **version bump in two places**,
 both in the root `Cargo.toml`: bump `[workspace.package].version`, **and**
@@ -139,7 +246,7 @@ Secrets and variables > Actions**):
 
 | Item | Purpose | How to set up |
 |---|---|---|
-| crates.io Trusted Publishing (one-time, **per crate**) | Publish via OIDC — no long-lived token | On crates.io, for each of the 9 published crates: crate **Settings > Trusted Publishing** > add repo `modeled-information-format/mif-rs`, workflow `publish.yml`, environment `release`. This should be configured for all 9 — verify per-crate configuration on crates.io rather than inferring it from publication status alone. A brand-new crate not yet on crates.io still needs its first publish done manually (`cargo login` + `cargo publish -p <crate>`, in dependency order) before Trusted Publishing can be added for it |
+| crates.io Trusted Publishing (one-time, **per crate**) | Publish via OIDC — no long-lived token | On crates.io, for each of the 17 published crates: crate **Settings > Trusted Publishing** > add repo `modeled-information-format/mif-rs`, workflow `publish.yml`, environment `release`. This should be configured for all 17 — verify per-crate configuration on crates.io rather than inferring it from publication status alone. A crate that was never published needs [its first version by hand](#publish-a-new-crate-for-the-first-time) before Trusted Publishing can be added for it |
 | `HOMEBREW_TAP_TOKEN` (secret, optional) | Push formula updates to the Homebrew tap. Only `package-homebrew.yml` reads it, and that workflow is turned off today | Fine-grained PAT with write access to `{owner}/homebrew-tap` |
 | `HOMEBREW_TAP_REPO` (variable, optional) | Override the tap repo name (default `homebrew-tap`) | **Settings > Secrets and variables > Actions > Variables** |
 | `GITHUB_TOKEN` | Provided automatically | No setup needed |
@@ -298,7 +405,7 @@ Pushing a `v*.*.*` tag triggers these workflows in parallel:
 | Workflow | File | What it does |
 |---|---|---|
 | **Release** | `release.yml` | Builds every binary (`mif-cli`, `mif-mcp`, `mif-retrieval`) across 5 platforms each (`{bin}-{version}-{platform}`), resolved dynamically from `cargo metadata` — with SLSA build provenance, generates + attests a CycloneDX SBOM, verifies every attestation **fail-closed**, then creates the GitHub Release with auto-generated notes |
-| **Publish** | `publish.yml` | Publishes every publishable workspace member (9 crates: `mif-core`, `mif-problem`, `mif-schema`, `mif-frontmatter`, `mif-ontology`, `mif-embed`, `mif-store`, `mif-cli`, `mif-mcp`) to crates.io independently, in dependency order, each via its own crates.io Trusted Publishing (OIDC) config — then downloads each registry-served `.crate`, byte-compares it, and attests it. All 9 crates are expected to have Trusted Publishing configured and publish cleanly — verify per-crate configuration (see Prerequisites) rather than assuming it from publication status alone |
+| **Publish** | `publish.yml` | Publishes the 17 publishable workspace members to crates.io independently, in dependency order, each via its own crates.io Trusted Publishing (OIDC) config — then downloads each registry-served `.crate`, byte-compares it, and attests it. All 17 crates are expected to have Trusted Publishing configured and publish cleanly — verify per-crate configuration (see Prerequisites) rather than assuming it from publication status alone |
 | **Pipeline (container)** | `pipeline.yml` | Builds and pushes one multi-platform container image (linux/amd64, linux/arm64) **per binary crate** to `ghcr.io/modeled-information-format/mif-rs/{bin}` (`mif-cli`, `mif-mcp`, `mif-retrieval`) — the bin matrix is resolved dynamically from `cargo metadata` — each pushed first, then signed/attested by the central signer workflow and verified |
 
 After the Release workflow completes, `package-homebrew.yml` fires via
@@ -350,7 +457,7 @@ under two hours, nearly all of it for the container images.
 | SBOM (generate + attest) | ~1 min | Attestation permissions (`id-token`, `attestations`) |
 | Verify Attestations | 1-2 min | Fail-closed gate: any missing/unverifiable attestation blocks the release |
 | Create Release | ~1 min | Only runs on tags, after verify passes |
-| Publish (crates.io, 9 crates) | 18 min | Trusted Publishing misconfigured or revoked for one of the crates (see Prerequisites); dependency-order failure blocking a downstream crate |
+| Publish (crates.io) | 18 min with 9 crates, so longer with 17 | Trusted Publishing misconfigured or revoked for one of the crates (see Prerequisites); dependency-order failure blocking a downstream crate |
 | Docker chain (pipeline) | 90 min after CI passes. The arm64 image is built by emulation, which is slow | Buildx multi-platform, central signer/verify |
 | Homebrew (after Release) | Does not run today: the workflow is turned off | `workflow_run` trigger, tap token |
 
@@ -396,10 +503,12 @@ Run through this after all workflows complete.
     docker pull ghcr.io/modeled-information-format/mif-rs/${BIN}:latest
   done
   ```
-- [ ] **crates.io** — each of the 9 crates is updated, and each served
+- [ ] **crates.io** — each of the 17 crates is updated, and each served
       `.crate` attestation verifies:
   ```bash
-  for NAME in mif-core mif-problem mif-schema mif-frontmatter mif-ontology mif-embed mif-store mif-cli mif-mcp; do
+  NAMES=$(cargo metadata --no-deps --locked --format-version 1 \
+    | jq -r '.packages[] | select(.publish != []) | .name')
+  echo "$NAMES" | while read -r NAME; do
     curl -fsSL -A 'release-check' \
       -O "https://static.crates.io/crates/${NAME}/${NAME}-X.Y.Z.crate"
     gh attestation verify "${NAME}-X.Y.Z.crate" \
@@ -544,7 +653,7 @@ git push origin "vX.Y.(Z+1)"
 # Yank the bad version from each affected crate
 cargo yank --version X.Y.Z <crate-name>
 # The hotfix tag push triggers an automatic re-publish of X.Y.(Z+1) for
-# every crate, not just the one that changed — all 9 share one version.
+# every crate, not just the one that changed — all 17 share one version.
 ```
 
 ---
@@ -604,7 +713,9 @@ Use the section that matches the kind of change:
 ### crates.io
 
 - **Packages:** `mif-core`, `mif-problem`, `mif-schema`, `mif-frontmatter`,
-  `mif-ontology`, `mif-embed`, `mif-store`, `mif-cli`, `mif-mcp` — each published independently, each via its own
+  `mif-ontology`, `mif-embed`, `mif-store`, `mif-cli`, `mif-mcp`, and
+  `mif-retrieval-core`, `-models`, `-store`, `-graph`, `-ingest`, `-pipeline`, `-mcp`, and
+  `-commands`, which are not on crates.io yet — each published independently, each via its own
   Trusted Publishing (OIDC) config on crates.io (see Prerequisites above). A
   failure on one crate does not block the others' channels, but does block
   anything published after it in the dependency order.

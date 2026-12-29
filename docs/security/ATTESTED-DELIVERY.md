@@ -100,10 +100,9 @@ concern, not a single artifact.
 
 ## Why the machinery honors a `publish = false` switch
 
-Nine workspace members — `mif-core`, `mif-problem`, `mif-schema`,
-`mif-frontmatter`, `mif-ontology`, `mif-embed`, `mif-store`, `mif-cli`, `mif-mcp`
-— are on crates.io. The ten `mif-retrieval-*` crates carry `publish = false` in
-their `crates/<name>/Cargo.toml` for now
+Two of the nineteen workspace members, `mif-retrieval-eval` and `mif-retrieval-cli`,
+carry `publish = false` in their `crates/<name>/Cargo.toml`. A release publishes the
+other seventeen
 ([ADR-027](https://modeled-information-format.github.io/mif-rs/adr/adr-027-merge-mif-retrieval-into-mif-rs/)). `publish.yml` and
 `package-homebrew.yml` both resolve a `publishable` boolean from `cargo
 metadata` (`select(.publish != [])`) at runtime rather than hardcoding a crate
@@ -129,8 +128,8 @@ crate nobody has decided to ship publicly yet. Distribution, by contrast, is
 often irreversible (crates.io cannot be unpublished; a container tag pushed to a
 public registry is effectively permanent) and should require a conscious
 decision, not an accidental side effect of tagging — which is why the dynamic
-`cargo metadata` resolution stays in place even though every current crate
-already opts in.
+`cargo metadata` resolution stays in place even though most crates
+opt in.
 
 ## Why quality-gate verdicts get re-signed at release time
 
@@ -231,8 +230,8 @@ The pipeline splits evidence production into a cheap, repeated merge-time pass a
 a rarer, digest-bound deploy-time pass because those two passes answer different
 questions to different audiences. The dynamic, per-crate `publish = false` check
 keeps attestation unconditional while leaving external distribution a
-deliberate, reversible-until-irreversible decision — even though, today, all 9
-crates opt into distribution. Re-signing gate verdicts over a published source snapshot,
+deliberate, reversible-until-irreversible decision — even though, today, 17 of
+the 19 crates opt into distribution. Re-signing gate verdicts over a published source snapshot,
 verifying fail-closed before the GitHub Release exists, authenticating to crates.io via
 OIDC instead of a stored secret, and re-attesting the registry-served `.crate`
 rather than a local build are all instances of the same underlying discipline:

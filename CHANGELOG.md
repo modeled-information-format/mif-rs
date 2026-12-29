@@ -23,7 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and the path of a bundle is shown in its usual form. The commands
   are in the library `mif-retrieval-commands`, so that another program can offer
   them. `entities merges`, `entities accept`, and `entities unmerge` take `--json`
-  too. The crates are not on crates.io yet.
+  too. Eight of the crates are made to be published on crates.io, where they are parts
+  of the programs and not an interface to build on. The program itself is not published there.
 - **`mif-retrieval` no longer indexes some documents**: it now uses the validator
   of this workspace. That refuses a date and time without seconds or a time zone
   (`2026-07-02T10:30:00`), a value that is no date (`soon`), and an address that is
