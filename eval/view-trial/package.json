@@ -1,0 +1,9 @@
+{
+  "name": "mif-retrieval-view-trial",
+  "private": true,
+  "type": "module",
+  "description": "A trial of the graph view in headless Chrome, against a real server",
+  "dependencies": {
+    "puppeteer-core": "26.3.0"
+  }
+}

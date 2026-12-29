@@ -1,0 +1,64 @@
+# Releases the whole fixture vault with mif-release, for the concept acceptance
+# (docs/specs/graph-rag/design.md, "Concept acceptance"). build.py puts it into
+# the vault it writes as release-profile.yaml.
+interfaceVersion: 0.1.0
+name: seed-library
+version: 0.1.0
+description: Every record of the invented Quillmere Seed Library.
+
+ontology:
+  id: seed-library
+  versions: ">=0.1.0, <0.2.0"
+  corpus: .mif/ontologies
+
+release:
+  tagPrefix: v
+
+selection:
+  types: [collection, crew, decision, growing-practice, minutes, note, observation, plot, policy, seed-variety, tool, workshop]
+  roots: [_shared, board, growers]
+
+types:
+  collection:
+    status: &status
+      attribute: status
+      map: { proposed: proposed, active: accepted, superseded: retired, retired: retired, rejected: retired }
+    contract: [name, status]
+  crew:
+    status: *status
+    contract: [name, status]
+  decision:
+    status: *status
+    contract: [name, status]
+  growing-practice:
+    status: *status
+    contract: [name, status]
+  minutes:
+    status: *status
+    contract: [name, status]
+  note:
+    status: *status
+    contract: [name, status]
+  observation:
+    status: *status
+    contract: [name, status]
+  plot:
+    status: *status
+    contract: [name, status]
+  policy:
+    status: *status
+    contract: [name, status]
+  seed-variety:
+    status: *status
+    contract: [name, status]
+  tool:
+    status: *status
+    contract: [name, status]
+  workshop:
+    status: *status
+    contract: [name, status]
+
+# The relationships of a record travel in its own document, so none is named
+# here: the graph output carries every document whole.
+outputs:
+  graph: {}

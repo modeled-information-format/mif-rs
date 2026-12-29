@@ -1,0 +1,19 @@
+# Relationship types of the fixture corpus, beyond the nine core types.
+relationship_types:
+  - name: GrownIn
+    namespace: seedlib
+    inverse: Grows
+    description: A variety is grown in a plot
+  - name: TendedBy
+    namespace: seedlib
+    inverse: Tends
+    description: A plot is tended by a crew
+  - name: PollinatesWith
+    namespace: seedlib
+    symmetric: true
+    description: Two varieties cross if grown together
+  - name: RefersTo
+    namespace: seedlib
+    description: A record refers to another record
+namespaces:
+  seedlib: https://seedlib.example/ns/

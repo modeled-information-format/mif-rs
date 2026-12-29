@@ -1,0 +1,156 @@
+//! What the graph is built from: the documents a principal may see and the
+//! edges between them.
+
+use mif_retrieval_core::{DocId, Edge, Instant, Principal, Section, Window};
+use rusqlite::{Row, ToSql, named_params};
+
+use crate::meta::{instant, parsed, scopes};
+use crate::rows::edge;
+use crate::{Filter, Index, StoreError};
+
+/// What the graph needs to know of a document.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GraphDoc {
+    /// The document's identifier.
+    pub id: DocId,
+    /// Bundle-relative path.
+    pub source: String,
+    /// The title.
+    pub title: Option<String>,
+    /// The namespace.
+    pub namespace: Option<String>,
+    /// The concept type.
+    pub concept_type: Option<String>,
+    /// The entity type.
+    pub entity_type: Option<String>,
+    /// When the document was created.
+    pub created: Option<Instant>,
+    /// When the document was last changed.
+    pub modified: Option<Instant>,
+    /// When the document was recorded.
+    pub recorded_at: Option<Instant>,
+    /// When what the document says starts to hold.
+    pub valid_from: Option<Instant>,
+    /// When what the document says stops holding.
+    pub valid_until: Option<Instant>,
+    /// When its `ttl` runs out.
+    pub lapses_at: Option<Instant>,
+}
+
+impl GraphDoc {
+    /// When the document holds.
+    pub fn window(&self) -> Window {
+        let bound = |from, until| Window { from, until };
+        bound(self.valid_from, self.valid_until).intersect(&bound(None, self.lapses_at))
+    }
+
+    /// The title, or the file's name without `.md`.
+    pub fn name(&self) -> &str {
+        let file = self.source.rsplit('/').next().unwrap_or_default();
+        let stem = file.strip_suffix(".md").unwrap_or(file);
+        self.title.as_deref().unwrap_or(stem)
+    }
+
+    fn read(row: &Row<'_>) -> Result<Self, StoreError> {
+        Ok(Self {
+            id: parsed(row, "id")?,
+            source: row.get("source")?,
+            title: row.get("title")?,
+            namespace: row.get("namespace")?,
+            concept_type: row.get("concept_type")?,
+            entity_type: row.get("entity_type")?,
+            created: instant(row, "created")?,
+            modified: instant(row, "modified")?,
+            recorded_at: instant(row, "recorded_at")?,
+            valid_from: instant(row, "valid_from")?,
+            valid_until: instant(row, "valid_until")?,
+            lapses_at: instant(row, "lapses_at")?,
+        })
+    }
+}
+
+/// Whether `namespace` is `space` or lies below it.
+pub fn is_below(namespace: Option<&str>, space: &str) -> bool {
+    let rest = namespace.and_then(|held| held.strip_prefix(space));
+    rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
+impl Filter {
+    /// Whether the filter lets `doc` through, as it does in a search.
+    pub fn lets(&self, doc: &GraphDoc) -> bool {
+        let any = |wanted: &[String], value: &Option<String>| {
+            wanted.is_empty() || value.as_ref().is_some_and(|value| wanted.contains(value))
+        };
+        let below = |space: &String| is_below(doc.namespace.as_deref(), space);
+        self.at.is_none_or(|at| doc.window().contains(at))
+            && (self.namespaces.is_empty() || self.namespaces.iter().any(below))
+            && any(&self.entity_types, &doc.entity_type)
+            && any(&self.concept_types, &doc.concept_type)
+    }
+}
+
+impl Index {
+    /// The documents that `who` may see, in no particular order, and the
+    /// edges that those documents author, by document, origin, and position.
+    ///
+    /// An edge that leads to a document `who` may not see has no `dst`, like
+    /// one that leads to no document.
+    pub fn graph(&self, who: &Principal) -> Result<(Vec<GraphDoc>, Vec<Edge>), StoreError> {
+        // One transaction, so that both are of the same build.
+        let tx = self.conn.unchecked_transaction()?;
+        let scopes = scopes(who);
+        let values: &[(&str, &dyn ToSql)] = named_params! { ":scopes": scopes };
+        let mut docs = Vec::new();
+        let mut query = tx.prepare_cached(
+            "SELECT id, source, title, namespace, concept_type, entity_type, created, modified, \
+             recorded_at, valid_from, valid_until, lapses_at FROM doc_meta \
+             WHERE acl_scope IN (SELECT value FROM json_each(:scopes))",
+        )?;
+        let mut rows = query.query(values)?;
+        while let Some(row) = rows.next()? {
+            docs.push(GraphDoc::read(row)?);
+        }
+        let mut edges = Vec::new();
+        let mut query = tx.prepare_cached(
+            "WITH seen AS (SELECT id FROM doc_meta \
+               WHERE acl_scope IN (SELECT value FROM json_each(:scopes))) \
+             SELECT e.origin_doc, e.origin, e.ord, e.derived, e.src_id, d.id AS dst_id, \
+               e.dst_raw, e.type, e.strength, e.role, e.valid_from, e.valid_until, e.metadata \
+             FROM edges e JOIN seen o ON o.id = e.origin_doc JOIN seen s ON s.id = e.src_id \
+             LEFT JOIN seen d ON d.id = e.dst_id \
+             ORDER BY e.origin_doc, e.origin, e.ord, e.derived",
+        )?;
+        let mut rows = query.query(values)?;
+        while let Some(row) = rows.next()? {
+            edges.push(edge(row)?);
+        }
+        Ok((docs, edges))
+    }
+
+    /// The sections of every document that `who` may see, in order, by
+    /// document.
+    pub fn texts(&self, who: &Principal) -> Result<Vec<(DocId, Vec<Section>)>, StoreError> {
+        let mut query = self.conn.prepare_cached(
+            "SELECT s.doc_id, s.heading, s.text, s.start_line, s.end_line FROM sections s \
+             JOIN doc_meta d ON d.id = s.doc_id \
+             WHERE d.acl_scope IN (SELECT value FROM json_each(:scopes)) \
+             ORDER BY s.doc_id, s.ord",
+        )?;
+        let mut rows = query.query(named_params! { ":scopes": scopes(who) })?;
+        let mut texts: Vec<(DocId, Vec<Section>)> = Vec::new();
+        while let Some(row) = rows.next()? {
+            let id: DocId = parsed(row, "doc_id")?;
+            let section = Section {
+                heading: row.get("heading")?,
+                text: row.get("text")?,
+                start_line: row.get("start_line")?,
+                end_line: row.get("end_line")?,
+            };
+            match texts.last_mut().filter(|(last, _)| *last == id) {
+                Some((_, sections)) => sections.push(section),
+                None => texts.push((id, vec![section])),
+            }
+        }
+        Ok(texts)
+    }
+}

@@ -1,0 +1,432 @@
+//! What relationships add to a search, and for which questions.
+
+#[cfg(test)]
+mod graph {
+    use std::cell::RefCell;
+    use std::path::Path;
+
+    use mif_retrieval_core::{DocId, Instant, Principal, Stage};
+    use mif_retrieval_models::{Embedder, ModelError, ModelId, Reranker};
+    use mif_retrieval_pipeline::{
+        Found, Mode, PipelineError, Query, Reranking, Route, Routing, Searcher, Walk,
+    };
+    use mif_retrieval_store::Index;
+    use rusqlite::{Connection, params};
+
+    struct Fixed(ModelId);
+
+    impl Embedder for Fixed {
+        fn id(&self) -> &ModelId {
+            &self.0
+        }
+        fn dims(&self) -> usize {
+            2
+        }
+        fn count_tokens(&self, text: &str) -> usize {
+            text.len()
+        }
+        fn embed_passages(&self, _: &[&str]) -> Result<Vec<Vec<f32>>, ModelError> {
+            Ok(Vec::new())
+        }
+        fn embed_query(&self, _: &str) -> Result<Vec<f32>, ModelError> {
+            Ok(vec![1.0, 0.0])
+        }
+    }
+
+    /// Finds that the last passage is worth this much, and the others nothing.
+    struct Rising(ModelId, f32);
+
+    impl Reranker for Rising {
+        fn id(&self) -> &ModelId {
+            &self.0
+        }
+        fn score(&self, _: &str, passages: &[&str]) -> Result<Vec<f32>, ModelError> {
+            let last = passages.len();
+            let worth = |n| if n == last { self.1 } else { 0.0 };
+            Ok((1..=last).map(worth).collect())
+        }
+    }
+
+    fn model() -> ModelId {
+        ModelId {
+            repository: "a/b".to_string(),
+            revision: "0".repeat(40),
+        }
+    }
+
+    fn id(n: usize) -> DocId {
+        DocId::parse(&format!("00000000-0000-4000-8000-{n:012}")).unwrap()
+    }
+
+    /// The documents "Document 1" to "Document 60", each farther from every
+    /// question than the one before, and edges as source, type, and target.
+    fn index(name: &str, edges: &[(usize, &str, usize)]) -> Index {
+        let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("graph-{name}.db"));
+        for suffix in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
+        }
+        let index = Index::open(&path).unwrap();
+        let mut db = Connection::open(&path).unwrap();
+        let db = db.transaction().unwrap();
+        for (key, value) in [
+            ("embedder", model().repository),
+            ("embedder_revision", model().revision),
+            ("dims", "2".to_string()),
+        ] {
+            db.execute("INSERT INTO index_meta VALUES (?1, ?2)", [key, &value])
+                .unwrap();
+        }
+        let bytes = |a: f32, b: f32| [a.to_le_bytes(), b.to_le_bytes()].concat();
+        for (n, away) in (1_usize..=60).zip(1_u16..) {
+            let (id, title) = (id(n).to_string(), format!("Document {n}"));
+            db.execute(
+                "INSERT INTO doc_meta (id, acl_scope, source, title, content_hash, indexed_at) \
+                 VALUES (?1, 'local/_local', ?1, ?2, 'h', '2026-01-01T00:00:00.000000Z')",
+                [&id, &title],
+            )
+            .unwrap();
+            db.execute(
+                "INSERT INTO passages (doc_id, ord, header, body, dim, vector) \
+                 VALUES (?1, 0, '', 'text', 2, ?2)",
+                params![id, bytes(1.0, f32::from(away) / 10.0)],
+            )
+            .unwrap();
+            db.execute(
+                "INSERT INTO aliases (alias, target, kind, source_doc) VALUES (?1, ?2, 'title', ?2)",
+                [&title, &id],
+            )
+            .unwrap();
+        }
+        for (ord, (src, edge_type, dst)) in edges.iter().enumerate() {
+            db.execute(
+                "INSERT INTO edges (origin_doc, origin, ord, derived, src_id, dst_id, dst_raw, \
+                 type, strength, indexed_at) \
+                 VALUES (?1, 'relationship', ?2, 0, ?1, ?3, 'x', ?4, 1.0, '2026-01-01')",
+                params![id(*src).as_str(), ord, id(*dst).as_str(), edge_type],
+            )
+            .unwrap();
+        }
+        db.commit().unwrap();
+        index
+    }
+
+    const ROUTING: &str = "damping = 0.5\ntyped_weights = false\n[relational]\ngraph = \"rank\"\n";
+
+    fn search(index: &Index, text: &str, mode: Mode, walk: Walk) -> Found {
+        let embedder = Fixed(model());
+        let searcher = Searcher::new(index, &embedder)
+            .unwrap()
+            .with_routing(Routing::parse(ROUTING).unwrap())
+            .with_walk(walk);
+        let query = Query {
+            text: text.to_string(),
+            mode,
+            ..Query::default()
+        };
+        let now = Instant::parse("2026-06-01").unwrap();
+        searcher
+            .search(&query, &Principal::implicit_local(), now)
+            .unwrap()
+    }
+
+    fn place(found: &Found, n: usize) -> Option<usize> {
+        found.documents.iter().position(|c| c.doc == id(n))
+    }
+
+    const EDGES: [(usize, &str, usize); 2] = [(58, "uses", 59), (59, "uses", 60)];
+
+    #[test]
+    fn a_document_that_only_a_relationship_leads_to_is_found() {
+        let index = index("found", &EDGES);
+        let text = "What uses Document 60?";
+        let plain = search(&index, text, Mode::Hybrid, Walk::Rank);
+        assert_eq!((place(&plain, 59), plain.graph.is_none()), (None, true));
+
+        let found = search(&index, text, Mode::Graph, Walk::Rank);
+        assert!(place(&found, 59).is_some());
+        let trace = found.graph.unwrap();
+        assert_eq!(trace.links[0].mention.as_deref(), Some("Document 60"));
+        assert_eq!(trace.reached[&id(58)], 2);
+        assert!(trace.seeds.contains(&id(60)));
+        assert_eq!(trace.ties.len(), 2);
+
+        let only = search(&index, text, Mode::Graph, Walk::Names);
+        let found: Vec<DocId> = only.documents.iter().map(|c| c.doc.clone()).collect();
+        assert_eq!(found, [id(60), id(59), id(58)]);
+        let nothing = search(&index, "What is it?", Mode::Graph, Walk::Names);
+        assert!(nothing.documents.is_empty());
+    }
+
+    #[test]
+    fn neighbors_of_the_best_are_found() {
+        let index = index("neighbors", &[(2, "uses", 60), (40, "uses", 59)]);
+        let found = search(&index, "text", Mode::Graph, Walk::Neighbors);
+        assert!(place(&found, 60).is_some());
+        // Only the first ten lead on.
+        assert!(place(&found, 59).is_none());
+    }
+
+    #[test]
+    fn the_routing_says_when_the_graph_takes_part() {
+        let index = index("routing", &EDGES);
+        for (text, route, graph) in [
+            ("What uses Document 60?", Route::Relational, true),
+            ("What is Document 60?", Route::Factual, false),
+            ("What used Document 60 in 2025?", Route::Temporal, false),
+            ("How many use Document 60?", Route::Aggregate, false),
+        ] {
+            let found = search(&index, text, Mode::Auto, Walk::Rank);
+            let took_part = found.graph.is_some();
+            assert_eq!((found.route, took_part), (Some(route), graph), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_relationship_that_is_not_there_is_told() {
+        let index = index("unsupported", &EDGES);
+        let unsupported = |text: &str| search(&index, text, Mode::Auto, Walk::Rank).unsupported;
+        assert!(!unsupported("What uses Document 60?"));
+        assert!(unsupported("What uses Document 1?"));
+        assert!(!unsupported("What uses Document 60 and uses Document 60?"));
+        assert!(unsupported("What uses Document 59 and uses Document 60?"));
+    }
+
+    /// The threshold is for the best score, wherever the best one was before.
+    #[test]
+    fn a_question_is_answered_when_any_reranked_document_scores_enough() {
+        let index = index("threshold", &EDGES);
+        let embedder = Fixed(model());
+        let routing = format!("abstain_threshold = 0.5\n{ROUTING}");
+        let unsupported = |best: f32| {
+            let reranking = Reranking::new(Box::new(Rising(model(), best)), 3);
+            let searcher = Searcher::new(&index, &embedder).unwrap();
+            let searcher = searcher
+                .with_routing(Routing::parse(&routing).unwrap())
+                .with_reranking(Some(&reranking));
+            let query = Query {
+                text: "What uses Document 60?".to_string(),
+                ..Query::default()
+            };
+            let now = Instant::parse("2026-06-01").unwrap();
+            let found = searcher.search(&query, &Principal::implicit_local(), now);
+            found.unwrap().unsupported
+        };
+        assert!(!unsupported(0.9));
+        assert!(unsupported(0.4));
+    }
+
+    #[test]
+    fn a_search_tells_its_stages_and_can_be_stopped() {
+        let index = index("watched", &EDGES);
+        let embedder = Fixed(model());
+        let told = |last: Option<Stage>| {
+            let stages = RefCell::new(Vec::new());
+            let watch = |stage| {
+                stages.borrow_mut().push(stage);
+                Some(stage) != last
+            };
+            let searcher = Searcher::new(&index, &embedder).unwrap().with_watch(&watch);
+            let query = Query {
+                text: "What uses Document 60?".to_string(),
+                mode: Mode::Graph,
+                ..Query::default()
+            };
+            let now = Instant::parse("2026-06-01").unwrap();
+            let found = searcher.search(&query, &Principal::implicit_local(), now);
+            (found.map(|_| ()), stages.take())
+        };
+        let all = [
+            Stage::Embed,
+            Stage::Understand,
+            Stage::Dense,
+            Stage::Lexical,
+            Stage::Graph,
+        ];
+        let (found, stages) = told(None);
+        assert!(found.is_ok());
+        assert_eq!(stages, all);
+        let (stopped, stages) = told(Some(Stage::Dense));
+        assert!(matches!(stopped, Err(PipelineError::Stopped(Stage::Dense))));
+        assert_eq!(stages, all[..3]);
+    }
+
+    /// What has a relationship with what is named comes first where it is of
+    /// the kind asked for, with more names before fewer, and nothing else moves.
+    #[test]
+    fn what_is_linked_and_of_the_kind_asked_for_comes_first() {
+        let edges = [
+            (30, "uses", 20),
+            (31, "uses", 20),
+            (31, "helps", 21),
+            (32, "uses", 20),
+        ];
+        let index = index("linked", &edges);
+        let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("graph-linked.db");
+        let db = Connection::open(path).unwrap();
+        for (n, kind) in [
+            (30, "big-tool"),
+            (31, "big-tool"),
+            (32, "rule"),
+            (5, "big-tool"),
+        ] {
+            db.execute(
+                "UPDATE doc_meta SET entity_type = ?1 WHERE id = ?2",
+                [kind, id(n).as_str()],
+            )
+            .unwrap();
+        }
+        let embedder = Fixed(model());
+        let first = |text: &str, mode: Mode, on: bool| -> Vec<DocId> {
+            let routing = format!("linked_first = {on}\ndamping = 0.5\ntyped_weights = false\n");
+            let searcher = Searcher::new(&index, &embedder).unwrap();
+            let searcher = searcher.with_routing(Routing::parse(&routing).unwrap());
+            let query = Query {
+                text: text.to_string(),
+                mode,
+                ..Query::default()
+            };
+            let now = Instant::parse("2026-06-01").unwrap();
+            let found = searcher.search(&query, &Principal::implicit_local(), now);
+            let found = found.unwrap().documents.into_iter().map(|c| c.doc);
+            found.take(5).collect()
+        };
+        let plain: Vec<DocId> = [1, 2, 3, 4, 5].map(id).to_vec();
+        let asked = "Which tools has Document 20?";
+        assert_eq!(first(asked, Mode::Auto, true), [20, 30, 31, 1, 2].map(id));
+        let both = "Which tool has Document 20 and Document 21?";
+        assert_eq!(first(both, Mode::Auto, true), [20, 21, 31, 30, 1].map(id));
+        // The relationship by its own words, without a kind, and before the kind.
+        assert_eq!(
+            first("What helps Document 21?", Mode::Auto, true),
+            [21, 31, 1, 2, 3].map(id)
+        );
+        // 32 uses Document 20 and is no tool: after the tool that does.
+        let both = "Which tools help Document 21 and use Document 20?";
+        assert_eq!(first(both, Mode::Auto, true), [20, 21, 31, 30, 32].map(id));
+        // Or by what it means, where the index knows that.
+        let meanings = |vector: &str| {
+            let sql = "INSERT OR REPLACE INTO index_meta VALUES ('meanings', ?1)";
+            db.execute(sql, [format!("{{\"helps\": {{\"helps\": {vector}}}}}")])
+                .unwrap();
+        };
+        meanings("[1.0, 0.0]");
+        let close = "Who stands by Document 21?";
+        assert_eq!(first(close, Mode::Auto, true), [21, 31, 1, 2, 3].map(id));
+        // But not when the question says nothing of what it names.
+        let nothing = "Can you tell us about Document 21?";
+        assert_eq!(first(nothing, Mode::Auto, true), plain);
+        // "us" is not "uses", and a part is not a "part of".
+        let us = "Can you tell us about Document 20?";
+        assert_eq!(first(us, Mode::Auto, true), plain);
+        meanings("[0.0, 1.0]");
+        assert_eq!(first(close, Mode::Auto, true), plain);
+        // Neither, no name, switched off, and another mode.
+        assert_eq!(first("What has Document 20?", Mode::Auto, true), plain);
+        assert_eq!(first("Which tools are there?", Mode::Auto, true), plain);
+        assert_eq!(first(asked, Mode::Auto, false), plain);
+        assert_eq!(first(asked, Mode::Hybrid, true), plain);
+
+        // What was merged into what is named counts as it.
+        db.execute(
+            "INSERT INTO entity_merges (merge_id, merged, kept, evidence, tier, status, proposed_at) \
+             VALUES ('m', ?1, ?2, '{}', 't', 'accepted', '2026-01-01T00:00:00.000000Z')",
+            [id(20).as_str(), id(22).as_str()],
+        )
+        .unwrap();
+        let asked = "Which tools has Document 22?";
+        assert_eq!(first(asked, Mode::Auto, true), [22, 30, 31, 1, 2].map(id));
+        // A name that may mean two documents puts neither first.
+        db.execute(
+            "INSERT INTO aliases (alias, target, kind, source_doc) \
+             VALUES ('Document 22', ?1, 'title', ?1)",
+            [id(23).as_str()],
+        )
+        .unwrap();
+        assert_eq!(first(asked, Mode::Auto, true), [30, 31, 1, 2, 3].map(id));
+    }
+
+    /// What is linked comes up from below the cut, whatever the route walks, and
+    /// a reranker gets it.
+    #[test]
+    fn what_is_linked_is_found_on_every_route() {
+        let index = index("deep", &[(55, "helps", 21)]);
+        let embedder = Fixed(model());
+        for graph in [
+            "",
+            "graph = \"rank\"",
+            "graph = \"names\"",
+            "graph = \"neighbors\"",
+        ] {
+            let routing = format!(
+                "linked_first = true\ndamping = 0.5\ntyped_weights = false\n[factual]\n{graph}\n\
+                 [relational]\n{graph}\n"
+            );
+            let reranking = Reranking::new(Box::new(Rising(model(), 0.9)), 2);
+            for reranking in [None, Some(&reranking)] {
+                let searcher = Searcher::new(&index, &embedder).unwrap();
+                let searcher = searcher
+                    .with_routing(Routing::parse(&routing).unwrap())
+                    .with_reranking(reranking);
+                let query = Query {
+                    text: "What helps Document 21?".to_string(),
+                    ..Query::default()
+                };
+                let now = Instant::parse("2026-06-01").unwrap();
+                let found = searcher.search(&query, &Principal::implicit_local(), now);
+                let found = found.unwrap().documents.into_iter().map(|c| c.doc);
+                let mut first: Vec<DocId> = found.take(2).collect();
+                first.sort();
+                assert_eq!(first, [21, 55].map(id), "{graph} {}", reranking.is_some());
+            }
+        }
+    }
+
+    /// A relationship to or from what the principal may not see, or that such a
+    /// document states, moves nothing.
+    #[test]
+    fn a_hidden_relationship_moves_nothing() {
+        let index = index("hidden", &[(31, "helps", 21)]);
+        let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("graph-hidden.db");
+        let db = Connection::open(path).unwrap();
+        let embedder = Fixed(model());
+        let first = || -> Vec<DocId> {
+            let searcher = Searcher::new(&index, &embedder).unwrap();
+            let query = Query {
+                text: "What helps Document 21?".to_string(),
+                ..Query::default()
+            };
+            let now = Instant::parse("2026-06-01").unwrap();
+            let found = searcher.search(&query, &Principal::implicit_local(), now);
+            let found = found.unwrap().documents.into_iter().map(|c| c.doc);
+            found.take(2).collect()
+        };
+        assert_eq!(first(), [21, 31].map(id));
+        db.execute("UPDATE edges SET origin_doc = ?1", [id(40).as_str()])
+            .unwrap();
+        assert_eq!(first(), [21, 31].map(id));
+        let hide = "UPDATE doc_meta SET acl_scope = 'other/_x' WHERE id = ?1";
+        db.execute(hide, [id(40).as_str()]).unwrap();
+        assert!(!first().contains(&id(31)));
+    }
+
+    /// The date in a name is no date of the question.
+    #[test]
+    fn a_date_in_a_name_is_not_the_questions() {
+        let index = index("dated", &[]);
+        let db = Connection::open(Path::new(env!("CARGO_TARGET_TMPDIR")).join("graph-dated.db"))
+            .unwrap();
+        db.execute(
+            "INSERT INTO aliases (alias, target, kind, source_doc) \
+             VALUES ('Fire of March 2020', ?1, 'name', ?1)",
+            [id(1).as_str()],
+        )
+        .unwrap();
+        let at = |text: &str| {
+            let found = search(&index, text, Mode::Hybrid, Walk::Rank);
+            found.as_of.to_string()[..7].to_string()
+        };
+        assert_eq!(at("What was the Fire of March 2020?"), "2026-06");
+        assert_eq!(at("What was the Fire of March 2020 in 2024?"), "2024-01");
+        assert_eq!(at("What burned in March 2020?"), "2020-03");
+    }
+}

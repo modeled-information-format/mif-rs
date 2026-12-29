@@ -1,0 +1,12 @@
+# What each gold set under eval/gold/ was generated from. `now` is the instant
+# a question without an `as_of` is asked at.
+
+[fixture]
+now = "2026-06-01T00:00:00Z"
+
+[proving]
+now = "2026-06-01T00:00:00Z"
+
+[design-patterns-for-ai]
+commit = "9739f104b4aac298c85076b93341bbb74baf100e"
+now = "2026-12-13T15:15:22Z"

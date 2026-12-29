@@ -1,0 +1,11 @@
+# The outside question sets are not generated and have one scope.
+
+[multihop-rag]
+max_per_template = 200
+default_scope = "local/_local"
+edges = []
+
+[frames]
+max_per_template = 100
+default_scope = "local/_local"
+edges = []

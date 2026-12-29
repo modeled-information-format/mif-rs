@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The graph around a document</title>
+<style>
+  /* The host's colors and fonts, and the organization's where it has none. */
+  :root {
+    color-scheme: light dark;
+    --page: var(--color-background-primary, light-dark(#f8fafd, #0e121b));
+    --card: var(--color-background-secondary, light-dark(#ffffff, #151b27));
+    --line: var(--color-border-primary, light-dark(#cfd8e5, #2e3a4d));
+    --text: var(--color-text-primary, light-dark(#0e121b, #e8eef6));
+    --quiet: var(--color-text-secondary, light-dark(#3a465b, #aebccf));
+    --faint: light-dark(#a9b6cb, #3c4b63);
+    --machine: light-dark(#0b7488, #34d3e8);
+    --human: light-dark(#8a5e00, #f5b642);
+    --human-soft: light-dark(#fbf1d8, #2a2110);
+    --sans: var(--font-sans, ui-sans-serif, system-ui, sans-serif);
+    --mono: var(--font-mono, ui-monospace, Menlo, Consolas, monospace);
+  }
+  :root[data-theme="light"] { color-scheme: light; }
+  :root[data-theme="dark"] { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 12px; background: var(--page); color: var(--text);
+    font: 14px/1.5 var(--sans); }
+  h1, h2, h3 { margin: 0; font-size: 1em; font-weight: 600; }
+  header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: baseline; margin-bottom: 8px; }
+  #status { color: var(--quiet); margin: 0; }
+  fieldset { border: 0; margin: 0 0 8px; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 12px; }
+  legend { float: left; margin-right: 12px; color: var(--quiet); }
+  label { display: inline-flex; gap: 6px; align-items: center; font-family: var(--mono); font-size: 12px;
+    min-height: 24px; cursor: pointer; }
+  input { accent-color: var(--machine); margin: 0; }
+  #graph { position: relative; overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; }
+  #columns { position: relative; display: flex; gap: 88px; padding: 12px; width: max-content; min-width: 100%; }
+  svg { position: absolute; top: 0; left: 0; pointer-events: none; }
+  .column { width: 200px; flex: none; display: flex; flex-direction: column; justify-content: center; }
+  .column h2 { color: var(--quiet); font-size: 12px; font-weight: 400; margin-bottom: 6px; }
+  .column ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  .node { position: relative; width: 100%; text-align: left; padding: 6px 10px; background: var(--card);
+    border: 1px solid var(--line); border-radius: 6px; overflow-wrap: anywhere; line-height: 1.3; }
+  .node small { display: block; color: var(--quiet); font-family: var(--mono); font-size: 11px; }
+  .node:hover { border-color: var(--machine); }
+  .node[aria-pressed="true"] { border-color: var(--human); background: var(--human-soft); }
+  .node.old { border-style: dashed; }
+  :focus-visible { outline: 2px solid var(--machine); outline-offset: 2px; }
+  .edge { fill: none; stroke: var(--faint); stroke-width: 1.25; }
+  .edge.chosen { stroke: var(--human); stroke-width: 2; }
+  marker path { fill: var(--faint); }
+  marker.chosen path { fill: var(--human); }
+  #detail { margin-top: 12px; border: 1px solid var(--line); border-radius: 8px; padding: 12px; background: var(--card); }
+  #detail ul { margin: 8px 0; padding-left: 18px; }
+  #detail code { font-family: var(--mono); font-size: 12px; color: var(--machine); }
+  #detail pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; max-height: 320px; overflow-y: auto;
+    border-top: 1px solid var(--line); padding-top: 8px; margin: 8px 0 0; }
+  .path { color: var(--quiet); font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
+  .open { background: none; border: 1px solid var(--machine); color: var(--machine); border-radius: 6px;
+    padding: 4px 12px; min-height: 28px; }
+  .open:disabled { opacity: .5; cursor: default; }
+  .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header><h1 id="title">Documents</h1><p id="status" role="status">Waiting for the answer</p></header>
+<fieldset id="types" hidden><legend>Relationships</legend></fieldset>
+<main id="graph" hidden><div id="columns"></div></main>
+<section id="detail" aria-live="polite" aria-labelledby="name" hidden></section>
+<script>
+"use strict";
+(() => {
+  const TOOLS = { read: "mif_retrieval_get_concept", expand: "mif_retrieval_expand_neighborhood" };
+  const SVG = "http://www.w3.org/2000/svg";
+  const at = (id) => document.getElementById(id);
+
+  // Text from documents goes in here, and only as text.
+  const make = (tag, text, className) => {
+    const element = document.createElement(tag);
+    if (text !== undefined) element.textContent = text;
+    if (className) element.className = className;
+    return element;
+  };
+  const count = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
+  const say = (text) => { at("status").textContent = text; };
+  const bare = (text) => String(text ?? "").replace(/^<retrieved-content[^>]*>/, "")
+    .replace(/<\/retrieved-content>$/, "");
+
+  // Messages to and from the host.
+  let last = 0;
+  const waiting = new Map();
+  const post = (message) => window.parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
+  const ask = (method, params) => new Promise((resolve, reject) => {
+    last += 1;
+    waiting.set(last, { resolve, reject });
+    post({ id: last, method, params });
+  });
+
+  // The graph that is shown.
+  let nodes = [], edges = [], chosen = null, newest = 0, hiddenTypes = new Set();
+
+  const neighborhood = (found) => ({
+    nodes: found.nodes ?? [],
+    edges: found.edges ?? [],
+    columns: (hop) => (hop === 0 ? "The document" : `${count(hop, "step")} away`),
+  });
+  const paths = (found) => {
+    const byId = new Map(), seen = new Map();
+    for (const path of found.paths ?? []) {
+      path.forEach((step, hop) => {
+        const known = byId.get(step.id);
+        if (!known || known.hop > hop) byId.set(step.id, { ...step, hop });
+        const next = path[hop + 1];
+        for (const way of next ? step.to_next ?? [] : []) {
+          const [from, to] = way.direction === "incoming" ? [next.id, step.id] : [step.id, next.id];
+          seen.set(JSON.stringify([from, way.type, to]), { from, type: way.type, to });
+        }
+      });
+    }
+    return {
+      nodes: [...byId.values()],
+      edges: [...seen.values()],
+      columns: (hop) => (hop === 0 ? "From here" : count(hop, "step")),
+    };
+  };
+
+  const show = (result) => {
+    const found = result?.structuredContent?.untrusted;
+    if (result?.isError || !found || !(found.nodes || found.paths)) {
+      say(result?.isError ? "The request was refused" : "There is nothing to show");
+      return false;
+    }
+    const graph = found.paths ? paths(found) : neighborhood(found);
+    ({ nodes, edges } = graph);
+    chosen = null;
+    hiddenTypes = new Set();
+    at("detail").hidden = true;
+    at("title").textContent = found.paths
+      ? "Paths between two documents" : `Around ${nodes[0]?.title ?? "a document"}`;
+    const left = result.structuredContent.omitted?.nodes ?? 0;
+    const summary = nodes.length === 0 ? "No path leads from the one to the other"
+      : `${count(nodes.length, "document")}, ${count(edges.length, "relationship")}`;
+    say(summary + (left ? `, ${left} more on other pages` : ""));
+    drawTypes();
+    drawColumns(graph.columns);
+    at("graph").hidden = nodes.length === 0;
+    drawEdges();
+    return true;
+  };
+
+  const drawTypes = () => {
+    const box = at("types");
+    box.querySelectorAll("label").forEach((label) => label.remove());
+    const types = new Map();
+    for (const edge of edges) types.set(edge.type, (types.get(edge.type) ?? 0) + 1);
+    for (const [type, n] of [...types].sort((a, b) => b[1] - a[1])) {
+      const label = make("label"), input = make("input");
+      input.type = "checkbox";
+      input.checked = true;
+      input.addEventListener("change", () => {
+        if (input.checked) hiddenTypes.delete(type); else hiddenTypes.add(type);
+        drawEdges();
+        describe();
+      });
+      label.append(input, make("span", `${type} ${n}`));
+      box.append(label);
+    }
+    box.hidden = types.size === 0;
+  };
+
+  const shown = () => edges.filter((edge) => !hiddenTypes.has(edge.type));
+  const titleOf = (id) => nodes.find((node) => node.id === id)?.title ?? id;
+  const relationsOf = (id) => shown().flatMap((edge) => {
+    const out = edge.from === id ? [{ type: edge.type, to: edge.to, out: true }] : [];
+    return edge.to === id ? [...out, { type: edge.type, to: edge.from, out: false }] : out;
+  });
+
+  const drawColumns = (name) => {
+    const box = at("columns");
+    box.replaceChildren();
+    const hops = [...new Set(nodes.map((node) => node.hop))].sort((a, b) => a - b);
+    for (const hop of hops) {
+      const column = make("div", undefined, "column"), list = make("ul");
+      column.append(make("h2", name(hop)), list);
+      for (const node of nodes.filter((node) => node.hop === hop)) {
+        const item = make("li"), button = make("button", node.title, "node");
+        button.type = "button";
+        button.dataset.id = node.id;
+        button.setAttribute("aria-pressed", "false");
+        const kind = [node.entity_type ?? node.concept_type, node.standing].filter(Boolean);
+        if (kind.length) button.append(make("small", kind.join(", ")));
+        if (node.standing) button.classList.add("old");
+        button.append(make("span", "", "unseen"));
+        button.addEventListener("click", () => choose(node));
+        item.append(button);
+        list.append(item);
+      }
+      box.append(column);
+    }
+    describe();
+  };
+
+  // What the arrows say, for who does not see them.
+  const describe = () => {
+    for (const button of at("columns").querySelectorAll(".node")) {
+      const relations = relationsOf(button.dataset.id);
+      const told = relations.map(({ type, to, out }) =>
+        (out ? `${type} ${titleOf(to)}` : `${titleOf(to)} ${type} this`));
+      button.querySelector(".unseen").textContent = told.length ? `. ${told.join("; ")}` : "";
+    }
+  };
+
+  const drawEdges = () => {
+    const box = at("columns");
+    box.querySelector("svg")?.remove();
+    if (at("graph").hidden) return;
+    const svg = document.createElementNS(SVG, "svg");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("width", box.scrollWidth);
+    svg.setAttribute("height", box.scrollHeight);
+    const part = (tag, attributes, parent) => {
+      const element = document.createElementNS(SVG, tag);
+      for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
+      parent.append(element);
+      return element;
+    };
+    for (const which of ["plain", "chosen"]) {
+      const marker = part("marker", { id: which, class: which, viewBox: "0 0 8 8", refX: 7, refY: 4,
+        markerWidth: 8, markerHeight: 8, markerUnits: "userSpaceOnUse", orient: "auto-start-reverse" }, svg);
+      part("path", { d: "M0 0 8 4 0 8z" }, marker);
+    }
+    const origin = box.getBoundingClientRect();
+    const places = new Map([...box.querySelectorAll(".node")].map((button) => {
+      const place = button.getBoundingClientRect();
+      return [button.dataset.id, { left: place.left - origin.left, right: place.right - origin.left,
+        y: (place.top + place.bottom) / 2 - origin.top }];
+    }));
+    const isChosen = (edge) => chosen !== null && (edge.from === chosen || edge.to === chosen);
+    for (const edge of shown().sort((a, b) => isChosen(a) - isChosen(b))) {
+      const from = places.get(edge.from), to = places.get(edge.to);
+      if (!from || !to || edge.from === edge.to) continue;
+      const which = isChosen(edge) ? "chosen" : "plain";
+      let d;
+      if (from.left === to.left) {
+        const out = from.right + 16 + Math.min(40, Math.abs(from.y - to.y) / 4);
+        d = `M${from.right} ${from.y}C${out} ${from.y} ${out} ${to.y} ${to.right} ${to.y}`;
+      } else {
+        const forward = from.left < to.left;
+        const x1 = forward ? from.right : from.left, x2 = forward ? to.left : to.right;
+        const bend = forward ? 44 : -44;
+        d = `M${x1} ${from.y}C${x1 + bend} ${from.y} ${x2 - bend} ${to.y} ${x2} ${to.y}`;
+      }
+      part("path", { d, class: `edge ${which}`, "marker-end": `url(#${which})` }, svg);
+    }
+    box.prepend(svg);
+  };
+
+  const choose = async (node) => {
+    chosen = node.id;
+    newest += 1;
+    const mine = newest;
+    for (const button of at("columns").querySelectorAll(".node")) {
+      button.setAttribute("aria-pressed", String(button.dataset.id === chosen));
+    }
+    drawEdges();
+    const detail = at("detail"), name = make("h2", node.title), relations = make("ul");
+    name.id = "name";
+    for (const { type, to, out } of relationsOf(node.id)) {
+      const item = make("li");
+      if (out) item.append(make("code", type), ` ${titleOf(to)}`);
+      else item.append(`${titleOf(to)} `, make("code", type), " this");
+      relations.append(item);
+    }
+    const open = make("button", "Show the graph around this one", "open"), text = make("pre", "Reading");
+    open.type = "button";
+    open.addEventListener("click", () => expand(node, open));
+    detail.replaceChildren(name, make("div", node.path, "path"), relations, open, text);
+    detail.hidden = false;
+    try {
+      const result = await ask("tools/call", { name: TOOLS.read, arguments: { concept: node.id } });
+      if (mine !== newest) return;
+      const concept = result?.structuredContent?.untrusted?.concept;
+      text.textContent = concept ? bare(concept.text) : "The document cannot be read";
+    } catch {
+      if (mine === newest) text.textContent = "The host does not let this view read documents";
+    }
+  };
+
+  const expand = async (node, button) => {
+    button.disabled = true;
+    say("Looking");
+    try {
+      const result = await ask("tools/call", { name: TOOLS.expand, arguments: { id: node.id } });
+      if (show(result)) at("columns").querySelector(".node")?.focus();
+      else button.disabled = false;
+    } catch {
+      button.disabled = false;
+      say("The host does not let this view ask for more");
+    }
+  };
+
+  // Up and down within a column, left and right between columns.
+  at("columns").addEventListener("keydown", (event) => {
+    const step = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[event.key];
+    const here = event.target.closest?.(".node");
+    if (!step || !here) return;
+    event.preventDefault();
+    const columns = [...at("columns").querySelectorAll(".column")]
+      .map((column) => [...column.querySelectorAll(".node")]);
+    const x = columns.findIndex((column) => column.includes(here));
+    const y = columns[x].indexOf(here);
+    const column = columns[x + step[0]] ?? columns[x];
+    column[Math.max(0, Math.min(column.length - 1, y + step[1]))].focus();
+  });
+
+  const dress = (context) => {
+    if (context?.theme) document.documentElement.dataset.theme = context.theme;
+    for (const [name, value] of Object.entries(context?.styles?.variables ?? {})) {
+      if (name.startsWith("--") && typeof value === "string") {
+        document.documentElement.style.setProperty(name, value);
+      }
+    }
+    drawEdges();
+  };
+
+  window.addEventListener("message", (event) => {
+    const message = event.data;
+    if (event.source !== window.parent || message?.jsonrpc !== "2.0") return;
+    if (message.method === undefined) {
+      const waited = waiting.get(message.id);
+      waiting.delete(message.id);
+      if (message.error) waited?.reject(message.error); else waited?.resolve(message.result);
+    } else if (message.method === "ui/notifications/tool-input") {
+      say("Looking");
+    } else if (message.method === "ui/notifications/tool-result") {
+      show(message.params);
+    } else if (message.method === "ui/notifications/tool-cancelled") {
+      say("The request was cancelled");
+    } else if (message.method === "ui/notifications/host-context-changed") {
+      dress(message.params);
+    } else if (message.id !== undefined) {
+      const known = ["ui/resource-teardown", "ping"].includes(message.method);
+      post(known ? { id: message.id, result: {} }
+        : { id: message.id, error: { code: -32601, message: "Method not found" } });
+    }
+  });
+
+  new ResizeObserver(() => {
+    drawEdges();
+    const { width, height } = document.body.getBoundingClientRect();
+    post({ method: "ui/notifications/size-changed",
+      params: { width: Math.ceil(width), height: Math.ceil(height) } });
+  }).observe(document.body);
+
+  ask("ui/initialize", {
+    protocolVersion: "2026-01-26",
+    // The specification's example has the one name, and its schema the other.
+    appInfo: { name: "mif-retrieval-neighborhood", version: "1.0.0" },
+    clientInfo: { name: "mif-retrieval-neighborhood", version: "1.0.0" },
+    appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] },
+  }).then((host) => {
+    dress(host?.hostContext);
+    post({ method: "ui/notifications/initialized", params: {} });
+  }, () => say("The host does not answer"));
+})();
+</script>
+</body>
+</html>

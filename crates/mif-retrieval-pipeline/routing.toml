@@ -1,0 +1,20 @@
+# What each kind of question is searched for with (design, "Pipeline and
+# routing"). Only measurements change this file: a route has `graph` when a graph
+# arm passed the adoption gate of phase 3 for its type of question, and
+# `freshness` or `trust` when that switch did.
+damping = 0.85
+typed_weights = false
+# Measured in eval/reports/linked-first.md.
+linked_first = true
+# `abstain_threshold` is not set: no score of the reranker told questions with an
+# answer from those without one.
+
+[temporal]
+graph = "rank"
+
+[aggregate]
+
+[relational]
+graph = "rank"
+
+[factual]

@@ -1,0 +1,227 @@
+{
+ "browser": "Chrome/159.0.8154.108",
+ "start": "urn:mif:547d2622-1027-5e80-93a9-aa094ddffb00",
+ "other": "urn:mif:e7de9bc5-151d-5d51-9310-b851fde65bd8",
+ "checks": [
+  {
+   "theme": "light",
+   "what": "the view starts and tells the host that it is ready",
+   "passed": true
+  },
+  {
+   "theme": "light",
+   "what": "it shows every document of the server's answer",
+   "passed": true,
+   "found": "6 of 6 in 2 columns"
+  },
+  {
+   "theme": "light",
+   "what": "it has taken the host's theme",
+   "passed": true,
+   "found": "light"
+  },
+  {
+   "theme": "light",
+   "what": "text against the page has a contrast of at least 4.5",
+   "passed": true,
+   "found": "17.9"
+  },
+  {
+   "theme": "light",
+   "what": "the status line has a contrast of at least 4.5",
+   "passed": true,
+   "found": "9.1"
+  },
+  {
+   "theme": "light",
+   "what": "a document's name on its card has a contrast of at least 4.5",
+   "passed": true,
+   "found": "18.7"
+  },
+  {
+   "theme": "light",
+   "what": "the page is as light or as dark as the theme says",
+   "passed": true,
+   "found": "rgb(248, 250, 253)"
+  },
+  {
+   "theme": "light",
+   "what": "Tab reaches a document",
+   "passed": true,
+   "found": "Cool Store Practice"
+  },
+  {
+   "theme": "light",
+   "what": "the right arrow moves to the next column",
+   "passed": true,
+   "found": "Storage Standard"
+  },
+  {
+   "theme": "light",
+   "what": "down moves to another document of the column, and up comes back",
+   "passed": true,
+   "found": "Storage Standard / Root Division Trench"
+  },
+  {
+   "theme": "light",
+   "what": "the left arrow comes back to the first column",
+   "passed": true,
+   "found": "Cool Store Practice"
+  },
+  {
+   "theme": "light",
+   "what": "Enter chooses the document and opens its details",
+   "passed": true,
+   "found": "Storage Standard"
+  },
+  {
+   "theme": "light",
+   "what": "its text is read from the server",
+   "passed": true,
+   "found": "96 characters"
+  },
+  {
+   "theme": "light",
+   "what": "what a document says is shown as text, not as markup",
+   "passed": true
+  },
+  {
+   "theme": "light",
+   "what": "Space switches a relationship type off and on, once the script has put the focus there",
+   "passed": true,
+   "found": "3 types"
+  },
+  {
+   "theme": "light",
+   "what": "Tab reaches \"Show the graph around this one\"",
+   "passed": true
+  },
+  {
+   "theme": "light",
+   "what": "Enter on it asks the server and shows the new graph, with the focus on its first document",
+   "passed": true,
+   "found": "4 documents around Storage Standard"
+  },
+  {
+   "theme": "light",
+   "what": "it shows a path between two documents",
+   "passed": true,
+   "found": "2 documents in 2 columns"
+  },
+  {
+   "theme": "light",
+   "what": "a refused request is said so",
+   "passed": true
+  },
+  {
+   "theme": "dark",
+   "what": "the view starts and tells the host that it is ready",
+   "passed": true
+  },
+  {
+   "theme": "dark",
+   "what": "it shows every document of the server's answer",
+   "passed": true,
+   "found": "6 of 6 in 2 columns"
+  },
+  {
+   "theme": "dark",
+   "what": "it has taken the host's theme",
+   "passed": true,
+   "found": "dark"
+  },
+  {
+   "theme": "dark",
+   "what": "text against the page has a contrast of at least 4.5",
+   "passed": true,
+   "found": "16.0"
+  },
+  {
+   "theme": "dark",
+   "what": "the status line has a contrast of at least 4.5",
+   "passed": true,
+   "found": "9.7"
+  },
+  {
+   "theme": "dark",
+   "what": "a document's name on its card has a contrast of at least 4.5",
+   "passed": true,
+   "found": "14.8"
+  },
+  {
+   "theme": "dark",
+   "what": "the page is as light or as dark as the theme says",
+   "passed": true,
+   "found": "rgb(14, 18, 27)"
+  },
+  {
+   "theme": "dark",
+   "what": "Tab reaches a document",
+   "passed": true,
+   "found": "Cool Store Practice"
+  },
+  {
+   "theme": "dark",
+   "what": "the right arrow moves to the next column",
+   "passed": true,
+   "found": "Storage Standard"
+  },
+  {
+   "theme": "dark",
+   "what": "down moves to another document of the column, and up comes back",
+   "passed": true,
+   "found": "Storage Standard / Root Division Trench"
+  },
+  {
+   "theme": "dark",
+   "what": "the left arrow comes back to the first column",
+   "passed": true,
+   "found": "Cool Store Practice"
+  },
+  {
+   "theme": "dark",
+   "what": "Enter chooses the document and opens its details",
+   "passed": true,
+   "found": "Storage Standard"
+  },
+  {
+   "theme": "dark",
+   "what": "its text is read from the server",
+   "passed": true,
+   "found": "96 characters"
+  },
+  {
+   "theme": "dark",
+   "what": "what a document says is shown as text, not as markup",
+   "passed": true
+  },
+  {
+   "theme": "dark",
+   "what": "Space switches a relationship type off and on, once the script has put the focus there",
+   "passed": true,
+   "found": "3 types"
+  },
+  {
+   "theme": "dark",
+   "what": "Tab reaches \"Show the graph around this one\"",
+   "passed": true
+  },
+  {
+   "theme": "dark",
+   "what": "Enter on it asks the server and shows the new graph, with the focus on its first document",
+   "passed": true,
+   "found": "4 documents around Storage Standard"
+  },
+  {
+   "theme": "dark",
+   "what": "it shows a path between two documents",
+   "passed": true,
+   "found": "2 documents in 2 columns"
+  },
+  {
+   "theme": "dark",
+   "what": "a refused request is said so",
+   "passed": true
+  }
+ ]
+}
