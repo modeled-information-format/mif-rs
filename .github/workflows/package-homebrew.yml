@@ -35,7 +35,7 @@ permissions:
 jobs:
   # Resolves the [[bin]] target list once so the per-bin formula job below
   # can matrix over it — every bin target across the workspace, not just
-  # .packages[0], since this repo publishes mif-cli and mif-mcp.
+  # .packages[0], since this repo has mif-cli, mif-mcp, and mif-retrieval.
   meta:
     name: Resolve Binary Targets
     runs-on: ubuntu-latest
@@ -66,8 +66,8 @@ jobs:
     runs-on: macos-latest
     environment: release
     # Every matrix cell pushes to the SAME external homebrew-tap repo. The
-    # group deliberately omits matrix.bin so both cells contend for one
-    # slot and run one at a time (cancel-in-progress: false — the second
+    # group deliberately omits matrix.bin so all cells contend for one
+    # slot and run one at a time (cancel-in-progress: false — a later
     # cell must wait and still push its own formula, not be cancelled),
     # otherwise two concurrent `git push`es to the same tap branch race and
     # the second one fails outright on a plain non-fast-forward rejection.
@@ -143,15 +143,22 @@ jobs:
           set -euo pipefail
           META=$(cargo metadata --no-deps --locked --format-version 1)
           # Select this bin's own owning package by name, not position —
-          # mif-cli and mif-mcp have independent descriptions/licenses.
+          # each has its own description and license.
           PKG=$(jq -c --arg bin "$BIN" \
             '.packages[] | select(any(.targets[]; (.kind | index("bin")) and .name == $bin))' \
             <<< "$META")
           DESC=$(jq -r '.description // ""' <<< "$PKG")
           LICENSE=$(jq -r '.license // "MIT"' <<< "$PKG")
-          # Any workspace member with publish != false arms this channel —
-          # each bin's own package.publish, not .packages[0]'s.
-          PUBLISHABLE=$(jq -r '.publish != []' <<< "$PKG")
+          # Any workspace member with publish != false arms this channel,
+          # for every bin: a formula builds from source, so it does not
+          # need the bin's own crate to be on crates.io. The crate of
+          # mif-retrieval is not.
+          PUBLISHABLE=$(jq -r \
+            '[.packages[] | select(.publish != [])] | length > 0' <<< "$META")
+          # The folder of the crate, which need not have the bin's name.
+          CRATE_DIR=$(jq -r --arg root "$(jq -r .workspace_root <<< "$META")/" \
+            '.manifest_path | ltrimstr($root) | rtrimstr("/Cargo.toml")' \
+            <<< "$PKG")
           # Formula file name: kebab-case of the binary name.
           FORMULA=$(echo "$BIN" | tr '_' '-')
           # Ruby class name: CamelCase of the formula name.
@@ -160,6 +167,7 @@ jobs:
               printf "%s%s", toupper(substr($i,1,1)), substr($i,2)}')
           {
             echo "bin=${BIN}"
+            echo "crate-dir=${CRATE_DIR}"
             echo "desc=${DESC}"
             echo "license=${LICENSE}"
             echo "formula=${FORMULA}"
@@ -191,6 +199,7 @@ jobs:
           SRC_URL: ${{ steps.release.outputs.src_url }}
           SRC_SHA: ${{ steps.release.outputs.src_sha }}
           BIN: ${{ steps.meta.outputs.bin }}
+          CRATE_DIR: ${{ steps.meta.outputs.crate-dir }}
           DESC: ${{ steps.meta.outputs.desc }}
           LICENSE: ${{ steps.meta.outputs.license }}
           FORMULA: ${{ steps.meta.outputs.formula }}
@@ -214,7 +223,7 @@ jobs:
               # point cargo at this bin's own crate directory directly
               # (verified: "cargo install --path ." at a virtual workspace
               # root fails with "found a virtual manifest").
-              system "cargo", "install", *std_cargo_args(path: "crates/${BIN}")
+              system "cargo", "install", *std_cargo_args(path: "${CRATE_DIR}")
             end
 
             test do

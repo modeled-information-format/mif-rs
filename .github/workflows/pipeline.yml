@@ -140,7 +140,7 @@ jobs:
       contents: read
       packages: write
     # Container build is gated on whether the workspace has any [[bin]]
-    # target — true from day one here (mif-cli, mif-mcp), but resolved
+    # target — true from day one here (mif-cli, mif-mcp, mif-retrieval), but resolved
     # dynamically rather than hardcoded. A further binary crate still needs
     # its own build step in release-docker.yml, which stops without one.
     if: >-
@@ -161,7 +161,7 @@ jobs:
   # -----------------------------------------------------------
   # Image attestation — centralized signer (SLSA Build L3
   # isolation boundary), then a fail-closed verify gate. Matrixed over
-  # every [[bin]] target's image (mif-cli, mif-mcp): `docker`'s own
+  # every [[bin]] target's image (mif-cli, mif-mcp, mif-retrieval): `docker`'s own
   # `bins`/`image-digests` outputs are NOT themselves matrix-collapsed
   # (docker is a single non-matrixed job here; the matrixing — and its
   # digest-collision handling — lives inside release-docker.yml), so each
