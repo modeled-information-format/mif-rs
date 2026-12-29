@@ -33,7 +33,9 @@ impl CoreError {
             Self::InvalidDocId(_) => ("invalid-doc-id", "Invalid document identifier"),
             Self::InvalidScope(_) => ("invalid-scope", "Invalid scope"),
             Self::InvalidInstant(_) => ("invalid-instant", "Invalid instant"),
-            Self::InvalidDocument { .. } => ("invalid-document", "Invalid document"),
+            Self::InvalidDocument { .. } => {
+                ("mif-retrieval-core-invalid-document", "Invalid document")
+            },
         };
         ProblemMeta {
             slug,

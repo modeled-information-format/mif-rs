@@ -124,7 +124,9 @@ impl ToProblem for IngestError {
             Self::Store(error) => return error.to_problem(),
             Self::Model(error) => return error.to_problem(),
             Self::BundleConfig { .. } => ("invalid-bundle-config", "Invalid bundle configuration"),
-            Self::DuplicateId { .. } => ("duplicate-id", "Identifier used twice"),
+            Self::DuplicateId { .. } => {
+                ("mif-retrieval-ingest-duplicate-id", "Identifier used twice")
+            },
             Self::Io { .. } => ("unreadable", "File or folder cannot be read"),
             Self::NoMerge { .. } => ("no-merge", "No such merge"),
             Self::Link { .. } => ("symbolic-link", "Symbolic link not followed"),

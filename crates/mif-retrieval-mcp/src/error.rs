@@ -85,7 +85,9 @@ impl ToProblem for ToolError {
             | Self::Ambiguous { .. }
             | Self::UnknownType { .. }
             | Self::NoSection { .. } => ("invalid-argument", "Invalid argument", 400),
-            Self::NoConcept(_) | Self::NoResource(_) => ("no-document", "No such document", 404),
+            Self::NoConcept(_) | Self::NoResource(_) => {
+                ("mif-retrieval-mcp-no-document", "No such document", 404)
+            },
             Self::Changed => ("changed", "The document has changed", 409),
             Self::TooMany => ("too-many-requests", "Too many requests", 429),
             Self::Cancelled => ("cancelled", "Cancelled by the client", 499),

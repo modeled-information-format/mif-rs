@@ -72,7 +72,7 @@ impl ToProblem for ModelError {
     fn to_problem(&self) -> ProblemDetails {
         let (slug, title, status) = match self {
             Self::Config(_) => ("models-config", "Model configuration is not usable", 400),
-            Self::NoCacheDir(_) => ("no-cache-dir", "No cache folder", 500),
+            Self::NoCacheDir(_) => ("mif-retrieval-models-no-cache-dir", "No cache folder", 500),
             Self::Fetch { .. } => ("model-fetch", "Model cannot be fetched", 503),
             Self::File { .. } | Self::TensorNames { .. } => {
                 ("model-files", "Model files are not usable", 500)

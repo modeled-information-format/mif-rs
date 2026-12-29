@@ -7,8 +7,9 @@ description: "The RFC 9457 Problem Details catalog that every mif-rs crate emits
 ---
 
 Six library crates in this workspace (`mif-core`, `mif-schema`,
-`mif-ontology`, `mif-frontmatter`, `mif-embed`, `mif-store`) and
-two binaries (`mif-cli`, `mif-mcp`) map their errors to an [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457)
+`mif-ontology`, `mif-frontmatter`, `mif-embed`, `mif-store`),
+two binaries (`mif-cli`, `mif-mcp`), and the nine `mif-retrieval-*` crates map
+their errors to an [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457)
 `application/problem+json` envelope via the shared `mif_problem` crate. Each
 problem type gets a stable, versioned `type` URI of the form:
 
@@ -122,6 +123,85 @@ library crate's own problem type. One adds to the detail: an error that ends
 - [mif-mcp-outside-project/v1](/mif-rs/references/errors/mif-mcp-outside-project/v1/)
 - [mif-mcp-unfinished/v1](/mif-rs/references/errors/mif-mcp-unfinished/v1/)
 - [mif-cli-invalid-ignore-pattern/v1](/mif-rs/references/errors/mif-cli-invalid-ignore-pattern/v1/)
+
+## Retrieval: documents and identifiers (`mif-retrieval-core`)
+
+- [invalid-doc-id/v1](/mif-rs/references/errors/invalid-doc-id/v1/)
+- [invalid-scope/v1](/mif-rs/references/errors/invalid-scope/v1/)
+- [invalid-instant/v1](/mif-rs/references/errors/invalid-instant/v1/)
+- [mif-retrieval-core-invalid-document/v1](/mif-rs/references/errors/mif-retrieval-core-invalid-document/v1/)
+
+## Retrieval: search models (`mif-retrieval-models`)
+
+- [models-config/v1](/mif-rs/references/errors/models-config/v1/)
+- [mif-retrieval-models-no-cache-dir/v1](/mif-rs/references/errors/mif-retrieval-models-no-cache-dir/v1/)
+- [model-fetch/v1](/mif-rs/references/errors/model-fetch/v1/)
+- [model-files/v1](/mif-rs/references/errors/model-files/v1/)
+- [model-failed/v1](/mif-rs/references/errors/model-failed/v1/)
+
+## Retrieval: indexing (`mif-retrieval-ingest`)
+
+- [invalid-bundle-config/v1](/mif-rs/references/errors/invalid-bundle-config/v1/)
+- [mif-retrieval-ingest-duplicate-id/v1](/mif-rs/references/errors/mif-retrieval-ingest-duplicate-id/v1/)
+- [unreadable/v1](/mif-rs/references/errors/unreadable/v1/)
+- [no-merge/v1](/mif-rs/references/errors/no-merge/v1/)
+- [symbolic-link/v1](/mif-rs/references/errors/symbolic-link/v1/)
+- [no-documents/v1](/mif-rs/references/errors/no-documents/v1/)
+- [not-loaded/v1](/mif-rs/references/errors/not-loaded/v1/)
+- [path-taken/v1](/mif-rs/references/errors/path-taken/v1/)
+- [no-scope/v1](/mif-rs/references/errors/no-scope/v1/)
+- [invalid-scopes/v1](/mif-rs/references/errors/invalid-scopes/v1/)
+- [invalid-mif/v1](/mif-rs/references/errors/invalid-mif/v1/)
+- [personal-data/v1](/mif-rs/references/errors/personal-data/v1/)
+
+## Retrieval: the index (`mif-retrieval-store`)
+
+- [index-create/v1](/mif-rs/references/errors/index-create/v1/)
+- [index-open/v1](/mif-rs/references/errors/index-open/v1/)
+- [schema-too-new/v1](/mif-rs/references/errors/schema-too-new/v1/)
+- [not-an-index/v1](/mif-rs/references/errors/not-an-index/v1/)
+- [mif-retrieval-store-duplicate-id/v1](/mif-rs/references/errors/mif-retrieval-store-duplicate-id/v1/)
+- [model-mismatch/v1](/mif-rs/references/errors/model-mismatch/v1/)
+- [vectors/v1](/mif-rs/references/errors/vectors/v1/)
+- [index-damaged/v1](/mif-rs/references/errors/index-damaged/v1/)
+- [mif-retrieval-store-sqlite/v1](/mif-rs/references/errors/mif-retrieval-store-sqlite/v1/)
+
+## Retrieval: the graph (`mif-retrieval-graph`)
+
+- [mif-retrieval-graph-no-document/v1](/mif-rs/references/errors/mif-retrieval-graph-no-document/v1/)
+- [graph-query/v1](/mif-rs/references/errors/graph-query/v1/)
+
+## Retrieval: search (`mif-retrieval-pipeline`)
+
+- [invalid-routing/v1](/mif-rs/references/errors/invalid-routing/v1/)
+- [stopped/v1](/mif-rs/references/errors/stopped/v1/)
+
+## Retrieval: MCP server (`mif-retrieval-mcp`)
+
+- [invalid-argument/v1](/mif-rs/references/errors/invalid-argument/v1/)
+- [mif-retrieval-mcp-no-document/v1](/mif-rs/references/errors/mif-retrieval-mcp-no-document/v1/)
+- [changed/v1](/mif-rs/references/errors/changed/v1/)
+- [too-many-requests/v1](/mif-rs/references/errors/too-many-requests/v1/)
+- [cancelled/v1](/mif-rs/references/errors/cancelled/v1/)
+- [internal-error/v1](/mif-rs/references/errors/internal-error/v1/)
+- [serve/v1](/mif-rs/references/errors/serve/v1/)
+- [reranker-unavailable/v1](/mif-rs/references/errors/reranker-unavailable/v1/)
+
+## Retrieval: evaluation (`mif-retrieval-eval`)
+
+- [io/v1](/mif-rs/references/errors/io/v1/)
+- [invalid-corpus/v1](/mif-rs/references/errors/invalid-corpus/v1/)
+- [mif-retrieval-eval-invalid-config/v1](/mif-rs/references/errors/mif-retrieval-eval-invalid-config/v1/)
+- [mif-retrieval-eval-sqlite/v1](/mif-rs/references/errors/mif-retrieval-eval-sqlite/v1/)
+- [model/v1](/mif-rs/references/errors/model/v1/)
+- [store/v1](/mif-rs/references/errors/store/v1/)
+- [gate/v1](/mif-rs/references/errors/gate/v1/)
+- [served/v1](/mif-rs/references/errors/served/v1/)
+- [git/v1](/mif-rs/references/errors/git/v1/)
+
+## Retrieval: command line (`mif-retrieval-cli`)
+
+- [mif-retrieval-cli-invalid-config/v1](/mif-rs/references/errors/mif-retrieval-cli-invalid-config/v1/)
 
 ## Retired: research-harness engine (`mif-rh`)
 

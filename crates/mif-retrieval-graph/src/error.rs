@@ -23,7 +23,7 @@ impl ToProblem for GraphError {
     fn to_problem(&self) -> ProblemDetails {
         let (slug, title, status) = match self {
             Self::Store(error) => return error.to_problem(),
-            Self::NoDocument(_) => ("no-document", "No such document", 404),
+            Self::NoDocument(_) => ("mif-retrieval-graph-no-document", "No such document", 404),
             Self::Query(_) => ("graph-query", "Query is contradictory", 400),
         };
         ProblemMeta {

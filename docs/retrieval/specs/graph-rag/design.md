@@ -1993,7 +1993,7 @@ Every error is an RFC 9457 problem document built with `mif-problem`.
 | Partial incremental update | Transaction rolled back for that document | 2.5 |
 | Newer schema version | `schema-too-new` problem naming both versions | 3.3 |
 | Another program's database, or not a database | `not-an-index` problem; the file is left unchanged | 3.1 |
-| Two documents with one identifier | `duplicate-id` problem naming both paths; the second is not written | 1.1, 11.1 |
+| Two documents with one identifier | `mif-retrieval-ingest-duplicate-id` problem naming both paths; the second is not written | 1.1, 11.1 |
 | Embedding model mismatch | `model-mismatch` problem; dense retrieval refused | 3.4 |
 | Checkpoint tensor names differ from the candle model | `model-load` problem listing the names that differ; an embedder fails the build, a reranker falls back as below | 3.4, 5.4 |
 | Reranker load failure or timeout (5 s, since Qwen3 takes up to 2.9 s for 20 candidates) | Fused order returned with `reranked: false` | 5.4 |

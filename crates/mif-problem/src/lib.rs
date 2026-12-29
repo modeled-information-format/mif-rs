@@ -804,68 +804,65 @@ mod tests {
         Ok(())
     }
 
-    /// Every `slug: "..."` literal in a source file's text, in appearance order.
-    fn slugs_in_file(path: &std::path::Path) -> Result<Vec<String>, String> {
-        let contents = std::fs::read_to_string(path)
-            .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
-        Ok(contents
-            .lines()
-            .filter_map(|line| {
-                let rest = line.trim_start().strip_prefix("slug: \"")?;
-                let end = rest.find('"')?;
-                Some(rest[..end].to_string())
-            })
-            .collect())
-    }
-
-    /// `type_uri()` is `{ERROR_TYPE_BASE_URI}/{slug}/{version}` with no crate
-    /// name in it, so a `slug` reused across two crates' `ProblemMeta`
-    /// literals collides into one shared, indistinguishable problem type.
-    /// Walks every crate's `src/` tree (workspace root two levels up from
-    /// this crate's own manifest dir) and asserts every `slug: "..."`
-    /// literal is workspace-unique, except entries explicitly allow-listed
-    /// as intentionally-shared dead code that `to_problem()` never reaches
-    /// (delegating match arms whose real problem comes from an inner
-    /// error's own `to_problem()` instead of this crate's `meta()`).
-    #[test]
-    fn every_problem_meta_slug_is_workspace_unique() {
-        const ALLOWED_SHARED: &[&str] = &["delegated"];
-
-        let workspace_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+    /// The root folder of the workspace.
+    fn workspace_root() -> std::path::PathBuf {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .and_then(std::path::Path::parent)
             .expect("mif-problem lives at <workspace_root>/crates/mif-problem")
-            .to_path_buf();
-        let crates_dir = workspace_root.join("crates");
+            .to_path_buf()
+    }
 
-        let mut files = Vec::new();
-        for crate_dir in std::fs::read_dir(&crates_dir)
-            .expect("workspace crates/ directory must exist")
-            .filter_map(Result::ok)
-        {
-            collect_rs_files(&crate_dir.path().join("src"), &mut files)
-                .expect("crate src tree walk failed");
-        }
+    /// Placeholder slugs on match arms whose real problem comes from an inner
+    /// error's own `to_problem()`. They never reach `type_uri()` at runtime,
+    /// so several crates may have them, and they have no page.
+    const DELEGATED: &[&str] = &["delegated"];
 
-        let mut occurrences: std::collections::HashMap<String, Vec<String>> =
-            std::collections::HashMap::new();
-        for file in &files {
-            for slug in slugs_in_file(file).expect("failed to read a collected .rs file") {
-                occurrences
-                    .entry(slug)
-                    .or_default()
-                    .push(file.display().to_string());
-            }
-        }
+    /// A slug that the code of a crate sets.
+    #[derive(Debug)]
+    struct SetSlug {
+        slug: String,
+        version: String,
+        crate_name: String,
+        file: std::path::PathBuf,
+    }
 
-        let collisions: Vec<(String, Vec<String>)> = occurrences
-            .into_iter()
-            .filter(|(slug, files)| files.len() > 1 && !ALLOWED_SHARED.contains(&slug.as_str()))
+    /// The code of a source file without its comment lines and without its
+    /// tests, which stand at the end.
+    fn code_of(source: &str) -> String {
+        let lines: Vec<&str> = source
+            .lines()
+            .take_while(|line| *line != "#[cfg(test)]")
+            .filter(|line| !line.trim_start().starts_with("//"))
             .collect();
-        assert!(
-            collisions.is_empty(),
-            "duplicate ProblemMeta slug(s) collide into the same type_uri: {collisions:#?}"
-        );
+        lines.join("\n")
+    }
+
+    /// Whether `text` has the form of a slug.
+    fn has_slug_form(text: &str) -> bool {
+        text.starts_with(|c: char| c.is_ascii_lowercase())
+            && text
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+    }
+
+    /// Every string literal in `code`, each with what follows it.
+    fn string_literals(code: &str) -> Vec<(&str, &str)> {
+        let mut literals = Vec::new();
+        let mut rest = code;
+        while let Some(start) = rest.find('"') {
+            let text = &rest[start + 1..];
+            let mut escaped = false;
+            let end = text.find(|c: char| {
+                let ends = c == '"' && !escaped;
+                escaped = c == '\\' && !escaped;
+                ends
+            });
+            let Some(end) = end else { break };
+            rest = &text[end + 1..];
+            literals.push((&text[..end], rest));
+        }
+        literals
     }
 
     /// The quoted value of `field: "..."` within a single `ProblemMeta { ... }`
@@ -878,103 +875,224 @@ mod tests {
         Some(rest[..end].to_string())
     }
 
-    /// Every `slug`/`version` pair from each `ProblemMeta { ... }` literal in
-    /// a file, in appearance order. Field order within the literal doesn't
-    /// matter -- each literal's body is isolated (up to its first `}`, and
-    /// `ProblemMeta`'s fields are all flat scalars, so there is no nested
-    /// `{`/`}` to confuse that boundary) and `slug`/`version` are located
-    /// independently within it, rather than assuming `slug` always precedes
-    /// `version` on the next line -- a struct literal's field order is not
-    /// guaranteed, and a line-by-line lookahead would silently skip (not
-    /// flag) any literal that declared them in the other order, defeating
-    /// this test's whole purpose of catching missing doc pages.
-    fn slug_version_pairs_in_file(path: &std::path::Path) -> Result<Vec<(String, String)>, String> {
-        let contents = std::fs::read_to_string(path)
-            .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
-        let pairs = contents
-            .split("ProblemMeta {")
-            .skip(1)
-            .filter_map(|block| {
-                let literal = &block[..block.find('}').unwrap_or(block.len())];
-                let slug = quoted_field(literal, "slug")?;
-                let version = quoted_field(literal, "version")?;
-                Some((slug, version))
-            })
-            .collect();
-        Ok(pairs)
+    /// Every slug that `source` can give a `ProblemMeta`, with its version.
+    ///
+    /// Most literals name their slug: `slug: "..."`. In the others the slug is
+    /// a variable, which a `match` or an argument of a function sets somewhere
+    /// else in the file. Such a file is read the other way round: each string
+    /// in it that has the form of a slug counts as one. A string that is none
+    /// then fails the test for its page, while a slug can not be overlooked.
+    /// A string on which a method is called is not a slug, because a slug is
+    /// used as it is.
+    ///
+    /// Fails when a function that takes a slug can be called from another
+    /// file, because the slugs in those calls would not be seen.
+    fn slugs_set_in(source: &str) -> Result<Vec<(String, String)>, String> {
+        let code = code_of(source);
+        let mut slugs = Vec::new();
+        let mut variable: Option<String> = None;
+        for (start, name) in code.match_indices("ProblemMeta {") {
+            if code[..start].ends_with("-> ") {
+                continue; // The body of a function that returns one.
+            }
+            // The fields are plain values, so the first brace ends the literal.
+            let block = &code[start + name.len()..];
+            let literal = &block[..block.find('}').unwrap_or(block.len())];
+            let version = quoted_field(literal, "version")
+                .ok_or_else(|| format!("the version is not a string: {literal}"))?;
+            if let Some(slug) = quoted_field(literal, "slug") {
+                slugs.push((slug, version));
+            } else if variable
+                .replace(version.clone())
+                .is_some_and(|v| v != version)
+            {
+                return Err("variable slugs have more than one version".to_string());
+            }
+        }
+        let Some(version) = variable else {
+            return Ok(slugs);
+        };
+        let shared = code
+            .lines()
+            .find(|line| line.contains("slug: &") && line.trim_start().starts_with("pub"));
+        if let Some(line) = shared {
+            return Err(format!("other files can call this with a slug: {line}"));
+        }
+        let named: Vec<String> = slugs.iter().map(|(slug, _)| slug.clone()).collect();
+        for (text, after) in string_literals(&code) {
+            let is_slug = has_slug_form(text) && !after.starts_with('.') && text != version;
+            if is_slug && !named.iter().any(|slug| slug == text) {
+                slugs.push((text.to_string(), version.clone()));
+            }
+        }
+        Ok(slugs)
     }
 
-    /// `type_uri()`'s dereferenceable claim (in
-    /// `docs/references/errors/index.md`: "That URI is dereferenceable: it resolves to the
-    /// reference page documenting that exact problem type") is only true if
-    /// every emitted `{slug}/{version}` pair actually has a matching page at
-    /// `docs/references/errors/{slug}/{version}.md`. This is exactly the
-    /// class of drift issue #68 found: two binaries' `ProblemMeta` literals
-    /// were split into per-binary prefixed slugs without the docs being
-    /// updated to match, so the published reference page was never the one
-    /// a real client's `type` field actually pointed at. `ALLOWED_SHARED`'s
-    /// `"delegated"` entries are placeholder slugs on match arms whose real
-    /// problem comes from an inner error's own `to_problem()` (see
-    /// `every_problem_meta_slug_is_workspace_unique`'s doc comment) -- they
-    /// never reach `type_uri()` at runtime and have no page of their own.
-    ///
-    /// Scoped to `DOCUMENTED_CRATES` -- the crates this workspace's
-    /// `errors/index.md` actually has a section for today (`mif-core`, `mif-schema`,
-    /// `mif-ontology`, `mif-frontmatter`, `mif-embed`, `mif-store`,
-    /// `mif-cli`, `mif-mcp`), matching this repo's own
-    /// `CLAUDE.md` "Error Handling" list of `ToProblem` implementors the
-    /// public docs cover.
+    /// Every slug that a crate of the workspace sets, in the order found.
+    fn slugs_of_the_workspace() -> Vec<SetSlug> {
+        let mut slugs = Vec::new();
+        for entry in std::fs::read_dir(workspace_root().join("crates"))
+            .expect("workspace crates/ directory must exist")
+        {
+            let folder = entry.expect("failed to read a crate's entry").path();
+            let crate_name = folder
+                .file_name()
+                .expect("a crate has a folder")
+                .to_string_lossy()
+                .into_owned();
+            // This crate defines `ProblemMeta` and has no problem of its own.
+            if crate_name == env!("CARGO_PKG_NAME") {
+                continue;
+            }
+            let mut files = Vec::new();
+            collect_rs_files(&folder.join("src"), &mut files).expect("crate src tree walk failed");
+            for file in files {
+                let source = std::fs::read_to_string(&file).expect("failed to read a source file");
+                let set = slugs_set_in(&source).map_err(|reason| (file.clone(), reason));
+                let set = set.expect("every slug of the file can be found");
+                slugs.extend(set.into_iter().map(|(slug, version)| SetSlug {
+                    slug,
+                    version,
+                    crate_name: crate_name.clone(),
+                    file: file.clone(),
+                }));
+            }
+        }
+        slugs.retain(|set| !DELEGATED.contains(&set.slug.as_str()));
+        slugs
+    }
+
+    #[test]
+    fn a_slug_is_found_however_it_is_set() {
+        let named = r#"ProblemMeta { version: "v2", slug: "named", title: "T" }"#;
+        let of = |source: &str| slugs_set_in(source).unwrap();
+        let pair = |slug: &str, version: &str| (slug.to_string(), version.to_string());
+        assert_eq!(of(named), [pair("named", "v2")]);
+
+        let by_match = r#"
+            // "in-a-comment"
+            let (slug, title) = match self {
+                Self::A => ("first", "A title"),
+                Self::B => {
+                    ("second", "Another \" title")
+                },
+                Self::C => ("third", "none".to_string()),
+            };
+            ProblemMeta { slug, version: "v1", title }
+"#;
+        let expected = [
+            pair("first", "v1"),
+            pair("second", "v1"),
+            pair("third", "v1"),
+        ];
+        assert_eq!(of(by_match), expected);
+
+        let by_argument = r#"
+fn problem(slug: &'static str) -> ProblemMeta { ProblemMeta { slug, version: "v1" } }
+fn one() -> ProblemMeta { problem("one") }
+#[cfg(test)]
+mod tests { const NONE: &str = "in-a-test"; }
+"#;
+        assert_eq!(of(by_argument), [pair("one", "v1")]);
+        slugs_set_in(&by_argument.replacen("fn", "pub fn", 1)).unwrap_err();
+    }
+
+    /// `type_uri()` is `{ERROR_TYPE_BASE_URI}/{slug}/{version}` with no crate
+    /// name in it, so a slug that two errors use would make them one and the
+    /// same problem type.
+    #[test]
+    fn every_problem_meta_slug_is_workspace_unique() {
+        let mut occurrences: std::collections::HashMap<String, Vec<String>> =
+            std::collections::HashMap::new();
+        for set in slugs_of_the_workspace() {
+            let file = set.file.display().to_string();
+            occurrences.entry(set.slug).or_default().push(file);
+        }
+        occurrences.retain(|_, files| files.len() > 1);
+        assert!(
+            occurrences.is_empty(),
+            "duplicate ProblemMeta slug(s) collide into the same type_uri: {occurrences:#?}"
+        );
+    }
+
+    /// The address of a problem type leads to its page only if
+    /// `docs/references/errors/{slug}/{version}.md` is there. The page also has
+    /// to name the crate that sets the slug: a page that names only another
+    /// crate is that of another error, perhaps of an earlier release, whose
+    /// address must not be used again.
     #[test]
     fn every_problem_meta_slug_has_a_doc_page() {
-        const ALLOWED_SHARED: &[&str] = &["delegated"];
-        const DOCUMENTED_CRATES: &[&str] = &[
-            "mif-core",
-            "mif-schema",
-            "mif-ontology",
-            "mif-frontmatter",
-            "mif-embed",
-            "mif-store",
-            "mif-cli",
-            "mif-mcp",
-        ];
-
-        let workspace_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .and_then(std::path::Path::parent)
-            .expect("mif-problem lives at <workspace_root>/crates/mif-problem")
-            .to_path_buf();
-        let crates_dir = workspace_root.join("crates");
-        let errors_dir = workspace_root.join("docs/references/errors");
-
-        let mut files = Vec::new();
-        for crate_name in DOCUMENTED_CRATES {
-            collect_rs_files(&crates_dir.join(crate_name).join("src"), &mut files)
-                .expect("crate src tree walk failed");
+        let errors_dir = workspace_root().join("docs/references/errors");
+        let mut wrong = Vec::new();
+        for set in slugs_of_the_workspace() {
+            let page = errors_dir
+                .join(&set.slug)
+                .join(format!("{}.md", set.version));
+            let of = format!("{} of {}", set.slug, set.file.display());
+            let Ok(text) = std::fs::read_to_string(&page) else {
+                wrong.push(format!("{of}: there is no page {}", page.display()));
+                continue;
+            };
+            let emitter = text.split("**Emitted by:**").nth(1).unwrap_or_default();
+            let emitter = emitter.split("\n\n").next().unwrap_or_default();
+            if !emitter.contains(&format!("`{}`", set.crate_name)) {
+                wrong.push(format!("{of}: {} is of another error", page.display()));
+            }
         }
+        assert!(wrong.is_empty(), "problem types without a page: {wrong:#?}");
+    }
 
-        let missing: Vec<String> = files
+    /// Every page is in the index of the pages, and the page of an error that
+    /// no crate reports any more is marked as retired there. So a slug that
+    /// comes back into use is found, even in the crate that had it.
+    #[test]
+    fn the_index_of_error_pages_says_which_are_retired() {
+        let errors_dir = workspace_root().join("docs/references/errors");
+        let index = std::fs::read_to_string(errors_dir.join("index.md"))
+            .expect("the index of the error pages must exist");
+        let mut listed = std::collections::BTreeMap::new();
+        let mut retired_section = false;
+        for line in index.lines() {
+            if line.starts_with("## ") {
+                retired_section = line.starts_with("## Retired");
+            }
+            if let Some((name, note)) = line.strip_prefix("- [").and_then(|l| l.split_once(']')) {
+                let retired = retired_section || note.contains("(retired");
+                let before = listed.insert(name.to_string(), retired);
+                assert_eq!(before, None, "{name} is listed twice");
+            }
+        }
+        let mut pages = std::collections::BTreeSet::new();
+        for folder in std::fs::read_dir(&errors_dir).expect("the error pages must exist") {
+            let folder = folder.expect("failed to read an entry").path();
+            if !folder.is_dir() {
+                continue;
+            }
+            let slug = folder.file_name().expect("a page has a folder");
+            for page in std::fs::read_dir(&folder).expect("failed to read a folder of pages") {
+                let page = page.expect("failed to read an entry").path();
+                let version = page.file_stem().expect("a page has a name");
+                pages.insert(format!(
+                    "{}/{}",
+                    slug.to_string_lossy(),
+                    version.to_string_lossy()
+                ));
+            }
+        }
+        let in_index: std::collections::BTreeSet<String> = listed.keys().cloned().collect();
+        assert_eq!(pages, in_index, "the pages, and those in index.md");
+
+        let in_use: std::collections::BTreeSet<String> = slugs_of_the_workspace()
             .iter()
-            .flat_map(|file| {
-                slug_version_pairs_in_file(file)
-                    .expect("failed to read a collected .rs file")
-                    .into_iter()
-                    .map(move |(slug, version)| (file, slug, version))
-            })
-            .filter(|(_, slug, _)| !ALLOWED_SHARED.contains(&slug.as_str()))
-            .filter_map(|(file, slug, version)| {
-                let page = errors_dir.join(&slug).join(format!("{version}.md"));
-                let entry = format!(
-                    "{slug}/{version} (from {}) -- expected {}",
-                    file.display(),
-                    page.display()
-                );
-                if page.is_file() { None } else { Some(entry) }
-            })
+            .map(|set| format!("{}/{}", set.slug, set.version))
             .collect();
-
-        assert!(
-            missing.is_empty(),
-            "ProblemMeta slug(s) with no matching docs/references/errors page: {missing:#?}"
+        let not_retired: std::collections::BTreeSet<String> = listed
+            .into_iter()
+            .filter_map(|(name, retired)| (!retired).then_some(name))
+            .collect();
+        assert_eq!(
+            in_use, not_retired,
+            "the problem types in use, and those that index.md does not call retired"
         );
     }
 }

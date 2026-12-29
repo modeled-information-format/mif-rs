@@ -142,7 +142,7 @@ mod read {
         let no_type = document("", "Text.").replace("type: semantic\n", "");
         let bad_id = document("", "Text.").replace("6fc7dceb", "nope");
         for (text, slug) in [
-            (unreadable, "invalid-document"),
+            (unreadable, "mif-retrieval-core-invalid-document"),
             (no_type, "invalid-mif"),
             (bad_id, "invalid-mif"),
         ] {

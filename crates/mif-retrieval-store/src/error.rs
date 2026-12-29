@@ -80,11 +80,15 @@ impl ToProblem for StoreError {
             Self::Open { .. } => ("index-open", "Index cannot be opened", 500),
             Self::SchemaTooNew { .. } => ("schema-too-new", "Index schema is too new", 409),
             Self::NotAnIndex { .. } => ("not-an-index", "Not a mif-retrieval index", 400),
-            Self::DuplicateId { .. } => ("duplicate-id", "Identifier used twice", 409),
+            Self::DuplicateId { .. } => (
+                "mif-retrieval-store-duplicate-id",
+                "Identifier used twice",
+                409,
+            ),
             Self::ModelMismatch { .. } => ("model-mismatch", "Embedding model differs", 409),
             Self::Vectors(_) => ("vectors", "Vectors do not fit the passages", 500),
             Self::Damaged(_) => ("index-damaged", "Index is damaged", 500),
-            Self::Sqlite(_) => ("sqlite", "Index query failed", 500),
+            Self::Sqlite(_) => ("mif-retrieval-store-sqlite", "Index query failed", 500),
         };
         ProblemMeta {
             slug,

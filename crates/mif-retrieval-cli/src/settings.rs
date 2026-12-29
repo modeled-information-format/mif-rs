@@ -63,7 +63,7 @@ impl ToProblem for CommandError {
             Self::Refused(problem) => problem.as_ref().clone(),
             Self::Serve(error) => error.to_problem(),
             Self::Settings(_) => ProblemMeta {
-                slug: "invalid-config",
+                slug: "mif-retrieval-cli-invalid-config",
                 version: "v1",
                 title: "Invalid configuration",
                 status: 400,
