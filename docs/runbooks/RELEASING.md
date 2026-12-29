@@ -86,10 +86,8 @@ says how eight of them are published for the first time.
 
 Republishing the next release requires a **version bump in two places**,
 both in the root `Cargo.toml`: bump `[workspace.package].version`, **and**
-bump the `version` field in each of the 7
-`[workspace.dependencies.mif-*]` entries (`mif-core`, `mif-schema`,
-`mif-ontology`, `mif-problem`, `mif-frontmatter`, `mif-embed`, `mif-store`)
-to match. Both matter: `cargo publish` rewrites each `path = "..."
+bump the `version` field in every `[workspace.dependencies.mif-*]` entry
+to match, which `just check-versions` checks. Both matter: `cargo publish` rewrites each `path = "..."
 version = "..."` dependency down to just the version requirement when it
 packages a crate, so a crate whose internal `mif-*` deps still point at the
 old version will fail to build against what's actually live on crates.io the
@@ -172,8 +170,7 @@ git switch -c release/vX.Y.Z origin/main
   [workspace.package]
   version = "X.Y.Z"  # New version — every crate inherits it via version.workspace = true
 
-  # And each of these 7 (mif-core, mif-schema, mif-ontology, mif-problem,
-  # mif-frontmatter, mif-embed, mif-store) — cargo publish rewrites
+  # And every [workspace.dependencies.mif-*] table — cargo publish rewrites
   # path+version deps down to version-only, so a stale pin here ships a
   # crate that depends on the OLD, already-published version of another
   # workspace crate:
@@ -181,9 +178,10 @@ git switch -c release/vX.Y.Z origin/main
   path = "crates/mif-core"
   version = "X.Y.Z"
   ```
-  Check that all 8 changed. This prints `8`:
+  Check that every pin has the version of the workspace, and read the version
+  that it prints:
   ```bash
-  grep -c 'version = "X.Y.Z"' Cargo.toml
+  just check-versions
   ```
 - [ ] In `CHANGELOG.md`, move the entries under `## [Unreleased]` to a new
       `## [X.Y.Z] - <date>` heading, with breaking changes first
@@ -469,12 +467,13 @@ just msrv
 ### 3. Bump the Version
 
 A hotfix changes the same version fields as any release:
-`[workspace.package].version` and the 7 `[workspace.dependencies.mif-*]`
-version pins, all in the root `Cargo.toml` (see
+`[workspace.package].version` and every `[workspace.dependencies.mif-*]`
+version pin, all in the root `Cargo.toml` (see
 [Pre-Release Checklist](#pre-release-checklist) above for why both matter):
 
 ```bash
-# Edit all 8 version fields in Cargo.toml, CHANGELOG.md, and the README table
+# Edit the version fields in Cargo.toml, CHANGELOG.md, and the README table
+just check-versions       # every pin has the new version
 cargo check --workspace   # updates Cargo.lock
 git add <the files of the fix> Cargo.toml Cargo.lock CHANGELOG.md README.md
 git commit -m "fix: <description of the critical fix>"

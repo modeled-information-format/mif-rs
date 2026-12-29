@@ -269,6 +269,17 @@ docs-reference:
 
 # === Release ===
 
+# Check that the pin of every mif-* crate in Cargo.toml has the version of the workspace
+check-versions:
+    @awk -F'"' '/^\[/ { table = $1 } \
+        /^version *=/ && table == "[workspace.package]" { version = $2 } \
+        /^version *=/ && table ~ /^\[workspace\.dependencies\.mif-/ { pin[table] = $2 } \
+        END { \
+            for (table in pin) { n++; if (pin[table] != version) { print table " has " pin[table] ", not " version; bad = 1 } } \
+            if (!n || version == "") { print "no version or no pin found"; bad = 1 } \
+            if (!bad) print "all " n " pins have the version " version; \
+            exit bad }' Cargo.toml
+
 # Dry-run a crates.io publish
 publish-dry:
     cargo publish --dry-run

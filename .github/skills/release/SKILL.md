@@ -141,7 +141,7 @@ locations (missing one ships inconsistent metadata):
 
 | File | What to change |
 | --- | --- |
-| `Cargo.toml` | 8 fields: `[workspace.package].version`, which every member inherits, and the `version` in each of the 7 `[workspace.dependencies.mif-*]` entries. `grep -c 'version = "<X.Y.Z>"' Cargo.toml` must print `8` |
+| `Cargo.toml` | `[workspace.package].version`, which every member inherits, and the `version` in every `[workspace.dependencies.mif-*]` entry. `just check-versions` compares them all, and must print `<X.Y.Z>` |
 | `Cargo.lock` | run `cargo check --workspace` after the Toml edit — never hand-edit |
 | `CHANGELOG.md` | insert `## [<X.Y.Z>] - <today>` under `## [Unreleased]`, with breaking changes first |
 | `README.md` | a row for the version in the table under "MIF specification compatibility" |

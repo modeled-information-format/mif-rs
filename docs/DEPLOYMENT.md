@@ -62,8 +62,8 @@ git fetch origin
 git switch -c release/vX.Y.Z origin/main
 ```
 
-Edit all 8 version fields in the root `Cargo.toml`: the workspace version, and
-the pin on each of the 7 library crates. If a pin keeps the old number, a new
+Edit every version field in the root `Cargo.toml`: the workspace version, and
+the pin in each `[workspace.dependencies.mif-*]` table. If a pin keeps the old number, a new
 minor version does not build, and a patch version ships crates that accept the
 older ones.
 
@@ -71,17 +71,16 @@ older ones.
 [workspace.package]
 version = "X.Y.Z"
 
-# And the same in mif-schema, mif-ontology, mif-problem, mif-frontmatter,
-# mif-embed, and mif-store:
+# And the same in every other [workspace.dependencies.mif-*] table:
 [workspace.dependencies.mif-core]
 path = "crates/mif-core"
 version = "X.Y.Z"
 ```
 
-Check that this prints `8`:
+Check that every pin has the new version:
 
 ```bash
-grep -c 'version = "X.Y.Z"' Cargo.toml
+just check-versions
 ```
 
 In `CHANGELOG.md`, move the `## [Unreleased]` entries under a new

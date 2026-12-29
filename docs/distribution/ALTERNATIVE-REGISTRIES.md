@@ -91,7 +91,7 @@ To publish new code to crates.io itself, release a new version: see
 
 The crates depend on each other. Without this step, a crate in your registry
 still takes the other `mif-*` crates from crates.io. In the root `Cargo.toml`,
-add `registry` to each of the 7 `[workspace.dependencies.mif-*]` entries:
+add `registry` to every `[workspace.dependencies.mif-*]` entry:
 
 ```toml
 [workspace.dependencies.mif-problem]

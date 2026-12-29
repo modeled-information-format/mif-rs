@@ -131,7 +131,7 @@ While the fix is in review:
    ready to follow.
 2. Release a new version with the
    [release checklist](https://modeled-information-format.github.io/mif-rs/runbooks/releasing/#pre-release-checklist):
-   a pull request that changes all 8 version fields in `Cargo.toml` and the
+   a pull request that changes every version field in `Cargo.toml` and the
    changelog, then a tag on the merged commit. Pushing the tag publishes at
    once.
 
