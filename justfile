@@ -301,9 +301,9 @@ check-publishable:
 test-release-check:
     .github/scripts/check-publishable.test.sh
 
-# Dry-run a crates.io publish
+# Package and build every crate that a release publishes, and publish none
 publish-dry:
-    cargo publish --dry-run
+    cargo publish --workspace --dry-run
 
 # Print the commits of the latest release, as a help to write CHANGELOG.md by hand
 changelog:

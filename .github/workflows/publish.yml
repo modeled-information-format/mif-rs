@@ -6,11 +6,12 @@ name: Publish to crates.io
 #
 # One-time setup per crate: crates.io -> crate Settings -> Trusted
 # Publishing -> add this GitHub repo, workflow `publish.yml`,
-# environment `release`. This workspace publishes 9 crates independently
-# (mif-core, mif-problem, mif-schema, mif-frontmatter, mif-ontology,
-# mif-embed, mif-store, mif-cli, mif-mcp) — repeat the Trusted Publishing
-# linkage once per crate. The mif-retrieval-* crates have `publish = false`
-# for now, so no tag publishes them (ADR-027).
+# environment `release`. This workspace publishes 17 crates independently:
+# the nine mif-* crates, and mif-retrieval-core, -models, -store, -graph,
+# -ingest, -pipeline, -mcp, and -commands. Repeat the Trusted Publishing
+# linkage once per crate. It can be set up only for a crate that exists, so
+# the owner publishes the first version of a new crate by hand: see "Publish
+# a new crate for the first time" in docs/runbooks/RELEASING.md.
 
 "on":
   push:
@@ -28,11 +29,9 @@ jobs:
   # A workspace member with `publish = false` is excluded from
   # `cargo publish --workspace`; a member with no `publish` line, or
   # `publish = true`, is included. This gate looks at every member, not
-  # just .packages[0]: mif-core, mif-problem, mif-schema, mif-frontmatter,
-  # mif-ontology, mif-embed, mif-store, mif-cli, and mif-mcp set no
-  # `publish` line, so they are publishable by Cargo's default. The
-  # mif-retrieval-* crates set `publish = false`. When one of them loses
-  # that line, this gate picks it up with no workflow change.
+  # just .packages[0]. Only mif-retrieval-eval and mif-retrieval-cli set
+  # `publish = false` (ADR-027). The test
+  # crates/mif-retrieval-commands/tests/dependencies.rs keeps the list.
   guard:
     name: Publish Gate
     runs-on: ubuntu-latest
@@ -235,9 +234,8 @@ jobs:
       # per-crate-only retry could exhaust its budget on a dependent while
       # its not-yet-attempted dependency sits later in the list; retrying
       # the remaining set each pass makes forward progress regardless of
-      # initial ordering — the longest chain is mif-problem -> mif-core
-      # -> mif-schema -> mif-ontology -> mif-cli/mif-mcp, so 6
-      # passes comfortably covers any ordering plus index-propagation lag.
+      # initial ordering. The step above ends only when crates.io lists every
+      # crate, so the passes are for an index that answers late somewhere.
       - name: Package published crates for byte comparison
         if: startsWith(github.ref, 'refs/tags/v')
         env:
