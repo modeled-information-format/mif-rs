@@ -193,13 +193,13 @@ jobs:
         if: >-
           startsWith(github.ref, 'refs/tags/v')
           && steps.unpublished.outputs.any == 'true'
-        # cargo publish across a workspace routinely aborts mid-plan with
+        # cargo publish across a workspace can abort mid-plan with
         # "no packages ready to publish but N packages remain ... awaiting
         # confirmation" while crates.io propagates freshly published
-        # dependencies (every release to date needed manual re-dispatches
-        # for exactly this). Each retry publishes only what is still
-        # missing (already-live versions are skipped by cargo), so the
-        # loop converges; after five exhausted attempts the job fails.
+        # dependencies. Each retry publishes only what is still missing
+        # (already-live versions are skipped by cargo), so the loop
+        # converges; after five exhausted attempts the job fails. The tags
+        # from v0.11.0 to v0.20.0 all published on their first run.
         run: |
           set -euo pipefail
           for attempt in 1 2 3 4 5; do
