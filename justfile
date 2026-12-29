@@ -11,7 +11,7 @@ default:
 
 # CI checks more than this: see docs/runbooks/CI-TROUBLESHOOTING.md
 
-# Run the main checks: fmt, clippy, test, doc, deny, and the fast evaluation of retrieval
+# Run the main checks: fmt, clippy, test, test-alone, doc, deny, and eval-ci
 check: fmt-check lint test test-alone doc-build deny eval-ci
 
 # Build in debug mode
@@ -30,8 +30,9 @@ run BIN *ARGS:
 test:
     cargo test --all-features
 
-# Test mif-cli and mif-mcp by themselves, as a release builds them, and mif-cli with its feature
-# too. A build of the whole workspace gives them the features that the retrieval crates ask for
+# A build of the whole workspace gives mif-cli and mif-mcp the features that the retrieval
+# crates ask for, and a release does not. mif-cli is tested with its feature `retrieval` too.
+# Test mif-cli and mif-mcp by themselves, as a release builds them
 test-alone:
     cargo test -p mif-cli
     cargo test -p mif-cli --features retrieval
@@ -185,8 +186,8 @@ schema-drift:
 
 # === Vendored mif-docs skills ===
 
-# Vendor the skills of a mif-docs-plugin release into crates/mif-mcp/skills.
 # SRC is a local clone of the plugin; without it the tag is cloned from GitHub.
+# Vendor the skills of a mif-docs-plugin release into crates/mif-mcp/skills
 vendor-skills tag src="":
     bash crates/mif-mcp/vendor-skills.sh "{{tag}}" "{{src}}"
 
@@ -208,8 +209,9 @@ test-views:
 
 # === Retrieval ===
 
-# Compare each search model with its published Python code's results, and the committed vectors
-# with what the model computes now. The first run downloads the models that models.toml selects
+# Each search model is compared with its published Python code's results, and the committed
+# vectors with what the model computes now. The first run downloads the models.
+# Run the tests that need the search models that models.toml selects
 test-models:
     cargo test --release -p mif-retrieval-models -p mif-retrieval-commands -p mif-retrieval-eval \
         -p mif-cli --features mif-cli/retrieval -- --ignored
@@ -226,8 +228,9 @@ eval-cache:
         --corpus fixtures/corpus --no-baseline --rerank 20 \
         --write-vectors eval/cache/all-MiniLM-L6-v2-1110a243fdf4.bin > /dev/null
 
-# Score the outside question sets (reported, never gated). The first run downloads their
-# documents and embeds them, which takes about 15 minutes; later runs reuse both.
+# The first run downloads their documents and embeds them, which takes about 15 minutes;
+# later runs reuse both.
+# Score the outside question sets (reported, never gated)
 eval-sanity:
     python3 -I eval/sanity/fetch.py
     cargo build -q --release -p mif-retrieval-cli
@@ -238,8 +241,8 @@ eval-sanity:
             --report "eval/reports/sanity-$name.json"; \
     done
 
-# Full evaluation: the proving vault and the pinned local clones, with latency. Needs
-# MIF_RETRIEVAL_GOLD_CORPUS and MIF_RETRIEVAL_PLUGIN_REPO.
+# Needs MIF_RETRIEVAL_GOLD_CORPUS and MIF_RETRIEVAL_PLUGIN_REPO.
+# Full evaluation: the proving vault and the pinned local clones, with latency
 eval-full: test-models eval-sanity
     : "${MIF_RETRIEVAL_GOLD_CORPUS:?set it to a design-patterns-for-ai clone}"
     : "${MIF_RETRIEVAL_PLUGIN_REPO:?set it to an obsidian-plugin clone}"
@@ -254,8 +257,8 @@ eval-full: test-models eval-sanity
     node eval/parity/compare.mjs "${CARGO_TARGET_DIR:-target}/release/mif-retrieval" \
         "$MIF_RETRIEVAL_PLUGIN_REPO" "$MIF_RETRIEVAL_GOLD_CORPUS"
 
-# The whole use case: a release, its index, a served index asked over MCP, and every gate.
 # Needs clones of mif-release, design-patterns-for-ai and the plugin: see the script.
+# Test the whole use case: a release, its index, an index served over MCP, and every gate
 acceptance:
     eval/acceptance/run.sh
 
