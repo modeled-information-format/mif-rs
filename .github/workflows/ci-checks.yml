@@ -219,7 +219,8 @@ jobs:
           # Tests that need the model skip where it cannot be loaded. On one
           # system they must fail instead, or CI could pass without them.
           MIF_MODEL_REQUIRED: ${{ matrix.os == 'ubuntu-latest' && '1' || '0' }}
-        run: cargo test --workspace --all-features --verbose
+        # All of them run, so that one run shows every failure.
+        run: cargo test --workspace --all-features --verbose --no-fail-fast
 
   doc:
     name: Documentation
