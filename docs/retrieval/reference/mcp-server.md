@@ -7,7 +7,7 @@ description: The tools, prompts, and resources that mif-retrieval serve offers o
 # MCP server
 
 What `mif-retrieval serve <root> --stdio` offers a client over the Model
-Context Protocol (MCP), as server `mif-retrieval` 0.20.0 lists it.
+Context Protocol (MCP), as server `mif-retrieval` 0.21.0 lists it.
 This page is written by `just docs-reference` from the server's own answers;
 change the tools in `crates/mif-retrieval-mcp`, not this page.
 

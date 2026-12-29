@@ -168,3 +168,17 @@ pushed.
 
 **Action Required:** The owner publishes the ten before the next tag, with the commands in
 [RELEASING.md](../runbooks/RELEASING.md).
+
+### 2026-12-29, for the release of 0.21.0
+
+**Status:** Compliant
+
+**Findings:**
+
+| Finding | Files | Lines | Assessment |
+| --- | --- | --- | --- |
+| The ten crates are on crates.io at 0.20.0, each with Trusted Publishing | - | - | compliant |
+
+**Summary:** The first publish by hand is done, so a version tag can publish every crate.
+
+**Action Required:** None.

@@ -117,8 +117,8 @@ Binaries attached to a GitHub Release carry SLSA build provenance and a
 CycloneDX SBOM attestation, both attested by this repository's own
 release workflow (no `--signer-workflow` needed). Artifact names embed
 the version: `<bin>-<version>-<platform>`, for each of the three
-binaries (`mif-cli`, `mif-mcp`, and `mif-retrieval`, which is in no release up to
-0.20.0).
+binaries (`mif-cli`, `mif-mcp`, and `mif-retrieval`, which is in every release from
+0.21.0 on).
 
 ```bash
 gh release download v<X.Y.Z> --repo modeled-information-format/mif-rs

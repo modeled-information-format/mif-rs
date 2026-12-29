@@ -23,7 +23,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.20.0"
+version = "0.21.0"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT"
@@ -80,67 +80,67 @@ ulid = "3"
 
 [workspace.dependencies.mif-core]
 path = "crates/mif-core"
-version = "0.20.0"
+version = "0.21.0"
 
 [workspace.dependencies.mif-schema]
 path = "crates/mif-schema"
-version = "0.20.0"
+version = "0.21.0"
 
 [workspace.dependencies.mif-ontology]
 path = "crates/mif-ontology"
-version = "0.20.0"
+version = "0.21.0"
 
 [workspace.dependencies.mif-problem]
 path = "crates/mif-problem"
-version = "0.20.0"
+version = "0.21.0"
 
 [workspace.dependencies.mif-frontmatter]
 path = "crates/mif-frontmatter"
-version = "0.20.0"
+version = "0.21.0"
 
 [workspace.dependencies.mif-embed]
 path = "crates/mif-embed"
-version = "0.20.0"
+version = "0.21.0"
 
 [workspace.dependencies.mif-store]
 path = "crates/mif-store"
-version = "0.20.0"
+version = "0.21.0"
 
 [workspace.dependencies.mif-retrieval-core]
 path = "crates/mif-retrieval-core"
-version = "0.20.0"
+version = "0.21.0"
 
 [workspace.dependencies.mif-retrieval-models]
 path = "crates/mif-retrieval-models"
-version = "0.20.0"
+version = "0.21.0"
 
 [workspace.dependencies.mif-retrieval-ingest]
 path = "crates/mif-retrieval-ingest"
-version = "0.20.0"
+version = "0.21.0"
 
 [workspace.dependencies.mif-retrieval-store]
 path = "crates/mif-retrieval-store"
-version = "0.20.0"
+version = "0.21.0"
 
 [workspace.dependencies.mif-retrieval-graph]
 path = "crates/mif-retrieval-graph"
-version = "0.20.0"
+version = "0.21.0"
 
 [workspace.dependencies.mif-retrieval-pipeline]
 path = "crates/mif-retrieval-pipeline"
-version = "0.20.0"
+version = "0.21.0"
 
 [workspace.dependencies.mif-retrieval-mcp]
 path = "crates/mif-retrieval-mcp"
-version = "0.20.0"
+version = "0.21.0"
 
 [workspace.dependencies.mif-retrieval-commands]
 path = "crates/mif-retrieval-commands"
-version = "0.20.0"
+version = "0.21.0"
 
 [workspace.dependencies.mif-retrieval-eval]
 path = "crates/mif-retrieval-eval"
-version = "0.20.0"
+version = "0.21.0"
 
 [profile.dev]
 # Faster compile times during development
