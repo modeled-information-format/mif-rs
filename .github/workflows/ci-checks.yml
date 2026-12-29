@@ -256,6 +256,34 @@ jobs:
       - name: Check documentation
         run: cargo doc --workspace --no-deps --all-features
 
+  # The site is built as deploy.yml builds it, which runs only after a merge. A
+  # link in docs/retrieval/ to a file that is not there fails the build. The
+  # rustdoc that deploy.yml adds to the finished site is built by the job doc.
+  site:
+    name: Site
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Setup Node
+        # v6.4.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          # Node 24 is the current Active LTS.
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+
+      - name: Install site dependencies
+        run: npm ci
+        working-directory: site
+
+      - name: Build site
+        run: npm run build
+        working-directory: site
+
   deny:
     name: Cargo Deny
     runs-on: ubuntu-latest
@@ -368,7 +396,7 @@ jobs:
   all-checks-pass:
     name: All Checks Pass
     if: always()
-    needs: [schema-drift, views, fmt, clippy, test, doc, deny, retrieval-eval, msrv]
+    needs: [schema-drift, views, fmt, clippy, test, doc, site, deny, retrieval-eval, msrv]
     runs-on: ubuntu-latest
     steps:
       - name: Check all jobs passed
@@ -379,6 +407,7 @@ jobs:
           CLIPPY_RESULT: ${{ needs.clippy.result }}
           TEST_RESULT: ${{ needs.test.result }}
           DOC_RESULT: ${{ needs.doc.result }}
+          SITE_RESULT: ${{ needs.site.result }}
           DENY_RESULT: ${{ needs.deny.result }}
           RETRIEVAL_EVAL_RESULT: ${{ needs.retrieval-eval.result }}
           MSRV_RESULT: ${{ needs.msrv.result }}
@@ -389,6 +418,7 @@ jobs:
              [[ "$CLIPPY_RESULT" != "success" ]] || \
              [[ "$TEST_RESULT" != "success" ]] || \
              [[ "$DOC_RESULT" != "success" ]] || \
+             [[ "$SITE_RESULT" != "success" ]] || \
              [[ "$DENY_RESULT" != "success" ]] || \
              [[ "$RETRIEVAL_EVAL_RESULT" != "success" ]] || \
              [[ "$MSRV_RESULT" != "success" ]]; then

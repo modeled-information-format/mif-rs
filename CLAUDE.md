@@ -110,7 +110,7 @@ cargo fmt --all -- --check && cargo clippy --workspace --all-targets --all-featu
 
 </details>
 
-CI also requires `schema-drift`, `views`, `msrv`, and current retrieval
+CI also requires `schema-drift`, `views`, `msrv`, a site that builds, and current retrieval
 reference pages (`just docs-reference --check`), and treats a rustdoc
 warning as an error, which `just check` does not. `docs/runbooks/CI-TROUBLESHOOTING.md`
 lists each CI job with its local command.

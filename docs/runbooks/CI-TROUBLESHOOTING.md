@@ -65,7 +65,7 @@ gh run rerun <run-id>            # re-run the entire workflow
 ## Step 2 — Reproduce locally
 
 `mif-rs` is orchestrated top-level by `pipeline.yml`, which calls
-`ci-checks.yml` (schema-drift, views, fmt, clippy, test, doc, deny, msrv, retrieval-eval), `ci-coverage.yml`
+`ci-checks.yml` (schema-drift, views, fmt, clippy, test, doc, site, deny, msrv, retrieval-eval), `ci-coverage.yml`
 (coverage), and the org's `pin-check` / `validate-workflows` (actionlint)
 reusable workflows. Pull requests also run `quality-gates.yml`, `style-gate.yml`,
 `secrets-scan.yml`, `spell-check.yml`, and `code-quality.yml`. Two checks are
@@ -78,6 +78,7 @@ just check                # formatting, clippy, tests, documentation, cargo-deny
 RUSTDOCFLAGS="-D warnings" just doc-build   # as CI does: a broken doc link is an error
 just msrv                 # builds with Rust 1.95 (rustup toolchain install 1.95)
 just schema-drift         # needs the network, curl, and jq
+(cd site && npm ci && npm run build)        # needs Node; a broken link in docs/retrieval/ fails it
 ```
 
 The `views` job has its own commands: see [below](#mif-mcp-views-failures).
@@ -253,6 +254,23 @@ Every public item requires a doc comment (`missing_docs = "warn"`
 workspace-wide). Common failures: an unresolved intra-doc link (fix the
 `[`Type`]` reference), a doc referencing a private type (make it `pub` or
 remove the reference), or a doc example that doesn't compile.
+
+## Site failures
+
+**Workflow:** `pipeline.yml` → `ci-checks.yml` (`site` job)
+
+The job builds the documentation site, as `deploy.yml` does after a merge, and
+publishes nothing. It needs Node 22.12 or newer:
+
+```bash
+cd site
+npm ci
+npm run build
+```
+
+`<page> links to <address>, which is not there` means that a page in
+`docs/retrieval/` links to a file that does not exist. Correct the link. Links on
+other pages are not checked.
 
 ## Schema drift failures
 
