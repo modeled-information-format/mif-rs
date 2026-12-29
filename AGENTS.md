@@ -18,7 +18,7 @@ before you commit.
 
 ## File Structure
 
-Virtual Cargo workspace, 18 members under `crates/`:
+Virtual Cargo workspace, its members under `crates/`:
 
 ```text
 crates/
@@ -31,7 +31,7 @@ crates/
   mif-store/src/        # SQLite vector store for document embeddings
   mif-cli/src/          # CLI binary (twelve subcommands — see this repo's CLAUDE.md for the full list)
   mif-mcp/src/          # MCP server binary (fourteen tools — see this repo's CLAUDE.md for the full list)
-  mif-retrieval-*/src/  # Search and graph retrieval: nine libraries, and the binary mif-retrieval in mif-retrieval-cli
+  mif-retrieval-*/src/  # Search and graph retrieval: libraries, and the binary mif-retrieval in mif-retrieval-cli
 ```
 
 ## Build and Test Commands

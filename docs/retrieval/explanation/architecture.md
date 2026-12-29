@@ -35,8 +35,8 @@ Two things follow from it:
 
 ## The crates
 
-Nine crates, all named `mif-retrieval-*`. An arrow reads "is used by"; a dependency that is also reached
-through another crate is left out.
+The crates are all named `mif-retrieval-*`. An arrow reads "is used by"; a
+dependency that is also reached through another crate is left out.
 
 ```mermaid
 flowchart TB
