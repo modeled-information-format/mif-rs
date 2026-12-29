@@ -361,7 +361,7 @@ pub fn must_be_indexed(file: &Path) -> Result<(), CommandError> {
         return Ok(());
     }
     Err(CommandError::Settings(format!(
-        "there is no index '{}'; make it with `mif-retrieval index`",
+        "there is no index '{}'; make it with the command `index`",
         file.display()
     )))
 }

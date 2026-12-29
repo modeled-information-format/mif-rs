@@ -100,7 +100,7 @@ pub enum IngestError {
         reason: String,
     },
     /// No merge has this identifier.
-    #[error("there is no merge '{id}'; `mif-retrieval entities merges` lists them")]
+    #[error("there is no merge '{id}'; the command `entities merges` lists them")]
     NoMerge {
         /// The identifier.
         id: String,

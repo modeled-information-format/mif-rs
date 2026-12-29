@@ -226,7 +226,7 @@ fn describe(build: &Build, file: &Path) -> String {
     );
     let merges = build.merges.iter();
     list(
-        "Entities that may be one; `mif-retrieval entities accept` makes them so",
+        "Entities that may be one; the command `entities accept` makes them so",
         merges
             .map(|m| described(m, &build.names).trim_end().to_string())
             .collect(),
