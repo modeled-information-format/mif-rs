@@ -517,3 +517,20 @@ a step of the first publish is forgotten.
 
 **Action Required:** The owner carries out steps 2 to 4 before the next tag, with the commands
 in [RELEASING.md](../runbooks/RELEASING.md).
+
+### 2026-12-29, for the release of 0.21.0
+
+**Status:** Partial
+
+**Findings:**
+
+| Finding | Files | Lines | Assessment |
+| --- | --- | --- | --- |
+| The ten crates are on crates.io at 0.20.0, each with Trusted Publishing | - | - | compliant |
+| 0.21.0 is the first release with the binary `mif-retrieval` for every platform and its container image | - | "Decision Outcome" | pending |
+
+**Summary:** The first publish by hand is done, so a version tag can publish every crate.
+
+**Action Required:** After the tag, check that the release has the binary for every platform,
+and make the new container image public. Then archive the `mif-retrieval` repository, as "The
+old repository" says.

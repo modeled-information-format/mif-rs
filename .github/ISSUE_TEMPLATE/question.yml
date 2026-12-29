@@ -28,4 +28,4 @@ body:
       description: >-
         Output of `mif-cli --version`, `mif-mcp --version`, or
         `mif-retrieval --version`, if you use one of them.
-      placeholder: "mif-cli 0.20.0"
+      placeholder: "mif-cli 0.21.0"

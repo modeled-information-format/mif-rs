@@ -49,9 +49,6 @@ per binary. The crates are `mif-core`, `mif-problem`, `mif-schema`,
 `mif-retrieval-mcp`, `mif-retrieval-commands`, `mif-retrieval-eval`, and
 `mif-retrieval-cli`, the crate of the program `mif-retrieval`.
 
-**The `mif-retrieval-*` crates are not on crates.io yet.** Until the owner has
-[published them by hand](#publish-the-retrieval-crates), no version can be released.
-
 > **Prefer the `/release` skill.** Releases are orchestrated end-to-end by
 > the `/release` skill (`.github/skills/release/SKILL.md`): release-prep PR,
 > tag, monitoring of every workflow chain, and independent workstation
@@ -119,9 +116,9 @@ If the check says that it cannot tell, crates.io gave no clear answer. Run it ag
 
 ### Publish the retrieval crates
 
-Only the owner does this, once. It publishes the ten `mif-retrieval-*` crates at the version
-of the last release, 0.20.0, because the `mif-*` crates that they need are on crates.io at
-that version. Allow about an hour and a half: 50 minutes are waiting. ADR-027 calls these
+The owner did this once, before 0.21.0. It stays here as the example for a new crate. It
+publishes the ten `mif-retrieval-*` crates at the version of the last release, 0.20.0,
+because the `mif-*` crates that they need are on crates.io at that version. Allow about an hour and a half: 50 minutes are waiting. ADR-027 calls these
 steps 2 to 4, and
 [ADR-028](https://modeled-information-format.github.io/mif-rs/adr/adr-028-publish-the-mif-retrieval-program/)
 says why there are ten.
@@ -230,18 +227,8 @@ because the one made above cannot do it.
 No tool checks this step, so go through all ten.
 
 **4. Release.** Follow the [Pre-Release Checklist](#pre-release-checklist) with the next
-version. In the same pull request, correct the pages that say that the crates are not there:
-
-```bash
-git grep -n 'not on crates.io yet'
-```
-
-Where a page tells the reader to build `mif-retrieval` from the repository until then, give
-`cargo install --locked mif-retrieval-cli` in its place.
-
-Add an entry to the audits of `docs/adr/ADR-027-merge-mif-retrieval-into-mif-rs.md` and
-`docs/adr/ADR-028-publish-the-mif-retrieval-program.md`: their last entry says "The ten crates
-are not on crates.io".
+version. In the same pull request, correct the pages that say that the crates are not there,
+and add an entry to the audits of the decision records that say so.
 
 The first versions have no attestation, because `publish.yml` did not publish them.
 
@@ -737,7 +724,7 @@ Use the section that matches the kind of change:
 - **Packages:** `mif-core`, `mif-problem`, `mif-schema`, `mif-frontmatter`,
   `mif-ontology`, `mif-embed`, `mif-store`, `mif-cli`, `mif-mcp`, and
   `mif-retrieval-core`, `-models`, `-store`, `-graph`, `-ingest`, `-pipeline`, `-mcp`,
-  `-commands`, `-eval`, and `-cli`, which are not on crates.io yet — each published independently, each via its own
+  `-commands`, `-eval`, and `-cli` — each published independently, each via its own
   Trusted Publishing (OIDC) config on crates.io (see Prerequisites above). A
   failure on one crate does not block the others' channels, but does block
   anything published after it in the dependency order.

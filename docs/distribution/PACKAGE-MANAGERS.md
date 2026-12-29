@@ -55,19 +55,15 @@ cargo add mif-core mif-schema mif-ontology mif-problem mif-frontmatter mif-embed
 ```bash
 cargo install mif-cli --locked
 cargo install mif-mcp --locked
+cargo install mif-retrieval-cli --locked
 ```
 
-The program `mif-retrieval` is in the crate `mif-retrieval-cli`, which is not on crates.io yet.
-Until the next release, build it from the repository:
-
-```bash
-cargo install --locked --git https://github.com/modeled-information-format/mif-rs mif-retrieval-cli
-```
+The crate `mif-retrieval-cli` installs the program `mif-retrieval`.
 
 ### From a GitHub Release
 
 ```bash
-VERSION=0.20.0
+VERSION=0.21.0
 PLATFORM=linux-amd64
 
 gh release download "v${VERSION}" --repo modeled-information-format/mif-rs \
@@ -84,7 +80,7 @@ If `mif-cli` is not found, add `~/.local/bin` to your `PATH`. The newest version
 is on the [releases page](https://github.com/modeled-information-format/mif-rs/releases/latest).
 
 Every release attaches attested binaries named `{bin}-{version}-{platform}`
-for each of the binaries (`mif-cli`, `mif-mcp`, and from the first release after 0.20.0
+for each of the binaries (`mif-cli`, `mif-mcp`, and from 0.21.0 on
 `mif-retrieval`), across `linux-amd64`, `linux-arm64`,
 `macos-amd64`, `macos-arm64`, `windows-amd64` (with `.exe`) — plus one combined CycloneDX
 SBOM and one `mif-rs-{version}-checksums.txt`. See

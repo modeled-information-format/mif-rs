@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-29
+
 ### Added
 
 - **Issues**: a question form. GitHub Discussions is off, so questions and RFCs
@@ -16,14 +18,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   named `mif-retrieval-*` ([ADR-027](docs/adr/ADR-027-merge-mif-retrieval-into-mif-rs.md)).
   It came from the repository of the same name, at commit
   `ce65ffacf3c8e545839ef2f23f25e75388b39061`, and takes this workspace's version
-  number. From the next release on it is a binary and a container image beside
+  number. From this release on it is a binary and a container image beside
   `mif-cli` and `mif-mcp`. Its commands are the same, and so are its index and its
   answers for documents that follow the MIF specification.
   On Windows, a document can also be named with backslashes, as in `notes\a.md`,
   and the path of a bundle is shown in its usual form. The commands
   are in the library `mif-retrieval-commands`, so that another program can offer
   them. `entities merges`, `entities accept`, and `entities unmerge` take `--json`
-  too. The crates are made to be published on crates.io, so that
+  too. The crates are on crates.io, so that
   `cargo install mif-retrieval-cli` installs the program
   ([ADR-028](docs/adr/ADR-028-publish-the-mif-retrieval-program.md)). The libraries among
   them are parts of the program and not an interface to build on. `mif-retrieval eval`
@@ -63,7 +65,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Dependency policy**: `cargo-deny` refuses telemetry crates in the whole
   workspace.
-
 - **Documentation**: the guides, the error pages, and the README files were
   checked against the code and corrected. The quick start has a document that
   works, and each library's README has an example or a link to one.
