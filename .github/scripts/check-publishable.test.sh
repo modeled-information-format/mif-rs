@@ -14,6 +14,8 @@ trap finish EXIT
 # On crates.io, as far as these tests go: `abc`, `there`, and `user`.
 mkdir -p "$work/index/3/a" "$work/index/th/er" "$work/index/us/er"
 touch "$work/index/3/a/abc" "$work/index/th/er/there" "$work/index/us/er/user"
+# The file is there before the server is, for the first look at it.
+: >"$work/server"
 python3 -u -m http.server 0 --bind 127.0.0.1 --directory "$work/index" >"$work/server" 2>&1 &
 server=$!
 port=""

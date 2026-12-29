@@ -61,3 +61,8 @@ pre-push:
       fail_text: |
         The fast retrieval evaluation failed: a rate fell below the recorded
         baseline, or the recorded vectors are out of date. It says which.
+    test-release-check:
+      run: just test-release-check
+      fail_text: |
+        The check that stops a release whose crates cannot be published does
+        not do what its tests expect. See .github/scripts/.
