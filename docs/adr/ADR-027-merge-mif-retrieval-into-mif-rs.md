@@ -199,10 +199,21 @@ validation. The retrieval server answers questions over one index.
 - The released `mif-cli` is built without the feature.
 - The evaluation command, `eval`, is in the `mif-retrieval` binary only.
 - The binary `mif-retrieval` is built from the crate `mif-retrieval-cli`, which
-  keeps its name. `release.yml` and `package-homebrew.yml` take a binary and its
-  crate to have the same name, so they could not build it, and a release would
-  fail after its tag is public. The change that adds the crate has them look up
-  the crate of each binary with `cargo metadata`.
+  keeps its name. It is released in the same three ways as the other two
+  binaries, and three workflows need a change for that. The change that adds the
+  crate makes all three:
+  - `release.yml` builds each binary with `-p` and the name of the binary, so it
+    would look for a crate `mif-retrieval` and fail. It has to look up the crate
+    with `cargo metadata`.
+  - `release-docker.yml` compares the binaries with a fixed list and stops on a
+    difference, so no image at all would be built. The list, the build steps, and
+    the collected digests get `mif-retrieval`. After the first push, the owner
+    makes the new image public by hand, as ADR-014 says.
+  - `package-homebrew.yml` finds the crate already, but its formula builds from
+    `crates/<binary>`, a folder that does not exist here, and it skips every crate
+    with `publish = false`, which `mif-retrieval-cli` keeps. The path and that
+    condition change. The workflow is turned off today, so no formula is published
+    for any binary until the owner turns it on.
 
 **The rule of ADR-004.** Two published libraries hold what ADR-004 keeps out of
 libraries: `mif-retrieval-commands` depends on `clap`, and `mif-retrieval-mcp` on
@@ -254,11 +265,20 @@ order that works uses the version that is already released:
    environment `release`.
 4. Raise the version and push the tag. The tag publishes every crate, as now.
 
-This holds while the eight compile against the released `mif-*` crates, which
-`cargo publish` checks. Until step 2 is done, no change that retrieval needs may be
-made to a `mif-*` crate. If one has to be, the only order left is that the owner
-publishes the seven `mif-*` libraries by hand too, at the new version and before
-the tag. That is a choice for the owner.
+This holds while the eight work with the released `mif-*` crates. `cargo publish`
+checks only that they compile. If retrieval needs a change in a `mif-*` crate
+first, an ordinary tagged release carries that change, and steps 1 to 4 then start
+from the version of that release. Such a release works only while, on `main`:
+
+- each of the eight that is there has `publish = false`, so `publish.yml` leaves it
+  out; and
+- `mif-cli` does not depend on any of them, not even through the feature.
+
+So it has to come before the change that adds the feature to `mif-cli`, and before
+step 1. If either is already merged and step 2 is not done, that change is taken
+back first. The `mif-*` crates are never published by hand for this: `publish.yml`
+compares each crate on crates.io with the one it packages, and stops if they
+differ.
 
 **The old repository.** It is archived after that release, once everything that
 uses it has moved. Until then it gets no new features.
@@ -310,7 +330,10 @@ whole workspace.
    the whole workspace, while `release.yml` builds one crate at a time with `-p`, so
    the tests would not cover what is released. The change that adds the feature
    therefore also builds and tests with `-p mif-cli` and `-p mif-mcp`, and the tests
-   of `mif-cli`'s rankings have to pass unchanged in every build.
+   of `mif-cli`'s rankings have to pass unchanged in every build. Those tests skip
+   where the search model cannot be loaded, and `ci-checks.yml` loads and requires
+   it on Ubuntu only. macOS is the one system that gets Apple's library, so the
+   same change also loads and requires the model on `macos-latest`.
 6. **`git blame` stops at the copy.** Older history is in the archived repository.
 7. **Two builds of `mif-cli` to test.** The released `mif-cli` does not have
    the feature, so CI has to build and test with it on and off.
@@ -347,8 +370,11 @@ Met when:
   built from the old repository;
 - `cargo metadata` shows no library that depends on `mif-retrieval-commands`, and
   none but that one that depends on `mif-retrieval-mcp`;
-- the release and Homebrew workflows find the crate of each binary, and build
-  `mif-retrieval`;
+- a release has the `mif-retrieval` binary for every platform, and its container
+  image;
+- the formula that `package-homebrew.yml` would write for `mif-retrieval` builds
+  from `crates/mif-retrieval-cli`;
+- the tests of `mif-cli`'s rankings run, and do not skip, on Ubuntu and on macOS;
 - the eight crates exist on crates.io, each with Trusted Publishing, before the
   first tag that includes them;
 - a panic in one request leaves the server running.
