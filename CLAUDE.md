@@ -37,7 +37,7 @@ All documentation in this project follows the [Diátaxis framework](https://diat
 |---|---|---|---|
 | **How-to** | Task-oriented steps | "How do I…?" | Adding a new error variant, running tests |
 | **Reference** | Precise, factual lookup | "What is…?" | Lint tables, cargo profiles, API signatures |
-| **Explanation** | Design rationale | "Why does…?" | Why `thiserror`, why `panic = "abort"` |
+| **Explanation** | Design rationale | "Why does…?" | Why `thiserror`, why `panic = "unwind"` |
 | **Tutorial** | Learning-oriented walkthrough | "Teach me…" | (Not used in CLAUDE.md; use `docs/` for tutorials) |
 
 **Rules for contributors (human and AI):**
@@ -327,7 +327,7 @@ mod property_tests {
 
 CI runs through `pipeline.yml` (which calls `ci-checks.yml`) and `quality-gates.yml`; pull requests also run `style-gate.yml`, `spell-check.yml`, `code-quality.yml`, and `secrets-scan.yml`. Only `CI Checks / All Checks Pass` and `pin-check / pin-check` are required to merge. Releases run through tag-triggered `release.yml` and `publish.yml`. `package-homebrew.yml` starts when `release.yml` completes, and is turned off today. Every security-gate job across `quality-gates.yml` (`sast`, `sca`, `posture`, `trivy`) and `pipeline.yml` (`pin-check`, `validate-workflows`, `docker-sign`, `docker-verify`, `gate-image`, `attest-container-scan`) calls **`modeled-information-format/.github`**'s reusable workflow catalog, not `attested-delivery/.github` — this repo forked from `attested-delivery/rust-template`, but as a member of the `modeled-information-format` org it uses the org's own security-gate infrastructure, matching every other repo in this workspace's ecosystem. (The two files don't share job *names* beyond `reusable-trivy.yml`, called by both `quality-gates.yml`'s `trivy` job and `pipeline.yml`'s `gate-image` job.)
 
-**Multi-crate, multi-binary, not single-package**: `publish.yml`'s guard/publish logic and `release.yml`/`package-homebrew.yml`'s binary-resolution logic are driven dynamically off `cargo metadata` (`.packages[] | select(...)`, never `.packages[0]`) so they scale to any number of workspace members and `[[bin]]` targets — both binaries (`mif-cli`, `mif-mcp`) build on every release, and a future third binary crate joins them with no change, except in `release-docker.yml`, which needs a build step for its image. See `docs/runbooks/RELEASING.md` for the full procedure.
+**Multi-crate, multi-binary, not single-package**: `publish.yml`'s guard/publish logic and `release.yml`/`package-homebrew.yml`'s binary-resolution logic are driven dynamically off `cargo metadata` (`.packages[] | select(...)`, never `.packages[0]`) so they scale to any number of workspace members and `[[bin]]` targets — both binaries (`mif-cli`, `mif-mcp`) build on every release, and a further binary joins them with no change to that logic only if its crate has the same name as the binary: `release.yml` builds with `-p <binary>`, and `package-homebrew.yml` builds from `crates/<binary>` and skips a crate with `publish = false`. `release-docker.yml` always needs a change: a build step, the binary in its list, and its digest. See `docs/runbooks/RELEASING.md` for the full procedure.
 
 **`environment: release`** gates `publish.yml`/`release.yml`/`package-homebrew.yml` (renamed from the template's `copilot`) — it has no protection rules today, so pushing a version tag publishes at once. A required reviewer on it in repo Settings would add an approval step.
 
@@ -340,8 +340,8 @@ Set once at the workspace root (`[profile.*]` — not member-level; profiles are
 | Profile | Optimization | LTO | Codegen Units | Panic | Strip | Debug |
 |---|---|---|---|---|---|---|
 | `dev` | 0 | off | default | unwind | no | 1 (limited) |
-| `release` | 3 | thin | 1 | abort | yes | no |
-| `release-debug` | 3 | thin | 1 | abort | no | full |
+| `release` | 3 | thin | 1 | unwind | yes | no |
+| `release-debug` | 3 | thin | 1 | unwind | no | full |
 
 ---
 
@@ -379,9 +379,9 @@ A second, genuinely irreducible ambiguity this surfaced: a document's `@id`/`con
 
 Enabling `pedantic`, `nursery`, and `cargo` lint groups catches subtle issues early: missing docs, inefficient patterns, cargo metadata problems. The strict deny list (`unwrap_used`, `panic`, etc.) enforces that library code handles all errors explicitly, pushing failures to the API boundary where callers can make decisions.
 
-### Why `panic = "abort"` in Release
+### Why `panic = "unwind"` in Release
 
-Release builds use `panic = "abort"` to eliminate unwinding tables, reducing binary size. Combined with `strip = true` and `lto = "thin"`, this produces small, fast binaries for both binary crates. The `release-debug` profile inherits these optimizations but preserves debug symbols for profiling.
+Release builds use `panic = "unwind"`, so that a panic does not end a server. In `mif-mcp`, every request that panics is answered with an error. A tool call answers with the problem `mif-mcp-unfinished` in text and `isError: true`, and a batch job adds how many documents it was done with. For any other request, `Answering` in `server.rs` catches the panic and the client gets a protocol error. Neither holds the message of the panic, which may quote a document: it goes to standard error only. `clippy::panic` does not prevent every panic: an index out of range or a panic in a dependency gets past it. Unwinding makes the binaries about 15% larger than `panic = "abort"`, which they used through 0.20.0 (ADR-010, ADR-027). `strip = true` and `lto = "thin"` keep them small. The `release-debug` profile inherits these optimizations but preserves debug symbols for profiling.
 
 ### Why Ban `openssl` and `atty`
 

@@ -16,7 +16,7 @@ tags:
   - architecture
 status: accepted
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-28
 author: zircote
 project: mif-rs
 audience:
@@ -33,6 +33,11 @@ related:
 
 Accepted. Amends [ADR-015](https://modeled-information-format.github.io/mif-rs/adr/adr-015-local-embeddings-sqlite-vector-store/) on
 where the store and the model are kept.
+
+Amended by [ADR-027: Merge mif-retrieval into the mif-rs
+Workspace](https://modeled-information-format.github.io/mif-rs/adr/adr-027-merge-mif-retrieval-into-mif-rs/),
+which adds a second set of folders: retrieval keeps its index and its
+configuration in its own `mif-retrieval` folders.
 
 ## Context
 
@@ -120,3 +125,18 @@ precedence, and `the_default_store_is_in_the_data_folder` in
 | The programs set it from their arguments | crates/mif-cli/src/main.rs, crates/mif-mcp/src/main.rs, crates/mif-rh-cli/src/main.rs, crates/mif-rh-mcp/src/main.rs | `set_folder_arguments` | compliant |
 
 **Action Required:** None.
+
+### 2026-12-28
+
+**Status:** Compliant
+
+**Findings:**
+
+| Finding | Files | Lines | Assessment |
+| --- | --- | --- | --- |
+| ADR-027 adds folders that `mif_core::Folders` does not choose | crates/mif-core/src/folders.rs | `Folders` | pending, by ADR-027 |
+
+**Summary:** The record holds today. Retrieval follows the same XDG rules under its own name,
+and keeps its downloaded models where `mif_core::Folders` says.
+
+**Action Required:** Audit it again when ADR-027 is carried out.

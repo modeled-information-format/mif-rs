@@ -15,7 +15,7 @@ tags:
   - build
 status: accepted
 created: 2026-07-03
-updated: 2026-12-27
+updated: 2026-12-28
 author: zircote
 project: mif-rs
 audience:
@@ -31,6 +31,11 @@ related:
 ## Status
 
 Accepted
+
+Amended by [ADR-027: Merge mif-retrieval into the mif-rs
+Workspace](https://modeled-information-format.github.io/mif-rs/adr/adr-027-merge-mif-retrieval-into-mif-rs/),
+which has release builds unwind. That part is carried out in
+`Cargo.toml`. `strip`, thin LTO, and the `release-debug` profile stand.
 
 ## Context
 
@@ -297,5 +302,22 @@ nothing else: not an index out of range, an arithmetic overflow, or a panic in a
 dependency.
 In a release build such a panic ends the `mif-mcp` server, and the code that turns
 a failed job into an error does not run.
+
+**Action Required:** None.
+
+### 2026-12-28
+
+**Status:** Compliant
+
+**Findings:**
+
+| Finding | Files | Lines | Assessment |
+| --- | --- | --- | --- |
+| `panic` is now `"unwind"` | Cargo.toml | `[profile.release]` | changed, by ADR-027 |
+| `strip`, `lto`, `codegen-units`, and `release-debug` are as recorded | Cargo.toml | `[profile.release]`, `[profile.release-debug]` | compliant |
+
+**Summary:** The record says that no code here needs to catch a panic. `mif-mcp` now
+answers a request whose handler panics with an error, and goes on. The retrieval
+server does the same. ADR-027 gives the cost in size.
 
 **Action Required:** None.

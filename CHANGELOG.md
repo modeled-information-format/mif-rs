@@ -20,6 +20,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`cargo-deny`**: a yanked crate is now an error.
 - **Release workflow**: the step that creates the GitHub Release always uses the
   built-in token, never the Homebrew one.
+- **Release builds**: a panic no longer ends the `mif-mcp` server. A tool
+  call that panicked answers with the new problem `mif-mcp-unfinished`, which for a
+  batch job says how many documents it was done with. Any other request gets a
+  protocol error. Neither holds the message of the panic, because that may quote a
+  document. The message is written to standard error. After a panic, `mif-cli` ends with exit code 101. On Linux and
+  macOS a signal used to end it, which a shell shows as 134. The released
+  programs are about 15% larger, because they now unwind (`panic = "unwind"`).
 
 ### Fixed
 

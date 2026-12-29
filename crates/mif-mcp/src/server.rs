@@ -7,10 +7,13 @@
 //! Tasks are held in memory: they do not outlive the server, and one that has
 //! ended is kept for a week.
 
+use std::borrow::Cow;
 use std::fmt::Write as _;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::task::Poll;
 use std::time::Duration;
 
 use mif_problem::ToProblem;
@@ -24,7 +27,7 @@ use rmcp::model::{
     ReadResourceDirectoryResult, ReadResourceRequestParams, ReadResourceResponse, ResultType,
     ServerCapabilities, ServerConfig, Tool, UpdateTaskParams,
 };
-use rmcp::service::RequestContext;
+use rmcp::service::{NotificationContext, RequestContext, Service, ServiceRole};
 use rmcp::task_manager::{TaskContext, TaskExit, TaskManager, TaskOptions};
 use rmcp::{ErrorData, RoleServer, ServerHandler};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
@@ -142,6 +145,106 @@ impl Server {
         tools
     }
 
+    /// The answer to a tool call.
+    async fn answer(
+        &self,
+        request: CallToolRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, ErrorData> {
+        if self.apps && request.name == crate::apps::PROGRESS_TOOL {
+            let answer = match self.jobs.answer(request.arguments.as_ref()) {
+                Ok(text) => text_result(text),
+                Err(error) => bad_arguments(error.to_string()),
+            };
+            return Ok(answer.into());
+        }
+        let Some(job) = Job::parse(&request.name, request.arguments.as_ref()) else {
+            // The tools read files, embed text and query a store, and block
+            // while they do: away from the threads that answer the client.
+            let runtime = tokio::runtime::Handle::current();
+            let mut context = context;
+            context.extensions.insert(Stopping(self.stopping()));
+            // Never closed, so there is always a permit in the end.
+            let permit = tokio::select! {
+                permit = Arc::clone(&self.calls).acquire_owned() => permit,
+                () = context.ct.cancelled() => return Err(not_run()),
+            };
+            if context.ct.is_cancelled() || self.stopping.load(Ordering::Relaxed) {
+                return Err(not_run());
+            }
+            return off_the_runtime(move || {
+                let _permit = permit;
+                let call = ToolCallContext::new(&Mif, request, context);
+                runtime.block_on(Mif::tool_router().call(call))
+            })
+            .await
+            .map_or_else(
+                || Ok(unfinished_call().into()),
+                |answer| answer.map(mark_problem),
+            );
+        };
+        let job = match job {
+            Ok(job) => job,
+            // An error the model can read and act on, not a protocol failure.
+            Err(error) => return Ok(bad_arguments(error.to_string()).into()),
+        };
+        // From the request itself, or else from the handshake: a client of
+        // revision 2026-07-28 makes none.
+        let client = context
+            .client_info()
+            .map_or_else(|| "unknown".to_owned(), |info| info.name);
+        let wants_task = context
+            .client_capabilities()
+            .is_some_and(|capabilities| capabilities.supports_tasks());
+        let stopping = self.stopping();
+        let turns = Arc::clone(&self.ingests);
+        let jobs = self.jobs.clone();
+        let key = Jobs::key(job.tool(), job.dir(), job.store());
+        let run = jobs.start(&key);
+        if !wants_task {
+            // Stops when the client cancels the request, or the session ends.
+            let cancel = context.ct.clone();
+            let watch = Watch {
+                task: None,
+                stop: Box::new(move || cancel.is_cancelled() || stopping.load(Ordering::Relaxed)),
+                turns,
+                jobs,
+                key,
+                run,
+                counts: Mutex::default(),
+            };
+            let (text, _) = run_job(job, client, watch).await;
+            return Ok(text_result(text).into());
+        }
+
+        // A job ends when it is done, when it is cancelled, or with the
+        // session.
+        let task = self.tasks.spawn(
+            TaskOptions::new()
+                .with_status_message("starting")
+                .with_ttl_ms(TASK_LIFETIME_MS),
+            move |task| {
+                let given_up = GivenUp::default();
+                let gone = Arc::clone(&given_up.0);
+                let stop = move || stopping.load(Ordering::Relaxed) || gone.load(Ordering::Relaxed);
+                let watch = Watch {
+                    task: Some(task),
+                    stop: Box::new(stop),
+                    turns,
+                    jobs,
+                    key,
+                    run,
+                    counts: Mutex::default(),
+                };
+                Box::pin(async move {
+                    let _given_up = given_up;
+                    run_task(job, client, watch).await
+                })
+            },
+        );
+        Ok(CallToolResponse::Task(CreateTaskResult::new(task)))
+    }
+
     #[must_use]
     fn instructions(&self) -> String {
         let mut text = String::from(
@@ -213,6 +316,28 @@ struct Watch {
     jobs: Jobs,
     key: String,
     run: u64,
+    /// How many documents the job is done with, and how many it found.
+    counts: Mutex<Option<(usize, usize)>>,
+}
+
+impl Watch {
+    /// The last known progress; `None` before the first document.
+    fn so_far(&self) -> Option<(usize, usize)> {
+        *self.counts.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn count(&self, done: usize, total: usize) {
+        *self.counts.lock().unwrap_or_else(PoisonError::into_inner) = Some((done, total));
+    }
+
+    /// Records that the job ended with `problem`, which it returns.
+    fn failed(&self, problem: String) -> String {
+        self.jobs.settle(&self.key, self.run, "failed");
+        if let Some(task) = &self.task {
+            task.set_status_message("ended by an error, which the result holds");
+        }
+        problem
+    }
 }
 
 impl std::fmt::Debug for Watch {
@@ -224,6 +349,7 @@ impl std::fmt::Debug for Watch {
 
 impl Progress for Watch {
     fn step(&self, done: usize, total: usize, next: &Path) {
+        self.count(done, total);
         self.jobs.set(
             &self.key,
             self.run,
@@ -243,6 +369,7 @@ impl Progress for Watch {
     }
 
     fn finished(&self, total: usize) {
+        self.count(total, total);
         self.jobs.set(
             &self.key,
             self.run,
@@ -275,6 +402,88 @@ struct GivenUp(Arc<AtomicBool>);
 impl Drop for GivenUp {
     fn drop(&mut self) {
         self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Does `work` on a thread that may block. `None` when it panicked: the panic
+/// hook has written the message to standard error, and it goes nowhere else,
+/// because it may quote a document.
+async fn off_the_runtime<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+    tokio::task::spawn_blocking(work).await.ok()
+}
+
+/// What `work` comes to, or `None` when it panicked, as in
+/// [`off_the_runtime`].
+async fn caught<T>(work: impl Future<Output = T>) -> Option<T> {
+    // On the heap, since a request's handler is large.
+    let mut work = Box::pin(work);
+    // It is not polled again after a panic, and what the server shares
+    // between requests is behind locks.
+    std::future::poll_fn(|task| {
+        catch_unwind(AssertUnwindSafe(|| work.as_mut().poll(task).map(Some)))
+            .unwrap_or(Poll::Ready(None))
+    })
+    .await
+}
+
+/// The answer to a tool call that panicked: a problem, as for every other
+/// call that fails.
+#[must_use]
+fn unfinished_call() -> CallToolResult {
+    text_result(unfinished_problem(None))
+}
+
+/// The problem of a tool call that panicked, with how many documents of how
+/// many a batch job was done with, when it had come to any.
+#[must_use]
+fn unfinished_problem(so_far: Option<(usize, usize)>) -> String {
+    crate::McpError::Unfinished { so_far }
+        .to_problem()
+        .to_json()
+}
+
+/// A service that answers every request, one whose handler panics too. The
+/// MCP library drops such a request, and the client would wait for its answer.
+#[derive(Debug, Clone)]
+struct Answering<S>(S);
+
+/// `service` as it is served: every request gets an answer.
+pub(crate) fn answering(service: impl Service<RoleServer>) -> impl Service<RoleServer> {
+    Answering(service)
+}
+
+impl<S: Service<RoleServer>> Service<RoleServer> for Answering<S> {
+    async fn handle_request(
+        &self,
+        request: <RoleServer as ServiceRole>::PeerReq,
+        context: RequestContext<RoleServer>,
+    ) -> Result<<RoleServer as ServiceRole>::Resp, ErrorData> {
+        caught(self.0.handle_request(request, context))
+            .await
+            .unwrap_or_else(|| {
+                Err(ErrorData::internal_error(
+                    "the request did not finish, because of a defect in the server",
+                    None,
+                ))
+            })
+    }
+
+    async fn handle_notification(
+        &self,
+        notification: <RoleServer as ServiceRole>::PeerNot,
+        context: NotificationContext<RoleServer>,
+    ) -> Result<(), ErrorData> {
+        self.0.handle_notification(notification, context).await
+    }
+
+    fn get_info(&self) -> <RoleServer as ServiceRole>::Info {
+        self.0.get_info()
+    }
+
+    fn supported_protocol_versions(&self) -> Cow<'static, [ProtocolVersion]> {
+        self.0.supported_protocol_versions()
     }
 }
 
@@ -313,17 +522,14 @@ async fn turn(watch: &Watch) -> Option<OwnedSemaphorePermit> {
 /// the problem that stopped it. The flag says whether it was cancelled; a
 /// cancelled task keeps the counts as its status message, since it has no
 /// result to carry the report.
-async fn run_job(job: Job, client: String, watch: Watch) -> Result<(String, bool), ErrorData> {
-    // Kept for the job that ends without answering, so that it is not left
-    // as working for a view to ask after for ever.
-    let (jobs, key, run) = (watch.jobs.clone(), watch.key.clone(), watch.run);
+async fn run_job(job: Job, client: String, watch: Watch) -> (String, bool) {
     let permit = match job {
         Job::Ingest(_) => turn(&watch).await,
         Job::Validate(_) => None,
     };
-    tokio::task::spawn_blocking(move || {
+    watched(watch, move |watch| {
         let _permit = permit;
-        match job.run(&client, &watch) {
+        match job.run(&client, watch) {
             Ok(report) => {
                 let cancelled = report.cancelled();
                 if cancelled {
@@ -334,26 +540,30 @@ async fn run_job(job: Job, client: String, watch: Watch) -> Result<(String, bool
                 }
                 (report.render(), cancelled)
             },
-            Err(error) => {
-                watch.jobs.settle(&watch.key, watch.run, "failed");
-                if let Some(task) = &watch.task {
-                    task.set_status_message("ended by an error, which the result holds");
-                }
-                (error.to_problem().to_json(), false)
-            },
+            Err(error) => (watch.failed(error.to_problem().to_json()), false),
         }
     })
     .await
-    .map_err(|error| {
-        jobs.settle(&key, run, "failed");
-        ErrorData::internal_error(format!("the job did not finish: {error}"), None)
-    })
+}
+
+/// Does `work` off the async runtime. When it panics, the answer is a problem
+/// that says how far it had come, and the job is recorded as failed, so that
+/// a view does not ask after it for ever.
+async fn watched(
+    watch: Watch,
+    work: impl FnOnce(&Watch) -> (String, bool) + Send + 'static,
+) -> (String, bool) {
+    let watch = Arc::new(watch);
+    let same = Arc::clone(&watch);
+    off_the_runtime(move || work(&same))
+        .await
+        .unwrap_or_else(|| (watch.failed(unfinished_problem(watch.so_far())), false))
 }
 
 /// Runs `job` as a task: its report on completion, or
 /// [`TaskExit::Cancelled`] if it stopped because it was asked to.
 async fn run_task(job: Job, client: String, watch: Watch) -> Result<CallToolResult, TaskExit> {
-    let (text, cancelled) = run_job(job, client, watch).await?;
+    let (text, cancelled) = run_job(job, client, watch).await;
     if cancelled {
         return Err(TaskExit::Cancelled);
     }
@@ -469,96 +679,9 @@ impl ServerHandler for Server {
         request: CallToolRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
-        if self.apps && request.name == crate::apps::PROGRESS_TOOL {
-            let answer = match self.jobs.answer(request.arguments.as_ref()) {
-                Ok(text) => text_result(text),
-                Err(error) => bad_arguments(error.to_string()),
-            };
-            return Ok(answer.into());
-        }
-        let Some(job) = Job::parse(&request.name, request.arguments.as_ref()) else {
-            // The tools read files, embed text and query a store, and block
-            // while they do: away from the threads that answer the client.
-            let runtime = tokio::runtime::Handle::current();
-            let mut context = context;
-            context.extensions.insert(Stopping(self.stopping()));
-            // Never closed, so there is always a permit in the end.
-            let permit = tokio::select! {
-                permit = Arc::clone(&self.calls).acquire_owned() => permit,
-                () = context.ct.cancelled() => return Err(not_run()),
-            };
-            if context.ct.is_cancelled() || self.stopping.load(Ordering::Relaxed) {
-                return Err(not_run());
-            }
-            return tokio::task::spawn_blocking(move || {
-                let _permit = permit;
-                let call = ToolCallContext::new(&Mif, request, context);
-                runtime.block_on(Mif::tool_router().call(call))
-            })
+        caught(self.answer(request, context))
             .await
-            .map_err(|error| {
-                ErrorData::internal_error(format!("the call did not finish: {error}"), None)
-            })?
-            .map(mark_problem);
-        };
-        let job = match job {
-            Ok(job) => job,
-            // An error the model can read and act on, not a protocol failure.
-            Err(error) => return Ok(bad_arguments(error.to_string()).into()),
-        };
-        // From the request itself, or else from the handshake: a client of
-        // revision 2026-07-28 makes none.
-        let client = context
-            .client_info()
-            .map_or_else(|| "unknown".to_owned(), |info| info.name);
-        let wants_task = context
-            .client_capabilities()
-            .is_some_and(|capabilities| capabilities.supports_tasks());
-        let stopping = self.stopping();
-        let turns = Arc::clone(&self.ingests);
-        let jobs = self.jobs.clone();
-        let key = Jobs::key(job.tool(), job.dir(), job.store());
-        let run = jobs.start(&key);
-        if !wants_task {
-            // Stops when the client cancels the request, or the session ends.
-            let cancel = context.ct.clone();
-            let watch = Watch {
-                task: None,
-                stop: Box::new(move || cancel.is_cancelled() || stopping.load(Ordering::Relaxed)),
-                turns,
-                jobs,
-                key,
-                run,
-            };
-            let (text, _) = run_job(job, client, watch).await?;
-            return Ok(text_result(text).into());
-        }
-
-        // A job ends when it is done, when it is cancelled, or with the
-        // session.
-        let task = self.tasks.spawn(
-            TaskOptions::new()
-                .with_status_message("starting")
-                .with_ttl_ms(TASK_LIFETIME_MS),
-            move |task| {
-                let given_up = GivenUp::default();
-                let gone = Arc::clone(&given_up.0);
-                let stop = move || stopping.load(Ordering::Relaxed) || gone.load(Ordering::Relaxed);
-                let watch = Watch {
-                    task: Some(task),
-                    stop: Box::new(stop),
-                    turns,
-                    jobs,
-                    key,
-                    run,
-                };
-                Box::pin(async move {
-                    let _given_up = given_up;
-                    run_task(job, client, watch).await
-                })
-            },
-        );
-        Ok(CallToolResponse::Task(CreateTaskResult::new(task)))
+            .unwrap_or_else(|| Ok(unfinished_call().into()))
     }
 
     async fn list_tools(
@@ -683,25 +806,141 @@ impl ServerHandler for Server {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
+    use std::path::Path;
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
 
+    use rmcp::model::{ErrorCode, ListToolsResult, PaginatedRequestParams};
+    use rmcp::service::RequestContext;
+    use rmcp::{ErrorData, RoleServer, ServerHandler, ServiceExt};
+    use serde_json::{Value, json};
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     use tokio::sync::Semaphore;
 
-    use super::{Jobs, Watch, turn};
+    use super::{Jobs, Progress as _, Watch, answering, caught, turn, unfinished_call, watched};
+
+    /// What a panic may quote, and no client may see.
+    const SECRET: &str = "a line of a document";
+
+    fn panics<T>() -> T {
+        std::iter::empty().next().expect(SECRET)
+    }
+
+    /// A server whose list of tools panics, before or after it has waited.
+    #[derive(Debug)]
+    struct Panics {
+        waits: bool,
+    }
+
+    impl ServerHandler for Panics {
+        async fn list_tools(
+            &self,
+            _request: Option<PaginatedRequestParams>,
+            _context: RequestContext<RoleServer>,
+        ) -> Result<ListToolsResult, ErrorData> {
+            if self.waits {
+                tokio::task::yield_now().await;
+            }
+            panics()
+        }
+    }
+
+    /// What `server` answers to a list of its tools and to a ping after it.
+    async fn list_then_ping(server: Panics) -> [Value; 2] {
+        let (client, transport) = tokio::io::duplex(1 << 16);
+        let session = tokio::spawn(answering(server).serve(transport));
+        let (answers, mut requests) = tokio::io::split(client);
+        let mut answers = BufReader::new(answers).lines();
+        let hello = json!({"protocolVersion": "2025-11-25", "capabilities": {},
+            "clientInfo": {"name": "test-client", "version": "0"}});
+        let mut replies = [Value::Null, Value::Null, Value::Null];
+        let asked = [
+            json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": hello}),
+            json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
+            json!({"jsonrpc": "2.0", "id": 2, "method": "ping"}),
+        ];
+        for (reply, request) in replies.iter_mut().zip(asked) {
+            let request = format!("{request}\n");
+            requests.write_all(request.as_bytes()).await.unwrap();
+            let line = tokio::time::timeout(Duration::from_secs(10), answers.next_line());
+            let line = line.await.expect("the request is answered");
+            *reply = serde_json::from_str(&line.unwrap().unwrap()).unwrap();
+        }
+        drop((requests, answers));
+        session.await.unwrap().unwrap().waiting().await.unwrap();
+        let [_, list, ping] = replies;
+        [list, ping]
+    }
+
+    #[tokio::test]
+    async fn a_request_that_panics_is_answered_and_so_is_the_next() {
+        for waits in [false, true] {
+            let [list, ping] = list_then_ping(Panics { waits }).await;
+            assert_eq!(list["error"]["code"], ErrorCode::INTERNAL_ERROR.0, "{list}");
+            assert!(!list.to_string().contains(SECRET), "{list}");
+            assert!(ping["result"].is_object(), "{ping}");
+        }
+    }
+
+    /// A job that runs until `stopped`, with `turns` to wait for.
+    fn job(turns: &Arc<Semaphore>, stopped: bool) -> Watch {
+        let jobs = Jobs::default();
+        let run = jobs.start("job");
+        Watch {
+            task: None,
+            stop: Box::new(move || stopped),
+            turns: Arc::clone(turns),
+            jobs,
+            key: "job".to_owned(),
+            run,
+            counts: Mutex::default(),
+        }
+    }
+
+    /// What a job answers that panics after it has come to `steps` documents.
+    async fn answer_after(steps: usize) -> String {
+        let watch = job(&Arc::new(Semaphore::new(0)), false);
+        let work = move |watch: &Watch| {
+            (0..steps).for_each(|done| watch.step(done, 10, Path::new(SECRET)));
+            panics()
+        };
+        watched(watch, work).await.0
+    }
+
+    #[tokio::test]
+    async fn a_job_that_panics_is_a_problem_that_says_how_far_it_came() {
+        let begun = answer_after(4).await;
+        assert!(begun.contains("done with 3 of 10 documents"), "{begun}");
+        let not_begun = answer_after(0).await;
+        assert!(!not_begun.contains("done with"), "{not_begun}");
+        for text in [begun, not_begun] {
+            assert!(super::is_problem(&text), "{text}");
+            assert!(!text.contains(SECRET), "{text}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_job_that_panics_is_recorded_as_failed() {
+        let watch = job(&Arc::new(Semaphore::new(0)), false);
+        let jobs = watch.jobs.clone();
+        watched(watch, |_| panics()).await;
+        assert!(format!("{jobs:?}").contains("failed"), "{jobs:?}");
+    }
+
+    #[tokio::test]
+    async fn a_tool_call_that_panics_is_a_problem_marked_as_an_error() {
+        assert!(caught(async { panics::<()>() }).await.is_none());
+        let result = serde_json::to_value(unfinished_call()).unwrap();
+        assert_eq!(result["isError"], true, "{result}");
+        let text = result["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("mif-mcp-unfinished"), "{text}");
+    }
 
     #[tokio::test]
     async fn an_ingest_waits_for_its_turn_until_it_is_stopped() {
         let turns = Arc::new(Semaphore::new(0));
-        let watch = |stopped: bool| Watch {
-            task: None,
-            stop: Box::new(move || stopped),
-            turns: Arc::clone(&turns),
-            jobs: Jobs::default(),
-            key: String::new(),
-            run: 0,
-        };
-        assert!(turn(&watch(true)).await.is_none());
-        let next = watch(false);
+        assert!(turn(&job(&turns, true)).await.is_none());
+        let next = job(&turns, false);
         let (permit, ()) = tokio::join!(turn(&next), async { turns.add_permits(1) });
         assert!(permit.is_some());
     }
