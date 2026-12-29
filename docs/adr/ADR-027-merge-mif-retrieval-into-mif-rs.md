@@ -41,7 +41,8 @@ related:
 Accepted. Amends:
 
 - [ADR-004](https://modeled-information-format.github.io/mif-rs/adr/adr-004-libraries-never-depend-on-binaries/):
-  one library may hold command-line code, if only binaries depend on it.
+  one library may hold command-line code, and one an MCP server, if no other
+  library is built on them.
 - [ADR-010](https://modeled-information-format.github.io/mif-rs/adr/adr-010-release-profile-panic-abort/):
   release builds unwind. The rest of that record stands.
 - [ADR-023](https://modeled-information-format.github.io/mif-rs/adr/adr-023-xdg-folders-for-user-files/):
@@ -84,8 +85,9 @@ retrieval concept is still open, and this record does not decide it.
 
 1. **One change, one check**: a change to a shared library is tested against
    retrieval in the same pull request.
-2. **Nothing is lost for present users**: the `mif-retrieval` command keeps its
-   name, its arguments, its index, and its answers.
+2. **Present use goes on**: the `mif-retrieval` command keeps its name, its
+   arguments, its index, and its answers, for documents that are valid MIF. See
+   "Negative" for those that are not.
 3. **One failed request does not end a server.**
 
 ### Secondary Decision Drivers
@@ -202,9 +204,17 @@ validation. The retrieval server answers questions over one index.
   fail after its tag is public. The change that adds the crate has them look up
   the crate of each binary with `cargo metadata`.
 
-**The rule of ADR-004.** `mif-retrieval-commands` depends on `clap`. Only binary
-crates may depend on it. No other library may, and it depends on no binary. The
-rule for the seven libraries does not change.
+**The rule of ADR-004.** Two published libraries hold what ADR-004 keeps out of
+libraries: `mif-retrieval-commands` depends on `clap`, and `mif-retrieval-mcp` on
+`rmcp`.
+
+- Only binary crates may depend on `mif-retrieval-commands`.
+- Only `mif-retrieval-commands` and binary crates may depend on
+  `mif-retrieval-mcp`.
+- `mif-retrieval-eval` uses `rmcp` as a client. It is not published, and only the
+  crate `mif-retrieval-cli` may depend on it.
+- No library depends on a binary. The rule for the seven libraries does not
+  change.
 
 **Panics.** `[profile.release]` uses `panic = "unwind"`. `strip`, thin LTO, and
 one code generation unit stay.
@@ -292,13 +302,30 @@ whole workspace.
    Trusted Publishing for each before the first tag that includes them. If that is
    forgotten, the tag publishes some crates and fails on the rest. These first
    versions have no attestation, because `publish.yml` did not publish them.
-5. **Shared features.** In one build, retrieval's `float_roundtrip` for
-   `serde_json` and, on macOS, Apple's math library for the search models also
-   reach `mif-cli`. The second may change a vector slightly. The tests of
-   `mif-cli`'s rankings have to pass unchanged with the feature on.
+5. **Shared features.** Cargo joins the features of all crates that it builds
+   together. So a build of the whole workspace gives `mif-cli` and `mif-mcp`
+   retrieval's `float_roundtrip` for `serde_json` and, on macOS, Apple's math
+   library for the search models, **also with the `retrieval` feature off**. The
+   second may change a vector slightly. The `Dockerfile` and the tests in CI build
+   the whole workspace, while `release.yml` builds one crate at a time with `-p`, so
+   the tests would not cover what is released. The change that adds the feature
+   therefore also builds and tests with `-p mif-cli` and `-p mif-mcp`, and the tests
+   of `mif-cli`'s rankings have to pass unchanged in every build.
 6. **`git blame` stops at the copy.** Older history is in the archived repository.
 7. **Two builds of `mif-cli` to test.** The released `mif-cli` does not have
    the feature, so CI has to build and test with it on and off.
+8. **Some documents are no longer indexed.** Retrieval moves to the validator of
+   this workspace, which refuses a date and time without seconds or a time zone
+   (`2026-07-02T10:30:00`), a value that is no date (`soon`), and an address that is
+   relative or has letters outside ASCII that are not percent-encoded. `index` skips
+   such a document and reports it, and loading a release that holds one is refused.
+   The owner decided on 2026-12-28 that documents follow the specification.
+   Retrieval's decision D18, to read a time without a zone as Coordinated Universal
+   Time, now holds only for what a person types in an argument or a question, and
+   for the dates in a relationship's `metadata`.
+9. **Another exit code after a panic.** On Linux and macOS a program that panicked
+   was ended by a signal, which a shell shows as 134. It now ends with exit code
+   101.
 
 ### Neutral
 
@@ -314,10 +341,12 @@ Met when:
 
 - `mif-retrieval` and `mif-cli retrieval` print the same output for the same
   arguments and index;
-- the workspace builds and passes its tests with the feature on and off;
-- the answers over the test bundle equal those of the last binary built from the
-  old repository;
-- `cargo metadata` shows no library that depends on `mif-retrieval-commands`;
+- the workspace builds and passes its tests with the feature on and off, and so do
+  `-p mif-cli` and `-p mif-mcp` by themselves;
+- the answers over a test bundle of valid documents equal those of the last binary
+  built from the old repository;
+- `cargo metadata` shows no library that depends on `mif-retrieval-commands`, and
+  none but that one that depends on `mif-retrieval-mcp`;
 - the release and Homebrew workflows find the crate of each binary, and build
   `mif-retrieval`;
 - the eight crates exist on crates.io, each with Trusted Publishing, before the
