@@ -17,10 +17,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   It came from the repository of the same name, at commit
   `ce65ffacf3c8e545839ef2f23f25e75388b39061`, and takes this workspace's version
   number. From the next release on it is a binary and a container image beside
-  `mif-cli` and `mif-mcp`. Its commands, its index, and its answers are the same.
+  `mif-cli` and `mif-mcp`. Its commands are the same, and so are its index and its
+  answers for documents that follow the MIF specification.
   On Windows, a document can also be named with backslashes, as in `notes\a.md`,
   and the path of a bundle is shown in its usual form. The crates are not on
   crates.io yet.
+- **`mif-retrieval` no longer indexes some documents**: it now uses the validator
+  of this workspace. That refuses a date and time without seconds or a time zone
+  (`2026-07-02T10:30:00`), a value that is no date (`soon`), and an address that is
+  relative or has letters outside ASCII that are not percent-encoded.
+  `mif-retrieval index` skips such a document and lists it under "Not indexed as
+  they are". Loading a release that holds one is refused. An index that exists keeps
+  the old content of the document until you correct or remove it. To correct it,
+  write the time zone (`2026-07-02T10:30:00Z`) or the date alone (`2026-07-02`),
+  and the whole address, percent-encoded. Then run `mif-retrieval index` again.
 - **Error addresses of `mif-retrieval`**: each problem has a page, and an address
   of its own. The 41 slugs that were general, or that two crates shared, now start
   with the name of the crate: `invalid-document` is
