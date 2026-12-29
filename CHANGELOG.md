@@ -23,8 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release builds**: a panic no longer ends the `mif-mcp` server. A tool or batch
   job that panics answers with an error. A request that the server answers
   directly (`get_job_progress`, and requests for lists, resources, skills, or
-  tasks) gets no answer. The released programs are about 15% larger, because they
-  now unwind (`panic = "unwind"`).
+  tasks) gets no answer. After a panic, `mif-cli` ends with exit code 101. On Linux
+  and macOS a signal used to end it, which a shell shows as 134. The released
+  programs are about 15% larger, because they now unwind (`panic = "unwind"`).
 
 ### Fixed
 
