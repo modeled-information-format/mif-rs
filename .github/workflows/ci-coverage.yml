@@ -53,6 +53,17 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-cargo-cov-
 
+      - name: Delete coverage data of earlier runs
+        # The cache holds `target`, and with it the profile files and the test
+        # programs of the run that saved it: `--no-report` below deletes
+        # neither. A program that meets a profile file from another build
+        # cannot merge into it, and says so on standard error, after the one
+        # problem that the tests expect. An old program without its profile
+        # file counts in the report as code that no test ran. `--workspace`
+        # deletes both, and keeps the built dependencies.
+        run: |
+          cargo llvm-cov clean --workspace
+
       - name: Run instrumented tests
         # Run the instrumented workspace test suite exactly ONCE and stop
         # (--no-report). Previously this step, plus the summary-only call

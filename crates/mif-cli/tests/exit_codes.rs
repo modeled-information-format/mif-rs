@@ -404,6 +404,26 @@ fn validate_resolve_reports_an_unresolved_link_and_exits_zero() {
 }
 
 #[test]
+fn validate_resolve_says_nothing_of_a_bundle_identifier() {
+    let (_dir, scene) = story_bundle("").unwrap();
+    std::fs::write(
+        &scene,
+        "---\nid: 4b6f1c9e-2d3a-4e5f-8a7b-9c0d1e2f3a4b\ntype: semantic\ncreated: \
+         2026-01-01T00:00:00Z\nrelationships:\n  - type: relates-to\n    target: \
+         urn:mif:bundle:ncp-requirements\n---\n\n# A Title\n\nBody text.\n",
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_mif-cli"))
+        .args(["validate", scene.to_str().unwrap(), "--resolve"])
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{stdout}");
+    assert!(!stdout.contains("warning"), "{stdout}");
+    assert!(stdout.contains("0 unresolved"), "{stdout}");
+}
+
+#[test]
 fn validate_resolve_refuses_a_malformed_bundle_configuration() {
     let (_dir, scene) = story_bundle("linked_bundles: universe\n").unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_mif-cli"))
