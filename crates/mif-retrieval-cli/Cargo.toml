@@ -17,18 +17,13 @@ workspace = true
 
 [dependencies]
 clap.workspace = true
-globset.workspace = true
-serde.workspace = true
-thiserror.workspace = true
-toml.workspace = true
+mif-retrieval-commands.workspace = true
 mif-retrieval-core.workspace = true
 mif-retrieval-ingest.workspace = true
 mif-retrieval-store.workspace = true
 serde_json.workspace = true
-mif-ontology.workspace = true
 mif-problem.workspace = true
 mif-retrieval-eval.workspace = true
-mif-retrieval-mcp.workspace = true
 mif-retrieval-models.workspace = true
 mif-retrieval-pipeline.workspace = true
 

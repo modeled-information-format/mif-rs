@@ -17,6 +17,7 @@ members = [
     "crates/mif-retrieval-graph",
     "crates/mif-retrieval-pipeline",
     "crates/mif-retrieval-mcp",
+    "crates/mif-retrieval-commands",
     "crates/mif-retrieval-eval",
     "crates/mif-retrieval-cli",
 ]
@@ -131,6 +132,10 @@ version = "0.20.0"
 
 [workspace.dependencies.mif-retrieval-mcp]
 path = "crates/mif-retrieval-mcp"
+version = "0.20.0"
+
+[workspace.dependencies.mif-retrieval-commands]
+path = "crates/mif-retrieval-commands"
 version = "0.20.0"
 
 [workspace.dependencies.mif-retrieval-eval]

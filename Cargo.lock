@@ -1930,11 +1930,26 @@ name = "mif-retrieval-cli"
 version = "0.20.0"
 dependencies = [
  "clap",
+ "mif-problem",
+ "mif-retrieval-commands",
+ "mif-retrieval-core",
+ "mif-retrieval-eval",
+ "mif-retrieval-ingest",
+ "mif-retrieval-models",
+ "mif-retrieval-pipeline",
+ "mif-retrieval-store",
+ "serde_json",
+]
+
+[[package]]
+name = "mif-retrieval-commands"
+version = "0.20.0"
+dependencies = [
+ "clap",
  "globset",
  "mif-ontology",
  "mif-problem",
  "mif-retrieval-core",
- "mif-retrieval-eval",
  "mif-retrieval-ingest",
  "mif-retrieval-mcp",
  "mif-retrieval-models",
