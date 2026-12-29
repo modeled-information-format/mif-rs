@@ -219,10 +219,11 @@ apply to all three workflows. Separately, `release.yml`'s
 metadata-resolution `meta` job reads *every* `[[bin]]` target workspace-wide via
 `cargo metadata`'s `.packages[].targets[]`, never `.packages[0]` — it already
 builds both binary crates in this workspace (`mif-cli` and `mif-mcp`)
-across every platform, and a future binary
-crate would join them with no change to `release.yml`. Its container image does need
-one: `release-docker.yml` has one build step for each binary, and fails if a binary
-has none.
+across every platform, and a further binary
+joins them with no change to `release.yml` only if its crate has the same name, because
+the build job passes the name of the binary to `cargo build -p`. Its container image
+always needs a change: `release-docker.yml` has one build step for each binary, and
+fails if a binary has none.
 
 ## In short
 
