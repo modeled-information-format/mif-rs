@@ -50,6 +50,11 @@ Accepted. Amends:
 - [ADR-023](https://modeled-information-format.github.io/mif-rs/adr/adr-023-xdg-folders-for-user-files/):
   retrieval keeps its own folders and configuration file.
 
+Amended by [ADR-028: Publish the mif-retrieval Program on
+crates.io](https://modeled-information-format.github.io/mif-rs/adr/adr-028-publish-the-mif-retrieval-program/):
+`mif-retrieval-cli` and `mif-retrieval-eval` are published too, so there are ten crates to
+publish where this record says eight, and `cargo install mif-retrieval-cli` works.
+
 It also replaces two rules of the `mif-retrieval` repository: decision D1, that
 its code lives in a repository of its own, and Requirement 20.2, as far as that
 allows `mif-rs` crates only by their crates.io version. The rest of 20.2 stands:
@@ -378,10 +383,8 @@ whole workspace.
 3. **Eight more public crates to maintain.** A published version can be yanked,
    but not removed.
 4. **A first publish by hand.** The owner publishes eight crates and sets up
-   Trusted Publishing for each before the first tag that publishes them. If the
-   publishing is forgotten, the three tag workflows stop before they publish
-   anything. If only Trusted Publishing is forgotten, the tag publishes some crates
-   and fails on the rest. These first
+   Trusted Publishing for each before the first tag that publishes them. If that is
+   forgotten, the tag publishes some crates and fails on the rest. These first
    versions have no attestation, because `publish.yml` did not publish them.
 5. **Shared features.** Cargo joins the features of all crates that it builds
    together. So a build of the whole workspace gives `mif-cli` and `mif-mcp` the
@@ -503,13 +506,14 @@ Met when:
 | Only binary crates depend on the command library, and a test keeps it so | crates/mif-retrieval-commands/tests/dependencies.rs | `RULES` | compliant |
 | `mif-cli` and `mif-mcp` are tested by themselves, and the model is required on macOS | .github/workflows/ci-checks.yml | `test-alone`, `test` | compliant |
 | A tag stops before anything is published, while a crate cannot be published | .github/scripts/check-publishable.sh | release.yml, pipeline.yml, publish.yml | compliant |
-| Eight crates are publishable, `mif-retrieval-eval` and `mif-retrieval-cli` are not, and a test keeps it so | crates/mif-retrieval-commands/tests/dependencies.rs | `PUBLISHED` | compliant |
-| The eight work with the released `mif-*` 0.20.0: their tests pass, and `mif-retrieval` gives the same answers built with either | - | - | compliant |
-| The eight crates are not on crates.io | - | "Publishing", steps 2 to 4 | pending |
+| All ten crates are publishable, by ADR-028, and a test holds the list | crates/mif-retrieval-commands/tests/dependencies.rs | `PUBLISHED` | compliant |
+| The crates work with the released `mif-*` 0.20.0: all ten are packaged and compiled with it, the tests of the eight libraries that `mif-cli` needs pass, and `mif-retrieval` gives the same answers built with either | - | - | compliant |
+| The ten crates are not on crates.io | - | "Publishing", steps 2 to 4 | pending |
 
 **Summary:** The merger of the code is carried out, and so is step 1 of "Publishing". Until
-the eight crates are published, no version tag may be pushed: `mif-cli` now depends on one of
-them.
+the ten crates are published, no version tag may be pushed: `mif-cli` now depends on one of
+them. ADR-028 changed how many are published. If only the publishing is forgotten, the three
+tag workflows now stop before they publish anything, which "Negative" does not say yet.
 
 **Action Required:** The owner carries out steps 2 to 4 before the next tag, with the commands
 in [RELEASING.md](../runbooks/RELEASING.md).

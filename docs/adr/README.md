@@ -132,4 +132,5 @@ A record without a note is accepted and in force.
 - [ADR-024](https://modeled-information-format.github.io/mif-rs/adr/adr-024-mif-mcp-serves-skills-and-tasks/) — mif-mcp Serves the mif-docs Skills and Runs Batch Jobs as Tasks (amended by ADR-025)
 - [ADR-025](https://modeled-information-format.github.io/mif-rs/adr/adr-025-mif-mcp-serves-interactive-views/) — mif-mcp Serves Interactive Views as MCP Apps
 - [ADR-026](https://modeled-information-format.github.io/mif-rs/adr/adr-026-retire-the-mif-rh-crates/) — Retire the mif-rh Crates
-- [ADR-027](https://modeled-information-format.github.io/mif-rs/adr/adr-027-merge-mif-retrieval-into-mif-rs/) — Merge mif-retrieval into the mif-rs Workspace
+- [ADR-027](https://modeled-information-format.github.io/mif-rs/adr/adr-027-merge-mif-retrieval-into-mif-rs/) — Merge mif-retrieval into the mif-rs Workspace (amended by ADR-028)
+- [ADR-028](https://modeled-information-format.github.io/mif-rs/adr/adr-028-publish-the-mif-retrieval-program/) — Publish the mif-retrieval Program on crates.io
