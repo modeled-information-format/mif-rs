@@ -96,8 +96,11 @@ fn work(reranker: &dyn Reranker, queue: &Receiver<Job>, timeout: Duration) {
     let mut last = Duration::ZERO;
     for job in queue {
         let started = Instant::now();
-        // One that has not waited is always tried, however long the last took.
-        if job.deadline.saturating_duration_since(started) <= last.min(timeout / 2) {
+        if too_late(
+            job.deadline.saturating_duration_since(started),
+            last,
+            timeout,
+        ) {
             let _ = job.answer.send(Err("the reranker is busy".to_string()));
             continue;
         }
@@ -109,69 +112,111 @@ fn work(reranker: &dyn Reranker, queue: &Receiver<Job>, timeout: Duration) {
     }
 }
 
+/// Whether a question with the time `left` would probably be answered too late,
+/// when the `last` one took so long. One that has not waited is always tried,
+/// however long the last took.
+fn too_late(left: Duration, last: Duration, timeout: Duration) -> bool {
+    left <= last.min(timeout / 2)
+}
+
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
 
     use mif_retrieval_models::{ModelError, ModelId};
 
     use super::*;
 
-    /// Scores by length, after as many milliseconds as the question says.
-    struct Slow(ModelId, Arc<AtomicUsize>);
+    /// Scores by length. The question `held` is answered only when the test says so.
+    struct Held {
+        id: ModelId,
+        calls: Arc<AtomicUsize>,
+        release: Mutex<Receiver<()>>,
+    }
 
-    impl Reranker for Slow {
+    impl Reranker for Held {
         fn id(&self) -> &ModelId {
-            &self.0
+            &self.id
         }
         fn score(&self, query: &str, passages: &[&str]) -> Result<Vec<f32>, ModelError> {
-            self.1.fetch_add(1, Ordering::SeqCst);
-            let wait = query
-                .parse()
-                .map_err(|_| ModelError::Config("no number".to_string()))?;
-            std::thread::sleep(Duration::from_millis(wait));
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            match query {
+                "broken" => return Err(ModelError::Config("no number".to_string())),
+                "held" => self.release.lock().unwrap().recv().unwrap(),
+                _ => {},
+            }
             let length = |text: &&str| text.bytes().map(|_| 0.1).sum();
             Ok(passages.iter().map(length).collect())
         }
     }
 
-    #[test]
-    fn a_search_waits_so_long_and_no_longer() {
+    /// The reranker, how often it was asked, and what ends the question `held`.
+    fn held() -> (Held, Arc<AtomicUsize>, Sender<()>) {
         let calls = Arc::new(AtomicUsize::new(0));
+        let (end, release) = mpsc::channel();
         let id = ModelId {
             repository: "a/b".to_string(),
             revision: "0".repeat(40),
         };
-        let slow = Box::new(Slow(id.clone(), Arc::clone(&calls)));
-        let reranking = Reranking::within(Duration::from_millis(800), slow, 2);
-        let ask = |question: &str| reranking.score(question, vec!["aa".into(), "a".into()]);
-        assert_eq!(ask("0").unwrap().len(), 2);
-        assert!(ask("x").unwrap_err().contains("no number"));
-        assert!(ask("1800").unwrap_err().contains("took over"));
-        // It is still busy with the last one, and this one is never read.
-        assert!(ask("1").unwrap_err().contains("took over"));
-        std::thread::sleep(Duration::from_millis(1000));
-        // However long that took, a new one is tried.
-        assert_eq!(ask("2").unwrap().len(), 2);
-        assert_eq!(calls.load(Ordering::SeqCst), 4);
-
-        // The second would be read too late, and the third has the time.
-        // The times leave 200 ms and more for a machine that is slow to wake
-        // a thread: with 50 ms, the runners of the macOS checks let the second
-        // in, which then cost the third its time.
-        let slow = Box::new(Slow(id, Arc::clone(&calls)));
-        let reranking = Reranking::within(Duration::from_millis(2400), slow, 2);
-        let late = |after: u64| {
-            std::thread::sleep(Duration::from_millis(after));
-            reranking.score("1500", vec!["aa".into(), "a".into()])
+        let reranker = Held {
+            id,
+            calls: Arc::clone(&calls),
+            release: Mutex::new(release),
         };
-        let [one, two, three] = std::thread::scope(|scope| {
-            [0, 100, 900]
-                .map(|after| scope.spawn(move || late(after)))
-                .map(|thread| thread.join().unwrap())
-        });
-        assert!(one.is_ok() && three.is_ok(), "{one:?} {three:?}");
-        assert!(two.unwrap_err().contains("busy"));
+        (reranker, calls, end)
+    }
+
+    #[test]
+    fn a_search_waits_so_long_and_no_longer() {
+        let (reranker, calls, end) = held();
+        let reranking = Reranking::within(Duration::from_secs(2), Box::new(reranker), 2);
+        let ask = |question: &str| reranking.score(question, vec!["aa".into(), "a".into()]);
+        assert_eq!(ask("first").unwrap().len(), 2);
+        assert!(ask("broken").unwrap_err().contains("no number"));
+        assert!(ask("held").unwrap_err().contains("took over"));
+        // It is still busy with the last one, and this one is never read.
+        assert!(ask("never read").unwrap_err().contains("took over"));
+        end.send(()).unwrap();
+        // However long that took, a new one is tried.
+        assert_eq!(ask("new").unwrap().len(), 2);
+        assert_eq!(calls.load(Ordering::SeqCst), 4);
+    }
+
+    #[test]
+    fn a_question_whose_time_is_up_leaves_the_time_to_the_next() {
+        let (reranker, calls, _end) = held();
+        let (jobs, queue) = mpsc::channel();
+        let now = Instant::now();
+        let ask = |deadline| {
+            let (answer, scores) = mpsc::sync_channel(1);
+            let job = Job {
+                question: "any".to_string(),
+                passages: vec!["a".to_string()],
+                deadline,
+                answer,
+            };
+            jobs.send(job).unwrap();
+            scores
+        };
+        let (late, next) = (ask(now), ask(now + Duration::from_secs(3600)));
+        drop(jobs);
+        work(&reranker, &queue, TIMEOUT);
+        assert!(late.recv().unwrap().unwrap_err().contains("busy"));
+        assert_eq!(next.recv().unwrap().unwrap().len(), 1);
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn how_long_the_last_one_took_says_what_is_too_late() {
+        let late = |left, last| {
+            let of = Duration::from_millis;
+            too_late(of(left), of(last), of(2400))
+        };
+        assert!(late(1000, 1500));
+        assert!(!late(1800, 1500));
+        assert!(late(100, 100) && !late(101, 100));
+        // One that has not waited is tried, also after a very slow one.
+        assert!(!late(2400, 60_000));
     }
 }
