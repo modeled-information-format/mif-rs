@@ -145,8 +145,8 @@ mod read {
         let bad_id = document("", "Text.").replace("6fc7dceb", "nope");
         for (text, slug) in [
             (unreadable, "mif-retrieval-core-invalid-document"),
-            (no_type, "invalid-mif"),
-            (bad_id, "invalid-mif"),
+            (no_type, "mif-retrieval-ingest-invalid-mif"),
+            (bad_id, "mif-retrieval-ingest-invalid-mif"),
         ] {
             let (document, report) = read(&text);
             assert!(document.is_none());

@@ -30,9 +30,12 @@ pub enum CoreError {
 impl CoreError {
     const fn meta(&self) -> ProblemMeta {
         let (slug, title) = match self {
-            Self::InvalidDocId(_) => ("invalid-doc-id", "Invalid document identifier"),
+            Self::InvalidDocId(_) => (
+                "mif-retrieval-core-invalid-doc-id",
+                "Invalid document identifier",
+            ),
             Self::InvalidScope(_) => ("invalid-scope", "Invalid scope"),
-            Self::InvalidInstant(_) => ("invalid-instant", "Invalid instant"),
+            Self::InvalidInstant(_) => ("mif-retrieval-core-invalid-instant", "Invalid instant"),
             Self::InvalidDocument { .. } => {
                 ("mif-retrieval-core-invalid-document", "Invalid document")
             },

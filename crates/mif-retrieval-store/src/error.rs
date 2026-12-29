@@ -78,15 +78,27 @@ impl ToProblem for StoreError {
         let (slug, title, status) = match self {
             Self::Create { .. } => ("index-create", "Index cannot be created", 500),
             Self::Open { .. } => ("index-open", "Index cannot be opened", 500),
-            Self::SchemaTooNew { .. } => ("schema-too-new", "Index schema is too new", 409),
+            Self::SchemaTooNew { .. } => (
+                "mif-retrieval-store-schema-too-new",
+                "Index schema is too new",
+                409,
+            ),
             Self::NotAnIndex { .. } => ("not-an-index", "Not a mif-retrieval index", 400),
             Self::DuplicateId { .. } => (
                 "mif-retrieval-store-duplicate-id",
                 "Identifier used twice",
                 409,
             ),
-            Self::ModelMismatch { .. } => ("model-mismatch", "Embedding model differs", 409),
-            Self::Vectors(_) => ("vectors", "Vectors do not fit the passages", 500),
+            Self::ModelMismatch { .. } => (
+                "mif-retrieval-store-model-mismatch",
+                "Embedding model differs",
+                409,
+            ),
+            Self::Vectors(_) => (
+                "mif-retrieval-store-vectors",
+                "Vectors do not fit the passages",
+                500,
+            ),
             Self::Damaged(_) => ("index-damaged", "Index is damaged", 500),
             Self::Sqlite(_) => ("mif-retrieval-store-sqlite", "Index query failed", 500),
         };

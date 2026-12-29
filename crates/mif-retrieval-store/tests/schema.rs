@@ -222,7 +222,10 @@ mod schema {
         for open in [Index::open, Index::open_read_only] {
             let problem = open(&path).unwrap_err().to_problem();
             let text = serde_json::to_string(&problem).unwrap();
-            assert!(text.contains("schema-too-new"), "{text}");
+            assert!(
+                text.contains("mif-retrieval-store-schema-too-new"),
+                "{text}"
+            );
             assert!(
                 text.contains("version 7") && text.contains("version 2"),
                 "{text}"

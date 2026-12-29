@@ -123,19 +123,34 @@ impl ToProblem for IngestError {
             Self::Ontology(error) => return error.to_problem(),
             Self::Store(error) => return error.to_problem(),
             Self::Model(error) => return error.to_problem(),
-            Self::BundleConfig { .. } => ("invalid-bundle-config", "Invalid bundle configuration"),
+            Self::BundleConfig { .. } => (
+                "mif-retrieval-ingest-invalid-bundle-config",
+                "Invalid bundle configuration",
+            ),
             Self::DuplicateId { .. } => {
                 ("mif-retrieval-ingest-duplicate-id", "Identifier used twice")
             },
-            Self::Io { .. } => ("unreadable", "File or folder cannot be read"),
-            Self::NoMerge { .. } => ("no-merge", "No such merge"),
-            Self::Link { .. } => ("symbolic-link", "Symbolic link not followed"),
-            Self::NoDocuments { .. } => ("no-documents", "Nothing to index"),
-            Self::NotLoaded { .. } => ("not-loaded", "Documents cannot be indexed"),
-            Self::PathTaken { .. } => ("path-taken", "Path of another document"),
+            Self::Io { .. } => (
+                "mif-retrieval-ingest-unreadable",
+                "File or folder cannot be read",
+            ),
+            Self::NoMerge { .. } => ("mif-retrieval-ingest-no-merge", "No such merge"),
+            Self::Link { .. } => (
+                "mif-retrieval-ingest-symbolic-link",
+                "Symbolic link not followed",
+            ),
+            Self::NoDocuments { .. } => ("mif-retrieval-ingest-no-documents", "Nothing to index"),
+            Self::NotLoaded { .. } => (
+                "mif-retrieval-ingest-not-loaded",
+                "Documents cannot be indexed",
+            ),
+            Self::PathTaken { .. } => (
+                "mif-retrieval-ingest-path-taken",
+                "Path of another document",
+            ),
             Self::NoScope { .. } => ("no-scope", "No scope rule matches"),
             Self::Scopes { .. } => ("invalid-scopes", "Invalid scope rules"),
-            Self::Invalid { .. } => ("invalid-mif", "Invalid MIF document"),
+            Self::Invalid { .. } => ("mif-retrieval-ingest-invalid-mif", "Invalid MIF document"),
             Self::PersonalData { .. } => ("personal-data", "Document holds personal data"),
         };
         ProblemMeta {

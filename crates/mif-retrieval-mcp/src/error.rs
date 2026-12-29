@@ -84,14 +84,30 @@ impl ToProblem for ToolError {
             Self::Argument(_)
             | Self::Ambiguous { .. }
             | Self::UnknownType { .. }
-            | Self::NoSection { .. } => ("invalid-argument", "Invalid argument", 400),
+            | Self::NoSection { .. } => (
+                "mif-retrieval-mcp-invalid-argument",
+                "Invalid argument",
+                400,
+            ),
             Self::NoConcept(_) | Self::NoResource(_) => {
                 ("mif-retrieval-mcp-no-document", "No such document", 404)
             },
-            Self::Changed => ("changed", "The document has changed", 409),
-            Self::TooMany => ("too-many-requests", "Too many requests", 429),
-            Self::Cancelled => ("cancelled", "Cancelled by the client", 499),
-            Self::Json(_) | Self::Internal => ("internal-error", "Defect in the server", 500),
+            Self::Changed => ("mif-retrieval-mcp-changed", "The document has changed", 409),
+            Self::TooMany => (
+                "mif-retrieval-mcp-too-many-requests",
+                "Too many requests",
+                429,
+            ),
+            Self::Cancelled => (
+                "mif-retrieval-mcp-cancelled",
+                "Cancelled by the client",
+                499,
+            ),
+            Self::Json(_) | Self::Internal => (
+                "mif-retrieval-mcp-internal-error",
+                "Defect in the server",
+                500,
+            ),
         };
         problem(slug, title, status, self.to_string())
     }
@@ -141,6 +157,11 @@ pub enum ServeError {
 
 impl ToProblem for ServeError {
     fn to_problem(&self) -> ProblemDetails {
-        problem("serve", "The server stopped", 500, self.to_string())
+        problem(
+            "mif-retrieval-mcp-serve",
+            "The server stopped",
+            500,
+            self.to_string(),
+        )
     }
 }

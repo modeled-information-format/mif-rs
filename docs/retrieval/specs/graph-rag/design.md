@@ -1528,7 +1528,7 @@ server keeps nothing and sends no `requestState`, since the repeated call has
 the same arguments and each choice is checked against the candidates of that
 moment. A client of 2025 is asked by a request during the call. All names of one
 call are asked about together. A refusal, a closed dialog, or a choice that is
-no candidate gives the `invalid-argument` problem with the identifiers.
+no candidate gives the `mif-retrieval-mcp-invalid-argument` problem with the identifiers.
 
 **Subscriptions.** While a client listens, and only then, the server looks every
 two seconds at which build the index is of. After a new one it sends
@@ -1991,15 +1991,15 @@ Every error is an RFC 9457 problem document built with `mif-problem`.
 | Unmatched scope with no default | Document skipped; listed in the build report | 1.10 |
 | Unresolved edge target | Stored dangling; listed in the build report | 1.5 |
 | Partial incremental update | Transaction rolled back for that document | 2.5 |
-| Newer schema version | `schema-too-new` problem naming both versions | 3.3 |
+| Newer schema version | `mif-retrieval-store-schema-too-new` problem naming both versions | 3.3 |
 | Another program's database, or not a database | `not-an-index` problem; the file is left unchanged | 3.1 |
 | Two documents with one identifier | `mif-retrieval-ingest-duplicate-id` problem naming both paths; the second is not written | 1.1, 11.1 |
-| Embedding model mismatch | `model-mismatch` problem; dense retrieval refused | 3.4 |
-| Checkpoint tensor names differ from the candle model | `model-load` problem listing the names that differ; an embedder fails the build, a reranker falls back as below | 3.4, 5.4 |
+| Embedding model mismatch | `mif-retrieval-store-model-mismatch` problem; dense retrieval refused | 3.4 |
+| Checkpoint tensor names differ from the candle model | `mif-retrieval-models-files` problem listing the names that differ; an embedder fails the build, a reranker falls back as below | 3.4, 5.4 |
 | Reranker load failure or timeout (5 s, since Qwen3 takes up to 2.9 s for 20 candidates) | Fused order returned with `reranked: false` | 5.4 |
-| Unknown tool argument | `invalid-argument` problem naming it | 12.4 |
+| Unknown tool argument | `mif-retrieval-mcp-invalid-argument` problem naming it | 12.4 |
 | Unsupported protocol revision | Named in a request's own metadata: refused with the supported revisions listed. Asked for in `initialize`: answered with the newest that has one, as the protocol requires, and the client decides | 12.5 |
-| Panic in a tool call | `internal-error` problem; the server goes on | 22.2 |
+| Panic in a tool call | `mif-retrieval-mcp-internal-error` problem; the server goes on | 22.2 |
 | Cached vectors out of date | `eval-ci` fails naming the fixture hash | 14.5 |
 | Log file cannot be opened | Start-up fails naming the path | 22.1 |
 | Log write fails while serving | The event is dropped; the request is answered | 22.1 |

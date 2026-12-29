@@ -91,7 +91,7 @@ fn session(file: &Path, asked: &str, answered: &str) -> Tried<()> {
         problem["type"]
             .as_str()
             .unwrap_or_default()
-            .ends_with("/invalid-argument/v1"),
+            .ends_with("/mif-retrieval-mcp-invalid-argument/v1"),
         "{problem}"
     );
     let unknown = call("CANARY", json!({}))?;

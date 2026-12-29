@@ -54,7 +54,7 @@ impl ToProblem for PipelineError {
             .into_details(env!("CARGO_PKG_NAME"), self.to_string()),
             Self::Model(error) => error.to_problem(),
             Self::Stopped(_) => ProblemMeta {
-                slug: "stopped",
+                slug: "mif-retrieval-pipeline-stopped",
                 version: "v1",
                 title: "Search stopped",
                 status: 499,

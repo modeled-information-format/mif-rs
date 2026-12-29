@@ -71,14 +71,20 @@ fn list(names: &[String]) -> String {
 impl ToProblem for ModelError {
     fn to_problem(&self) -> ProblemDetails {
         let (slug, title, status) = match self {
-            Self::Config(_) => ("models-config", "Model configuration is not usable", 400),
+            Self::Config(_) => (
+                "mif-retrieval-models-config",
+                "Model configuration is not usable",
+                400,
+            ),
             Self::NoCacheDir(_) => ("mif-retrieval-models-no-cache-dir", "No cache folder", 500),
-            Self::Fetch { .. } => ("model-fetch", "Model cannot be fetched", 503),
-            Self::File { .. } | Self::TensorNames { .. } => {
-                ("model-files", "Model files are not usable", 500)
-            },
+            Self::Fetch { .. } => ("mif-retrieval-models-fetch", "Model cannot be fetched", 503),
+            Self::File { .. } | Self::TensorNames { .. } => (
+                "mif-retrieval-models-files",
+                "Model files are not usable",
+                500,
+            ),
             Self::Tokenize(_) | Self::Inference(_) | Self::MiniLm(_) => {
-                ("model-failed", "Model failed", 500)
+                ("mif-retrieval-models-failed", "Model failed", 500)
             },
         };
         ProblemMeta {

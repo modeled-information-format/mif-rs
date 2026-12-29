@@ -22,9 +22,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and the path of a bundle is shown in its usual form. The crates are not on
   crates.io yet.
 - **Error addresses of `mif-retrieval`**: each problem has a page, and an address
-  of its own. Ten slugs that were general, or that two crates shared, now start
+  of its own. The 41 slugs that were general, or that two crates shared, now start
   with the name of the crate: `invalid-document` is
-  `mif-retrieval-core-invalid-document`, for example.
+  `mif-retrieval-core-invalid-document`, for example. Of the four of the search
+  models, only the last word is kept: `model-fetch` is `mif-retrieval-models-fetch`,
+  and `models-config` is `mif-retrieval-models-config`.
 - **`just eval-ci`**: the fast evaluation of retrieval runs in `just check` and in
   CI. `just test-models` runs the tests that load the search models, by hand.
 - **Documentation**: the pages of `mif-retrieval` are in `docs/retrieval/`, and on

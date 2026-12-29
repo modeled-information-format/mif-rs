@@ -184,7 +184,7 @@ Its acceptance, task 4.5, is the entry condition of the
   - [x] 1.1.1 `MIGRATE_V1_SQL` exactly as in the design, full-text triggers included; `open` with
         immediate-transaction migration and a read-only fallback that serves the stored version,
         as `mif-store` does, plus the newer-version refusal, which `mif-store` lacks
-  - [x] 1.1.2 Tests for fresh create, reopen, read-only open, `schema-too-new`, and full-text
+  - [x] 1.1.2 Tests for fresh create, reopen, read-only open, `mif-retrieval-store-schema-too-new`, and full-text
         consistency after insert, update, delete, and `VACUUM`
   - _Requirements: 3.1, 3.2, 3.3, 2.6; Design: Store schema, version 1_
 
