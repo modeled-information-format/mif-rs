@@ -32,18 +32,27 @@ impl Bench {
         self.at("kb")
     }
 
-    /// `mif-cli retrieval`, which finds no folder but those of this bench, and
-    /// no network.
-    fn program(&self, arguments: &[&str]) -> Command {
+    /// `mif-cli retrieval`, which finds no folder but those of this bench.
+    fn with_network(&self, arguments: &[&str]) -> Command {
         let mut program = Command::new(env!("CARGO_BIN_EXE_mif-cli"));
         program
             .arg("retrieval")
             .args(arguments)
             .env("XDG_CONFIG_HOME", self.at("config"))
             .env("XDG_DATA_HOME", self.at("data"))
-            .env("XDG_CACHE_HOME", self.at("cache"))
-            .env("HTTPS_PROXY", "http://127.0.0.1:1")
-            .env_remove("NO_PROXY");
+            .env("XDG_CACHE_HOME", self.at("cache"));
+        program
+    }
+
+    /// The same without a network: every request goes to a proxy that is not there.
+    fn program(&self, arguments: &[&str]) -> Command {
+        let mut program = self.with_network(arguments);
+        for name in ["ALL_PROXY", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY"] {
+            program.env_remove(name).env_remove(name.to_lowercase());
+        }
+        // The first that the HTTP client reads. It is set last, because Windows does
+        // not tell `all_proxy` from it.
+        program.env("ALL_PROXY", "http://127.0.0.1:1");
         program
     }
 
@@ -149,8 +158,8 @@ fn a_bundle_is_indexed_searched_and_served() {
     ]
     .map(ToString::to_string);
     let program = |arguments: &[&str]| {
-        let mut program = bench.program(arguments);
-        program.args(&given).env_remove("HTTPS_PROXY");
+        let mut program = bench.with_network(arguments);
+        program.args(&given);
         program
     };
     let answer = |arguments: &[&str]| {
