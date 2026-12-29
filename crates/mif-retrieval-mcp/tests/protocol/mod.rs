@@ -792,11 +792,21 @@ fn events_by_push() -> Tried<()> {
     let cancel = json!({"jsonrpc": "2.0", "method": "notifications/cancelled",
         "params": {"requestId": first}});
     client.send(&cancel)?;
-    std::thread::sleep(Duration::from_millis(300));
-    let asked_again = client.request("events/stream", &asked)?;
-    until(&mut client, |all| {
-        all.iter().any(|m| is("active", m) && of(m) == asked_again)
-    })?;
+    // The server ends the stream soon after it is told, and then there is room.
+    let start = Instant::now();
+    loop {
+        let again = client.request("events/stream", &asked)?;
+        let opened = |m: &Value| is("active", m) && of(m) == again;
+        let refused = |m: &Value| refusal(m) && m["id"] == again;
+        let told = until(&mut client, |all| {
+            all.iter().any(|m| opened(m) || refused(m))
+        })?;
+        if told.iter().any(opened) {
+            break;
+        }
+        assert!(start.elapsed() < Duration::from_secs(40), "{told:?}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
     // The other streams may still speak before they end.
     client.stop()
 }
