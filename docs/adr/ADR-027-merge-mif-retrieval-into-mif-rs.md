@@ -245,10 +245,10 @@ and the old repository keeps the history.
 
 **Publishing.** Eight crates are published on crates.io, the first time by hand
 and from then on by each release tag: `mif-retrieval-core`, `-models`, `-ingest`,
-`-store`, `-graph`, `-pipeline`, `-mcp`, and `-commands`. crates.io refuses a `mif-cli` that depends
-on an unpublished crate, even an optional one. `mif-retrieval-eval` and
-`mif-retrieval-cli`, the crate of the binary, stay unpublished, so no published
-crate may depend on them.
+`-store`, `-graph`, `-pipeline`, `-mcp`, and `-commands`. crates.io refuses a
+`mif-cli` that depends on an unpublished crate, even an optional one.
+`mif-retrieval-eval` and `mif-retrieval-cli`, the crate of the binary, stay
+unpublished, so no published crate may depend on them.
 
 A tag cannot publish these eight the first time. `publish.yml` signs in with
 crates.io Trusted Publishing, which can be set up only for a crate that exists.
@@ -282,8 +282,8 @@ back first. The `mif-*` crates are never published by hand for this: `publish.ym
 compares each crate on crates.io with the one it packages, and stops if they
 differ.
 
-**The old repository.** It is archived after that release, once everything that
-uses it has moved. Until then it gets no new features.
+**The old repository.** It is archived after step 4, once everything that uses it has
+moved. Until then it gets no new features.
 
 **Telemetry.** `deny.toml` takes over retrieval's ban on telemetry crates, for the
 whole workspace.
