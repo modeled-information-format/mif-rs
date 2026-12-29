@@ -26,7 +26,7 @@ mif-problem.workspace = true
 mif-frontmatter.workspace = true
 mif-embed.workspace = true
 mif-store.workspace = true
-clap.workspace = true
+clap = { workspace = true, features = ["default"] }
 serde_json.workspace = true
 thiserror.workspace = true
 chrono.workspace = true

@@ -61,8 +61,8 @@ mod schema {
 
     #[test]
     fn the_migration_is_the_schema_of_the_design() {
-        let design =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/specs/graph-rag/design.md");
+        let design = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../docs/retrieval/specs/graph-rag/design.md");
         let design = std::fs::read_to_string(design).unwrap();
         assert!(design.contains(&format!(
             "```sql\nPRAGMA journal_mode = WAL;\n{MIGRATE_V1_SQL}PRAGMA user_version = 1;\n```"

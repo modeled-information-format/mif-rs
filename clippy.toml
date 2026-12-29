@@ -47,6 +47,8 @@ doc-valid-idents = [
     "JavaScript",
     "TypeScript",
     "PostgreSQL",
+    "SQLite",
+    "PageRank",
     "MongoDB",
     "WebAssembly",
     "WebSocket",
