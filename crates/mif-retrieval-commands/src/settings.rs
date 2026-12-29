@@ -80,9 +80,7 @@ impl ToProblem for CommandError {
             Self::Serve(error) => error.to_problem(),
             Self::Folders(error) => error.to_problem(),
             Self::Settings(_) => ProblemMeta {
-                // From the crate that these settings came from. An address
-                // that programs may know does not change.
-                slug: "mif-retrieval-cli-invalid-config",
+                slug: "mif-retrieval-commands-invalid-config",
                 version: "v1",
                 title: "Invalid configuration",
                 status: 400,

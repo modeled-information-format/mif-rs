@@ -201,7 +201,7 @@ library crate's own problem type. One adds to the detail: an error that ends
 
 ## Retrieval: command line (`mif-retrieval-commands`)
 
-- [mif-retrieval-cli-invalid-config/v1](/mif-rs/references/errors/mif-retrieval-cli-invalid-config/v1/)
+- [mif-retrieval-commands-invalid-config/v1](/mif-rs/references/errors/mif-retrieval-commands-invalid-config/v1/)
 
 ## Retired: research-harness engine (`mif-rh`)
 
