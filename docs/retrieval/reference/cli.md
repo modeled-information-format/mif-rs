@@ -40,7 +40,7 @@ its global options `--data-dir`, `--cache-dir`, and `--format`.
 ## `mif-retrieval`
 
 ```text
-The mif-retrieval binary
+Search MIF documents by words and by meaning, and ask the graph that they form
 
 Usage: mif-retrieval <COMMAND>
 
@@ -386,7 +386,9 @@ Options:
 ## `mif-retrieval eval`
 
 ```text
-Evaluation: gold sets, arms, and gates
+Evaluation: gold sets, arms, and gates.
+
+For those who work on mif-retrieval itself. These commands read the data of the evaluation, which is in the folder `eval` of the repository of mif-rs and not in the installed program: run them at the root of a clone, or name the folder with `--eval-dir`.
 
 Usage: mif-retrieval eval <COMMAND>
 
@@ -400,7 +402,8 @@ Commands:
   help        Print this message or the help of the given subcommand(s)
 
 Options:
-  -h, --help  Print help
+  -h, --help
+          Print help (see a summary with '-h')
 ```
 
 ## `mif-retrieval eval generate`

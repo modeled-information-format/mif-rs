@@ -72,8 +72,8 @@ impl GenerateArgs {
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default()
         });
+        let lock = gold_lock(&self.eval_dir)?;
         let allow_list = AllowList::load(&self.eval_dir.join("allow-list.toml"))?;
-        let lock = GoldLock::load(&self.eval_dir.join("gold.lock"))?;
         let locked = lock.corpus(&name)?;
         if let Some(commit) = &self.commit
             && Some(commit) != locked.commit.as_ref()
@@ -117,7 +117,7 @@ pub struct AdoptArgs {
 
 impl AdoptArgs {
     fn run(self) -> Result<String, EvalError> {
-        let lock = GoldLock::load(&self.eval_dir.join("gold.lock"))?;
+        let lock = gold_lock(&self.eval_dir)?;
         let mut corpora = Vec::new();
         for file in &self.scores {
             let scores = Baseline::read(file)?;
@@ -172,7 +172,7 @@ pub struct ReviewArgs {
 
 impl ReviewArgs {
     fn run(self) -> Result<String, EvalError> {
-        let lock = GoldLock::load(&self.eval_dir.join("gold.lock"))?;
+        let lock = gold_lock(&self.eval_dir)?;
         let gold = gold_file(&self.eval_dir, &self.name, lock.corpus(&self.name)?);
         let mut items = read_gold(&gold)?;
         let file = review_file(&self.eval_dir, &self.name);
@@ -244,6 +244,20 @@ impl ReviewArgs {
         }
         Ok(records.into_values().collect())
     }
+}
+
+/// The lock in `eval_dir`. An installed program does not have that folder, so
+/// this says where it is.
+pub fn gold_lock(eval_dir: &Path) -> Result<GoldLock, EvalError> {
+    if !eval_dir.is_dir() {
+        return Err(EvalError::Config(format!(
+            "there is no folder '{}' with the data of the evaluation. That data is in the \
+             repository of mif-rs, and not in the installed program: run this command at the \
+             root of a clone, or name the folder with --eval-dir",
+            eval_dir.display()
+        )));
+    }
+    GoldLock::load(&eval_dir.join("gold.lock"))
 }
 
 /// The gold file of the corpus `name`.

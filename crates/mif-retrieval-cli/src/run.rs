@@ -10,7 +10,7 @@ use std::time::Instant;
 use clap::{Args, ValueEnum};
 use mif_retrieval_eval::{
     AllowList, Arm, ArmScores, Asked, Baseline, Bm25Arm, BuildCost, Corpus, Embedded, EvalError,
-    GateSet, GoldItem, GoldLock, Latency, Measured, PipelineIndex, PluginLock, Recorded, RunReport,
+    GateSet, GoldItem, Latency, Measured, PipelineIndex, PluginLock, Recorded, RunReport,
     RunSource, SearchMode, Setup, StoreIndex, count, embed_corpus, percentile, read_gold,
     read_reviews, require_checkout, run_arm, summarize, write_file,
 };
@@ -19,7 +19,7 @@ use mif_retrieval_core::{Instant as At, Principal, Scope, Stage, StageTimes};
 use mif_retrieval_models::{Embedder, ModelError, ModelId, Models};
 use mif_retrieval_pipeline::{Factors, Reranking, Routing};
 
-use crate::eval::{gold_file, review_file};
+use crate::eval::{gold_file, gold_lock, review_file};
 
 #[derive(Debug, Args)]
 pub struct RunArgs {
@@ -141,7 +141,7 @@ pub fn models(name: &str) -> Result<Models, ModelError> {
 
 impl RunArgs {
     pub fn run(self) -> Result<String, EvalError> {
-        let lock = GoldLock::load(&self.eval_dir.join("gold.lock"))?;
+        let lock = gold_lock(&self.eval_dir)?;
         let locked = lock.corpus(&self.name)?;
         let allow_list = AllowList::load(&self.eval_dir.join("allow-list.toml"))?;
         let rules = allow_list.rules(&self.name)?;

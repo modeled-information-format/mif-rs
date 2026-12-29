@@ -6,12 +6,12 @@ use std::path::PathBuf;
 use clap::Args;
 use mif_retrieval_core::Instant;
 use mif_retrieval_eval::{
-    AllowList, Corpus, EvalError, GoldLock, LinkSample, PipelineIndex, Review, Split, read_reviews,
-    sweep, write_file,
+    AllowList, Corpus, EvalError, LinkSample, PipelineIndex, Review, Split, read_reviews, sweep,
+    write_file,
 };
 use mif_retrieval_store::Index;
 
-use crate::eval::review_file;
+use crate::eval::{gold_lock, review_file};
 use crate::run::{Scratch, models};
 
 #[derive(Debug, Args)]
@@ -36,7 +36,7 @@ pub struct CalibrateArgs {
 
 impl CalibrateArgs {
     pub fn run(self) -> Result<String, EvalError> {
-        let lock = GoldLock::load(&self.eval_dir.join("gold.lock"))?;
+        let lock = gold_lock(&self.eval_dir)?;
         let locked = lock.corpus(&self.name)?;
         let allow_list = AllowList::load(&self.eval_dir.join("allow-list.toml"))?;
         let corpus = match &locked.commit {

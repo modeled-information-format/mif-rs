@@ -24,6 +24,11 @@ enum Command {
     #[command(flatten)]
     Shared(mif_retrieval_commands::Command),
     /// Evaluation: gold sets, arms, and gates.
+    ///
+    /// For those who work on mif-retrieval itself. These commands read the data of
+    /// the evaluation, which is in the folder `eval` of the repository of mif-rs and
+    /// not in the installed program: run them at the root of a clone, or name the
+    /// folder with `--eval-dir`.
     #[command(subcommand)]
     Eval(eval::EvalCommand),
 }

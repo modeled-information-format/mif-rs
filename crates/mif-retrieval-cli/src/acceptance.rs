@@ -11,7 +11,7 @@ use mif_retrieval_eval::{
 };
 use mif_retrieval_ingest::source_commit;
 
-use crate::eval::gold_file;
+use crate::eval::{gold_file, gold_lock};
 
 #[derive(Debug, Args)]
 pub struct AcceptanceArgs {
@@ -38,7 +38,7 @@ fn named(text: &str) -> Result<(String, PathBuf), String> {
 impl AcceptanceArgs {
     /// Writes the report, and fails when a gate did.
     pub fn run(self) -> Result<String, EvalError> {
-        let lock = GoldLock::load(&self.eval_dir.join("gold.lock"))?;
+        let lock = gold_lock(&self.eval_dir)?;
         let serve = |(name, index): &(String, PathBuf)| self.ask(&lock, name, index);
         let served = self.served.iter().map(serve).collect::<Result<_, _>>()?;
         let acceptance = Acceptance {
