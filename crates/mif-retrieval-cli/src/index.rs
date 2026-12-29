@@ -345,6 +345,33 @@ pub mod tests {
         indexer.run(root, &mut Index::open(file).unwrap())
     }
 
+    #[test]
+    fn a_message_shows_the_usual_form_of_a_path() {
+        let folder = std::env::temp_dir().join(format!("mif-retrieval-none-{}", EventId::new()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let root = bundle(&folder).unwrap();
+        let file = folder.join("index.db");
+        let refusal = indexed(&root, &file, false).unwrap_err().to_string();
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert!(refusal.contains("has no Markdown documents"), "{refusal}");
+        assert!(!refusal.contains(r"\\?\"), "{refusal}");
+    }
+
+    /// On Windows, `aux.md` is a device when its path is in the usual form.
+    #[test]
+    fn a_document_with_the_name_of_a_device_is_read() {
+        let folder = std::env::temp_dir().join(format!("mif-retrieval-aux-{}", EventId::new()));
+        std::fs::create_dir_all(folder.join("notes")).unwrap();
+        let root = bundle(&folder).unwrap();
+        assert_eq!(root, folder.canonicalize().unwrap());
+        let text = "---\nid: 00000000-0000-4000-8000-000000000001\ntype: semantic\n\
+                    created: 2026-01-01T00:00:00Z\ntitle: Aux\n---\n\n# Aux\n\nText.\n";
+        std::fs::write(root.join("notes").join("aux.md"), text).unwrap();
+        let build = indexed(&root, &root.join("index.db"), false).unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!((build.added, build.report.skipped.len()), (1, 0));
+    }
+
     /// The log says what the indexer did and nothing of what it read: not the
     /// text, a credential, personal data, the name of a document, or the
     /// detail of a problem that quotes them.

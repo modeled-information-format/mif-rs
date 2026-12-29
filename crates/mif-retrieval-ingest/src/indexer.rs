@@ -25,7 +25,7 @@ use crate::ontologies::definitions;
 use crate::passages::with_headers;
 use crate::{
     BuildReport, Context, EdgeTypes, Extractor, IngestError, PersonalDataCheck, Reader, Reading,
-    content_hash, related, sections, source_commit, split,
+    content_hash, related, sections, source_commit, split, usual_form,
 };
 
 /// How many passages are embedded at once, over as many documents as it takes.
@@ -203,7 +203,7 @@ impl Indexer<'_> {
         let paths = self.walk(root, &mut build.report)?;
         if paths.is_empty() {
             return Err(IngestError::NoDocuments {
-                root: root.display().to_string(),
+                root: usual_form(root).display().to_string(),
             });
         }
         let writer = index.writer()?;
@@ -402,7 +402,7 @@ impl Indexer<'_> {
         let mut folders = vec![String::new()];
         while let Some(folder) = folders.pop() {
             let entries = entries(root, &folder).map_err(|source| IngestError::Io {
-                path: root.join(&folder).display().to_string(),
+                path: usual_form(&root.join(&folder)).display().to_string(),
                 source,
             })?;
             let wanted = entries.into_iter().filter(|(path, kind)| {

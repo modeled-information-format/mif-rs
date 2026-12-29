@@ -7,7 +7,9 @@ use mif_retrieval_core::{DocMeta, Instant, lapse, parse_duration};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::{BuildReport, IngestError, Notice, NoticeKind, Ontologies, Reading, ScopeRules};
+use crate::{
+    BuildReport, IngestError, Notice, NoticeKind, Ontologies, Reading, ScopeRules, usual_form,
+};
 
 /// What the documents of one build have in common.
 #[derive(Debug, Clone)]
@@ -173,7 +175,7 @@ pub fn source_commit(root: &Path) -> Option<String> {
     }
     let out = git
         .arg("-C")
-        .arg(root)
+        .arg(usual_form(root))
         .args(["rev-parse", "--verify", "--quiet", "HEAD"])
         .output()
         .ok()?;

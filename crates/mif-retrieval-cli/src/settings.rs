@@ -312,43 +312,13 @@ impl Config {
     }
 }
 
-/// The whole path of the bundle at `root`.
+/// The whole path of the bundle at `root`. On Windows it is the long form, with
+/// which every file can be read, one with the name of a device too. The name of
+/// the index comes from it: `usual_form` of
+/// `mif-retrieval-ingest` is only for showing it.
 pub fn bundle(root: &Path) -> Result<PathBuf, CommandError> {
-    let whole = root
-        .canonicalize()
-        .map_err(|e| CommandError::Settings(format!("the bundle '{}': {e}", root.display())))?;
-    if cfg!(windows)
-        && let Some(plain) = whole.to_str().and_then(plain_windows_path)
-    {
-        return Ok(PathBuf::from(plain));
-    }
-    Ok(whole)
-}
-
-/// The usual form, `C:\folder`, of a whole Windows path that is given as
-/// `\\?\C:\folder`. Not every program that is handed a path, such as Git, takes
-/// that one, and no user writes it. `None` when only that form names the folder:
-/// Windows drops a dot or a space at the end of a name from the usual one, and
-/// reads the name of a device, such as `NUL` or `con.txt`, as that device.
-fn plain_windows_path(path: &str) -> Option<&str> {
-    let plain = path.strip_prefix(r"\\?\")?;
-    let on_a_drive = plain.as_bytes().get(1) == Some(&b':');
-    let kept = |name: &str| !name.ends_with(['.', ' ']) && !is_windows_device(name);
-    (on_a_drive && plain.split('\\').all(kept)).then_some(plain)
-}
-
-/// Whether Windows reads the file name `name` as a device, whatever its
-/// extension.
-fn is_windows_device(name: &str) -> bool {
-    let stem = name.split('.').next().unwrap_or_default();
-    let stem = stem.trim_end().to_ascii_uppercase();
-    if let Some(port) = stem
-        .strip_prefix("COM")
-        .or_else(|| stem.strip_prefix("LPT"))
-    {
-        return matches!(port.as_bytes(), [b'1'..=b'9']);
-    }
-    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+    root.canonicalize()
+        .map_err(|e| CommandError::Settings(format!("the bundle '{}': {e}", root.display())))
 }
 
 /// The name of the index of the bundle at `root`: its folder's name, and what
@@ -391,34 +361,23 @@ mod tests {
         assert_ne!(one, other);
     }
 
+    /// An index that an earlier build made on Windows has the digest of the long
+    /// form in its name, so it is found only when that form is used.
     #[test]
-    fn a_whole_windows_path_gets_its_usual_form() {
-        assert_eq!(plain_windows_path(r"\\?\C:\a\kb"), Some(r"C:\a\kb"));
-        for kept in [r"C:\a", r"\\?\UNC\server\kb", r"\\?\C:\a.\kb", "/a/kb"] {
-            assert_eq!(plain_windows_path(kept), None, "{kept}");
-        }
-    }
+    fn an_index_is_named_after_the_whole_path() {
+        let long = r"\\?\C:\a\kb";
+        let end = format!("-{}.db", &content_hash(long)[..12]);
+        let name = file_name(Path::new(long));
+        assert!(name.ends_with(&end), "{name}");
 
-    #[test]
-    fn a_path_through_the_name_of_a_device_keeps_its_long_form() {
-        for name in [
-            "CON",
-            "prn",
-            "Aux",
-            "nul.txt",
-            "COM1",
-            "lpt9.tar.gz",
-            "con .md",
-        ] {
-            let path = format!(r"\\?\C:\{name}\kb");
-            assert_eq!(plain_windows_path(&path), None, "{name}");
-        }
-        for name in [
-            "console", "COM", "COM0", "com10", "lpt", "my.con", "nullable",
-        ] {
-            let path = format!(r"\\?\C:\{name}\kb");
-            assert_eq!(plain_windows_path(&path), Some(&path[4..]), "{name}");
-        }
+        let root = std::env::temp_dir();
+        let folders = Folders {
+            config: PathBuf::from("config"),
+            data: PathBuf::from("data"),
+        };
+        let file = Config::default().named_or_of(None, &folders, Some(&root));
+        let whole = root.canonicalize().unwrap();
+        assert_eq!(file.unwrap(), folders.data.join(file_name(&whole)));
     }
 
     #[test]

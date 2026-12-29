@@ -8,7 +8,7 @@ use mif_ontology::OntologyDefinition;
 use mif_retrieval_core::{Edge, EdgeOrigin, kebab};
 use serde::Deserialize;
 
-use crate::IngestError;
+use crate::{IngestError, usual_form};
 
 /// Where a bundle declares relationship types.
 const CONFIG: &str = ".mif/config.yaml";
@@ -93,7 +93,7 @@ impl EdgeTypes {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Config::default(),
             Err(source) => {
                 return Err(IngestError::Io {
-                    path: file.display().to_string(),
+                    path: usual_form(&file).display().to_string(),
                     source,
                 });
             },

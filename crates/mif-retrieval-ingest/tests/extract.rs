@@ -321,6 +321,9 @@ provenance:
     fn the_commit_is_known_only_in_a_checkout() {
         let commit = source_commit(&fixture("corpus")).unwrap();
         assert_eq!(commit.len(), 40);
+        // On Windows this is the long form of the path, which Git may refuse.
+        let whole = fixture("corpus").canonicalize().unwrap();
+        assert_eq!(source_commit(&whole), Some(commit));
         assert_eq!(source_commit(Path::new("/")), None);
         assert_eq!(source_commit(Path::new("/no/such/folder")), None);
     }
