@@ -109,7 +109,8 @@ The release check names a crate in two cases:
   `cargo publish -p <crate>`, in dependency order), and then sets it up. See
   [Secrets and Setup for Publishing](#secrets-and-setup-for-publishing).
 - **It depends on a crate with `publish = false`.** Publish that crate too, or take the
-  dependency out.
+  dependency out, in a pull request. If a tag is already there, it stays without a release,
+  because it fixes the manifests: release with a new version.
 
 If the check says that it cannot tell, crates.io gave no clear answer. Run it again later.
 
