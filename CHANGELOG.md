@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`mif-core`**: `BundleLinks::resolve` no longer calls a `urn:mif:bundle:`
+  identifier malformed, so `mif-cli validate --resolve` gives no warning about
+  it. The specification reserves this form in section 6.1 since the changes
+  that follow MIF 1.6.0, which are not released yet.
 - **Changelog**: the heading of 0.3.1 is back. Its entry stood under 0.4.0.
 
 ## [0.20.0] - 2026-12-27
