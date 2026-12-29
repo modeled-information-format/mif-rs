@@ -804,6 +804,8 @@ fn events_by_push() -> Tried<()> {
         if told.iter().any(opened) {
             break;
         }
+        let full = |m: &Value| refused(m) && m["error"]["code"] == -32025;
+        assert!(told.iter().any(full), "{told:?}");
         assert!(start.elapsed() < Duration::from_secs(40), "{told:?}");
         std::thread::sleep(Duration::from_millis(100));
     }
