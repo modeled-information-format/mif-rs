@@ -1,0 +1,105 @@
+//! Which crates of the workspace may depend on the ones that hold a command
+//! line, an MCP server, or an MCP client (ADR-027, which amends ADR-004).
+
+#[cfg(test)]
+mod dependencies {
+    use std::process::Command;
+
+    use serde_json::{Value, json};
+
+    /// Each crate that is kept to a few others, and those that may depend on it
+    /// besides the binary crates, or instead of them.
+    const RULES: [(&str, &[&str], bool); 3] = [
+        ("mif-retrieval-commands", &[], true),
+        ("mif-retrieval-mcp", &["mif-retrieval-commands"], true),
+        ("mif-retrieval-eval", &["mif-retrieval-cli"], false),
+    ];
+
+    /// Whether `package` is a program and has no library.
+    fn is_binary(package: &Value) -> bool {
+        let kinds = |target: &Value| target["kind"].as_array().cloned().unwrap_or_default();
+        let kinds: Vec<Value> = package["targets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(kinds)
+            .collect();
+        let library = ["lib", "rlib", "dylib", "cdylib", "staticlib", "proc-macro"];
+        kinds.iter().any(|kind| kind == "bin")
+            && !kinds.iter().any(|kind| library.iter().any(|l| kind == l))
+    }
+
+    /// Whether the rules let `package` depend on the crate `on`.
+    fn allows(package: &Value, on: &Value) -> bool {
+        let rule = RULES.iter().find(|(kept, ..)| on == kept);
+        rule.is_none_or(|(_, allowed, binaries)| {
+            allowed.iter().any(|name| package["name"] == *name) || (*binaries && is_binary(package))
+        })
+    }
+
+    /// Every dependency in `metadata`, of any kind and behind any feature, that
+    /// a rule does not allow.
+    fn broken(metadata: &Value) -> Vec<String> {
+        let mut broken = Vec::new();
+        for package in metadata["packages"].as_array().unwrap() {
+            let on = package["dependencies"].as_array().unwrap().iter();
+            let refused = on.map(|d| &d["name"]).filter(|on| !allows(package, on));
+            broken.extend(refused.map(|on| format!("{} may not depend on {on}", package["name"])));
+        }
+        broken
+    }
+
+    #[test]
+    fn the_workspace_keeps_the_rules() {
+        let output = Command::new(env!("CARGO"))
+            .args(["metadata", "--no-deps", "--format-version", "1", "--locked"])
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let metadata: Value = serde_json::from_slice(&output.stdout).unwrap();
+        // A crate that was renamed would be kept to nobody.
+        let packages = metadata["packages"].as_array().unwrap();
+        for (kept, ..) in RULES {
+            assert!(packages.iter().any(|p| p["name"] == kept), "no {kept}");
+        }
+        assert_eq!(broken(&metadata), Vec::<String>::new(), "see ADR-027");
+    }
+
+    #[test]
+    fn a_broken_rule_is_found() {
+        let depends = |name: &str, kinds: &[&str], on: &str| {
+            json!({"packages": [{
+                "name": name,
+                "targets": [{"kind": kinds}, {"kind": ["test"]}],
+                "dependencies": [{"name": "clap"}, {"name": on, "kind": "dev", "optional": true}],
+            }]})
+        };
+        for (name, kinds, on) in [
+            ("mif-cli", ["bin"], "mif-retrieval-commands"),
+            ("mif-cli", ["bin"], "mif-retrieval-mcp"),
+            ("mif-retrieval-commands", ["lib"], "mif-retrieval-mcp"),
+            ("mif-retrieval-cli", ["bin"], "mif-retrieval-eval"),
+            ("mif-store", ["lib"], "mif-core"),
+        ] {
+            assert!(
+                broken(&depends(name, &kinds, on)).is_empty(),
+                "{name}, {on}"
+            );
+        }
+        for (name, kinds, on) in [
+            ("mif-store", ["lib"].as_slice(), "mif-retrieval-commands"),
+            ("mif-store", &["lib", "bin"], "mif-retrieval-commands"),
+            ("mif-retrieval-eval", &["lib"], "mif-retrieval-mcp"),
+            ("mif-retrieval-commands", &["lib"], "mif-retrieval-eval"),
+            ("mif-cli", &["bin"], "mif-retrieval-eval"),
+        ] {
+            let found = broken(&depends(name, kinds, on));
+            assert_eq!(found, [format!("\"{name}\" may not depend on \"{on}\"")]);
+        }
+    }
+}
