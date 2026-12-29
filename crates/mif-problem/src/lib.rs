@@ -827,17 +827,6 @@ mod tests {
         file: std::path::PathBuf,
     }
 
-    /// The code of a source file without its comment lines and without its
-    /// tests, which stand at the end.
-    fn code_of(source: &str) -> String {
-        let lines: Vec<&str> = source
-            .lines()
-            .take_while(|line| *line != "#[cfg(test)]")
-            .filter(|line| !line.trim_start().starts_with("//"))
-            .collect();
-        lines.join("\n")
-    }
-
     /// Whether `text` has the form of a slug.
     fn has_slug_form(text: &str) -> bool {
         text.starts_with(|c: char| c.is_ascii_lowercase())
@@ -879,18 +868,111 @@ mod tests {
         Some((&text[..end], &text[end + 1..]))
     }
 
+    /// The length of the string, the comment, or the character that `code`
+    /// starts with, or else of its first character.
+    fn piece(code: &str) -> usize {
+        if let Some((_, after)) = string_literal(code) {
+            return code.len() - after.len();
+        }
+        comment_or_character(code).unwrap_or_else(|| code.chars().next().map_or(0, char::len_utf8))
+    }
+
+    /// What `code` starts with, up to and with the first character for which
+    /// `ends` says so, given how many brackets are open after it. Brackets in
+    /// strings and comments do not count. `None` when there is no such place.
+    fn up_to(code: &str, ends: impl Fn(char, usize) -> bool) -> Option<&str> {
+        let mut open = 0_usize;
+        let mut at = 0;
+        while let Some(next) = code[at..].chars().next() {
+            let length = piece(&code[at..]);
+            at += length;
+            if length > next.len_utf8() {
+                continue;
+            }
+            match next {
+                '(' | '[' | '{' => open += 1,
+                ')' | ']' | '}' => open = open.checked_sub(1)?,
+                _ => {},
+            }
+            if ends(next, open) {
+                return Some(&code[..at]);
+            }
+        }
+        None
+    }
+
+    /// The item that `code` starts with, after a `#[cfg(test)]`, with its other
+    /// attributes. Fails when something else follows, such as an arm of a
+    /// `match`: where that ends is not known, and a slug after it would be lost.
+    fn test_item(code: &str) -> Result<&str, String> {
+        const ITEMS: &[&str] = &[
+            "async", "const", "enum", "extern", "fn", "impl", "mod", "pub", "static", "struct",
+            "trait", "type", "unsafe", "use",
+        ];
+        let mut item = code.trim_start();
+        while item.starts_with("#[") {
+            let attribute = up_to(item, |c, open| c == ']' && open == 0);
+            let attribute = attribute.ok_or("an attribute has no end")?;
+            item = item[attribute.len()..].trim_start();
+        }
+        let word = item.split(|c: char| !c.is_ascii_lowercase()).next();
+        let whole = word
+            .filter(|word| ITEMS.contains(word))
+            .and_then(|_| up_to(item, |c, open| matches!(c, ';' | '}') && open == 0))
+            .ok_or_else(|| {
+                let line = item.lines().next().unwrap_or_default();
+                format!("no item follows #[cfg(test)], but: {line}")
+            })?;
+        Ok(&code[..code.len() - item.len() + whole.len()])
+    }
+
+    /// The code of a source file without its comment lines and without each
+    /// item that is only there for tests.
+    fn code_of(source: &str) -> Result<String, String> {
+        let lines: Vec<&str> = source
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .collect();
+        let whole = lines.join("\n");
+        let mut code = String::new();
+        let mut rest = whole.as_str();
+        while !rest.is_empty() {
+            if let Some(after) = rest.strip_prefix("#[cfg(test)]") {
+                rest = &after[test_item(after)?.len()..];
+                continue;
+            }
+            let (passed, after) = rest.split_at(piece(rest));
+            code.push_str(passed);
+            rest = after;
+        }
+        Ok(code)
+    }
+
+    /// The signature of the first function in `code` that other files can call
+    /// with a slug: everything before its body, on however many lines.
+    fn shared_with_a_slug(code: &str) -> Option<&str> {
+        code.match_indices("fn ").find_map(|(at, _)| {
+            let line = code[..at].rfind('\n').map_or(0, |end| end + 1);
+            if !code[line..at].trim_start().starts_with("pub") {
+                return None;
+            }
+            let ends = |c, open| (c == '{' && open == 1) || (c == ';' && open == 0);
+            let signature = up_to(&code[line..], ends).unwrap_or_else(|| &code[line..]);
+            signature.contains("slug:").then_some(signature)
+        })
+    }
+
     /// Every string literal in `code`, each with what follows it.
     fn string_literals(code: &str) -> Vec<(&str, &str)> {
         let mut literals = Vec::new();
         let mut rest = code;
-        while let Some(next) = rest.chars().next() {
+        while !rest.is_empty() {
             if let Some((text, after)) = string_literal(rest) {
                 literals.push((text, after));
                 rest = after;
                 continue;
             }
-            let passed = comment_or_character(rest).unwrap_or_else(|| next.len_utf8());
-            rest = &rest[passed..];
+            rest = &rest[piece(rest)..];
         }
         literals
     }
@@ -916,9 +998,10 @@ mod tests {
     /// used as it is.
     ///
     /// Fails when a function that takes a slug can be called from another
-    /// file, because the slugs in those calls would not be seen.
+    /// file, because the slugs in those calls would not be seen, and when it is
+    /// not known how much of the file is only there for tests.
     fn slugs_set_in(source: &str) -> Result<Vec<(String, String)>, String> {
-        let code = code_of(source);
+        let code = code_of(source)?;
         let mut slugs = Vec::new();
         let mut variable: Option<String> = None;
         for (start, name) in code.match_indices("ProblemMeta {") {
@@ -942,11 +1025,10 @@ mod tests {
         let Some(version) = variable else {
             return Ok(slugs);
         };
-        let shared = code
-            .lines()
-            .find(|line| line.contains("slug: &") && line.trim_start().starts_with("pub"));
-        if let Some(line) = shared {
-            return Err(format!("other files can call this with a slug: {line}"));
+        if let Some(signature) = shared_with_a_slug(&code) {
+            return Err(format!(
+                "other files can call this with a slug: {signature}"
+            ));
         }
         let named: Vec<String> = slugs.iter().map(|(slug, _)| slug.clone()).collect();
         for (text, after) in string_literals(&code) {
@@ -1048,6 +1130,58 @@ mod tests { const NONE: &str = "in-a-test"; }
 "#;
         assert_eq!(of(by_argument), [pair("one", "v1")]);
         slugs_set_in(&by_argument.replacen("fn", "pub fn", 1)).unwrap_err();
+    }
+
+    #[test]
+    fn a_function_that_takes_a_slug_is_found_on_several_lines() {
+        let source = r#"
+pub(crate) fn problem<F: Fn(&str) -> String>(
+    detail: F,
+    list: [u8; 2],
+    slug: &'static str,
+) -> ProblemMeta {
+    ProblemMeta { slug, version: "v1" }
+}
+fn one() -> ProblemMeta { problem(String::from, [0, 1], "one") }
+"#;
+        let refusal = slugs_set_in(source).unwrap_err();
+        assert!(refusal.contains("slug: &'static str"), "{refusal}");
+        let private = source.replace("pub(crate) ", "");
+        let expected = [("one".to_string(), "v1".to_string())];
+        assert_eq!(slugs_set_in(&private).unwrap(), expected);
+        // The slug of the next function is not one of this function.
+        let other = private.replace("fn one()", "pub fn one()");
+        assert_eq!(slugs_set_in(&other).unwrap(), expected);
+    }
+
+    #[test]
+    fn only_the_item_after_cfg_test_is_left_out() {
+        let source = r#"
+#[cfg(test)]
+use std::{fmt, io};
+#[cfg(test)]
+#[derive(Debug)]
+pub struct Probe { name: [u8; 2] }
+#[cfg(test)]
+const NONE: &str = "in-a; test }";
+    #[cfg(test)]
+    pub fn none() -> &'static str { if true { "in-a-function" } else { "}" } }
+fn problem(slug: &'static str) -> ProblemMeta { ProblemMeta { slug, version: "v1" } }
+#[cfg(test)] mod tests { const NONE: &str = "in-a-module"; }
+fn last() -> ProblemMeta { problem("after-the-tests") }
+"#;
+        let expected = [("after-the-tests".to_string(), "v1".to_string())];
+        assert_eq!(slugs_set_in(source).unwrap(), expected);
+
+        let arm = r#"
+match self {
+    #[cfg(test)]
+    Self::Probe => ("in-a-test", "Title"),
+    Self::A => ("lost", "Title"),
+}
+"#;
+        let refusal = slugs_set_in(arm).unwrap_err();
+        assert!(refusal.contains("Self::Probe"), "{refusal}");
     }
 
     /// `type_uri()` is `{ERROR_TYPE_BASE_URI}/{slug}/{version}` with no crate
