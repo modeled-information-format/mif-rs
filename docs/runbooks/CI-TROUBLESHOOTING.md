@@ -65,7 +65,7 @@ gh run rerun <run-id>            # re-run the entire workflow
 ## Step 2 — Reproduce locally
 
 `mif-rs` is orchestrated top-level by `pipeline.yml`, which calls
-`ci-checks.yml` (schema-drift, views, fmt, clippy, test, doc, deny, msrv), `ci-coverage.yml`
+`ci-checks.yml` (schema-drift, views, fmt, clippy, test, test-alone, doc, site, deny, msrv, retrieval-eval), `ci-coverage.yml`
 (coverage), and the org's `pin-check` / `validate-workflows` (actionlint)
 reusable workflows. Pull requests also run `quality-gates.yml`, `style-gate.yml`,
 `secrets-scan.yml`, `spell-check.yml`, and `code-quality.yml`. Two checks are
@@ -74,10 +74,11 @@ required to merge: `CI Checks / All Checks Pass` and `pin-check / pin-check`.
 Reproduce the main checks locally:
 
 ```bash
-just check                # formatting, clippy, tests, documentation, cargo-deny
+just check                # formatting, clippy, tests, tests of single programs, documentation, cargo-deny, retrieval evaluation
 RUSTDOCFLAGS="-D warnings" just doc-build   # as CI does: a broken doc link is an error
 just msrv                 # builds with Rust 1.95 (rustup toolchain install 1.95)
 just schema-drift         # needs the network, curl, and jq
+(cd site && npm ci && npm run build)        # needs Node; a broken link in docs/retrieval/ fails it
 ```
 
 The `views` job has its own commands: see [below](#mif-mcp-views-failures).
@@ -88,6 +89,7 @@ Raw `cargo` equivalents, if you need to run one check in isolation:
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --all-features --verbose
+cargo test -p mif-cli && cargo test -p mif-cli --features retrieval && cargo test -p mif-mcp
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features
 cargo deny check
 cargo +1.95 check --workspace --all-features
@@ -231,6 +233,16 @@ If a test passes on one OS but fails on another, check for: hardcoded `/` or
 temp-directory path format differences (`std::env::temp_dir()`), or Unix
 permission checks that need feature-gating on Windows.
 
+If only the `test-alone` job fails, run `just test-alone`. That job builds `mif-cli`
+and `mif-mcp` one at a time, as a release does. A build of the whole workspace turns
+on more features of the crates that they share with the `mif-retrieval-*` crates, so a
+program can compile or pass there and not by itself. `cargo tree -p mif-cli -e features`
+shows which features it has.
+
+On Ubuntu and macOS, `MIF_MODEL_REQUIRED=1` makes the tests that need the embedding model
+fail, and not skip, when it cannot be loaded. The step "Load the model once" downloads it
+first. If that step fails, Hugging Face could not be reached: run the job again.
+
 For a flaky test, run it repeatedly before assuming it's a real regression:
 
 ```bash
@@ -253,6 +265,23 @@ Every public item requires a doc comment (`missing_docs = "warn"`
 workspace-wide). Common failures: an unresolved intra-doc link (fix the
 `[`Type`]` reference), a doc referencing a private type (make it `pub` or
 remove the reference), or a doc example that doesn't compile.
+
+## Site failures
+
+**Workflow:** `pipeline.yml` → `ci-checks.yml` (`site` job)
+
+The job builds the documentation site, as `deploy.yml` does after a merge, and
+publishes nothing. It needs Node 22.12 or newer:
+
+```bash
+cd site
+npm ci
+npm run build
+```
+
+`<page> links to <address>, which is not there` means that a page in
+`docs/retrieval/` links to a file that does not exist. Correct the link. Links on
+other pages are not checked.
 
 ## Schema drift failures
 
@@ -358,9 +387,9 @@ calling org reusables). `pin-check / pin-check` is required to merge;
 on a PR it builds without pushing (`push: ${{ github.event_name !=
 'pull_request' }}`). The job itself is gated on `needs.gate.outputs.has-bin-target
 == 'true'` (dynamically resolved from `cargo metadata`, not hardcoded) —
-true from day one here, since `mif-cli` and `mif-mcp` both carry `[[bin]]`
-targets — so the docker job always runs; it is not tied to any crate's
-publish status (every workspace crate is already published — see
+true from day one here, since `mif-cli`, `mif-mcp`, and `mif-retrieval-cli` carry
+`[[bin]]` targets — so the docker job always runs; it is not tied to any crate's
+publish status (see
 [RELEASING.md](https://modeled-information-format.github.io/mif-rs/runbooks/releasing/)).
 
 | Error | Cause | Fix |
@@ -368,7 +397,7 @@ publish status (every workspace crate is already published — see
 | `failed to solve: Dockerfile: not found` | Missing `Dockerfile` | Confirm it still exists at the repo root |
 | `COPY failed: file not found` | Wrong path in `Dockerfile` | Check paths match the `crates/<name>/` layout |
 | `denied: denied` on push | Missing registry permissions | Confirm that `pipeline.yml`'s `docker` job still declares `packages: write` |
-| `unknown: BIN` / build fails immediately | Missing `--build-arg BIN=<name>` | The `Dockerfile` requires `BIN` (`mif-cli` or `mif-mcp`) to select which workspace binary to build — no default |
+| `unknown: BIN` / build fails immediately | Missing `--build-arg BIN=<name>` | The `Dockerfile` requires `BIN` (`mif-cli`, `mif-mcp`, or `mif-retrieval`) to select which workspace binary to build — no default |
 
 The `Dockerfile` uses `cargo-chef` for dependency-layer caching (a `chef`/
 `planner`/`builder` multi-stage split): the dependency-only layer is cached
@@ -394,18 +423,19 @@ docker buildx build --platform linux/amd64,linux/arm64 \
 
 **Workflow:** `release.yml`, **Trigger:** push of a `v*.*.*` tag.
 
-The release matrix builds the two binaries (`mif-cli`, `mif-mcp`)
-across 5 platforms, and `publish.yml` publishes
-all 9 crates (`mif-core`, `mif-problem`, `mif-schema`,
-`mif-frontmatter`, `mif-ontology`, `mif-embed`, `mif-store`,
-`mif-cli`, `mif-mcp`)
-independently to crates.io. See
+The release matrix builds the binaries (`mif-cli`, `mif-mcp`,
+`mif-retrieval`) across 5 platforms, and `publish.yml` publishes
+every crate without `publish = false`, which today is all of them, independently
+to crates.io. See
 [RELEASING.md](https://modeled-information-format.github.io/mif-rs/runbooks/releasing/) for the full chain and monitoring steps; the
 common failure points are:
 
 | Error | Cause | Fix |
 |---|---|---|
-| `tag vA.B.C does not match Cargo.toml version X.Y.Z`, in `publish.yml` | Workspace `version` doesn't match the tag | Nothing reached crates.io. `release.yml` and `pipeline.yml` do not compare the two, so they can still publish a GitHub Release and images with the wrong version: [roll those back](https://modeled-information-format.github.io/mif-rs/runbooks/releasing/#rollback-procedures). Then set all 8 version fields ([checklist](https://modeled-information-format.github.io/mif-rs/runbooks/releasing/#pre-release-checklist)), and release with a new tag |
+| `tag vA.B.C does not match Cargo.toml version X.Y.Z`, in `publish.yml` | Workspace `version` doesn't match the tag | Nothing reached crates.io. `release.yml` and `pipeline.yml` do not compare the two, so they can still publish a GitHub Release and images with the wrong version: [roll those back](https://modeled-information-format.github.io/mif-rs/runbooks/releasing/#rollback-procedures). Then set every version field ([checklist](https://modeled-information-format.github.io/mif-rs/runbooks/releasing/#pre-release-checklist)), and release with a new tag |
+| `is not on crates.io`, in the step "Check that every crate can be published" | The crate has never been published | Nothing was published: `release.yml`, `pipeline.yml`, and `publish.yml` all stop here. [Publish it by hand](https://modeled-information-format.github.io/mif-rs/runbooks/releasing/#publish-a-new-crate-for-the-first-time), then run the failed jobs of all three again |
+| `depends on ..., which has publish = false`, in the same step | A crate to publish needs one that is not published | Nothing was published: `release.yml`, `pipeline.yml`, and `publish.yml` all stop here. Running them again does not help, because the tag fixes the manifests. [Publish the other crate too, or take the dependency out](https://modeled-information-format.github.io/mif-rs/runbooks/releasing/#publish-a-new-crate-for-the-first-time), in a pull request, and release with a new version |
+| `cannot tell if ... is on crates.io`, in the same step | crates.io gave no clear answer | Nothing was published. When crates.io answers again, run the failed jobs of all three workflows again |
 | `detected yanked crate`, in `publish.yml` | A crate in `Cargo.lock` was withdrawn after the last check | Nothing reached crates.io, and running it again does not help, because the tag fixes `Cargo.lock`. Run `cargo update -p <crate>`, and release a new version. The GitHub Release and the images of this tag can exist by then |
 | macos-amd64 build fails | Cross-target leg (`x86_64-apple-darwin` on `macos-latest`) | Check the toolchain step's `targets:` input; the other 4 legs build natively |
 | Cargo Audit gate fails | Real advisory in `Cargo.lock` | Fix via a normal PR first (see [DEPENDENCY-UPDATES.md](https://modeled-information-format.github.io/mif-rs/runbooks/dependency-updates/)), then restart the release |
@@ -445,9 +475,11 @@ To merge when the checks pass, use `gh pr merge <number> --auto --squash`.
 | Format | `cargo fmt --all -- --check` | Yes |
 | Clippy | `cargo clippy --workspace --all-targets --all-features -- -D warnings` | Yes |
 | Test (ubuntu/macos/windows) | `cargo test --workspace --all-features --verbose` | Yes |
+| Test alone (ubuntu/macos) | `just test-alone` | Yes |
 | Documentation | `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features` | Yes |
-| Cargo Deny | `cargo deny check` | Yes |
+| Cargo Deny | `cargo deny check`, and `just test-release-check` | Yes |
 | MSRV | `cargo +1.95 check --workspace --all-features` | Yes |
+| Retrieval evaluation | `just eval-ci`, `just docs-reference --check`, and `just test-models` (for `mif-cli`) | Yes |
 | Coverage | `cargo llvm-cov --workspace --all-features` (90% threshold) | No — separate workflow (`ci-coverage.yml`) |
 | CodeQL (SAST) | Static analysis, no local equivalent | No — separate workflow (`quality-gates.yml`) |
 | Security Audit | `just audit` | No — separate workflow (`security-audit.yml`) |

@@ -1,0 +1,41 @@
+[package]
+name = "mif-retrieval-eval"
+description = "The evaluation harness behind mif-retrieval eval: gold sets, arms, metrics, statistics, and gates"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+keywords = ["mif", "retrieval", "evaluation"]
+categories = ["development-tools"]
+
+[lints]
+workspace = true
+
+[dependencies]
+mif-embed.workspace = true
+mif-ontology.workspace = true
+mif-problem.workspace = true
+mif-store.workspace = true
+mif-retrieval-core.workspace = true
+mif-retrieval-graph.workspace = true
+mif-retrieval-ingest.workspace = true
+mif-retrieval-models.workspace = true
+mif-retrieval-pipeline.workspace = true
+mif-retrieval-store.workspace = true
+chrono.workspace = true
+globset.workspace = true
+rmcp = { workspace = true, features = ["client", "transport-child-process"] }
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+toml.workspace = true
+
+[dev-dependencies]
+mif-schema.workspace = true
+serde_norway.workspace = true

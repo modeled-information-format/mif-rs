@@ -1,0 +1,31 @@
+[package]
+name = "mif-retrieval-pipeline"
+description = "The mif-retrieval pipeline: filters, hybrid retrieval, routing, fusion, reranking, and context assembly"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+keywords = ["mif", "retrieval", "rag"]
+categories = ["text-processing"]
+
+[lints]
+workspace = true
+
+[dependencies]
+chrono.workspace = true
+mif-ontology.workspace = true
+mif-problem.workspace = true
+mif-retrieval-core.workspace = true
+mif-retrieval-graph.workspace = true
+mif-retrieval-models.workspace = true
+mif-retrieval-store.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+
+[dev-dependencies]
+rusqlite.workspace = true
+serde_json.workspace = true

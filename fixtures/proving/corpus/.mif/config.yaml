@@ -1,0 +1,40 @@
+# Relationship types of the proving vault, beyond the nine core types.
+relationship_types:
+  - name: ServedBy
+    namespace: ferry
+    description: A route is worked by a vessel
+  - name: BerthedAt
+    namespace: ferry
+    description: A vessel has its home berth
+  - name: MaintainedBy
+    namespace: ferry
+    description: A vessel is maintained by a team
+  - name: SuppliedBy
+    namespace: ferry
+    description: A system is supplied by a company
+  - name: ManagedBy
+    namespace: ferry
+    description: A harbour is managed by a team
+  - name: OwnedBy
+    namespace: ferry
+    description: A policy is kept by a team
+  - name: RunBy
+    namespace: ferry
+    description: A course is run by a team
+  - name: LedBy
+    namespace: ferry
+    description: A project is led by a team
+  - name: CertifiedBy
+    namespace: ferry
+    description: A vessel has a safety certificate
+  - name: DepartsFrom
+    namespace: ferry
+    description: A route starts at a harbour
+  - name: Concerns
+    namespace: ferry
+    description: An incident involved a vessel
+  - name: Teaches
+    namespace: ferry
+    description: A course teaches a procedure
+namespaces:
+  ferry: https://skerrow.example/ns/

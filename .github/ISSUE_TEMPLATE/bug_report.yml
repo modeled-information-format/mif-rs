@@ -71,6 +71,7 @@ body:
       options:
         - mif-cli
         - mif-mcp
+        - mif-retrieval
         - One of the libraries
         - Documentation
         - Not sure
@@ -94,8 +95,8 @@ body:
     attributes:
       label: Version
       description: >-
-        Output of `mif-cli --version` or `mif-mcp --version`, or the crate's
-        version in your `Cargo.lock`
+        Output of `mif-cli --version`, `mif-mcp --version`, or
+        `mif-retrieval --version`, or the crate's version in your `Cargo.lock`
       placeholder: "mif-cli 0.20.0"
     validations:
       required: true

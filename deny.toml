@@ -30,7 +30,7 @@ ignore = [
     # `chrono` is flagged unmaintained with no fixed release ("all versions
     # are affected"); this is a maintenance notice, not a vulnerability. Its
     # removal is not possible from within this workspace: beyond the direct
-    # use in mif-cli/mif-mcp it is a transitive dependency
+    # use in mif-cli, mif-mcp, and the retrieval crates it is a transitive dependency
     # of `rmcp` and `schemars`. Revisit when rmcp/schemars move off chrono.
     "RUSTSEC-2026-0543",
 ]
@@ -81,6 +81,11 @@ highlight = "all"
 deny = [
     { name = "openssl", wrappers = [], reason = "Use rustls for TLS instead" },
     { name = "atty", wrappers = [], reason = "Use std::io::IsTerminal instead (available in Rust 1.70+)" },
+    # Telemetry crates: a user's documents and questions stay on their machine.
+    { name = "opentelemetry", reason = "These programs send nothing about a user off the machine (ADR-027)" },
+    { name = "opentelemetry_sdk", reason = "These programs send nothing about a user off the machine (ADR-027)" },
+    { name = "opentelemetry-otlp", reason = "These programs send nothing about a user off the machine (ADR-027)" },
+    { name = "tracing-opentelemetry", reason = "These programs send nothing about a user off the machine (ADR-027)" },
 ]
 
 skip = []

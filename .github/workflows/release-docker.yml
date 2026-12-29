@@ -74,7 +74,7 @@ jobs:
           echo "bins=${BINS}" >> "$GITHUB_OUTPUT"
           echo "Resolved bins: ${BINS}"
 
-  # Both images are built SEQUENTIALLY in this one job, not as a
+  # The images are built SEQUENTIALLY in this one job, not as a
   # per-bin matrix. The Dockerfile's builder stage compiles the entire
   # workspace (cargo build --release --bins) once; only the thin final
   # stage varies by BIN. Sequential builds share the job's local BuildKit
@@ -106,7 +106,7 @@ jobs:
           RESOLVED_BINS: ${{ needs.meta.outputs.bins }}
         run: |
           set -euo pipefail
-          expected='["mif-cli","mif-mcp"]'
+          expected='["mif-cli","mif-mcp","mif-retrieval"]'
           actual=$(jq -cS 'sort' <<< "${RESOLVED_BINS}")
           if [ "${actual}" != "$(jq -cS 'sort' <<< "${expected}")" ]; then
             echo "::error::Workspace [[bin]] targets ${actual} no longer" \
@@ -152,7 +152,7 @@ jobs:
             type=raw,value=latest,enable={{is_default_branch}}
 
       # The first build compiles the shared builder stage for every image;
-      # it is the only step that exports the cache (mode=max) — the later
+      # it is the only step that exports the cache (mode=max) — each later
       # bin's unique layer is a single tiny COPY not worth another
       # multi-gigabyte cache upload of the same shared layers.
       - name: Build and push Docker image (mif-cli)
@@ -204,6 +204,39 @@ jobs:
           build-args: |
             BIN=mif-mcp
 
+      # ---- mif-retrieval -------------------------------------------
+      - name: Extract metadata (mif-retrieval)
+        id: meta-mif-retrieval
+        # v6.0.0
+        uses: >-
+          docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302
+        with:
+          images: >-
+            ${{ env.REGISTRY }}/${{ github.repository }}/mif-retrieval
+          tags: |
+            type=ref,event=branch
+            type=ref,event=pr
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}}
+            type=sha
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build and push Docker image (mif-retrieval)
+        id: build-mif-retrieval
+        # v6.10.0
+        uses: >-
+          docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
+        with:
+          context: .
+          platforms: ${{ inputs.platforms }}
+          push: ${{ inputs.push }}
+          tags: ${{ steps.meta-mif-retrieval.outputs.tags }}
+          labels: ${{ steps.meta-mif-retrieval.outputs.labels }}
+          cache-from: type=gha,scope=docker-shared
+          build-args: |
+            BIN=mif-retrieval
+
       # Sequential steps mean every bin's digest is directly addressable —
       # no matrix-output collision, no artifact upload/download dance.
       - name: Collect image digests
@@ -211,11 +244,13 @@ jobs:
         env:
           DIGEST_MIF_CLI: ${{ steps.build-mif-cli.outputs.digest }}
           DIGEST_MIF_MCP: ${{ steps.build-mif-mcp.outputs.digest }}
+          DIGEST_MIF_RETRIEVAL: ${{ steps.build-mif-retrieval.outputs.digest }}
         run: |
           set -euo pipefail
           JSON=$(jq -cn \
             --arg cli "${DIGEST_MIF_CLI}" \
             --arg mcp "${DIGEST_MIF_MCP}" \
-            '{"mif-cli": $cli, "mif-mcp": $mcp}')
+            --arg retrieval "${DIGEST_MIF_RETRIEVAL}" \
+            '{"mif-cli": $cli, "mif-mcp": $mcp, "mif-retrieval": $retrieval}')
           echo "digests=${JSON}" >> "$GITHUB_OUTPUT"
           echo "Collected digests: ${JSON}"

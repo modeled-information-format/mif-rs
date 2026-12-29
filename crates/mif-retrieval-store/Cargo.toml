@@ -1,0 +1,23 @@
+[package]
+name = "mif-retrieval-store"
+description = "The SQLite index of mif-retrieval: schema, migrations, full-text and vector search"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+keywords = ["mif", "retrieval", "sqlite"]
+categories = ["database"]
+
+[lints]
+workspace = true
+
+[dependencies]
+chrono.workspace = true
+mif-problem.workspace = true
+mif-retrieval-core.workspace = true
+rusqlite.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

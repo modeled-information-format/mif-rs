@@ -106,3 +106,11 @@ junit.xml
 
 # Project specific
 *.local
+
+# Reports of the retrieval evaluation, except those kept as the record of a gate
+eval/reports/*
+!eval/reports/phase-*
+!eval/reports/acceptance-*
+
+# Article text of the outside question sets: downloaded, never committed
+eval/sanity/corpus/

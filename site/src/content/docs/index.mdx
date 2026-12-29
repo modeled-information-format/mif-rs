@@ -55,8 +55,9 @@ hero:
 import { Card, CardGrid } from '@astrojs/starlight/components';
 
 `mif-rs` implements the [MIF (Modeled Information Format)](https://mif-spec.dev)
-specification as a Cargo workspace of nine crates: seven libraries and two
-thin binaries built on top of them.
+specification as a Cargo workspace. Seven libraries carry the format, two thin
+binaries are built on top of them, and `mif-retrieval` answers questions from the
+documents.
 
 <CardGrid>
   <Card title="Validate" icon="approve-check">
@@ -77,6 +78,11 @@ thin binaries built on top of them.
     `mif-embed` computes local sentence embeddings offline after first
     fetch; `mif-store` keeps them in a `SQLite`-backed vector store and ranks
     documents by meaning and by exact terms.
+  </Card>
+  <Card title="Answer from the graph" icon="seti:graphql">
+    [`mif-retrieval`](/mif-rs/retrieval/) indexes a folder of documents, searches it by words and
+    by meaning, follows the relationships that its authors wrote, and serves
+    the answers to a person or an agent.
   </Card>
 </CardGrid>
 

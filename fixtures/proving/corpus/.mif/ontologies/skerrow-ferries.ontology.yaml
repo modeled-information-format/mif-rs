@@ -1,0 +1,278 @@
+# Invented. Written by fixtures/proving/build.py.
+ontology:
+  id: "skerrow-ferries"
+  version: "0.1.0"
+  description: "The invented ontology of the Skerrow Island Ferries vault"
+entity_types:
+  - name: "team"
+    description: "A group of staff with one duty"
+    base: "semantic"
+    schema:
+      required:
+        - "name"
+      properties:
+        name:
+          type: "string"
+        status:
+          type: "string"
+          enum:
+            - "proposed"
+            - "active"
+            - "superseded"
+            - "rejected"
+            - "retired"
+  - name: "supplier"
+    description: "A company that sells equipment"
+    base: "semantic"
+    schema:
+      required:
+        - "name"
+      properties:
+        name:
+          type: "string"
+        status:
+          type: "string"
+          enum:
+            - "proposed"
+            - "active"
+            - "superseded"
+            - "rejected"
+            - "retired"
+  - name: "harbour"
+    description: "A place where ferries land"
+    base: "semantic"
+    schema:
+      required:
+        - "name"
+      properties:
+        name:
+          type: "string"
+        status:
+          type: "string"
+          enum:
+            - "proposed"
+            - "active"
+            - "superseded"
+            - "rejected"
+            - "retired"
+  - name: "berth"
+    description: "A place in a harbour where one vessel lies"
+    base: "semantic"
+    schema:
+      required:
+        - "name"
+      properties:
+        name:
+          type: "string"
+        status:
+          type: "string"
+          enum:
+            - "proposed"
+            - "active"
+            - "superseded"
+            - "rejected"
+            - "retired"
+  - name: "vessel"
+    description: "A ferry in the fleet"
+    base: "semantic"
+    schema:
+      required:
+        - "name"
+      properties:
+        name:
+          type: "string"
+        status:
+          type: "string"
+          enum:
+            - "proposed"
+            - "active"
+            - "superseded"
+            - "rejected"
+            - "retired"
+  - name: "certificate"
+    description: "A vessel's yearly permission to carry passengers"
+    base: "episodic"
+    schema:
+      required:
+        - "name"
+      properties:
+        name:
+          type: "string"
+        status:
+          type: "string"
+          enum:
+            - "proposed"
+            - "active"
+            - "superseded"
+            - "rejected"
+            - "retired"
+  - name: "system"
+    description: "A piece of fixed or shipboard equipment"
+    base: "semantic"
+    schema:
+      required:
+        - "name"
+      properties:
+        name:
+          type: "string"
+        status:
+          type: "string"
+          enum:
+            - "proposed"
+            - "active"
+            - "superseded"
+            - "rejected"
+            - "retired"
+  - name: "route"
+    description: "A regular sailing"
+    base: "semantic"
+    schema:
+      required:
+        - "name"
+      properties:
+        name:
+          type: "string"
+        status:
+          type: "string"
+          enum:
+            - "proposed"
+            - "active"
+            - "superseded"
+            - "rejected"
+            - "retired"
+  - name: "minutes"
+    description: "The record of a board meeting"
+    base: "episodic"
+    schema:
+      required:
+        - "name"
+      properties:
+        name:
+          type: "string"
+        status:
+          type: "string"
+          enum:
+            - "proposed"
+            - "active"
+            - "superseded"
+            - "rejected"
+            - "retired"
+  - name: "incident"
+    description: "Something that went wrong, on a date"
+    base: "episodic"
+    schema:
+      required:
+        - "name"
+      properties:
+        name:
+          type: "string"
+        status:
+          type: "string"
+          enum:
+            - "proposed"
+            - "active"
+            - "superseded"
+            - "rejected"
+            - "retired"
+  - name: "policy"
+    description: "A rule, in dated versions"
+    base: "semantic"
+    schema:
+      required:
+        - "name"
+      properties:
+        name:
+          type: "string"
+        status:
+          type: "string"
+          enum:
+            - "proposed"
+            - "active"
+            - "superseded"
+            - "rejected"
+            - "retired"
+  - name: "decision"
+    description: "A choice the board made"
+    base: "episodic"
+    schema:
+      required:
+        - "name"
+      properties:
+        name:
+          type: "string"
+        status:
+          type: "string"
+          enum:
+            - "proposed"
+            - "active"
+            - "superseded"
+            - "rejected"
+            - "retired"
+  - name: "procedure"
+    description: "The steps of a task, in numbered issues"
+    base: "procedural"
+    schema:
+      required:
+        - "name"
+      properties:
+        name:
+          type: "string"
+        status:
+          type: "string"
+          enum:
+            - "proposed"
+            - "active"
+            - "superseded"
+            - "rejected"
+            - "retired"
+  - name: "course"
+    description: "Training that ends in a test"
+    base: "semantic"
+    schema:
+      required:
+        - "name"
+      properties:
+        name:
+          type: "string"
+        status:
+          type: "string"
+          enum:
+            - "proposed"
+            - "active"
+            - "superseded"
+            - "rejected"
+            - "retired"
+  - name: "project"
+    description: "Work with a budget and an end"
+    base: "semantic"
+    schema:
+      required:
+        - "name"
+      properties:
+        name:
+          type: "string"
+        status:
+          type: "string"
+          enum:
+            - "proposed"
+            - "active"
+            - "superseded"
+            - "rejected"
+            - "retired"
+  - name: "note"
+    description: "Something heard and not checked"
+    base: "episodic"
+    schema:
+      required:
+        - "name"
+      properties:
+        name:
+          type: "string"
+        status:
+          type: "string"
+          enum:
+            - "proposed"
+            - "active"
+            - "superseded"
+            - "rejected"
+            - "retired"

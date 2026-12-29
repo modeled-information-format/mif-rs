@@ -21,7 +21,7 @@ Add a new variant to an existing `thiserror` error enum.
    - `#[from]` for automatic conversion (one per source type)
    - `#[source]` for manual conversion or multiple variants from same type
 3. Update any match arms that handle this error enum exhaustively
-4. If the crate's error enum implements `ToProblem` (`mif-core`'s `FoldersError` and `BundleError`, `mif-schema`, `mif-ontology`, `mif-frontmatter`, `mif-embed`, `mif-store`, `mif-cli`'s `CliError`, and `mif-mcp`'s `McpError` all do), you must also add a corresponding match arm in `to_problem()` (and typically `meta()`) for the new variant — the match is exhaustive, so omitting this fails to compile
+4. If the crate's error enum implements `ToProblem` (`mif-core`'s `FoldersError` and `BundleError`, `mif-schema`, `mif-ontology`, `mif-frontmatter`, `mif-embed`, `mif-store`, `mif-cli`'s `CliError`, `mif-mcp`'s `McpError`, and every `mif-retrieval-*` crate's error all do), you must also add a corresponding match arm in `to_problem()` (and typically `meta()`) for the new variant — the match is exhaustive, so omitting this fails to compile
 5. Add the page `docs/references/errors/<slug>/v1.md` in the form of its neighbors, and list it in
    `docs/references/errors/index.md` — a test in `mif-problem` fails without the page
 6. Add a unit test verifying the error Display output

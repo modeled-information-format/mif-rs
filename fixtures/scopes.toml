@@ -1,0 +1,13 @@
+# Scope rules of the fixture corpus (design, "Scope assignment"): the first
+# match wins. The corpus has three scopes, one per top-level folder.
+[[rules]]
+path = "_shared/**"
+scope = "local/_shared"
+
+[[rules]]
+path = "board/**"
+scope = "local/board"
+
+[[rules]]
+path = "growers/**"
+scope = "local/_local"

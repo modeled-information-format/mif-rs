@@ -1,0 +1,27 @@
+[package]
+name = "mif-retrieval-graph"
+description = "Graph loading, traversal primitives, and personalized PageRank for mif-retrieval"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+keywords = ["mif", "retrieval", "graph"]
+categories = ["algorithms"]
+
+[lints]
+workspace = true
+
+[dependencies]
+fancy-regex.workspace = true
+mif-problem.workspace = true
+mif-retrieval-core.workspace = true
+mif-retrieval-store.workspace = true
+petgraph.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

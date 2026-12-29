@@ -37,9 +37,10 @@ We follow responsible disclosure practices:
 
 ### Scope
 
-This policy applies to all 9 published `mif-rs` workspace crates (`mif-core`,
+This policy applies to every crate of the `mif-rs` workspace (`mif-core`,
 `mif-problem`, `mif-schema`, `mif-frontmatter`, `mif-ontology`, `mif-embed`,
-`mif-store`, `mif-cli`, `mif-mcp`) and their published artifacts. `mif-rh`, `mif-rh-cli`,
+`mif-store`, `mif-cli`, `mif-mcp`, and the `mif-retrieval-*` crates), and to the
+published artifacts of all of them. `mif-rh`, `mif-rh-cli`,
 and `mif-rh-mcp` are retired and get no security fixes. Third-party
 dependencies are managed via `cargo-deny` and audited regularly through our CI
 pipeline.
@@ -67,7 +68,7 @@ There is one image for each binary. Set the one to check, and the version. Image
 tags have no `v`:
 
 ```bash
-IMAGE=ghcr.io/modeled-information-format/mif-rs/mif-cli   # or .../mif-mcp
+IMAGE=ghcr.io/modeled-information-format/mif-rs/mif-cli   # or .../mif-mcp, .../mif-retrieval
 VERSION=<X.Y.Z>
 ```
 
@@ -115,8 +116,9 @@ cosign verify-attestation "${IMAGE}@${DIGEST}" \
 Binaries attached to a GitHub Release carry SLSA build provenance and a
 CycloneDX SBOM attestation, both attested by this repository's own
 release workflow (no `--signer-workflow` needed). Artifact names embed
-the version: `<bin>-<version>-<platform>`, for each of the two binary
-crates (`mif-cli` and `mif-mcp`).
+the version: `<bin>-<version>-<platform>`, for each of the three
+binaries (`mif-cli`, `mif-mcp`, and `mif-retrieval`, which is in no release up to
+0.20.0).
 
 ```bash
 gh release download v<X.Y.Z> --repo modeled-information-format/mif-rs
@@ -184,9 +186,9 @@ gh attestation verify "oci://${IMAGE}@${DIGEST}" \
 The OpenVEX document has no real entries yet. It holds one sample,
 `CVE-0000-00000`, so it says nothing about a real vulnerability.
 
-The container-scan verdict exists for the `mif-cli` image only. The `mif-mcp`
-image is built from the same base and the same dependencies, so one scan stands
-for both, and this command answers HTTP 404 for `mif-mcp`.
+The container-scan verdict exists for the `mif-cli` image only. The other
+images are built from the same base and the same lock file, so one scan stands
+for all, and this command answers HTTP 404 for them.
 
 A passing verification proves the gate **ran and recorded a verdict** bound to
 the subject digest; read the predicate body for the verdict itself (signed ≠
@@ -204,7 +206,7 @@ passed).
 The `.crate` archive served by crates.io is downloaded back from the
 registry after publish, byte-compared against the locally packaged
 archive, and attested — the attestation covers the bytes the registry
-actually serves. This runs for every one of the 9 published crates; the
+actually serves. This runs for every published crate; the
 example below uses `mif-cli`:
 
 ```bash

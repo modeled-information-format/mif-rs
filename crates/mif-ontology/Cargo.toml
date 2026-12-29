@@ -22,7 +22,7 @@ serde.workspace = true
 serde_json.workspace = true
 jsonschema.workspace = true
 thiserror.workspace = true
-serde_norway = "0.9.42"
+serde_norway.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

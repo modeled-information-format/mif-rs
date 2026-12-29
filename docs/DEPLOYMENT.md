@@ -35,8 +35,8 @@ entity:
 
 Cut a tagged release of `mif-rs` and confirm it landed on every
 distribution channel: GitHub Releases (multi-platform binaries for
-`mif-cli`/`mif-mcp`), crates.io (every workspace crate — none carries
-`publish = false`), and the container image on GHCR. For the full
+`mif-cli`, `mif-mcp`, and `mif-retrieval`), crates.io (every workspace crate
+without `publish = false`, which none carries today), and the container images on GHCR. For the full
 pre-release checklist, monitoring detail, rollback, and hotfix procedures,
 see [`RELEASING.md`](https://modeled-information-format.github.io/mif-rs/runbooks/releasing/); this guide covers the direct
 path from a version bump to a verified, live release.
@@ -61,8 +61,8 @@ git fetch origin
 git switch -c release/vX.Y.Z origin/main
 ```
 
-Edit all 8 version fields in the root `Cargo.toml`: the workspace version, and
-the pin on each of the 7 library crates. If a pin keeps the old number, a new
+Edit every version field in the root `Cargo.toml`: the workspace version, and
+the pin in each `[workspace.dependencies.mif-*]` table. If a pin keeps the old number, a new
 minor version does not build, and a patch version ships crates that accept the
 older ones.
 
@@ -70,17 +70,16 @@ older ones.
 [workspace.package]
 version = "X.Y.Z"
 
-# And the same in mif-schema, mif-ontology, mif-problem, mif-frontmatter,
-# mif-embed, and mif-store:
+# And the same in every other [workspace.dependencies.mif-*] table:
 [workspace.dependencies.mif-core]
 path = "crates/mif-core"
 version = "X.Y.Z"
 ```
 
-Check that this prints `8`:
+Check that every pin has the new version:
 
 ```bash
-grep -c 'version = "X.Y.Z"' Cargo.toml
+just check-versions
 ```
 
 In `CHANGELOG.md`, move the `## [Unreleased]` entries under a new
@@ -112,7 +111,8 @@ last check stops crates.io publishing, but not the GitHub Release or the images.
 ## Step 3 — Merge the version bump, then tag
 
 ```bash
-git add Cargo.toml Cargo.lock CHANGELOG.md README.md
+just docs-reference   # the reference pages of mif-retrieval hold the version
+git add Cargo.toml Cargo.lock CHANGELOG.md README.md docs/retrieval/reference
 git commit -m "chore(release): vX.Y.Z"
 git push -u origin release/vX.Y.Z
 gh pr create --title "chore(release): vX.Y.Z" --body "<what the release contains>"
@@ -126,12 +126,13 @@ approve.** A version on crates.io can never be replaced.
 gh pr merge <number> --squash
 git switch main
 git pull --ff-only
+just check-publishable   # stop here if it fails
 git tag -a vX.Y.Z -m "Release vX.Y.Z"
 git push origin vX.Y.Z
 ```
 
 The tag push triggers `release.yml` (binaries + SBOM + attestations + the
-GitHub Release), `publish.yml` (crates.io, for all 9 publishable workspace
+GitHub Release), `publish.yml` (crates.io, for every publishable workspace
 members), and — on a non-PR push — `pipeline.yml`'s container chain.
 There is no Homebrew release today: that workflow is turned off. See
 [`ATTESTED-DELIVERY.md`](https://modeled-information-format.github.io/mif-rs/security/attested-delivery/) for why the pipeline
@@ -176,6 +177,7 @@ cargo search mif-cli
 ```bash
 docker run --rm ghcr.io/modeled-information-format/mif-rs/mif-cli:X.Y.Z --version
 docker run --rm ghcr.io/modeled-information-format/mif-rs/mif-mcp:X.Y.Z --version
+docker run --rm ghcr.io/modeled-information-format/mif-rs/mif-retrieval:X.Y.Z --version
 ```
 
 Image tags have no `v`.

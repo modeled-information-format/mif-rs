@@ -10,6 +10,16 @@ members = [
     "crates/mif-store",
     "crates/mif-cli",
     "crates/mif-mcp",
+    "crates/mif-retrieval-core",
+    "crates/mif-retrieval-models",
+    "crates/mif-retrieval-ingest",
+    "crates/mif-retrieval-store",
+    "crates/mif-retrieval-graph",
+    "crates/mif-retrieval-pipeline",
+    "crates/mif-retrieval-mcp",
+    "crates/mif-retrieval-commands",
+    "crates/mif-retrieval-eval",
+    "crates/mif-retrieval-cli",
 ]
 
 [workspace.package]
@@ -23,32 +33,50 @@ homepage = "https://mif-spec.dev"
 [workspace.dependencies]
 thiserror = "2.0.18"
 serde = { version = "1.0.228", features = ["derive"] }
-serde_json = { version = "1.0.150", features = ["preserve_order"] }
+# `float_roundtrip`: scores that `mif-retrieval eval` reads back from a baseline
+# must equal the scores written to it.
+serde_json = { version = "1.0.150", features = ["float_roundtrip", "preserve_order"] }
 jsonschema = { version = "0.67.0", default-features = false }
-clap = { version = "4.6.1", features = ["derive"] }
-rmcp = "3.13.0"
+# No default features, because a member cannot turn off a default that is on
+# here: mif-cli and mif-mcp turn them on, and `mif-retrieval` prints without
+# color or suggestions.
+clap = { version = "4.6.10", default-features = false, features = ["std", "help", "usage", "error-context", "string", "derive", "env"] }
+# No default features either; mif-mcp turns them on.
+rmcp = { version = "3.15.0", default-features = false, features = ["server", "transport-io", "elicitation", "skill-digest"] }
+schemars = "1.2.3"
+tokio = { version = "1.54.1", default-features = false, features = ["rt-multi-thread", "time"] }
 tempfile = "3.27.0"
 serde_norway = "0.9.42"
-candle-core = "0.11.0"
-candle-nn = "0.11.0"
-candle-transformers = "0.11.0"
+candle-core = "0.11.1"
+candle-nn = "0.11.1"
+candle-transformers = "0.11.1"
 tokenizers = { version = "0.23.1", default-features = false, features = ["progressbar", "fancy-regex"] }
 hf-hub = { version = "0.5.0", default-features = false, features = ["ureq"] }
-rusqlite = { version = "0.44.0", features = ["bundled"] }
-chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
-# sha256 checks in tests: the vendored schemas and the served skills.
-sha2 = "0.11.0"
+rusqlite = { version = "0.44.0", features = ["bundled", "fallible_uint"] }
+chrono = { version = "0.4.45", default-features = false, features = ["std", "clock", "serde"] }
+# sha256 checks in tests (the vendored schemas and the served skills), and the
+# digests that mif-retrieval keeps of documents and models.
+sha2 = "0.11.3"
 # Deterministic UUIDv5 concept URNs (`mif_core::concept_urn`), matching the
 # MIF repo's `scripts/migrate_0_1_to_1_0.py` namespace. `v5` only (pulls
 # `sha1_smol`, BSD-3-Clause); no `std`-only RNG features.
 uuid = { version = "1.27.0", default-features = false, features = ["v5"] }
 
-# The user configuration file (`mif_core::Folders`). MIT OR Apache-2.0.
+# The user configuration file (`mif_core::Folders`), and the settings of
+# mif-retrieval. MIT OR Apache-2.0.
 toml = { version = "1.0", default-features = false, features = ["parse", "serde", "std"] }
 
 # Glob matching for `mif-cli ingest --ignore` / `prune --ignore`. No default
 # features (the `log` feature only adds debug logging). Unlicense OR MIT.
 globset = { version = "0.4.22", default-features = false }
+
+# Used by the mif-retrieval crates only.
+fancy-regex = { version = "0.22.0", default-features = false, features = ["std", "unicode", "perf"] }
+percent-encoding = "2.3.2"
+petgraph = { version = "0.8.3", default-features = false, features = ["std"] }
+pulldown-cmark = { version = "0.13.6", default-features = false }
+regex = "1.13.2"
+ulid = "3"
 
 [workspace.dependencies.mif-core]
 path = "crates/mif-core"
@@ -76,6 +104,42 @@ version = "0.20.0"
 
 [workspace.dependencies.mif-store]
 path = "crates/mif-store"
+version = "0.20.0"
+
+[workspace.dependencies.mif-retrieval-core]
+path = "crates/mif-retrieval-core"
+version = "0.20.0"
+
+[workspace.dependencies.mif-retrieval-models]
+path = "crates/mif-retrieval-models"
+version = "0.20.0"
+
+[workspace.dependencies.mif-retrieval-ingest]
+path = "crates/mif-retrieval-ingest"
+version = "0.20.0"
+
+[workspace.dependencies.mif-retrieval-store]
+path = "crates/mif-retrieval-store"
+version = "0.20.0"
+
+[workspace.dependencies.mif-retrieval-graph]
+path = "crates/mif-retrieval-graph"
+version = "0.20.0"
+
+[workspace.dependencies.mif-retrieval-pipeline]
+path = "crates/mif-retrieval-pipeline"
+version = "0.20.0"
+
+[workspace.dependencies.mif-retrieval-mcp]
+path = "crates/mif-retrieval-mcp"
+version = "0.20.0"
+
+[workspace.dependencies.mif-retrieval-commands]
+path = "crates/mif-retrieval-commands"
+version = "0.20.0"
+
+[workspace.dependencies.mif-retrieval-eval]
+path = "crates/mif-retrieval-eval"
 version = "0.20.0"
 
 [profile.dev]

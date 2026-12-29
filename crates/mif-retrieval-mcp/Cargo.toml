@@ -1,0 +1,43 @@
+[package]
+name = "mif-retrieval-mcp"
+description = "The mif-retrieval Model Context Protocol server over standard input and output"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+keywords = ["mif", "retrieval", "mcp"]
+categories = ["command-line-utilities"]
+
+[lints]
+workspace = true
+
+[dependencies]
+mif-ontology.workspace = true
+mif-problem.workspace = true
+mif-retrieval-core.workspace = true
+mif-retrieval-graph.workspace = true
+mif-retrieval-models.workspace = true
+mif-retrieval-pipeline.workspace = true
+mif-retrieval-store.workspace = true
+percent-encoding.workspace = true
+rmcp.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+globset.workspace = true
+jsonschema.workspace = true
+mif-retrieval-ingest.workspace = true
+
+# Runs itself a second time as the server, so it cannot have the test harness,
+# which writes to standard output.
+[[test]]
+name = "stdio"
+harness = false

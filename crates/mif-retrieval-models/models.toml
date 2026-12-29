@@ -1,0 +1,29 @@
+# The search models: embedders turn text into vectors, rerankers score how well
+# a passage answers a question. Neither generates text.
+#
+# A revision is the full commit of the model's repository on Hugging Face, so
+# the files a name stands for never change.
+
+embedder = "all-MiniLM-L6-v2"
+reranker = "ms-marco-MiniLM-L-6-v2"
+
+[embedders.gte-modernbert-base]
+implementation = "gte-modernbert"
+repository = "Alibaba-NLP/gte-modernbert-base"
+revision = "e7f32e3c00f91d699e8c43b53106206bcc72bb22"
+
+# The default (decision D9), which mif-embed runs.
+[embedders.all-MiniLM-L6-v2]
+implementation = "mif-embed"
+repository = "sentence-transformers/all-MiniLM-L6-v2"
+revision = "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
+
+[rerankers.ms-marco-MiniLM-L-6-v2]
+implementation = "minilm-cross-encoder"
+repository = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+revision = "233902d25c440f23af6f7d6e94d2946bac0bee0a"
+
+[rerankers."Qwen3-Reranker-0.6B"]
+implementation = "qwen3-reranker"
+repository = "Qwen/Qwen3-Reranker-0.6B"
+revision = "e61197ed45024b0ed8a2d74b80b4d909f1255473"

@@ -43,6 +43,7 @@ jobs:
     outputs:
       bins: ${{ steps.meta.outputs.bins }}
       bin-count: ${{ steps.meta.outputs.bin-count }}
+      crates: ${{ steps.meta.outputs.crates }}
       version: ${{ steps.meta.outputs.version }}
       publishable: ${{ steps.meta.outputs.publishable }}
     steps:
@@ -57,15 +58,25 @@ jobs:
         with:
           toolchain: stable
 
+      # A tag starts this workflow, pipeline.yml, and publish.yml at the same time.
+      # Each runs this check first, so that none makes anything public when the
+      # crates cannot follow. A rehearsal only reports.
+      - name: Check that every crate can be published
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            .github/scripts/check-publishable.sh
+          else
+            .github/scripts/check-publishable.sh --report
+          fi
+
       - name: Resolve binary names and version from cargo metadata
         id: meta
         run: |
           set -euo pipefail
           META=$(cargo metadata --no-deps --locked --format-version 1)
           # Every [[bin]] target across the workspace, not just .packages[0] —
-          # this repo builds mif-cli and mif-mcp, and dynamic resolution means
-          # a further binary needs no change here if its crate has the
-          # same name. The build job passes the binary's name to `-p`.
+          # this repo builds mif-cli, mif-mcp, and mif-retrieval, and dynamic
+          # resolution means a further binary needs no change here.
           BINS=$(jq -c \
             '[.packages[].targets[] | select(.kind | index("bin")) | .name] | unique' \
             <<< "$META")
@@ -74,6 +85,12 @@ jobs:
             echo "::error::no [[bin]] target found in the workspace"
             exit 1
           fi
+          # The crate of each binary, for `cargo build -p`: the two names can
+          # differ, as those of mif-retrieval and mif-retrieval-cli do.
+          CRATES=$(jq -c \
+            '[.packages[] | .name as $crate | .targets[]
+              | select(.kind | index("bin")) | {(.name): $crate}] | add' \
+            <<< "$META")
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             VERSION="${GITHUB_REF#refs/tags/v}"
           else
@@ -86,6 +103,7 @@ jobs:
           {
             echo "bins=${BINS}"
             echo "bin-count=${BIN_COUNT}"
+            echo "crates=${CRATES}"
             echo "version=${VERSION}"
           } >> "$GITHUB_OUTPUT"
           # Any workspace member with publish != false arms external
@@ -154,12 +172,13 @@ jobs:
         shell: bash
         env:
           BIN: ${{ matrix.bin }}
+          CRATE: ${{ fromJson(needs.meta.outputs.crates)[matrix.bin] }}
           TARGET: ${{ matrix.target || '' }}
         run: |
           if [ -n "$TARGET" ]; then
-            cargo build --release --locked --target "$TARGET" -p "$BIN" --bin "$BIN"
+            cargo build --release --locked --target "$TARGET" -p "$CRATE" --bin "$BIN"
           else
-            cargo build --release --locked -p "$BIN" --bin "$BIN"
+            cargo build --release --locked -p "$CRATE" --bin "$BIN"
           fi
 
       - name: Stage named artifact
@@ -305,7 +324,7 @@ jobs:
         with:
           # Every platform binary, across every [[bin]] target:
           # {bin}-{version}-{os}-{arch} — a wildcard bin prefix since this
-          # matches both mif-cli and mif-mcp. Excludes the -sbom / -source
+          # matches every binary's name. Excludes the -sbom / -source
           # artifacts and the gate SARIFs (neither has a hyphenated platform
           # suffix) so the SBOM is generated over exactly the binaries.
           pattern: "*-${{ needs.meta.outputs.version }}-*-*"
@@ -507,7 +526,7 @@ jobs:
           # (bin-count platform binaries per bin x 5 platforms) + SBOM
           # document + source snapshot tarball. A partial set must never
           # reach the release. Computed from bin-count, not hardcoded, so a
-          # future third binary crate doesn't silently desync this check.
+          # further binary crate doesn't silently desync this check.
           EXPECTED=$(( BIN_COUNT * 5 + 2 ))
           if [ "${#files[@]}" -ne "$EXPECTED" ]; then
             echo "::error::expected ${EXPECTED} artifacts, found ${#files[@]}"

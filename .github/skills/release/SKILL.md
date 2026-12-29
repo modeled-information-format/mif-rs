@@ -25,10 +25,11 @@ either an explicit version (`/release v1.4.0`) or a bump type
 current `[workspace.package].version`. Every phase below ends with a
 verification; do not proceed past a failure — fix it or stop and report.
 
-This is a **9-crate workspace** — `mif-core`, `mif-problem`, `mif-schema`,
-`mif-frontmatter`, `mif-ontology`, `mif-embed`, `mif-store`
-(libraries), `mif-cli`, `mif-mcp` (binaries) —
-with **one shared version** (`version.workspace = true` on every member).
+This workspace publishes **every crate** — the libraries `mif-core`, `mif-problem`,
+`mif-schema`, `mif-frontmatter`, `mif-ontology`, `mif-embed`, `mif-store`, and
+`mif-retrieval-core`, `-models`, `-store`, `-graph`, `-ingest`, `-pipeline`, `-mcp`,
+`-commands`, `-eval`, and the crates of the binaries, `mif-cli`, `mif-mcp`, and
+`mif-retrieval-cli`, which gives `mif-retrieval` — with **one shared version** (`version.workspace = true` on every member).
 A release ships every publishable crate together, at the same version
 number; there is no per-crate version skew. Names are never hardcoded:
 resolve the full package list from
@@ -45,8 +46,8 @@ The pipeline this skill drives (all already wired in `.github/workflows/`):
 ```
 prep PR ──merge──> tag push ──┬─> release.yml  (test + audit gates → bin x platform
                               │    matrix, every [[bin]] target x 5 platforms
-                              │    (2 bins x 5 = 10 cells today) → provenance + SBOM
-                              │    attestations → fail-closed verify → GitHub Release)
+                              │    → provenance + SBOM attestations
+                              │    → fail-closed verify → GitHub Release)
                               ├─> publish.yml  (pre-publish checks → crates.io
                               │    Trusted Publishing → download each registry
                               │    .crate → sha256 match → attest all)
@@ -89,13 +90,11 @@ NOTES
 ## Phase 0 — Preflight
 
 0. **Publication gate** — this project ships from `mif-rs`, where each
-   of the 9 crates' publication is controlled independently via an
+   crate's publication is controlled independently via an
    optional `publish` line in `crates/<name>/Cargo.toml` (the workflows
    read this via `cargo metadata`; a crate with `publish = false` is
-   excluded from `cargo publish --workspace` and from Homebrew updates).
-   None of the 9 crates sets this line today, so all are publishable by
-   Cargo's default — a crate would only gain one if it needed
-   restricting. This is
+   excluded from `cargo publish --workspace`).
+   No crate has that line today. This is
    separate from `pipeline.yml`'s `has-bin-target` gate, which is a single
    workspace-wide boolean — true whenever *any* member has a `[[bin]]`
    target — and controls whether the container chain runs at all; it does
@@ -126,6 +125,11 @@ NOTES
    - Tag does not already exist (`git tag -l v<X.Y.Z>`, and check remote).
    - `cargo deny check` passes now, on the commit to tag. `publish.yml`
      refuses a yanked crate, while `release.yml` and `pipeline.yml` do not.
+   - `just check-publishable` passes. If it fails, stop: do not tag, and do not
+     work around it. The message names each crate that crates.io does not have, or
+     that depends on one with `publish = false`. The owner publishes a new crate by
+     hand first: see "Publish a new crate for the first time" in
+     `docs/runbooks/RELEASING.md`. The three tag workflows run the same check.
    - `CHANGELOG.md` has content under `## [Unreleased]` — a release with
      an empty changelog means something is off; ask the user what this
      release contains.
@@ -141,8 +145,9 @@ locations (missing one ships inconsistent metadata):
 
 | File | What to change |
 | --- | --- |
-| `Cargo.toml` | 8 fields: `[workspace.package].version`, which every member inherits, and the `version` in each of the 7 `[workspace.dependencies.mif-*]` entries. `grep -c 'version = "<X.Y.Z>"' Cargo.toml` must print `8` |
+| `Cargo.toml` | `[workspace.package].version`, which every member inherits, and the `version` in every `[workspace.dependencies.mif-*]` entry. `just check-versions` compares them all, and must print `<X.Y.Z>` |
 | `Cargo.lock` | run `cargo check --workspace` after the Toml edit — never hand-edit |
+| `docs/retrieval/reference/` | run `just docs-reference` after the Toml edit: the pages hold the version, and CI fails on old ones |
 | `CHANGELOG.md` | insert `## [<X.Y.Z>] - <today>` under `## [Unreleased]`, with breaking changes first |
 | `README.md` | a row for the version in the table under "MIF specification compatibility" |
 | `SECURITY.md` | any `<bin>-<version>-<platform>` example versions, for every binary crate that appears |
@@ -207,13 +212,12 @@ multiple conditions — report each as it lands):
 
 1. **Release run** (`release.yml`). Expect: Resolve Project Metadata,
    Test, Cargo Audit, one Build job per (bin, platform) cell — every
-   `[[bin]]` target across 5 platforms, resolved from `cargo metadata`
-   (10 cells today: 2 bins x 5 platforms), SBOM (generate + attest, one
-   combined SBOM covering every binary), Verify Attestations, Create
-   Release — all success.
+   `[[bin]]` target across 5 platforms, resolved from `cargo metadata`,
+   SBOM (generate + attest, one combined SBOM covering every binary),
+   Verify Attestations, Create Release — all success.
 2. **Publish run** (`publish.yml`). Expect: pre-publish checks, Trusted
    Publishing auth, a "Resolve unpublished members" step naming which of
-   the 9 crates are actually being published this run (already-live
+   the crates are actually being published this run (already-live
    versions are skipped, not an error), `cargo publish`, then the
    crate-attestation steps ("Download published crates from registry"
    and "Attest crate provenance" — both now loop over every publishable
@@ -222,7 +226,7 @@ multiple conditions — report each as it lands):
 3. **Pipeline run** (`pipeline.yml`, container chain on the tag).
    Expect: one Docker build/push job for all images, then Sign and Attest
    Image (central signer) and Verify Image Attestations, each **once per
-   bin** (2 today; the matrix is resolved from `cargo metadata`) — all
+   bin** (the matrix is resolved from `cargo metadata`) — all
    success. The Trivy image-scan gate
    (`gate-image`/`attest-container-scan`) runs **once**, against the
    first resolved bin only — this is deliberate (the org's
@@ -281,7 +285,6 @@ gh release download v<X.Y.Z> --repo <owner>/<repo>
 # Expect (<bin count> x 5) + 3 assets: one binary per (bin, platform) cell,
 # plus one combined mif-rs-<X.Y.Z>-sbom.cdx.json, one
 # mif-rs-<X.Y.Z>-source.tar.gz, one mif-rs-<X.Y.Z>-checksums.txt.
-# (13 today: 2 bins x 5 platforms + 3.)
 
 for BIN in $BINS; do
   for PLATFORM in linux-amd64 linux-arm64 macos-arm64 macos-amd64 windows-amd64.exe; do

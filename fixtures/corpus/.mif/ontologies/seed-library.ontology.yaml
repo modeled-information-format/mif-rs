@@ -1,0 +1,294 @@
+# Invented for the mif-retrieval fixture corpus.
+ontology:
+  id: "seed-library"
+  version: "0.1.0"
+  description: "The invented ontology of the Quillmere Seed Library fixture"
+entity_types:
+  - name: "seed-variety"
+    description: "A variety of seed the library keeps and lends"
+    base: "semantic"
+    aliases:
+      - "cultivar"
+      - "strain"
+    exemplars:
+      - "a blight-resistant tomato"
+      - "a winter squash that keeps"
+    schema:
+      required:
+        - "name"
+      properties:
+        name:
+          type: "string"
+        status:
+          type: "string"
+          enum:
+            - "proposed"
+            - "active"
+            - "superseded"
+            - "rejected"
+            - "retired"
+  - name: "collection"
+    description: "A group of varieties lent under one rule"
+    base: "semantic"
+    schema:
+      required:
+        - "name"
+      properties:
+        name:
+          type: "string"
+        status:
+          type: "string"
+          enum:
+            - "proposed"
+            - "active"
+            - "superseded"
+            - "rejected"
+            - "retired"
+  - name: "growing-practice"
+    description: "A procedure for growing, cleaning, or storing seed"
+    base: "procedural"
+    aliases:
+      - "method"
+      - "technique"
+    schema:
+      required:
+        - "name"
+      properties:
+        name:
+          type: "string"
+        status:
+          type: "string"
+          enum:
+            - "proposed"
+            - "active"
+            - "superseded"
+            - "rejected"
+            - "retired"
+  - name: "tool"
+    description: "A tool the library owns"
+    base: "semantic"
+    schema:
+      required:
+        - "name"
+      properties:
+        name:
+          type: "string"
+        status:
+          type: "string"
+          enum:
+            - "proposed"
+            - "active"
+            - "superseded"
+            - "rejected"
+            - "retired"
+  - name: "workshop"
+    description: "A place where tools are made and mended"
+    base: "semantic"
+    schema:
+      required:
+        - "name"
+      properties:
+        name:
+          type: "string"
+        status:
+          type: "string"
+          enum:
+            - "proposed"
+            - "active"
+            - "superseded"
+            - "rejected"
+            - "retired"
+  - name: "plot"
+    description: "A piece of ground or a glasshouse where crops are grown"
+    base: "semantic"
+    aliases:
+      - "bed"
+      - "growing ground"
+    schema:
+      required:
+        - "name"
+      properties:
+        name:
+          type: "string"
+        status:
+          type: "string"
+          enum:
+            - "proposed"
+            - "active"
+            - "superseded"
+            - "rejected"
+            - "retired"
+  - name: "crew"
+    description: "A group of growers"
+    base: "semantic"
+    schema:
+      required:
+        - "name"
+      properties:
+        name:
+          type: "string"
+        status:
+          type: "string"
+          enum:
+            - "proposed"
+            - "active"
+            - "superseded"
+            - "rejected"
+            - "retired"
+  - name: "observation"
+    description: "A dated record of what happened to a crop, tool, or store"
+    base: "episodic"
+    aliases:
+      - "log entry"
+      - "field log"
+    exemplars:
+      - "the plot flooded for nine days"
+    schema:
+      required:
+        - "name"
+      properties:
+        name:
+          type: "string"
+        status:
+          type: "string"
+          enum:
+            - "proposed"
+            - "active"
+            - "superseded"
+            - "rejected"
+            - "retired"
+  - name: "policy"
+    description: "A rule of the library"
+    base: "semantic"
+    aliases:
+      - "rule"
+      - "standard"
+    exemplars:
+      - "members may borrow three packets a season"
+    schema:
+      required:
+        - "name"
+      properties:
+        name:
+          type: "string"
+        status:
+          type: "string"
+          enum:
+            - "proposed"
+            - "active"
+            - "superseded"
+            - "rejected"
+            - "retired"
+  - name: "decision"
+    description: "A choice the board made, with its reason"
+    base: "semantic"
+    exemplars:
+      - "the board cut the limit to three"
+    schema:
+      required:
+        - "name"
+      properties:
+        name:
+          type: "string"
+        status:
+          type: "string"
+          enum:
+            - "proposed"
+            - "active"
+            - "superseded"
+            - "rejected"
+            - "retired"
+  - name: "minutes"
+    description: "The record of a board meeting"
+    base: "episodic"
+    schema:
+      required:
+        - "name"
+      properties:
+        name:
+          type: "string"
+        status:
+          type: "string"
+          enum:
+            - "proposed"
+            - "active"
+            - "superseded"
+            - "rejected"
+            - "retired"
+  - name: "note"
+    description: "A short note with no formal standing"
+    base: "semantic"
+    schema:
+      required:
+        - "name"
+      properties:
+        name:
+          type: "string"
+        status:
+          type: "string"
+          enum:
+            - "proposed"
+            - "active"
+            - "superseded"
+            - "rejected"
+            - "retired"
+  - name: "crop-family"
+    description: "A botanical family of crops"
+    base: "semantic"
+    schema:
+      required:
+        - "name"
+      properties:
+        name:
+          type: "string"
+        status:
+          type: "string"
+          enum:
+            - "proposed"
+            - "active"
+            - "superseded"
+            - "rejected"
+            - "retired"
+  - name: "person"
+    description: "An invented person"
+    base: "semantic"
+    schema:
+      required:
+        - "name"
+      properties:
+        name:
+          type: "string"
+        status:
+          type: "string"
+          enum:
+            - "proposed"
+            - "active"
+            - "superseded"
+            - "rejected"
+            - "retired"
+relationships:
+  grown-in:
+    description: "A variety is grown in a plot"
+    from:
+      - "seed-variety"
+    to:
+      - "plot"
+  tended-by:
+    description: "A plot is tended by a crew"
+    from:
+      - "plot"
+    to:
+      - "crew"
+  refers-to:
+    description: "A record refers to another record"
+    from:
+      - "minutes"
+    to:
+      - "minutes"
+  pollinates-with:
+    description: "Two varieties cross if grown together"
+    from:
+      - "seed-variety"
+    to:
+      - "seed-variety"
+    symmetric: true

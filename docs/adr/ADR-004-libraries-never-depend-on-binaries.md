@@ -14,7 +14,7 @@ tags:
   - workspace
 status: accepted
 created: 2026-07-03
-updated: 2026-12-28
+updated: 2026-12-29
 author: zircote
 project: mif-rs
 audience:
@@ -34,9 +34,8 @@ Amended by [ADR-027: Merge mif-retrieval into the mif-rs
 Workspace](https://modeled-information-format.github.io/mif-rs/adr/adr-027-merge-mif-retrieval-into-mif-rs/),
 which allows two more libraries: one with command-line code, which only binaries
 use, and one with an MCP server, which only binaries and the first one use. A
-third, `mif-retrieval-eval`, is not published, uses `rmcp` as a client, and may be
-used only by the binary crate `mif-retrieval-cli`. The rule for the seven libraries
-named here stands.
+third, `mif-retrieval-eval`, uses `rmcp` as a client, and may be used only by the
+binary crate `mif-retrieval-cli`. The rule for the seven libraries named here stands.
 
 ## Context
 

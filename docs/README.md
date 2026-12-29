@@ -55,6 +55,7 @@ docs/
 ├── adr/
 ├── distribution/
 ├── references/
+├── retrieval/
 ├── runbooks/
 ├── security/
 ├── spec/
@@ -122,6 +123,15 @@ CI workflow documents under `docs/workflows/`.
 | [Container Vulnerability Scanning with Trivy](workflows/CONTAINER-SCAN.md) | reference | Docker image scanning, with findings in the GitHub Security tab. |
 | [Software Bill of Materials (SBOM)](workflows/SBOM.md) | reference | CycloneDX SBOM generation for supply-chain transparency. |
 | [Spell Checking with typos](workflows/SPELL-CHECK.md) | reference | Spell checking of docs, code comments, and string literals; warns but does not fail CI. |
+
+## Retrieval
+
+The documentation of `mif-retrieval` under `docs/retrieval/`: tutorials, how-to
+guides, reference, explanation, and its specification.
+
+| Document | Diátaxis mode | Description |
+| --- | --- | --- |
+| [Retrieval](retrieval/index.md) | reference | Index of every page about `mif-retrieval`. |
 
 ## Error reference
 

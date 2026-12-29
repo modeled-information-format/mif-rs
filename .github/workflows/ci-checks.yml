@@ -197,17 +197,17 @@ jobs:
       - name: Cache the sentence-transformers model
         # v5.0.3 — fetched from the network on first use (~90 MB). The key is
         # static because mif-embed pins one model (mif_embed::MODEL_ID). The
-        # path is mif-embed's own cache folder on Linux.
-        if: matrix.os == 'ubuntu-latest'
+        # path is mif-embed's own cache folder on Linux and on macOS.
+        if: matrix.os != 'windows-latest'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ~/.cache/mif/models
-          key: hf-all-MiniLM-L6-v2
+          key: hf-all-MiniLM-L6-v2-${{ runner.os }}
 
       - name: Load the model once
         # With an empty cache, tests that run side by side race to download
         # it, and all but one fail to get the lock.
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.os != 'windows-latest'
         env:
           MIF_MODEL_REQUIRED: "1"
         run: >-
@@ -216,10 +216,76 @@ jobs:
 
       - name: Run tests
         env:
-          # Tests that need the model skip where it cannot be loaded. On one
-          # system they must fail instead, or CI could pass without them.
-          MIF_MODEL_REQUIRED: ${{ matrix.os == 'ubuntu-latest' && '1' || '0' }}
-        run: cargo test --workspace --all-features --verbose
+          # Tests that need the model skip where it cannot be loaded. On these
+          # two systems they must fail instead, or CI could pass without them.
+          # macOS is one of them because a build of the whole workspace computes
+          # the vectors there with Apple's math library (ADR-027).
+          MIF_MODEL_REQUIRED: ${{ matrix.os != 'windows-latest' && '1' || '0' }}
+        # All of them run, so that one run shows every failure.
+        run: cargo test --workspace --all-features --verbose --no-fail-fast
+
+  # Same check as `just test-alone`. The job `test` builds the whole workspace,
+  # which gives mif-cli and mif-mcp the features that the retrieval crates ask
+  # of shared dependencies. A release builds each program by itself, so it is
+  # tested in that form too, and mif-cli also with its feature `retrieval`.
+  test-alone:
+    name: Test alone (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    env:
+      MIF_MODEL_REQUIRED: "1"
+    steps:
+      - name: Checkout repository
+        # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Install Rust toolchain
+        # master
+        uses: >-
+          dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: ${{ inputs.rust-version }}
+
+      - name: Cache cargo registry
+        # v5.0.3
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: >-
+            ${{ runner.os }}-cargo-test-alone-${{
+            hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-test-alone-
+
+      - name: Cache the sentence-transformers model
+        # v5.0.3 — the same cache as in the job `test`.
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.cache/mif/models
+          key: hf-all-MiniLM-L6-v2-${{ runner.os }}
+
+      - name: Load the model once
+        # See the job `test`.
+        run: >-
+          cargo test -p mif-embed --lib --
+          embed_produces_a_unit_norm_384_dim_vector
+
+      - name: Test mif-cli
+        run: cargo test -p mif-cli --no-fail-fast
+
+      - name: Test mif-cli with retrieval
+        if: ${{ !cancelled() }}
+        run: cargo test -p mif-cli --features retrieval --no-fail-fast
+
+      - name: Test mif-mcp
+        if: ${{ !cancelled() }}
+        run: cargo test -p mif-mcp --no-fail-fast
 
   doc:
     name: Documentation
@@ -255,6 +321,34 @@ jobs:
       - name: Check documentation
         run: cargo doc --workspace --no-deps --all-features
 
+  # The site is built as deploy.yml builds it, which runs only after a merge. A
+  # link in docs/retrieval/ to a file that is not there fails the build. The
+  # rustdoc that deploy.yml adds to the finished site is built by the job doc.
+  site:
+    name: Site
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Setup Node
+        # v6.4.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          # Node 24 is the current Active LTS.
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+
+      - name: Install site dependencies
+        run: npm ci
+        working-directory: site
+
+      - name: Build site
+        run: npm run build
+        working-directory: site
+
   deny:
     name: Cargo Deny
     runs-on: ubuntu-latest
@@ -272,6 +366,77 @@ jobs:
 
       - name: Run cargo-deny
         run: cargo deny check
+
+      # The check that stops a release whose crates cannot be published. A tag
+      # needs it to work the first time.
+      - name: Test the release check
+        run: .github/scripts/check-publishable.test.sh
+
+  # Same check as `just eval-ci`: the fixture corpus with the vectors cached in
+  # eval/cache, so it downloads no search model. It fails when an arm falls
+  # below its baseline or a fast gate does not hold.
+  retrieval-eval:
+    name: Retrieval evaluation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Install Rust toolchain
+        # master
+        uses: >-
+          dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: ${{ inputs.rust-version }}
+
+      - name: Run the fast evaluation
+        run: >-
+          cargo run -q -p mif-retrieval-cli -- eval run --name fixture
+          --corpus fixtures/corpus
+          --vectors eval/cache/all-MiniLM-L6-v2-1110a243fdf4.bin
+          --rerank 20 --gates fast > /dev/null
+
+      - name: Find the commit of the embedding model
+        id: model
+        run: |
+          revision="$(awk -F'"' '/^\[/ { table = $0 }
+            table == "[embedders.all-MiniLM-L6-v2]" && /^revision/ { print $2 }' \
+            crates/mif-retrieval-models/models.toml)"
+          test -n "$revision"
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+
+      - name: Cache the embedding model
+        # v5.0.3 — not the cache of the test job: that one holds whatever
+        # commit was the newest when it was filled, and mif-retrieval refuses
+        # every commit but its own. Into an empty folder it downloads that one.
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.cache/mif/models
+          key: hf-all-MiniLM-L6-v2-${{ steps.model.outputs.revision }}
+
+      - name: Setup Node
+        # v6.4.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          # Node 24 is the current Active LTS.
+          node-version: '24'
+
+      - name: Check that the reference pages are current
+        # The same commands as `just docs-reference --check`.
+        run: |
+          index="$(mktemp -d)/fixture.db"
+          target/debug/mif-retrieval index fixtures/corpus --index "$index" \
+            --log-level off > /dev/null
+          node site/scripts/gen-reference.mjs --check \
+            target/debug/mif-retrieval "$index"
+
+      - name: Use the commands of mif-cli's feature retrieval
+        # Here because the cache above has the commit of the model that
+        # retrieval takes, which the cache of the test jobs may not have.
+        run: >-
+          cargo test -p mif-cli --features retrieval
+          --test retrieval_commands -- --ignored
 
   msrv:
     name: MSRV Check
@@ -308,7 +473,7 @@ jobs:
   all-checks-pass:
     name: All Checks Pass
     if: always()
-    needs: [schema-drift, views, fmt, clippy, test, doc, deny, msrv]
+    needs: [schema-drift, views, fmt, clippy, test, test-alone, doc, site, deny, retrieval-eval, msrv]
     runs-on: ubuntu-latest
     steps:
       - name: Check all jobs passed
@@ -318,8 +483,11 @@ jobs:
           FMT_RESULT: ${{ needs.fmt.result }}
           CLIPPY_RESULT: ${{ needs.clippy.result }}
           TEST_RESULT: ${{ needs.test.result }}
+          TEST_ALONE_RESULT: ${{ needs.test-alone.result }}
           DOC_RESULT: ${{ needs.doc.result }}
+          SITE_RESULT: ${{ needs.site.result }}
           DENY_RESULT: ${{ needs.deny.result }}
+          RETRIEVAL_EVAL_RESULT: ${{ needs.retrieval-eval.result }}
           MSRV_RESULT: ${{ needs.msrv.result }}
         run: |
           if [[ "$SCHEMA_DRIFT_RESULT" != "success" ]] || \
@@ -327,8 +495,11 @@ jobs:
              [[ "$FMT_RESULT" != "success" ]] || \
              [[ "$CLIPPY_RESULT" != "success" ]] || \
              [[ "$TEST_RESULT" != "success" ]] || \
+             [[ "$TEST_ALONE_RESULT" != "success" ]] || \
              [[ "$DOC_RESULT" != "success" ]] || \
+             [[ "$SITE_RESULT" != "success" ]] || \
              [[ "$DENY_RESULT" != "success" ]] || \
+             [[ "$RETRIEVAL_EVAL_RESULT" != "success" ]] || \
              [[ "$MSRV_RESULT" != "success" ]]; then
             echo "One or more jobs failed"
             exit 1

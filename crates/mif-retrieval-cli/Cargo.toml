@@ -1,0 +1,30 @@
+[package]
+name = "mif-retrieval-cli"
+description = "Search MIF documents by words and by meaning, and ask the graph that they form"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+keywords = ["mif", "retrieval", "search", "graph", "mcp"]
+categories = ["command-line-utilities"]
+
+[lints]
+workspace = true
+
+[dependencies]
+clap.workspace = true
+mif-retrieval-commands.workspace = true
+mif-retrieval-core.workspace = true
+mif-retrieval-ingest.workspace = true
+mif-retrieval-store.workspace = true
+serde_json.workspace = true
+mif-retrieval-eval.workspace = true
+mif-retrieval-models.workspace = true
+mif-retrieval-pipeline.workspace = true
+
+[[bin]]
+name = "mif-retrieval"
+path = "src/main.rs"

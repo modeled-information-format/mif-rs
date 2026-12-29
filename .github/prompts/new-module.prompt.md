@@ -18,7 +18,8 @@ Create a new Rust module for this project.
    chain: every crate but `mif-problem` depends on `mif-problem`; `mif-schema`,
    `mif-embed`, and `mif-store` also depend on `mif-core`; `mif-frontmatter` on
    `mif-schema` for its tests only; `mif-ontology` on `mif-core` and `mif-schema`;
-   `mif-cli`/`mif-mcp` on all seven libraries.
+   `mif-cli`/`mif-mcp` on all seven libraries. The `mif-retrieval-*` crates may
+   depend on the seven, and none of the seven on them.
 2. Create `crates/{crate_name}/src/{module_name}.rs` with:
    - Module-level doc comment explaining purpose
    - Public types and functions with full documentation
@@ -29,7 +30,7 @@ Create a new Rust module for this project.
 5. If the module introduces a new error enum in a crate whose existing errors
    implement `mif_problem::ToProblem` (`mif-core`, `mif-schema`, `mif-ontology`,
    `mif-frontmatter`, `mif-embed`, `mif-store`, `mif-cli`'s `CliError`,
-   `mif-mcp`'s `McpError`), implement `ToProblem` for it too, with a match arm
+   `mif-mcp`'s `McpError`, and every `mif-retrieval-*` crate's), implement `ToProblem` for it too, with a match arm
    per variant — the match is exhaustive, so a missing arm fails to compile — and add a page
    for each variant: `docs/references/errors/<slug>/v1.md`
 6. Add a `#[cfg(test)] mod tests` block with:

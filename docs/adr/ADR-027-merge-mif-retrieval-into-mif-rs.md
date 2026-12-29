@@ -17,7 +17,7 @@ tags:
   - packaging
 status: accepted
 created: 2026-12-28
-updated: 2026-12-28
+updated: 2026-12-29
 author: zircote
 project: mif-rs
 audience:
@@ -49,6 +49,11 @@ Accepted. Amends:
   release builds unwind. The rest of that record stands.
 - [ADR-023](https://modeled-information-format.github.io/mif-rs/adr/adr-023-xdg-folders-for-user-files/):
   retrieval keeps its own folders and configuration file.
+
+Amended by [ADR-028: Publish the mif-retrieval Program on
+crates.io](https://modeled-information-format.github.io/mif-rs/adr/adr-028-publish-the-mif-retrieval-program/):
+`mif-retrieval-cli` and `mif-retrieval-eval` are published too, so there are ten crates to
+publish where this record says eight, and `cargo install mif-retrieval-cli` works.
 
 It also replaces two rules of the `mif-retrieval` repository: decision D1, that
 its code lives in a repository of its own, and Requirement 20.2, as far as that
@@ -488,3 +493,27 @@ Met when:
 **Summary:** The panic setting is carried out. The rest is not yet.
 
 **Action Required:** Audit it again when the crates are merged.
+
+### 2026-12-29
+
+**Status:** Partial
+
+**Findings:**
+
+| Finding | Files | Lines | Assessment |
+| --- | --- | --- | --- |
+| `mif-cli` offers the same commands behind the feature `retrieval`, off by default, and the three global options apply | crates/mif-cli/src/main.rs, crates/mif-cli/src/retrieval.rs | `AnyCommand` | compliant |
+| Only binary crates depend on the command library, and a test keeps it so | crates/mif-retrieval-commands/tests/dependencies.rs | `RULES` | compliant |
+| `mif-cli` and `mif-mcp` are tested by themselves, and the model is required on macOS | .github/workflows/ci-checks.yml | `test-alone`, `test` | compliant |
+| A tag stops before anything is published, while a crate cannot be published | .github/scripts/check-publishable.sh | release.yml, pipeline.yml, publish.yml | compliant |
+| All ten crates are publishable, by ADR-028, and a test holds the list | crates/mif-retrieval-commands/tests/dependencies.rs | `PUBLISHED` | compliant |
+| The crates work with the released `mif-*` 0.20.0: all ten are packaged and compiled with it, the tests of the eight libraries that `mif-cli` needs pass, and `mif-retrieval` gives the same answers built with either | - | - | compliant |
+| The ten crates are not on crates.io | - | "Publishing", steps 2 to 4 | pending |
+
+**Summary:** The merger of the code is carried out, and so is step 1 of "Publishing". Until
+the ten crates are published, no version tag may be pushed: `mif-cli` now depends on one of
+them. ADR-028 changed how many are published, and its consequences say what a tag does now if
+a step of the first publish is forgotten.
+
+**Action Required:** The owner carries out steps 2 to 4 before the next tag, with the commands
+in [RELEASING.md](../runbooks/RELEASING.md).

@@ -25,18 +25,28 @@ Download pre-built binaries for your platform:
 - **macOS (ARM64)**: `mif-mcp-VERSION-macos-arm64`
 - **Windows (x86_64)**: `mif-mcp-VERSION-windows-amd64.exe`
 
+**mif-retrieval**
+
+- **Linux (x86_64)**: `mif-retrieval-VERSION-linux-amd64`
+- **Linux (ARM64)**: `mif-retrieval-VERSION-linux-arm64`
+- **macOS (x86_64)**: `mif-retrieval-VERSION-macos-amd64`
+- **macOS (ARM64)**: `mif-retrieval-VERSION-macos-arm64`
+- **Windows (x86_64)**: `mif-retrieval-VERSION-windows-amd64.exe`
+
 ### Cargo
 
 ```bash
 cargo install mif-cli@VERSION
 cargo install mif-mcp@VERSION
+cargo install mif-retrieval-cli@VERSION
 ```
 
 ### crates.io Libraries
 
-All 9 workspace crates are published independently at the same version.
-These are the 7 library crates (`mif-cli` and `mif-mcp` are binaries —
-install those via `cargo install` above):
+The workspace crates are published independently at the same version.
+These are the libraries to build on. The `mif-retrieval-*` crates are parts of
+`mif-retrieval`, and are not listed (`mif-cli`, `mif-mcp`, and `mif-retrieval-cli`
+are binaries — install those via `cargo install` above):
 
 ```bash
 cargo add mif-core@VERSION
@@ -53,6 +63,7 @@ cargo add mif-store@VERSION
 ```bash
 docker pull ghcr.io/modeled-information-format/mif-rs/mif-cli:VERSION
 docker pull ghcr.io/modeled-information-format/mif-rs/mif-mcp:VERSION
+docker pull ghcr.io/modeled-information-format/mif-rs/mif-retrieval:VERSION
 ```
 
 ## Verification
@@ -66,6 +77,7 @@ docker pull ghcr.io/modeled-information-format/mif-rs/mif-mcp:VERSION
 ```bash
 docker run --rm ghcr.io/modeled-information-format/mif-rs/mif-cli:VERSION --version
 docker run --rm ghcr.io/modeled-information-format/mif-rs/mif-mcp:VERSION --version
+docker run --rm ghcr.io/modeled-information-format/mif-rs/mif-retrieval:VERSION --version
 ```
 
 ## Full Changelog

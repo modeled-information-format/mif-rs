@@ -6,10 +6,10 @@ name: Publish to crates.io
 #
 # One-time setup per crate: crates.io -> crate Settings -> Trusted
 # Publishing -> add this GitHub repo, workflow `publish.yml`,
-# environment `release`. This workspace publishes 9 crates independently
-# (mif-core, mif-problem, mif-schema, mif-frontmatter, mif-ontology,
-# mif-embed, mif-store, mif-cli, mif-mcp) — repeat the Trusted Publishing
-# linkage once per crate.
+# environment `release`. This workspace publishes each of its crates
+# independently, so repeat the Trusted Publishing linkage once per crate. It can be set up only for a crate that exists, so
+# the owner publishes the first version of a new crate by hand: see "Publish
+# a new crate for the first time" in docs/runbooks/RELEASING.md.
 
 "on":
   push:
@@ -27,12 +27,8 @@ jobs:
   # A workspace member with `publish = false` is excluded from
   # `cargo publish --workspace`; a member with no `publish` line, or
   # `publish = true`, is included. This gate looks at every member, not
-  # just .packages[0] — every workspace member (mif-core, mif-problem,
-  # mif-schema, mif-frontmatter, mif-ontology, mif-embed, mif-store,
-  # mif-cli, mif-mcp) is checked independently. None sets an explicit
-  # `publish` line today, so all are publishable by Cargo's default; a
-  # future crate that needs restricting would add its own `publish` line
-  # in its Cargo.toml, and this gate picks it up with no workflow change.
+  # just .packages[0]. No crate sets `publish = false` today (ADR-028). The test
+  # crates/mif-retrieval-commands/tests/dependencies.rs keeps the list.
   guard:
     name: Publish Gate
     runs-on: ubuntu-latest
@@ -50,6 +46,17 @@ jobs:
           dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
         with:
           toolchain: stable
+
+      # A tag starts this workflow, release.yml, and pipeline.yml at the same time.
+      # Each runs this check first, so that none makes anything public when the
+      # crates cannot follow. A rehearsal only reports.
+      - name: Check that every crate can be published
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            .github/scripts/check-publishable.sh
+          else
+            .github/scripts/check-publishable.sh --report
+          fi
 
       - name: Read package.publish from cargo metadata
         id: gate
@@ -183,13 +190,13 @@ jobs:
         if: >-
           startsWith(github.ref, 'refs/tags/v')
           && steps.unpublished.outputs.any == 'true'
-        # cargo publish across a workspace routinely aborts mid-plan with
+        # cargo publish across a workspace can abort mid-plan with
         # "no packages ready to publish but N packages remain ... awaiting
         # confirmation" while crates.io propagates freshly published
-        # dependencies (every release to date needed manual re-dispatches
-        # for exactly this). Each retry publishes only what is still
-        # missing (already-live versions are skipped by cargo), so the
-        # loop converges; after five exhausted attempts the job fails.
+        # dependencies. Each retry publishes only what is still missing
+        # (already-live versions are skipped by cargo), so the loop
+        # converges; after five exhausted attempts the job fails. The tags
+        # from v0.11.0 to v0.20.0 all published on their first run.
         run: |
           set -euo pipefail
           for attempt in 1 2 3 4 5; do
@@ -224,9 +231,8 @@ jobs:
       # per-crate-only retry could exhaust its budget on a dependent while
       # its not-yet-attempted dependency sits later in the list; retrying
       # the remaining set each pass makes forward progress regardless of
-      # initial ordering — the longest chain is mif-problem -> mif-core
-      # -> mif-schema -> mif-ontology -> mif-cli/mif-mcp, so 6
-      # passes comfortably covers any ordering plus index-propagation lag.
+      # initial ordering. The step above ends only when crates.io lists every
+      # crate, so the passes are for an index that answers late somewhere.
       - name: Package published crates for byte comparison
         if: startsWith(github.ref, 'refs/tags/v')
         env:

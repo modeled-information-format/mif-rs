@@ -91,9 +91,9 @@ on:
 | Step | Action | Effect |
 | --- | --- | --- |
 | Checkout repository | `actions/checkout` | Fetch source |
-| Download all binaries | `actions/download-artifact` | Pattern `*-${version}-*-*` into `dist/` — a wildcard bin prefix, since it must match every `[[bin]]` target's platform binaries (`mif-cli`, `mif-mcp`), not one fixed name |
+| Download all binaries | `actions/download-artifact` | Pattern `*-${version}-*-*` into `dist/` — a wildcard bin prefix, since it must match every `[[bin]]` target's platform binaries (`mif-cli`, `mif-mcp`, `mif-retrieval`), not one fixed name |
 | Generate CycloneDX SBOM | `anchore/sbom-action` | `path: .`, `format: cyclonedx-json`, output `mif-rs-${version}-sbom.cdx.json` — one combined SBOM covering the whole workspace, not per-binary |
-| Attest SBOM | `actions/attest-sbom` | Tag-only (`if: startsWith(github.ref, 'refs/tags/')`); `subject-path: dist/*`, binds every downloaded binary (both `mif-cli` and `mif-mcp`, all 5 platforms) to the one SBOM |
+| Attest SBOM | `actions/attest-sbom` | Tag-only (`if: startsWith(github.ref, 'refs/tags/')`); `subject-path: dist/*`, binds every downloaded binary (`mif-cli`, `mif-mcp`, and `mif-retrieval`, all 5 platforms) to the one SBOM |
 | Upload SBOM artifact | `actions/upload-artifact` | Name `mif-rs-${version}-sbom` |
 
 ## Binary name / version resolution
@@ -104,16 +104,15 @@ Resolved once in the upstream `meta` job (`needs: [meta, build]`), from
 | Output | Source | Logic |
 | --- | --- | --- |
 | `bins` | `.packages[].targets[]` | Every `[[bin]]` target across every workspace member (`jq -c '[.packages[].targets[] \| select(.kind \| index("bin")) \| .name] \| unique'`) — never `.packages[0]`, which would only see one crate |
+| `crates` | `.packages[]` | The crate that each binary is built from, since `mif-retrieval` comes from `mif-retrieval-cli` |
 | `bin-count` | `.bins \| length` | Used by the downstream `verify` job to compute the expected artifact count dynamically |
 | `version` | `GITHUB_REF` or `.packages[0].version` | `refs/tags/v*` → strip the `v` prefix; otherwise (`workflow_dispatch`) `<Cargo.toml version>-dev`. Reading `.packages[0].version` here is safe specifically because every workspace member shares `version.workspace = true` — unlike `bins`, which genuinely differs per crate and must never be read positionally |
 
 **Current repository state**: `cargo metadata` resolves `bins` to
-`["mif-cli", "mif-mcp"]` in this workspace — both are real `[[bin]]` targets
-from day one. `meta` fails only if the *entire* workspace has zero `[[bin]]`
+`["mif-cli", "mif-mcp", "mif-retrieval"]` in this workspace. `meta` fails only if the *entire* workspace has zero `[[bin]]`
 targets (`::error::no [[bin]] target found in the workspace`), which is not
-the case here. The `build` job matrixes over `bin x platform` (2 bins x 5
-platforms = 10 build legs), so `sbom` downloads and attests binaries for
-`mif-cli` and `mif-mcp`.
+the case here. The `build` job matrixes over `bin x platform` (5
+platforms), so `sbom` downloads and attests the binaries for all of them.
 
 ## SBOM contents (shape)
 
@@ -147,7 +146,7 @@ platforms = 10 build legs), so `sbom` downloads and attests binaries for
 | Field | Value |
 | --- | --- |
 | Predicate type | `https://cyclonedx.org/bom` |
-| Subject | Each file under `dist/*` (every platform binary of `mif-cli` and `mif-mcp`) |
+| Subject | Each file under `dist/*` (every platform binary of `mif-cli`, `mif-mcp`, and `mif-retrieval`) |
 | Verify | `gh attestation verify <binary> --repo modeled-information-format/mif-rs --predicate-type https://cyclonedx.org/bom` |
 
 ## Examples

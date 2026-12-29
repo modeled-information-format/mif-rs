@@ -25,5 +25,7 @@ body:
     id: version
     attributes:
       label: Version
-      description: Output of `mif-cli --version` or `mif-mcp --version`, if you use one of them.
+      description: >-
+        Output of `mif-cli --version`, `mif-mcp --version`, or
+        `mif-retrieval --version`, if you use one of them.
       placeholder: "mif-cli 0.20.0"

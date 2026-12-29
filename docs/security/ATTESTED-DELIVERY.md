@@ -98,28 +98,27 @@ earlier, unrelated commit was once scanned clean. Supply-chain posture (Scorecar
 stays merge-time only, because it characterizes the *repository* as an ongoing
 concern, not a single artifact.
 
-## Why the machinery honors a `publish = false` switch that nothing currently sets
+## Why the machinery honors a `publish = false` switch
 
-None of the 9 workspace members — `mif-core`, `mif-problem`, `mif-schema`,
-`mif-frontmatter`, `mif-ontology`, `mif-embed`, `mif-store`, `mif-cli`, `mif-mcp`
-— carries `publish = false` in its `crates/<name>/Cargo.toml` today; all 9 are
-on crates.io. But `publish.yml` and
-`package-homebrew.yml` both still resolve a `publishable` boolean from `cargo
+No workspace member carries `publish = false` in its `crates/<name>/Cargo.toml`
+today, so a release publishes them all
+([ADR-028](https://modeled-information-format.github.io/mif-rs/adr/adr-028-publish-the-mif-retrieval-program/)).
+One can carry it, and the workflows then leave it out. `publish.yml` and
+`package-homebrew.yml` both resolve a `publishable` boolean from `cargo
 metadata` (`select(.publish != [])`) at runtime rather than hardcoding a crate
-list, precisely so a *future* workspace member could ship `publish = false` and
+list, precisely so that a workspace member can carry `publish = false` and
 be built and attested without also being pushed to an external registry. The
 distinction that machinery exists to preserve is that a GitHub Release is a tag
 primitive, not an external publish: a pushed `v*.*.*` tag always produces an
 attested GitHub Release — binaries, SBOM, and a source snapshot, each carrying
 signed provenance — provided the fail-closed `verify` job passes, *regardless*
-of whether any crate is publishable. What a per-crate `publish = false` would
-withhold is specifically the **external distribution channels**: crates.io
-(`publish.yml`) and the Homebrew tap (`package-homebrew.yml`, which is turned off
-today). The container
+of whether any crate is publishable. What a per-crate `publish = false`
+withholds is crates.io (`publish.yml`). The Homebrew tap (`package-homebrew.yml`,
+which is turned off today) is skipped only if no workspace member is publishable. The container
 registry (`pipeline.yml`'s `docker` chain) is gated on a separate boolean,
 `has-bin-target` — whether any workspace member has a `[[bin]]` target — not on
 crate publish status; `mif-cli` and `mif-mcp` have carried `[[bin]]` targets
-since day one, so the docker chain has always run.
+since day one, and `mif-retrieval-cli` carries one too, so the docker chain has always run.
 
 The rationale for keeping the evidence chain unconditional while the *option* to
 gate distribution exists per crate is that attestation and distribution are
@@ -129,8 +128,8 @@ crate nobody has decided to ship publicly yet. Distribution, by contrast, is
 often irreversible (crates.io cannot be unpublished; a container tag pushed to a
 public registry is effectively permanent) and should require a conscious
 decision, not an accidental side effect of tagging — which is why the dynamic
-`cargo metadata` resolution stays in place even though every current crate
-already opts in.
+`cargo metadata` resolution stays in place even though most crates
+opt in.
 
 ## Why quality-gate verdicts get re-signed at release time
 
@@ -166,7 +165,7 @@ workflow re-derives that guarantee itself instead of trusting the tag.
 `gate-image`, `attest-container-scan`) build, sign, and verify too, but the image is
 pushed **before** it is signed and verified: a failed run means that the image is
 public and not verified. The scan covers the `mif-cli` image, which shares its base
-and dependencies with `mif-mcp`. The other structural difference is that the signing identity is
+and lock file with the other images. The other structural difference is that the signing identity is
 the **central** `sign-and-attest.yml` workflow, not this repository's own. Under
 SLSA Build L3, that separation is what makes the provenance non-falsifiable — if
 this repository's own workflow could sign its own build claims, a compromised
@@ -218,10 +217,10 @@ without approval. Rules set under **Settings > Environments > release** would
 apply to all three workflows. Separately, `release.yml`'s
 metadata-resolution `meta` job reads *every* `[[bin]]` target workspace-wide via
 `cargo metadata`'s `.packages[].targets[]`, never `.packages[0]` — it already
-builds both binary crates in this workspace (`mif-cli` and `mif-mcp`)
-across every platform, and a further binary
-joins them with no change to `release.yml` only if its crate has the same name, because
-the build job passes the name of the binary to `cargo build -p`. Its container image
+builds the binaries of this workspace (`mif-cli`, `mif-mcp`, and
+`mif-retrieval`) across every platform, and a further binary joins them with no
+change to `release.yml`. `meta` also looks up the crate of each binary, because
+`mif-retrieval` is built from the crate `mif-retrieval-cli`. A container image
 always needs a change: `release-docker.yml` has one build step for each binary, and
 fails if a binary has none.
 
@@ -231,8 +230,8 @@ The pipeline splits evidence production into a cheap, repeated merge-time pass a
 a rarer, digest-bound deploy-time pass because those two passes answer different
 questions to different audiences. The dynamic, per-crate `publish = false` check
 keeps attestation unconditional while leaving external distribution a
-deliberate, reversible-until-irreversible decision — even though, today, all 9
-crates opt into distribution. Re-signing gate verdicts over a published source snapshot,
+deliberate, reversible-until-irreversible decision — even though, today, every
+crate opts into distribution. Re-signing gate verdicts over a published source snapshot,
 verifying fail-closed before the GitHub Release exists, authenticating to crates.io via
 OIDC instead of a stored secret, and re-attesting the registry-served `.crate`
 rather than a local build are all instances of the same underlying discipline:

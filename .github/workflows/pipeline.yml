@@ -41,9 +41,9 @@ jobs:
   #     nothing about binaries; a library can be publish=true long before
   #     any bin target exists.
   #   - has-bin-target: does ANY member have a [[bin]] target? Gates the
-  #     docker chain. mif-cli and mif-mcp are real from day one, so this is
-  #     true immediately, but stays dynamic rather than hardcoded so a
-  #     further binary crate needs no change to this gate.
+  #     docker chain. The workspace has binaries, so this is true, but it
+  #     stays dynamic rather than hardcoded so a further binary crate needs
+  #     no change to this gate.
   # -----------------------------------------------------------
   gate:
     name: Resolve Publish/Build Gates
@@ -62,6 +62,19 @@ jobs:
           dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
         with:
           toolchain: stable
+
+      # A tag starts this workflow, release.yml, and publish.yml at the same time.
+      # Each runs this check first, so that none makes anything public when the
+      # crates cannot follow. A rehearsal only reports.
+      # The job `docker` waits for this one. A pull request and a push to main skip it.
+      - name: Check that every crate can be published
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            .github/scripts/check-publishable.sh
+          else
+            .github/scripts/check-publishable.sh --report
+          fi
 
       - name: Resolve gates from cargo metadata
         id: gate
@@ -140,7 +153,7 @@ jobs:
       contents: read
       packages: write
     # Container build is gated on whether the workspace has any [[bin]]
-    # target — true from day one here (mif-cli, mif-mcp), but resolved
+    # target — true from day one here (mif-cli, mif-mcp, mif-retrieval), but resolved
     # dynamically rather than hardcoded. A further binary crate still needs
     # its own build step in release-docker.yml, which stops without one.
     if: >-
@@ -161,7 +174,7 @@ jobs:
   # -----------------------------------------------------------
   # Image attestation — centralized signer (SLSA Build L3
   # isolation boundary), then a fail-closed verify gate. Matrixed over
-  # every [[bin]] target's image (mif-cli, mif-mcp): `docker`'s own
+  # every [[bin]] target's image (mif-cli, mif-mcp, mif-retrieval): `docker`'s own
   # `bins`/`image-digests` outputs are NOT themselves matrix-collapsed
   # (docker is a single non-matrixed job here; the matrixing — and its
   # digest-collision handling — lives inside release-docker.yml), so each
@@ -225,10 +238,10 @@ jobs:
   # fixed constants ("container-scan-sarif" / "trivy-image.sarif"), not
   # per-call-unique — a second matrix cell calling it in the same run would
   # collide on that artifact name (upload-artifact rejects a duplicate name
-  # within one run). Both images share the same base (chainguard/glibc-dynamic)
+  # within one run). All images share the same base (chainguard/glibc-dynamic)
   # and dependency tree (the Dockerfile COPYs and builds from the same
   # workspace checkout), so a Trivy scan of one is representative of the
-  # other for base-image/dependency CVEs — scan the first resolved bin.
+  # others for base-image/dependency CVEs — scan the first resolved bin.
   # -----------------------------------------------------------
   gate-image:
     name: Gate — Trivy (image)

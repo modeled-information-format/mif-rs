@@ -1,0 +1,240 @@
+# What the gold-set generator may ask, per corpus (concept task 0.4.1).
+#
+# A question reads an edge as "{source} {active} {target}" or
+# "Which {noun} {passive} {source}?". Edge types that say only that two
+# documents are related (`relates-to`, `related-pattern`) are left out: no
+# question about them has one right answer.
+
+[fixture]
+max_per_template = 40
+default_scope = "local/_local"
+exclude_types = ["note"]
+
+[fixture.scopes]
+_shared = "local/_shared"
+board = "local/board"
+growers = "local/_local"
+
+[fixture.nouns]
+minutes = "set of minutes"
+
+[[fixture.edges]]
+type = "implements"
+active = "implements"
+passive = "is implemented by"
+
+[[fixture.edges]]
+type = "uses"
+active = "uses"
+passive = "is used by"
+
+[[fixture.edges]]
+type = "part-of"
+active = "is part of"
+passive = "contains"
+
+[[fixture.edges]]
+type = "derived-from"
+active = "is derived from"
+passive = "is the source of"
+
+[[fixture.edges]]
+type = "supersedes"
+active = "supersedes"
+passive = "is superseded by"
+
+[[fixture.edges]]
+type = "conflicts-with"
+active = "conflicts with"
+passive = "conflicts with"
+symmetric = true
+
+[[fixture.edges]]
+type = "created"
+active = "was made by"
+passive = "made"
+
+[[fixture.edges]]
+type = "mentioned-in"
+active = "is mentioned in"
+passive = "mentions"
+
+[[fixture.edges]]
+type = "seedlib:grown-in"
+active = "is grown in"
+passive = "grows"
+
+[[fixture.edges]]
+type = "seedlib:tended-by"
+active = "is tended by"
+passive = "tends"
+
+[[fixture.edges]]
+type = "seedlib:pollinates-with"
+active = "cross-pollinates with"
+passive = "cross-pollinates with"
+symmetric = true
+
+[design-patterns-for-ai]
+max_per_template = 120
+default_scope = "local/_local"
+exclude_types = ["changelog", "task-plan"]
+# Test data of the vault's own tools.
+exclude_folders = ["_tools"]
+# The home page: every hub leads there.
+no_bridge_to = ["README.md"]
+
+[design-patterns-for-ai.nouns]
+anti-pattern = "anti-pattern"
+how-to-guide = "how-to guide"
+explanation = "explanation page"
+
+[[design-patterns-for-ai.edges]]
+type = "part-of-hub"
+active = "is part of the hub"
+passive = "is the hub for"
+
+[[design-patterns-for-ai.edges]]
+type = "cured-by"
+active = "is cured by"
+passive = "cures"
+
+[[design-patterns-for-ai.edges]]
+type = "degrades-into"
+active = "degrades into"
+passive = "is the degraded form of"
+
+[[design-patterns-for-ai.edges]]
+type = "teaches"
+active = "teaches"
+passive = "is taught by"
+
+[[design-patterns-for-ai.edges]]
+type = "builds-on"
+active = "builds on"
+passive = "is a foundation of"
+
+[[design-patterns-for-ai.edges]]
+type = "leads-to"
+active = "leads to"
+passive = "is the next step after"
+
+[[design-patterns-for-ai.edges]]
+type = "extends"
+active = "extends"
+passive = "is extended by"
+
+[[design-patterns-for-ai.edges]]
+type = "supersedes"
+active = "supersedes"
+passive = "is superseded by"
+
+[proving]
+max_per_template = 300
+default_scope = "local/_local"
+exclude_types = ["note"]
+
+[proving.scopes]
+_shared = "local/_shared"
+board = "local/board"
+operations = "local/_local"
+
+[proving.nouns]
+minutes = "set of minutes"
+certificate = "safety certificate"
+
+[[proving.edges]]
+type = "ferry:served-by"
+active = "is served by"
+passive = "serves"
+
+[[proving.edges]]
+type = "ferry:berthed-at"
+active = "is berthed at"
+passive = "is the home berth of"
+
+[[proving.edges]]
+type = "ferry:maintained-by"
+active = "is maintained by"
+passive = "maintains"
+
+[[proving.edges]]
+type = "ferry:supplied-by"
+active = "is supplied by"
+passive = "supplies"
+
+[[proving.edges]]
+type = "ferry:managed-by"
+active = "is managed by"
+passive = "manages"
+
+[[proving.edges]]
+type = "ferry:owned-by"
+active = "is owned by"
+passive = "owns"
+
+[[proving.edges]]
+type = "ferry:run-by"
+active = "is run by"
+passive = "runs"
+
+[[proving.edges]]
+type = "ferry:led-by"
+active = "is led by"
+passive = "leads"
+
+[[proving.edges]]
+type = "ferry:certified-by"
+active = "is certified by"
+passive = "certifies"
+
+[[proving.edges]]
+type = "ferry:departs-from"
+active = "departs from"
+passive = "is the starting point of"
+
+[[proving.edges]]
+type = "ferry:concerns"
+active = "concerns"
+passive = "was involved in"
+
+[[proving.edges]]
+type = "ferry:teaches"
+active = "teaches"
+passive = "is taught by"
+
+[[proving.edges]]
+type = "implements"
+active = "implements"
+passive = "is implemented by"
+
+[[proving.edges]]
+type = "uses"
+active = "uses"
+passive = "is used by"
+
+[[proving.edges]]
+type = "part-of"
+active = "is part of"
+passive = "contains"
+
+[[proving.edges]]
+type = "derived-from"
+active = "is derived from"
+passive = "is the source of"
+
+[[proving.edges]]
+type = "supersedes"
+active = "supersedes"
+passive = "is superseded by"
+
+[[proving.edges]]
+type = "mentioned-in"
+active = "is mentioned in"
+passive = "mentions"
+
+[[proving.edges]]
+type = "conflicts-with"
+active = "conflicts with"
+passive = "conflicts with"
+symmetric = true

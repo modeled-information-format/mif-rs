@@ -112,6 +112,12 @@ With `--format json` given explicitly, `search` prints `{"matches": [...]}` inst
 - `corpus-stats` reports a summed `total_count`, followed by one line per store with its own count and dim.
 - `get-passage` takes the document from the first store that holds it.
 
+## Search with `mif-retrieval`: the feature `retrieval`
+
+Built with the Cargo feature `retrieval`, `mif-cli` also has the commands of [`mif-retrieval`](https://github.com/modeled-information-format/mif-rs/blob/main/docs/retrieval/index.md), as `mif-cli retrieval <command>`. The feature is off by default, and no release has it: [how to build it](https://github.com/modeled-information-format/mif-rs/blob/main/docs/retrieval/how-to/build-mif-cli-with-retrieval.md). These commands use an index of their own, which `mif-retrieval` finds too, and not the vector stores above.
+
+For them, `--data-dir` names the folder of the indexes, `--cache-dir` that of the models, and `--format json` means the same as `--json`.
+
 ## Errors
 
 The global `--format pretty|json` flag selects how errors render (defaults to `pretty` on a terminal, `json` otherwise): `pretty` prints plain `Error: ...` text; `json` renders a compact RFC 9457 `application/problem+json` envelope on stderr.

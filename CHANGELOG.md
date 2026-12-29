@@ -11,8 +11,58 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Issues**: a question form. GitHub Discussions is off, so questions and RFCs
   go in issues.
+- **`mif-retrieval`**: the program that searches MIF documents and answers
+  questions from the graph they form is now part of this workspace, as ten crates
+  named `mif-retrieval-*` ([ADR-027](docs/adr/ADR-027-merge-mif-retrieval-into-mif-rs.md)).
+  It came from the repository of the same name, at commit
+  `ce65ffacf3c8e545839ef2f23f25e75388b39061`, and takes this workspace's version
+  number. From the next release on it is a binary and a container image beside
+  `mif-cli` and `mif-mcp`. Its commands are the same, and so are its index and its
+  answers for documents that follow the MIF specification.
+  On Windows, a document can also be named with backslashes, as in `notes\a.md`,
+  and the path of a bundle is shown in its usual form. The commands
+  are in the library `mif-retrieval-commands`, so that another program can offer
+  them. `entities merges`, `entities accept`, and `entities unmerge` take `--json`
+  too. The crates are made to be published on crates.io, so that
+  `cargo install mif-retrieval-cli` installs the program
+  ([ADR-028](docs/adr/ADR-028-publish-the-mif-retrieval-program.md)). The libraries among
+  them are parts of the program and not an interface to build on. `mif-retrieval eval`
+  needs data from the repository, and says so where that is missing.
+- **`mif-retrieval` no longer indexes some documents**: it now uses the validator
+  of this workspace. That refuses a date and time without seconds or a time zone
+  (`2026-07-02T10:30:00`), a value that is no date (`soon`), and an address that is
+  relative or has letters outside ASCII that are not percent-encoded.
+  `mif-retrieval index` skips such a document and lists it under "Not indexed as
+  they are". Loading a release that holds one is refused. An index that exists keeps
+  the old content of the document until you correct or remove it. To correct it,
+  write the time zone (`2026-07-02T10:30:00Z`) or the date alone (`2026-07-02`),
+  and the whole address, percent-encoded. Then run `mif-retrieval index` again.
+- **`mif-cli`**: a Cargo feature, `retrieval`, adds the commands of `mif-retrieval`
+  as `mif-cli retrieval <command>`, all but `eval`. It is off by default, and the
+  released `mif-cli` is built without it: its commands and its dependencies are the
+  same as before. `--data-dir`, `--cache-dir`, and `--format` apply to these commands
+  too. Both programs use the same indexes.
+- **Error addresses of `mif-retrieval`**: each problem has a page, and an address
+  of its own. The 41 slugs that were general, or that two crates shared, now start
+  with the name of the crate: `invalid-document` is
+  `mif-retrieval-core-invalid-document`, for example. Of the four of the search
+  models, only the last word is kept: `model-fetch` is `mif-retrieval-models-fetch`,
+  and `models-config` is `mif-retrieval-models-config`.
+- **`just test-alone`**: `just check` and CI also test `mif-cli` and `mif-mcp` by
+  themselves, as a release builds them. CI now loads the embedding model on macOS too,
+  so the tests that need it no longer skip there.
+- **Release workflows**: a version tag now stops before anything is published when a
+  crate to publish depends on one with `publish = false`, or has never been on
+  crates.io. `just check-publishable` runs the same check.
+- **`just eval-ci`**: the fast evaluation of retrieval runs in `just check` and in
+  CI. `just test-models` runs the tests that load the search models, by hand.
+- **Documentation**: the pages of `mif-retrieval` are in `docs/retrieval/`, and on
+  the site under `/mif-rs/retrieval/`.
 
 ### Changed
+
+- **Dependency policy**: `cargo-deny` refuses telemetry crates in the whole
+  workspace.
 
 - **Documentation**: the guides, the error pages, and the README files were
   checked against the code and corrected. The quick start has a document that

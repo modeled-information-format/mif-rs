@@ -1,0 +1,7 @@
+# The outside question sets. `sources.json` pins what they come from.
+
+[multihop-rag]
+now = "2024-01-01T00:00:00Z"
+
+[frames]
+now = "2024-01-01T00:00:00Z"

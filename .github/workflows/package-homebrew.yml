@@ -32,10 +32,27 @@ name: Homebrew Package
 permissions:
   contents: read
 
+# Two runs must not push to the tap at the same time. The group is for the whole
+# run and not for each job: GitHub keeps one waiting job in a group and cancels
+# the one that waited before it, so with three formulas one would be lost. In
+# the same way a third run that pushes replaces one that waits. A run that
+# pushes nothing has a group of its own, so that it can replace no other: keep
+# this condition the same as the `if` of the job `homebrew` together with that
+# of its steps that push.
+concurrency:
+  group: >-
+    homebrew-tap-push-${{ github.repository }}-${{
+    (github.event_name != 'workflow_run' ||
+    (github.event.workflow_run.conclusion == 'success' &&
+    startsWith(github.event.workflow_run.head_branch, 'v')))
+    && github.event.inputs.dry_run != 'true'
+    && 'push' || github.run_id }}
+  cancel-in-progress: false
+
 jobs:
   # Resolves the [[bin]] target list once so the per-bin formula job below
   # can matrix over it — every bin target across the workspace, not just
-  # .packages[0], since this repo publishes mif-cli and mif-mcp.
+  # .packages[0], since this repo has mif-cli, mif-mcp, and mif-retrieval.
   meta:
     name: Resolve Binary Targets
     runs-on: ubuntu-latest
@@ -65,22 +82,18 @@ jobs:
     needs: [meta]
     runs-on: macos-latest
     environment: release
-    # Every matrix cell pushes to the SAME external homebrew-tap repo. The
-    # group deliberately omits matrix.bin so both cells contend for one
-    # slot and run one at a time (cancel-in-progress: false — the second
-    # cell must wait and still push its own formula, not be cancelled),
-    # otherwise two concurrent `git push`es to the same tap branch race and
-    # the second one fails outright on a plain non-fast-forward rejection.
-    concurrency:
-      group: homebrew-tap-push-${{ github.repository }}
-      cancel-in-progress: false
+    # Every matrix cell pushes to the same homebrew-tap repository, so they
+    # run one after the other: of two pushes at once, Git rejects the second
+    # as not a fast-forward.
     strategy:
+      max-parallel: 1
       fail-fast: false
       matrix:
         bin: ${{ fromJson(needs.meta.outputs.bins) }}
     # workflow_run fires for every Release completion, including branch
     # dry-runs — only proceed for successful tag runs (head_branch is the
-    # tag name for tag-triggered runs).
+    # tag name for tag-triggered runs). The group at the top of this file has
+    # the same condition: change both.
     if: >-
       github.event_name != 'workflow_run' ||
       (github.event.workflow_run.conclusion == 'success' &&
@@ -143,15 +156,30 @@ jobs:
           set -euo pipefail
           META=$(cargo metadata --no-deps --locked --format-version 1)
           # Select this bin's own owning package by name, not position —
-          # mif-cli and mif-mcp have independent descriptions/licenses.
+          # each has its own description and license.
           PKG=$(jq -c --arg bin "$BIN" \
             '.packages[] | select(any(.targets[]; (.kind | index("bin")) and .name == $bin))' \
             <<< "$META")
+          # The list of bins is that of the branch this runs from, and the tag
+          # can be older than a bin. Such a tag has nothing to package: every
+          # later step, a dry run's too, asks for publishable == 'true'.
+          if [ -z "$PKG" ]; then
+            echo "::notice::${GITHUB_REPOSITORY} at this tag has no" \
+              "binary '${BIN}'; its formula is left alone"
+            echo "publishable=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           DESC=$(jq -r '.description // ""' <<< "$PKG")
           LICENSE=$(jq -r '.license // "MIT"' <<< "$PKG")
-          # Any workspace member with publish != false arms this channel —
-          # each bin's own package.publish, not .packages[0]'s.
-          PUBLISHABLE=$(jq -r '.publish != []' <<< "$PKG")
+          # Any workspace member with publish != false arms this channel,
+          # for every bin: a formula builds from source, so it does not
+          # need the bin's own crate to be on crates.io.
+          PUBLISHABLE=$(jq -r \
+            '[.packages[] | select(.publish != [])] | length > 0' <<< "$META")
+          # The folder of the crate, which need not have the bin's name.
+          CRATE_DIR=$(jq -r --arg root "$(jq -r .workspace_root <<< "$META")/" \
+            '.manifest_path | ltrimstr($root) | rtrimstr("/Cargo.toml")' \
+            <<< "$PKG")
           # Formula file name: kebab-case of the binary name.
           FORMULA=$(echo "$BIN" | tr '_' '-')
           # Ruby class name: CamelCase of the formula name.
@@ -160,6 +188,7 @@ jobs:
               printf "%s%s", toupper(substr($i,1,1)), substr($i,2)}')
           {
             echo "bin=${BIN}"
+            echo "crate-dir=${CRATE_DIR}"
             echo "desc=${DESC}"
             echo "license=${LICENSE}"
             echo "formula=${FORMULA}"
@@ -191,6 +220,7 @@ jobs:
           SRC_URL: ${{ steps.release.outputs.src_url }}
           SRC_SHA: ${{ steps.release.outputs.src_sha }}
           BIN: ${{ steps.meta.outputs.bin }}
+          CRATE_DIR: ${{ steps.meta.outputs.crate-dir }}
           DESC: ${{ steps.meta.outputs.desc }}
           LICENSE: ${{ steps.meta.outputs.license }}
           FORMULA: ${{ steps.meta.outputs.formula }}
@@ -214,7 +244,7 @@ jobs:
               # point cargo at this bin's own crate directory directly
               # (verified: "cargo install --path ." at a virtual workspace
               # root fails with "found a virtual manifest").
-              system "cargo", "install", *std_cargo_args(path: "crates/${BIN}")
+              system "cargo", "install", *std_cargo_args(path: "${CRATE_DIR}")
             end
 
             test do

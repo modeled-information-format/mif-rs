@@ -15,6 +15,10 @@ categories = ["command-line-utilities"]
 name = "mif-cli"
 path = "src/main.rs"
 
+[features]
+# The commands of `mif-retrieval`, as `mif-cli retrieval <command>` (ADR-027).
+retrieval = ["dep:mif-retrieval-commands"]
+
 [lints]
 workspace = true
 
@@ -26,11 +30,12 @@ mif-problem.workspace = true
 mif-frontmatter.workspace = true
 mif-embed.workspace = true
 mif-store.workspace = true
-clap.workspace = true
+clap = { workspace = true, features = ["default"] }
 serde_json.workspace = true
 thiserror.workspace = true
 chrono.workspace = true
 globset.workspace = true
+mif-retrieval-commands = { workspace = true, optional = true }
 
 [dev-dependencies]
 tempfile.workspace = true
