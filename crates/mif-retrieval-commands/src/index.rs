@@ -377,7 +377,11 @@ pub mod tests {
         let folder = std::env::temp_dir().join(format!("mif-retrieval-log-{}", EventId::new()));
         let root = folder.join("canary-bundle");
         std::fs::create_dir_all(&root).unwrap();
-        let secret = "canary ghp_canary0123456789canary0123456789abcd canary@example.com";
+        // Invented, and in two pieces: a scanner takes the whole for a real token.
+        let secret = concat!(
+            "canary ghp_",
+            "canary0123456789canary0123456789abcd canary@example.com"
+        );
         let valid = "id: 00000000-0000-4000-8000-000000000001\ntype: semantic\n\
                      created: 2026-01-01T00:00:00Z";
         for (name, frontmatter) in [("canary-valid", valid), ("canary-invalid", "type: canary")] {
