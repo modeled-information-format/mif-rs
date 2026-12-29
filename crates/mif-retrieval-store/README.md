@@ -3,8 +3,16 @@
 The index of `mif-retrieval`: one SQLite file, with its schema and migrations, the text of the
 documents for full-text search, and their vectors for search by meaning. SQLite is built in.
 
-`Index` opens or creates the file. Every search and every read takes the `Principal` it is for,
-and gives only what that principal may see.
+`Index` opens or creates the file. Each search, and each read of documents, their text, their
+relationships, or their changes, takes the `Principal` it is for, and gives only documents that
+principal may see. Some things are not limited to a principal:
+
+- `index_meta`, `change_log`, and `meanings` are about the index as a whole. `meanings` names
+  every relationship type in use, and `change_log` says which builds are no longer kept, which
+  depends on the changes of all documents. A program must not show what only they say.
+- The ranking by words counts how common a word is in all documents. So the documents that a
+  principal may not see can change the order of those found.
+- `Writer`, which builds the index, reads all of it.
 
 It is not the store of `mif-cli` and `mif-mcp`, which is `mif-store`, and neither reads the
 files of the other.

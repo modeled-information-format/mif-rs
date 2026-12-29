@@ -1,6 +1,11 @@
 //! The SQLite index of mif-retrieval: schema, migrations, full-text and vector search.
 //!
-//! Every search and read takes the principal it is for.
+//! Each search, and each read of documents or their changes, takes the principal it is
+//! for, and gives only documents that this one may see. [`Index::index_meta`],
+//! [`Index::change_log`], and [`Index::meanings`] are about the index as a whole and take
+//! none: do not show what only they say. The ranking by words counts how common a word
+//! is in all documents, so hidden ones can change the order of those found. [`Writer`]
+//! reads everything.
 
 mod changes;
 mod entities;
