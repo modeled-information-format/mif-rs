@@ -52,6 +52,10 @@ The three global options of `mif-cli` apply to these commands too:
 Without `--format`, an error is plain text on a terminal and JSON otherwise, as for the
 other commands of `mif-cli`. `mif-retrieval` always writes plain text.
 
+`index` and `serve` also write their log to standard error, so an error in JSON can come
+after lines of the log. For the error alone, turn the log off with `--log-level off`, or
+write it to a file with `--log-file <FILE>`.
+
 ## 4. Serve it to an agent
 
 Give the client this command. [Connect an agent](connect-an-agent.md) has the rest:
