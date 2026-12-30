@@ -1,0 +1,29 @@
+{
+  "tool": "check_claims",
+  "arguments": {
+    "answer": "The ferry left on 2026-02-02.",
+    "cited": [
+      "00000000-0000-4000-8000-000000000002"
+    ]
+  },
+  "answer": {
+    "checks": "figures-and-dates",
+    "supported": true,
+    "sentences": [
+      {
+        "text": "The ferry left on 2026-02-02.",
+        "checked": true,
+        "supported": true,
+        "missing": [],
+        "stated_by": [
+          "urn:mif:00000000-0000-4000-8000-000000000002"
+        ]
+      }
+    ],
+    "unresolved": [],
+    "index": {
+      "built_at": "2026-03-01T06:00:00Z",
+      "age_seconds": 604800
+    }
+  }
+}

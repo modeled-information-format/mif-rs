@@ -355,6 +355,19 @@ pub fn as_json(answer: &impl Serialize) -> Result<String, CommandError> {
         .map_err(|e| CommandError::Settings(e.to_string()))
 }
 
+/// The line that tells a person when the index was built, and how many
+/// `seconds` ago.
+pub fn built(built_at: &str, seconds: u64) -> String {
+    let (count, unit) = match seconds {
+        0..60 => (seconds, "second"),
+        60..3_600 => (seconds / 60, "minute"),
+        3_600..86_400 => (seconds / 3_600, "hour"),
+        _ => (seconds / 86_400, "day"),
+    };
+    let plural = if count == 1 { "" } else { "s" };
+    format!("\nThe index was built at {built_at}, {count} {unit}{plural} ago\n")
+}
+
 /// Fails unless there is an index `file`.
 pub fn must_be_indexed(file: &Path) -> Result<(), CommandError> {
     if file.is_file() {
@@ -466,6 +479,23 @@ mod tests {
         std::fs::write(&file, "scope = 'mistyped'").unwrap();
         Config::load(None, &folders).unwrap_err();
         std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn the_age_of_the_index_is_in_its_largest_whole_unit() {
+        for (seconds, expected) in [
+            (0, "0 seconds"),
+            (59, "59 seconds"),
+            (60, "1 minute"),
+            (7_199, "1 hour"),
+            (86_399, "23 hours"),
+            (604_800, "7 days"),
+        ] {
+            let line = built("2026-03-01T06:00:00Z", seconds);
+            let line_expected =
+                format!("\nThe index was built at 2026-03-01T06:00:00Z, {expected} ago\n");
+            assert_eq!(line, line_expected);
+        }
     }
 
     #[test]

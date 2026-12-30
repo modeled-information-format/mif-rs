@@ -1,0 +1,52 @@
+{
+  "tool": "trace_impact",
+  "arguments": {
+    "concept": "00000000-0000-4000-8000-000000000002",
+    "relationships_limit": 1,
+    "relationships_offset": 1
+  },
+  "answer": {
+    "as_of": "2026-03-08T06:00:00Z",
+    "total": 0,
+    "excluded_expired": 0,
+    "concepts": 0,
+    "kinds": {},
+    "untrusted": {
+      "concept": {
+        "id": "urn:mif:00000000-0000-4000-8000-000000000002",
+        "title": "Cast Off",
+        "path": "steps/cast-off.md",
+        "concept_type": "procedural",
+        "entity_type": "step"
+      },
+      "terms": [],
+      "lines": [],
+      "relationships": [
+        {
+          "hop": 1,
+          "from": "urn:mif:00000000-0000-4000-8000-000000000002",
+          "type": "precedes",
+          "direction": "incoming",
+          "to": {
+            "id": "urn:mif:00000000-0000-4000-8000-000000000001",
+            "title": "Check Tickets",
+            "path": "steps/check-tickets.md",
+            "concept_type": "procedural",
+            "entity_type": "step"
+          },
+          "strength": 0.9,
+          "metadata": {
+            "condition": "every ticket is checked"
+          }
+        }
+      ]
+    },
+    "index": {
+      "built_at": "2026-03-01T06:00:00Z",
+      "age_seconds": 604800
+    },
+    "relationships_total": 4,
+    "relationships_excluded_expired": 0,
+    "relationships_next_offset": 2
+  }
+}

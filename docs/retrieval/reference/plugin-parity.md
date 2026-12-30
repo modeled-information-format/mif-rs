@@ -47,6 +47,7 @@ among the 910.
 | Access reinforcement kept on the device | Slows decay | Not used | The index has no device (D18) |
 | Small letters in titles | JavaScript's `toLowerCase` | Rust's `to_lowercase` | They differ for a few characters, such as `İ`. `compare.mjs` lists titles that hold one; the pinned corpus has none |
 | A relationship written as a link in the body | Not followed | Followed, where no relationship in the frontmatter has the same target | Requirement 7; the corpora write both |
+| Relationships with the same ends and type that differ in their `metadata` | One | Each, with its `metadata` | They hold under different conditions (D70) |
 | A document that declares `superseded-by` | Not superseded by it | Superseded | The inverse is derived |
 | A relationship with `validFrom` or `validUntil` of its own | Always followed | Hidden outside its window | Requirement 9 |
 | A document without a valid identifier | Found by path | Left out of the index, and reported | Every row is keyed by identifier |

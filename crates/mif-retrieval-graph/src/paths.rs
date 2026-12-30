@@ -1,11 +1,12 @@
 //! The shortest paths between two documents: a port of the plugin's
 //! `searchChains`, `firstChain`, and `shortestChains`.
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use mif_retrieval_core::{DocId, cmp_utf16};
 use petgraph::graph::NodeIndex;
 use serde::Serialize;
+use serde_json::Value;
 
 use crate::GraphError;
 use crate::graph::{Direction, Follow, Graph, Link};
@@ -45,6 +46,9 @@ pub struct Way {
     pub edge_type: String,
     /// Whether this document declares it, or the next.
     pub direction: Direction,
+    /// Its metadata, or `null`.
+    #[serde(skip_serializing_if = "Value::is_null")]
+    pub metadata: Value,
 }
 
 /// What a search from one document for another found.
@@ -217,23 +221,29 @@ impl Graph {
         let next = path.iter().skip(1).map(Some).chain([None]);
         let step = |(node, next): (&NodeIndex, Option<&NodeIndex>)| {
             let links = next.and_then(|next| onward.get(node)?.get(next));
-            // The same type in the same direction is one way, however often
-            // it is declared.
-            let ways: BTreeMap<_, Way> = links
+            // The same type in the same direction with the same metadata is one
+            // way, however often it is declared.
+            let mut seen = HashSet::new();
+            let links = links
                 .into_iter()
                 .flatten()
-                .map(|link| {
-                    let way = Way {
-                        edge_type: link.relation.edge_type.clone(),
-                        direction: link.direction,
-                    };
-                    let units: Vec<u16> = way.edge_type.encode_utf16().collect();
-                    ((units, way.direction), way)
-                })
-                .collect();
+                .map(|link| (link.direction, link.relation));
+            let links = links.filter(|(direction, relation)| {
+                seen.insert((*direction, &relation.edge_type, &relation.metadata))
+            });
+            let ways = links.map(|(direction, relation)| Way {
+                edge_type: relation.edge_type.clone(),
+                direction,
+                metadata: relation.metadata.clone(),
+            });
+            let mut ways: Vec<Way> = ways.collect();
+            // Those that differ only in their metadata stay as they were declared.
+            ways.sort_by(|a, b| {
+                cmp_utf16(&a.edge_type, &b.edge_type).then(a.direction.cmp(&b.direction))
+            });
             Some(Step {
                 id: self.at_node(*node)?.id.clone(),
-                to_next: ways.into_values().collect(),
+                to_next: ways,
             })
         };
         path.iter().zip(next).filter_map(step).collect()

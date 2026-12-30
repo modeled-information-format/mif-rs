@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use mif_retrieval_core::DocId;
 use petgraph::graph::NodeIndex;
 use serde::Serialize;
+use serde_json::Value;
 
 use crate::GraphError;
 use crate::graph::{Direction, Follow, Graph, Link};
@@ -30,7 +31,8 @@ pub struct Declared {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Between {
     /// The relationships that one declares to the other, as the first has
-    /// them: outgoing where it declares.
+    /// them: outgoing where it declares. Each type and direction is there
+    /// once, without metadata.
     pub declared: Vec<Way>,
     /// The relationships on the shortest path between them; none when no
     /// path of at most [`MAX_HOPS`] joins them.
@@ -82,6 +84,7 @@ impl Graph {
         let declared = declared.into_iter().map(|(edge_type, direction)| Way {
             edge_type,
             direction,
+            metadata: Value::Null,
         });
         let near =
             |node| -> BTreeSet<NodeIndex> { self.holding(node).map(|(_, far)| far).collect() };

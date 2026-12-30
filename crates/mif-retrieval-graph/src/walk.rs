@@ -4,6 +4,7 @@ use std::collections::HashSet;
 
 use mif_retrieval_core::cmp_utf16;
 use petgraph::graph::NodeIndex;
+use serde_json::{Map, Value};
 
 use crate::graph::{Direction, Graph, Link};
 
@@ -21,12 +22,21 @@ pub struct Row<'g> {
 /// One end of a relationship: a document, or what the target says.
 type End<'g> = Result<NodeIndex, &'g str>;
 
-/// What makes two relationships one: the ends in the direction declared, and
-/// the type.
-pub type Key<'g> = (End<'g>, &'g str, End<'g>);
+/// The ends of a relationship in the direction declared, and its type.
+pub type Ends<'g> = (End<'g>, &'g str, End<'g>);
+
+/// What makes two relationships one: the ends, the type, and the metadata. Two
+/// that differ only in their metadata, such as in the condition under which
+/// they hold, are two.
+pub type Key<'g> = (Ends<'g>, &'g Value);
 
 /// The key of `link`, read from `from`.
 pub fn key<'g>(from: NodeIndex, link: &Link<'g>) -> Key<'g> {
+    (ends(from, link), &link.relation.metadata)
+}
+
+/// The ends and the type of `link`, read from `from`.
+fn ends<'g>(from: NodeIndex, link: &Link<'g>) -> Ends<'g> {
     let far = link.far.ok_or(link.relation.target.as_str());
     let edge_type = link.relation.edge_type.as_str();
     match link.direction {
@@ -76,8 +86,27 @@ pub fn walk<'g>(
         }
         frontier = next;
     }
-    // One that ended and was declared again is listed, and not hidden.
-    (rows, hidden.difference(&listed).count())
+    let left_out = left_out(&hidden, &listed);
+    (rows, left_out)
+}
+
+/// How many of the `hidden` relationships an answer with the `listed` ones
+/// leaves out. One that ended and was declared again is listed, although the
+/// dates in the metadata of the two differ.
+pub fn left_out(hidden: &HashSet<Key<'_>>, listed: &HashSet<Key<'_>>) -> usize {
+    if hidden.is_empty() {
+        return 0;
+    }
+    let listed: HashSet<_> = listed.iter().map(undated).collect();
+    let hidden = hidden.iter().map(undated);
+    hidden.filter(|one| !listed.contains(one)).count()
+}
+
+/// `key` without the dates between which the relationship holds.
+fn undated<'g>((ends, metadata): &Key<'g>) -> (Ends<'g>, Map<String, Value>) {
+    let mut fields = metadata.as_object().cloned().unwrap_or_default();
+    fields.retain(|name, _| name != "validFrom" && name != "validUntil");
+    (*ends, fields)
 }
 
 impl Graph {

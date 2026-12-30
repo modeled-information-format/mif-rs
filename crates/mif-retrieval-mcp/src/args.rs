@@ -257,7 +257,8 @@ pub enum OneWay {
 pub struct ListRelationships {
     /// One document or up to 10, by identifier, path, or title.
     pub concept: OneOrMore,
-    /// What to do with the relationships of several documents.
+    /// What to do with the relationships of several documents. All but "each"
+    /// give each document once, with one of its relationships.
     #[serde(default)]
     pub combine: Combined,
     /// How many hops to follow, from 1 to 3 [default: 1].
@@ -385,9 +386,17 @@ pub struct ListDependents {
 pub struct TraceImpact {
     /// The document, by identifier, path, or title.
     pub concept: String,
-    /// Include lines in documents that are expired or superseded.
+    /// Include lines in documents that are expired or superseded, and
+    /// relationships that do not hold at that time or lead to such documents.
     #[serde(default)]
     pub include_expired: bool,
+    /// How many hops of relationships to follow, from 1 to 3 [default: 1].
+    pub relationships_depth: Option<usize>,
+    /// The most relationships, up to 100 [default: 50].
+    pub relationships_limit: Option<usize>,
+    /// How many relationships to skip, for their next page.
+    #[serde(default)]
+    pub relationships_offset: usize,
     /// The most lines, up to 100 [default: 25].
     pub limit: Option<usize>,
     /// How many lines to skip, for the next page.

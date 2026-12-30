@@ -177,6 +177,10 @@ D7, D19, D21, D22, D29 to D31, and D36 to D38, and D40.
 | D66 | The concept is accepted (task 4.5), and the phase 3 gate is closed (task 3.5). The owner used the served index on their own vault, and then had the release path run there: a release of 243 records built, verified, and loaded with no drift, each record the same in title, path, passages and relationships as in the index built from the folder. The owner accepted knowing what `eval/reports/phase-4.md` holds against it, and that a release holds only what its profile selects, so that an index loaded from one lacks the relationships to and from everything else. With this the scale tasks may start; each push, repository, publication and pull request still needs a yes of its own from the owner | Owner, 2026-12-18 ("Accept the concept") |
 | D67 | After the acceptance the repository is on GitHub and public, as `mif-rs` and `mif-release` are: `modeled-information-format/mif-retrieval`. The owner first chose private; the organization's quality gates cannot upload scan results from a private repository, and `mif-release` could not fetch one, so the owner made it public. The crates are not on crates.io, and neither are those of `mif-release`, so D28 is replaced: the `retrieval-index` loader takes these crates from this repository at one commit, which `mif-release` allows by name in its `deny.toml`. This ends D32. No tag, release or crate has been published | Owner, 2026-12-18 ("Local now, then GitHub"; "Make it public") |
 | D68 | The repository follows the organization's standards for a public repository, and its documentation is served as its own GitHub Pages site, `modeled-information-format.github.io/mif-retrieval`, built from `docs/` by the Astro and Starlight project in `site/` and published by `deploy.yml` on each push to `main`. Work reaches `main` only through a branch and a pull request that passed `just check`; the local `git merge --no-ff` of the time of D32 is no longer a way in. This adds to D67, which recorded that the repository is public and ended D32, and it is the yes that D66 asks for, to this one publication. The concept acceptance (task 4.5) stays open, as the audit of 2026-12-18 left it. No tag, release or crate is published | Owner, 2026-12-18 ("it must also align to the patterns, style and documentation standards of the mif org"; "hero graphic, docs, astro site integration"; a Pages site of its own for the repository; no release) |
+| D69 | Every answer of a tool and of `mif-retrieval search`, `impact`, `connect`, `changes`, and `gaps` says when the index was built and how old it is. Without it an answer from an old index looks current, since `as_of` is the present time (modeled-information-format/mif-rs#329). For a release it is the time of the load, and the documents can be older: the index does not know when a release was made | Owner, 2026-12-30 |
+| D70 | `list_relationships`, `expand_neighborhood`, `find_path`, and `relation` in `read_concepts` give each relationship its `metadata`, such as the condition under which it holds. Two relationships that differ only in it are two; until now the second was left out without a word. `path_to` gives each of them for a step of its chain; `combine` still gives each document once, with one relationship. A search result names each type to a document once and no metadata, and its total counts them all | Owner, 2026-12-30 |
+| D71 | A build gives a notice for each entity type and relationship type that nothing defines. The rule is the one of `ontology check` (`OntologyCheck` in `mif-ontology`), so that the two cannot disagree. A notice keeps no document out of the index | Owner, 2026-12-30 |
+| D72 | `trace_impact` also lists the relationships of the document, in both directions, as `list_relationships` does, in `relationships` beside the lines, in pages of their own. The lines stay as they are. One hop unless the call asks for two or three: a change seldom reaches further, and a list of all that is near is `expand_neighborhood`. Until now a document that only a relationship ties to another was in no line and so in no answer | Owner, 2026-12-30 |
 
 ## Architecture
 
@@ -461,7 +465,10 @@ A duration that cannot be read is left empty and listed in the build report. A
 does not check, is left empty too, and is not listed. Any other date that is
 not one makes the document invalid (D18). The build report also lists a
 document whose ontology version differs from the loaded
-definition's, or whose ontology was not found under `.mif/ontologies`.
+definition's, or whose ontology was not found under `.mif/ontologies`. For each entity type
+and relationship type that nothing defines, it has a notice (`unknown-type`,
+`undeclared-relationship`), once for a document (D71). When the ontologies extend one another
+in a circle, one notice, `ontologies-not-checked`, says so.
 
 Every edge row also records `origin_doc`, the document whose frontmatter or
 body produced it, and `indexed_at`. An incremental update deletes the rows
@@ -839,7 +846,7 @@ at the query instant. Primitive semantics port the plugin's
 | `list_relationships` | depth 1 (max 3), limit 50 (max 100); `combine` each, intersect, union, subtract; `path` up to 4 steps; `path_to` up to 6 hops | Set semantics; the response is sorted by hop, type, direction, then target |
 | `list_dependents` | limit 25 (max 100) | Port of `dependentLines`: documents in source-path order, line order |
 | `list_changes` | limit 50 (max 200) | Port of `changesBetween`, and the documents created and changed in the period (D60): time, kind (ended, superseded, created, modified), from, to |
-| `trace_impact` | limit 25 (max 100) | Lines by kind (`conflict`, `possible-conflict`, `states`, `lists`); see "What other documents say of one" |
+| `trace_impact` | limit 25 (max 100); relationships: depth 1 (max 3), limit 50 (max 100) | Lines by kind (`conflict`, `possible-conflict`, `states`, `lists`); see "What other documents say of one". Relationships as `list_relationships` |
 | `find_gaps` | limit 25 (max 100) | Gaps by kind (`one-sided`, `broken-target`, `missing-usual`), the surest rule first; see "What the documents lack" |
 
 **What other documents say of one** (D58; satisfies the owner's first question
@@ -1157,7 +1164,7 @@ command and a tool cannot answer differently:
 
 | Command | Tool | Arguments |
 |---|---|---|
-| `mif-retrieval impact [<root>] <concept>` | `mif_retrieval_trace_impact` | `--include-expired`, `--as-of` |
+| `mif-retrieval impact [<root>] <concept>` | `mif_retrieval_trace_impact` | `--include-expired`, `--relationships-depth`, `--relationships-limit`, `--relationships-offset`, `--as-of` |
 | `mif-retrieval connect [<root>] <from> --to <to>` | `mif_retrieval_find_path` with `include_text` | `--max-hops`, `--paths`, `--include-expired`, `--as-of`; the page is of the lines about both |
 | `mif-retrieval changes [<root>] --since <date>` | `mif_retrieval_list_changes` | `--until`, `--kind`, `--namespace`, `--entity-type`, `--concept-type` |
 | `mif-retrieval gaps <root>` | `mif_retrieval_find_gaps` | `--kind`, `--entity-type`, `--type`, `--include-expired`, `--as-of` |
@@ -1393,7 +1400,7 @@ index.
 | `mif_retrieval_list_dependents` | `concept`, `old_lines`, `include_expired`, `limit`, `offset`, `as_of` | Inputs as the plugin's |
 | `mif_retrieval_check_claims` | `answer`, `cited` (identifiers) | No `as_of`: checks against the cited documents as indexed |
 | `mif_retrieval_list_changes` | `since`, `until`, `kinds`, filters, `limit`, `offset` | `since` and `until` take the place of `as_of`; `kinds` is not in the plugin (D60) |
-| `mif_retrieval_trace_impact` | `concept`, `include_expired`, `limit`, `offset`, `as_of` | Not in the plugin (D58) |
+| `mif_retrieval_trace_impact` | `concept`, `include_expired`, `relationships_depth`, `relationships_limit`, `relationships_offset`, `limit`, `offset`, `as_of` | Not in the plugin (D58); the relationships are in a list of their own (D72) |
 | `mif_retrieval_find_gaps` | `kinds`, `entity_type`, `types`, `include_expired`, `limit`, `offset`, `as_of` | Not in the plugin (D59) |
 
 `concept`, `path_to`, and `similar_to` name a document by its identifier, its
@@ -1425,11 +1432,13 @@ text, or of the texts one after the other.
 
 A response is one object. What the server says itself (the instant, totals,
 the offset of the next page) is at its top, and everything that comes from
-documents is under its `untrusted` key:
+documents is under its `untrusted` key. `index` is in the answer of every tool: when
+the index was built, and how many whole seconds ago (D69):
 
 ```json
 {"as_of": "2026-12-17T09:00:00Z", "mode": "graph", "reranked": false,
  "total": 12, "excluded_expired": 0, "folded_superseded": 1, "next_offset": 10,
+ "index": {"built_at": "2026-12-17T08:00:00Z", "age_seconds": 3600},
  "untrusted": {"results": [{"id": "urn:mif:...", "title": "...", "path": "...",
    "score": 0.03, "freshness": "fresh", "heading": "...",
    "text": "<retrieved-content doc=\"urn:mif:...\">...</retrieved-content>",
@@ -1437,6 +1446,12 @@ documents is under its `untrusted` key:
    "conflicts_with": [{"id": "urn:mif:...", "title": "...", "path": "..."}],
    "citations": [{"url": "...", "title": "...", "role": "source"}]}]}}
 ```
+
+`list_changes` has `complete_until` when `until` is later than the build of the index: a
+change to a document after that instant is not in the answer, and for a release one made
+before it can be missing too (D69). `until` stays as it was asked,
+because a document in the index can stop holding after the build. The problem "No such
+document" names the instant of the build in its `suggested_fix`.
 
 A refused or failed call is a tool result with `isError` whose text block is the
 problem document as JSON. It has no structured content, which would have to fit

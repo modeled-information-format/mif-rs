@@ -7,7 +7,7 @@ use std::time::Instant as Clock;
 use mif_ontology::CalibrationConfig;
 use mif_problem::ToProblem;
 use mif_retrieval_core::{
-    DocId, Event, EventId, Instant, Outcome, Principal, ProblemType, Stage, StageResult,
+    DocId, Event, EventId, IndexAge, Instant, Outcome, Principal, ProblemType, Stage, StageResult,
     StageTimes, kebab, milliseconds,
 };
 use mif_retrieval_graph::Graph;
@@ -19,7 +19,7 @@ use serde_json::{Map, Value, json};
 use crate::answer::Answer;
 use crate::complete::Pace;
 use crate::envelope::Name;
-use crate::error::not_reranked;
+use crate::error::{not_reranked, rebuild};
 use crate::tool::Tool;
 use crate::{Refusal, ToolError};
 
@@ -76,6 +76,8 @@ pub struct Work<'w> {
     watch: &'w dyn Watch,
     /// The index, as it was when the call came.
     pub index: Index,
+    /// How old it is.
+    pub age: Option<IndexAge>,
     /// How long each stage took.
     pub stages: StageTimes,
     /// Whether the answer is without the reranker that it should have.
@@ -165,7 +167,8 @@ impl Engine {
             return self.logged("unknown", watch, |_| Err(error));
         };
         let answer = self.logged(tool.name(), watch, |work| {
-            let answer = self.run(tool, arguments, work)?;
+            let age = work.age;
+            let answer = self.run(tool, arguments, work)?.aged(age)?;
             Ok((answer.body, answer.results))
         });
         answer.map(Value::Object)
@@ -242,9 +245,12 @@ impl Engine {
     ) -> Result<(T, usize), ToolError> {
         let index = self.index()?;
         report.index_version = index.index_meta()?.built_at;
+        let now = self.now();
+        let age = report.index_version.map(|built| IndexAge::at(built, now));
         let mut work = Work {
             watch,
             index,
+            age,
             stages: StageTimes::default(),
             not_reranked: false,
             abstained: false,
@@ -323,8 +329,16 @@ fn refusal(error: &ToolError, report: &Report) -> Refusal {
         },
         _ => report.failed,
     };
+    let mut problem = error.to_problem();
+    let no_document = matches!(
+        error,
+        ToolError::NoConcept(_) | ToolError::Graph(mif_retrieval_graph::GraphError::NoDocument(_))
+    );
+    if let Some(built_at) = report.index_version.filter(|_| no_document) {
+        problem = problem.with_suggested_fix(rebuild(built_at));
+    }
     Refusal {
-        problem: Box::new(error.to_problem()),
+        problem: Box::new(problem),
         untrusted,
         stage,
         ambiguous: matches!(error, ToolError::Ambiguous { .. }),

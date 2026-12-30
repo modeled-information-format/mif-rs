@@ -1,0 +1,18 @@
+{
+  "tool": "find_gaps",
+  "arguments": {},
+  "answer": {
+    "as_of": "2026-03-08T06:00:00Z",
+    "total": 0,
+    "kinds": {},
+    "untrusted": {
+      "inverses": [],
+      "usual": [],
+      "gaps": []
+    },
+    "index": {
+      "built_at": "2026-03-01T06:00:00Z",
+      "age_seconds": 604800
+    }
+  }
+}

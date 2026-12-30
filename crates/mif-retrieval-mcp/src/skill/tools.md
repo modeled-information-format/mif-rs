@@ -86,6 +86,10 @@ speaks of trouble. A `possible-conflict` does not link it and only shares its
 terms: read it before you rest on it. `states` lines are what its dependents
 say of it. Go on at `next_offset`.
 
+`relationships` lists what relationships tie to it, in both directions, with the
+`metadata` of each, even when no line tells of it. `relationships_depth` of 2 or
+3 follows them further; go on at `relationships_next_offset`.
+
 ## mif_retrieval_find_gaps
 
 Rules without the relationship that nearly every rule has:

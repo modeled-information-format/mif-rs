@@ -7,6 +7,7 @@ use mif_retrieval_store::{GraphDoc, GraphRows, Identifiers, Index};
 use petgraph::graph::{DiGraph, NodeIndex};
 use petgraph::visit::EdgeRef;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::GraphError;
 
@@ -74,6 +75,8 @@ pub struct Relation {
     pub target: String,
     /// The strength, when it is not 1.
     pub strength: f32,
+    /// Its metadata, or `null`.
+    pub metadata: Value,
     /// When the relationship holds.
     window: Window,
     /// Whether it is a typed relationship as authored. The others, derived
@@ -146,6 +149,7 @@ impl Graph {
                 edge_type: edge.edge_type,
                 target: edge.dst_raw,
                 strength: edge.strength,
+                metadata: edge.metadata,
                 window: Window {
                     from: edge.valid_from,
                     until: edge.valid_until,

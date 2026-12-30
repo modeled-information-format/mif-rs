@@ -6,10 +6,11 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use mif_retrieval_core::{DocId, cmp_utf16, kebab};
 use petgraph::graph::NodeIndex;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::graph::{Direction, Follow, Graph, Link, Page};
 use crate::paths::MAX_HOPS;
-use crate::walk::{Row, walk};
+use crate::walk::{Row, key, left_out, walk};
 use crate::{EntityRecorded, GraphError};
 
 /// The most hops that a listing follows.
@@ -110,6 +111,9 @@ pub struct Related {
     pub entity: Option<EntityRecorded>,
     /// Its strength, from 0 to 1.
     pub strength: f64,
+    /// Its metadata, or `null`.
+    #[serde(skip_serializing_if = "Value::is_null")]
+    pub metadata: Value,
     /// The relationships of the document at the other end, when asked for.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub counts: Option<Counts>,
@@ -246,7 +250,9 @@ impl Graph {
         })
     }
 
-    /// The path from `start` to `goal` that is found first.
+    /// The path from `start` to `goal` that is found first. A step that is
+    /// declared under several conditions has a row for each: those of its type
+    /// and direction that differ in their metadata.
     fn path_rows(&self, query: &RelationshipQuery, start: NodeIndex, goal: NodeIndex) -> Found<'_> {
         // The direction is not used: a path goes either way.
         let follow = Follow {
@@ -255,11 +261,26 @@ impl Graph {
         };
         let hides = |node| !follow.include_expired && self.lapsed(node);
         let search = self.search(start, goal, MAX_HOPS, &follow, hides);
-        Found {
-            rows: search.first().unwrap_or_default(),
-            excluded: 0,
+        let mut found = Found {
             hops: search.hops,
+            ..Found::default()
+        };
+        for row in search.first().unwrap_or_default() {
+            let is_same = |link: &Link<'_>| {
+                (link.far, link.direction) == (row.link.far, row.link.direction)
+                    && link.relation.edge_type == row.link.relation.edge_type
+            };
+            let links = self.links(row.from).into_iter().filter(is_same);
+            let ended = |link: &Link<'_>| !follow.include_expired && self.out_of_window(link);
+            let (ended, mut holding): (Vec<_>, Vec<_>) = links.partition(ended);
+            let mut listed = HashSet::new();
+            holding.retain(|link| listed.insert(key(row.from, link)));
+            let hidden = ended.iter().map(|link| key(row.from, link)).collect();
+            let rows = holding.into_iter().map(|link| Row { link, ..row });
+            found.rows.extend(rows);
+            found.excluded += left_out(&hidden, &listed);
         }
+        found
     }
 
     /// The relationships of each of `starts`, or of the sets they make.
@@ -363,6 +384,7 @@ impl Graph {
             target: far.is_none().then(|| relation.target.clone()),
             entity: self.far_entity(&link),
             strength: decimal(relation.strength),
+            metadata: relation.metadata.clone(),
             counts: counted.map(|far| self.counts(far)),
         })
     }

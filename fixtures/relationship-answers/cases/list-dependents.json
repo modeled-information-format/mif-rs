@@ -1,0 +1,22 @@
+{
+  "tool": "list_dependents",
+  "arguments": {
+    "concept": "00000000-0000-4000-8000-000000000002",
+    "old_lines": [
+      "The mate lets go of the lines."
+    ]
+  },
+  "answer": {
+    "as_of": "2026-03-08T06:00:00Z",
+    "total": 0,
+    "excluded_expired": 0,
+    "concepts": 0,
+    "untrusted": {
+      "dependents": []
+    },
+    "index": {
+      "built_at": "2026-03-01T06:00:00Z",
+      "age_seconds": 604800
+    }
+  }
+}

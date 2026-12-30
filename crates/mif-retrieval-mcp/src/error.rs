@@ -1,7 +1,7 @@
 //! Why a call has no answer.
 
-use mif_problem::{ProblemDetails, ProblemMeta, ToProblem};
-use mif_retrieval_core::{DocId, Stage};
+use mif_problem::{Applicability, ProblemDetails, ProblemMeta, SuggestedFix, ToProblem};
+use mif_retrieval_core::{DocId, Instant, Stage};
 use mif_retrieval_graph::GraphError;
 use mif_retrieval_pipeline::PipelineError;
 use mif_retrieval_store::StoreError;
@@ -128,6 +128,15 @@ impl ToProblem for ToolError {
         };
         problem(slug, title, status, self.to_string())
     }
+}
+
+/// What to do about a document that is not in an index built at `built_at`.
+pub fn rebuild(built_at: Instant) -> SuggestedFix {
+    let description = format!(
+        "The index was built at {built_at}. If the document was added or renamed since, run \
+         `mif-retrieval index` and ask again."
+    );
+    SuggestedFix::new(description, Applicability::MaybeIncorrect)
 }
 
 /// The problem of a reranker that did not answer, for the log.

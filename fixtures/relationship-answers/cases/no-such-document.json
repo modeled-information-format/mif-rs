@@ -1,0 +1,20 @@
+{
+  "tool": "get_concept",
+  "arguments": {
+    "concept": "Raise the Flag"
+  },
+  "answer": {
+    "type": "https://modeled-information-format.github.io/mif-rs/references/errors/mif-retrieval-mcp-no-document/v1",
+    "title": "No such document",
+    "status": 404,
+    "detail": "no document has the identifier, path, or title 'Raise the Flag'",
+    "instance": "urn:mif-retrieval-mcp:mif-retrieval-mcp-no-document",
+    "retry_after": null,
+    "suggested_fix": {
+      "description": "The index was built at 2026-03-01T06:00:00Z. If the document was added or renamed since, run `mif-retrieval index` and ask again.",
+      "applicability": "maybe_incorrect"
+    },
+    "code_actions": [],
+    "exit_code": 2
+  }
+}

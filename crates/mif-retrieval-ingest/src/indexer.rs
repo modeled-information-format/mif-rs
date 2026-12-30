@@ -21,7 +21,7 @@ use serde::Serialize;
 
 use crate::merges::{Similar, called, compare, proposals};
 use crate::names::{defines, names, types};
-use crate::ontologies::definitions;
+use crate::ontologies::{definitions, unknown_names};
 use crate::passages::with_headers;
 use crate::{
     BuildReport, Context, EdgeTypes, Extractor, IngestError, PersonalDataCheck, Reader, Reading,
@@ -327,6 +327,14 @@ impl Indexer<'_> {
             Some(bundle) => EdgeTypes::of_bundle(bundle, &ontologies)?,
             None => EdgeTypes::default(),
         };
+        if let Some(bundle) = bundle.filter(|_| !ontologies.is_empty()) {
+            let read = drafts.iter().filter_map(|draft| match &draft.from {
+                From::File(reading) => Some(&reading.document),
+                From::Index(_) => None,
+            });
+            let notices = unknown_names(bundle, &ontologies, read)?;
+            build.report.notices.extend(notices);
+        }
 
         let mut update = Update {
             writer,

@@ -74,7 +74,9 @@ mif-retrieval search fixtures/corpus "Which bean keeps best in the cool store?" 
 ```
 
 Each result is a document, by its title and its path in the folder. The first line
-gives the instant the answer is for: now, since the question has no date.
+gives the instant the answer is for: now, since the question has no date. Every answer
+ends with a line that says when the index was built and how long ago. The examples here
+leave it out.
 
 ## 4. Ask as another reader
 

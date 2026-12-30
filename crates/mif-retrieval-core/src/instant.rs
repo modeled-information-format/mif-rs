@@ -78,6 +78,37 @@ impl Instant {
     }
 }
 
+/// How old an index is, for whoever reads an answer from it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct IndexAge {
+    /// When the index was built. A document that was added, changed, or removed
+    /// since is not in it as it is now.
+    pub built_at: Instant,
+    /// How many whole seconds ago that was; 0 when it is still to come.
+    pub age_seconds: u64,
+}
+
+impl IndexAge {
+    /// The age at `now` of an index that was built at `built_at`.
+    ///
+    /// ```
+    /// use mif_retrieval_core::{IndexAge, Instant};
+    ///
+    /// let built = Instant::parse("2026-03-01").unwrap();
+    /// let now = Instant::parse("2026-03-02").unwrap();
+    /// assert_eq!(IndexAge::at(built, now).age_seconds, 86_400);
+    /// assert_eq!(IndexAge::at(now, built).age_seconds, 0);
+    /// ```
+    #[must_use]
+    pub fn at(built_at: Instant, now: Instant) -> Self {
+        let seconds = (now.0 - built_at.0).num_seconds();
+        Self {
+            built_at,
+            age_seconds: u64::try_from(seconds).unwrap_or(0),
+        }
+    }
+}
+
 /// Whether `s` starts with `YYYY-MM-DD`. chrono's `%Y` also accepts shorter
 /// years, which would read `26-12-31` as the year 26.
 fn starts_with_full_date(s: &str) -> bool {

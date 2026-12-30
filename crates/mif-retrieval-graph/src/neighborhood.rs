@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use mif_retrieval_core::DocId;
 use petgraph::graph::NodeIndex;
 use serde::Serialize;
+use serde_json::Value;
 
 use crate::GraphError;
 use crate::graph::{Follow, Graph, Link, Page};
@@ -60,7 +61,7 @@ pub struct Reached {
 }
 
 /// A relationship in the direction it was declared.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TypedEdge {
     /// The document that declares it.
     pub from: DocId,
@@ -69,6 +70,9 @@ pub struct TypedEdge {
     pub edge_type: String,
     /// The document it leads to.
     pub to: DocId,
+    /// Its metadata, or `null`.
+    #[serde(skip_serializing_if = "Value::is_null")]
+    pub metadata: Value,
 }
 
 /// What a neighborhood's walk met and did not follow.
@@ -103,7 +107,7 @@ impl Graph {
             .map(|(place, (node, _))| (*node, place));
         let places: HashMap<NodeIndex, usize> = places.collect();
         // A relationship is on the page of the later of its two documents.
-        let place = |(from, _, to): &Key<'_>| {
+        let place = |((from, _, to), _): &Key<'_>| {
             let place = |end: &Result<NodeIndex, &str>| places.get(&(*end).ok()?).copied();
             Some(place(from)?.max(place(to)?))
         };
@@ -119,12 +123,13 @@ impl Graph {
             among > MAX_NEIGHBORHOOD_EDGES && place > first
         });
         let end = full.unwrap_or_else(|| hops.len().min(most)).max(first);
-        let typed = |(from, edge_type, to): &Key<'_>| {
+        let typed = |((from, edge_type, to), metadata): &Key<'_>| {
             let (from, to) = (from.ok()?, to.ok()?);
             Some(TypedEdge {
                 from: self.at_node(from)?.id.clone(),
                 edge_type: (*edge_type).to_string(),
                 to: self.at_node(to)?.id.clone(),
+                metadata: (*metadata).clone(),
             })
         };
         let reached = hops

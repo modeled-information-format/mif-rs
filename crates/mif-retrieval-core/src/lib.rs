@@ -33,7 +33,7 @@ pub use event::{
     milliseconds,
 };
 pub use ids::{DocId, Principal, Scope};
-pub use instant::Instant;
+pub use instant::{IndexAge, Instant};
 pub use kebab::kebab;
 pub use meta::{DocMeta, Freshness, IndexMeta, Passage, Section, trust_factor};
 pub use reader::{

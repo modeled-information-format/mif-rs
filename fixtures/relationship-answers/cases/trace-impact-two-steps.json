@@ -1,0 +1,75 @@
+{
+  "tool": "trace_impact",
+  "arguments": {
+    "concept": "00000000-0000-4000-8000-000000000006",
+    "relationships_depth": 2
+  },
+  "answer": {
+    "as_of": "2026-03-08T06:00:00Z",
+    "total": 0,
+    "excluded_expired": 0,
+    "concepts": 0,
+    "kinds": {},
+    "index": {
+      "built_at": "2026-03-01T06:00:00Z",
+      "age_seconds": 604800
+    },
+    "relationships_total": 3,
+    "relationships_excluded_expired": 0,
+    "untrusted": {
+      "concept": {
+        "id": "urn:mif:00000000-0000-4000-8000-000000000006",
+        "title": "Pier Lantern",
+        "path": "things/pier-lantern.md",
+        "concept_type": "semantic",
+        "entity_type": "lantern"
+      },
+      "terms": [],
+      "lines": [],
+      "relationships": [
+        {
+          "hop": 1,
+          "from": "urn:mif:00000000-0000-4000-8000-000000000006",
+          "type": "relates-to",
+          "direction": "outgoing",
+          "to": {
+            "id": "urn:mif:00000000-0000-4000-8000-000000000005",
+            "title": "Grey Heron",
+            "path": "things/grey-heron.md",
+            "concept_type": "semantic",
+            "entity_type": "vessel"
+          },
+          "strength": 1.0
+        },
+        {
+          "hop": 2,
+          "from": "urn:mif:00000000-0000-4000-8000-000000000005",
+          "type": "sails-with",
+          "direction": "incoming",
+          "to": {
+            "id": "urn:mif:00000000-0000-4000-8000-000000000002",
+            "title": "Cast Off",
+            "path": "steps/cast-off.md",
+            "concept_type": "procedural",
+            "entity_type": "step"
+          },
+          "strength": 1.0
+        },
+        {
+          "hop": 2,
+          "from": "urn:mif:00000000-0000-4000-8000-000000000005",
+          "type": "sails-with",
+          "direction": "incoming",
+          "to": {
+            "id": "urn:mif:00000000-0000-4000-8000-000000000003",
+            "title": "Cross the Bay",
+            "path": "steps/cross-the-bay.md",
+            "concept_type": "procedural",
+            "entity_type": "step"
+          },
+          "strength": 1.0
+        }
+      ]
+    }
+  }
+}

@@ -263,6 +263,16 @@ fn notice_text(kind: &NoticeKind) -> String {
         NoticeKind::OntologyNotLoaded { id } => {
             format!("the definition of its ontology {id} was not found")
         },
+        NoticeKind::UnknownType {
+            ontology,
+            entity_type,
+        } => format!("its ontology {ontology} does not define the entity type {entity_type}"),
+        NoticeKind::UndeclaredRelationship { relationship } => {
+            format!("nothing declares the relationship type {relationship}")
+        },
+        NoticeKind::OntologiesNotChecked { reason } => {
+            format!("unknown types are not reported: {reason}")
+        },
     }
 }
 

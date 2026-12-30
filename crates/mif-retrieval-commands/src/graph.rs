@@ -2,6 +2,7 @@
 //! that the relationships answer, asked from the command line. Each calls
 //! the tool that the server offers and writes its answer, whole.
 
+use std::collections::BTreeMap;
 use std::fmt::Write;
 
 use clap::{Args, ValueEnum};
@@ -11,7 +12,7 @@ use serde_json::{Map, Value, json};
 
 use crate::open::OpenArgs;
 use crate::options::Options;
-use crate::settings::{CommandError, as_json};
+use crate::settings::{CommandError, as_json, built};
 
 /// The problem that no document has a name.
 const NO_DOCUMENT: &str = "/mif-retrieval-mcp-no-document/";
@@ -74,7 +75,12 @@ impl Common {
         if options.json(self.json) {
             return as_json(&answer);
         }
-        Ok(describe(&answer))
+        let index = &answer["index"];
+        let age = index["built_at"]
+            .as_str()
+            .zip(index["age_seconds"].as_u64());
+        let age = age.map(|(built_at, seconds)| built(built_at, seconds));
+        Ok(describe(&answer) + &age.unwrap_or_default())
     }
 }
 
@@ -109,9 +115,18 @@ pub struct ImpactArgs {
     common: Common,
     /// The document, by identifier, path, or title.
     concept: String,
-    /// Lines of documents that do not hold now too.
+    /// Lines and relationships of documents that do not hold now too.
     #[arg(long)]
     include_expired: bool,
+    /// How many hops of relationships to follow, from 1 to 3 [default: 1].
+    #[arg(long, value_name = "COUNT")]
+    relationships_depth: Option<usize>,
+    /// The most relationships on a page, up to 100 [default: 50].
+    #[arg(long, value_name = "COUNT")]
+    relationships_limit: Option<usize>,
+    /// How many relationships to skip, for their next page.
+    #[arg(long, value_name = "COUNT", default_value_t = 0)]
+    relationships_offset: usize,
     /// Answer for this date or time [default: now].
     #[arg(long, value_name = "DATE")]
     as_of: Option<Instant>,
@@ -122,6 +137,9 @@ impl ImpactArgs {
         let asked = json!({
             "concept": self.concept,
             "include_expired": self.include_expired,
+            "relationships_depth": self.relationships_depth,
+            "relationships_limit": self.relationships_limit,
+            "relationships_offset": self.relationships_offset,
             "as_of": self.as_of,
         });
         self.common.call(
@@ -379,10 +397,49 @@ fn impact(answer: &Value) -> String {
         .map_or(0, |next| next - shown);
     lines(&mut out, &found["lines"], first);
     next(&mut out, &answer["next_offset"], "--offset");
+    let _ = writeln!(
+        out,
+        "\n{} relationships, each with how many steps away it is",
+        answer["relationships_total"]
+    );
+    related(&mut out, found);
+    next(
+        &mut out,
+        &answer["relationships_next_offset"],
+        "--relationships-offset",
+    );
     out
 }
 
-/// A relationship from a document of a path to the next, in words.
+/// The relationships of `trace_impact`, each on a line: how many hops away it
+/// is, the two documents, its type, and what it says of itself.
+fn related(out: &mut String, found: &Value) {
+    let rows = || found["relationships"].as_array().into_iter().flatten();
+    // A row names the document that it was read from by its identifier.
+    let docs = rows().map(|row| &row["to"]).chain([&found["concept"]]);
+    let titles: BTreeMap<&str, &str> = docs
+        .filter_map(|doc| Some((doc["id"].as_str()?, plain(&doc["title"]))))
+        .collect();
+    for row in rows() {
+        let from = plain(&row["from"]);
+        let from = titles.get(from).copied().unwrap_or(from);
+        let to = if !row["to"].is_null() {
+            named(&row["to"])
+        } else if row["entity"].is_null() {
+            format!("{}, which is no document", plain(&row["target"]))
+        } else {
+            format!("{}, an entity", plain(&row["entity"]["name"]))
+        };
+        let toward = if row["direction"] == "outgoing" {
+            "to"
+        } else {
+            "from"
+        };
+        let _ = writeln!(out, "  {}. {from} {} {toward} {to}", row["hop"], way(row));
+    }
+}
+
+/// A relationship from one document to another, in words, as the first has it.
 fn way(way: &Value) -> String {
     let declares = way["direction"] == "outgoing";
     let who = if declares {
@@ -390,7 +447,26 @@ fn way(way: &Value) -> String {
     } else {
         "is the target of"
     };
-    format!("{who} {}", plain(&way["type"]))
+    format!("{who} {}{}", plain(&way["type"]), said(&way["metadata"]))
+}
+
+/// What a relationship says of itself, such as the condition under which it
+/// holds, in brackets after a space; empty when it says nothing.
+fn said(metadata: &Value) -> String {
+    let fields = metadata.as_object().into_iter().flatten();
+    let fields = fields.map(|(name, value)| {
+        let text = value
+            .as_str()
+            .map_or_else(|| value.to_string(), str::to_string);
+        // One relationship is one line.
+        format!("{name}: {text}").replace(['\n', '\r'], " ")
+    });
+    let fields = fields.collect::<Vec<_>>().join("; ");
+    if fields.is_empty() {
+        fields
+    } else {
+        format!(" ({fields})")
+    }
 }
 
 /// The answer of `find_path`, for a person.
@@ -586,7 +662,32 @@ mod tests {
         assert!(out.starts_with("3 lines in 2 documents are about Pump (pump.md)\n3 states\n"));
         assert!(out.contains("  3. [states] Rule (rule.md), line 9\n     under: Now\n"));
         assert!(out.contains(long.as_str()) && out.contains("speaks of: risk"));
-        assert!(out.ends_with("More: run again with --offset 3\n"));
+        assert!(out.contains("More: run again with --offset 3\n"));
+    }
+
+    #[test]
+    fn the_relationships_of_a_document_follow_the_lines_about_it() {
+        let doc = |name: &str| json!({"id": name, "title": name, "path": format!("{name}.md")});
+        let answer = json!({
+            "total": 0, "concepts": 0, "kinds": {},
+            "relationships_total": 9, "relationships_next_offset": 4,
+            "untrusted": {"concept": doc("Pump"), "lines": [], "relationships": [
+                {"hop": 1, "from": "Pump", "type": "feeds", "direction": "outgoing",
+                 "to": doc("Tank"), "metadata": {"condition": "it is dry"}},
+                {"hop": 1, "from": "Pump", "type": "uses", "direction": "outgoing", "target": "/gone.md"},
+                {"hop": 1, "from": "Pump", "type": "uses", "direction": "outgoing",
+                 "target": "urn:mif:entity:a", "entity": {"name": "Ada"}},
+                {"hop": 2, "from": "Tank", "type": "guards", "direction": "incoming", "to": doc("Rule")},
+            ]},
+        });
+        let expected = "\n9 relationships, each with how many steps away it is\n  \
+            1. Pump declares feeds (condition: it is dry) to Tank (Tank.md)\n  \
+            1. Pump declares uses to /gone.md, which is no document\n  \
+            1. Pump declares uses to Ada, an entity\n  \
+            2. Tank is the target of guards from Rule (Rule.md)\n\n\
+            More: run again with --relationships-offset 4\n";
+        let out = impact(&answer);
+        assert!(out.ends_with(expected), "{out}");
     }
 
     #[test]
@@ -600,6 +701,23 @@ mod tests {
             out,
             "No relationships join the two\n\n0 lines are about both, 0 of them in the two documents\n"
         );
+    }
+
+    #[test]
+    fn a_way_on_a_path_has_what_its_relationship_says_of_itself() {
+        let step = |title: &str, ways: serde_json::Value| json!({"title": title, "path": format!("{title}.md"), "to_next": ways});
+        let ways = json!([
+            {"type": "precedes", "direction": "outgoing", "metadata": {"condition": "it is\ndry", "turns": 2}},
+            {"type": "precedes", "direction": "incoming", "metadata": {}},
+            {"type": "uses", "direction": "incoming"},
+        ]);
+        let answer = json!({
+            "hops": 1, "total": 1, "lines_total": 0, "lines_within": 0,
+            "untrusted": {"paths": [[step("a", ways), step("b", json!([]))]], "together": []},
+        });
+        let expected = "    | declares precedes (condition: it is dry; turns: 2); \
+                        is the target of precedes; is the target of uses\n";
+        assert!(connect(&answer).contains(expected), "{}", connect(&answer));
     }
 
     #[test]

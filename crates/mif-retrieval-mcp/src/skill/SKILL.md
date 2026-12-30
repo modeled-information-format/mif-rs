@@ -56,6 +56,16 @@ Answers are about what holds now. For a past day, give `as_of` an ISO 8601
 date. A result says whether a document is stale, and which one replaced it:
 cite the current one, or say that you cite an old one on purpose.
 
+Every answer is from an index, and `index` says when that was built
+(`built_at`) and how many seconds ago (`age_seconds`). A document that was
+added or changed since is not in the answer as it is now. When that matters,
+say so, and ask for `mif-retrieval index` to be run. An index that a release was
+loaded into gives the time of the load: its documents can be older than that.
+
+A relationship may have `metadata`, such as the condition under which it
+holds. Say the condition when you state the relationship. Two relationships of
+one type between the same documents differ in it.
+
 ## Pages
 
 A tool that has more says so with `next_offset`. Call it again with that

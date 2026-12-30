@@ -9,6 +9,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`mif-retrieval`**: every answer says when the index was built and how old it is, in
+  `index` (`built_at`, `age_seconds`): those of the eleven tools, and those of `search`,
+  `impact`, `connect`, `changes`, and `gaps`, as text and as JSON. `list_changes` gives
+  `complete_until` when it is asked beyond the build of the index, and the error "No such
+  document" names that instant and suggests `mif-retrieval index`.
+- **`mif-retrieval`**: the tools `list_relationships`, `expand_neighborhood`, `find_path`, and
+  `read_concepts` with `about` give the `metadata` of each relationship, such as the
+  condition under which it holds, and so does the command `connect`. Relationships that
+  differ only in their metadata are now all listed; before, only the first was. In
+  `mif-retrieval-graph`, `Related`, `Declares`, `TypedEdge`, and `Way` have the new field
+  `metadata`, and `TypedEdge` has no order any more.
+- **`mif-retrieval index`** gives a notice for each entity type and each relationship type
+  that nothing defines, by the rule of `mif-cli ontology check`, once for a document. The
+  document is indexed as before. `NoticeKind` in `mif-retrieval-ingest` has three new kinds.
+- **`mif-retrieval`**: `trace_impact` and `impact` also list the relationships of the document
+  in both directions, each with its type, direction, and metadata, in `relationships` beside
+  the lines. They follow one hop, or up to three with `relationships_depth`, in pages of
+  their own.
+- **`mif-retrieval-core`**: `IndexAge`.
 - **`mif-mcp`**: `validate_mif_document`, `validate_mif_corpus`, `ingest_mif_document`, and
   `ingest_mif_corpus` take `ontologies_dir` and `strict`, and then also check each document
   against the ontology that it names. A document with an error is not stored. The report of

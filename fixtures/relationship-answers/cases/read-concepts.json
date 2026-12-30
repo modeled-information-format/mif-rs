@@ -1,0 +1,46 @@
+{
+  "tool": "read_concepts",
+  "arguments": {
+    "concepts": [
+      "00000000-0000-4000-8000-000000000005",
+      "00000000-0000-4000-8000-000000000006"
+    ]
+  },
+  "answer": {
+    "as_of": "2026-03-08T06:00:00Z",
+    "total_chars": 85,
+    "revision": "01464478c21df05f",
+    "untrusted": {
+      "concepts": [
+        {
+          "id": "urn:mif:00000000-0000-4000-8000-000000000005",
+          "title": "Grey Heron",
+          "path": "things/grey-heron.md",
+          "concept_type": "semantic",
+          "entity_type": "vessel",
+          "freshness": "timeless",
+          "from": 0,
+          "chars": 39,
+          "total_chars": 39,
+          "text": "<retrieved-content doc=\"urn:mif:00000000-0000-4000-8000-000000000005\"># Grey Heron\n\nA boat with a green hull.</retrieved-content>"
+        },
+        {
+          "id": "urn:mif:00000000-0000-4000-8000-000000000006",
+          "title": "Pier Lantern",
+          "path": "things/pier-lantern.md",
+          "concept_type": "semantic",
+          "entity_type": "lantern",
+          "freshness": "timeless",
+          "from": 0,
+          "chars": 46,
+          "total_chars": 46,
+          "text": "<retrieved-content doc=\"urn:mif:00000000-0000-4000-8000-000000000006\"># Pier Lantern\n\nA lamp at the end of the pier.</retrieved-content>"
+        }
+      ]
+    },
+    "index": {
+      "built_at": "2026-03-01T06:00:00Z",
+      "age_seconds": 604800
+    }
+  }
+}
