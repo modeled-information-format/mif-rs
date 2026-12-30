@@ -1834,6 +1834,7 @@ dependencies = [
  "mif-schema",
  "mif-store",
  "serde_json",
+ "serde_norway",
  "tempfile",
  "thiserror 2.0.24",
 ]
@@ -1915,7 +1916,6 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_norway",
- "sha2",
  "tempfile",
  "thiserror 2.0.24",
 ]
@@ -1938,8 +1938,10 @@ dependencies = [
  "mif-ontology",
  "mif-problem",
  "mif-store",
+ "serde",
  "serde_json",
  "serde_norway",
+ "sha2",
  "tempfile",
  "thiserror 2.0.24",
 ]

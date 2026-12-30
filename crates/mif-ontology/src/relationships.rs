@@ -43,6 +43,15 @@ impl End {
         }
     }
 
+    /// The end with its entity type as `change` gives it, if it has one.
+    #[must_use]
+    pub fn map_type(self, change: impl FnOnce(String) -> String) -> Self {
+        Self {
+            entity_type: self.entity_type.map(change),
+            ontology: self.ontology,
+        }
+    }
+
     /// The end that `record`, the JSON-LD form of a MIF document, is.
     #[must_use]
     pub fn of(record: &Value) -> Self {

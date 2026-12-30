@@ -20,6 +20,7 @@ workspace = true
 mif-core.workspace = true
 mif-frontmatter.workspace = true
 mif-ontology.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 serde_norway.workspace = true
 thiserror.workspace = true
@@ -27,4 +28,5 @@ thiserror.workspace = true
 [dev-dependencies]
 mif-problem.workspace = true
 mif-store.workspace = true
+sha2.workspace = true
 tempfile.workspace = true

@@ -8,10 +8,12 @@ use mif_core::{
     BundleError, BundleFiles, BundleFolders, LinkedBundle, LinkedBundleNote, LinkedBundleProblem,
     linked_bundles,
 };
+use mif_frontmatter::FrontmatterError;
 use serde_norway::{Mapping, Value};
 
 use crate::{
     EntityRecord, Identifier, Located, Record, Resolution, Resolver, Role, Source, SourceError,
+    named_ontology,
 };
 
 /// The name of a bundle's own files as a source.
@@ -24,6 +26,8 @@ pub struct FolderSource {
     held: BTreeMap<Identifier, Vec<Located>>,
     unread: usize,
     unusable: Vec<PathBuf>,
+    /// The documents whose frontmatter cannot be read.
+    unparsed: Vec<PathBuf>,
     refused: Option<SourceError>,
 }
 
@@ -79,8 +83,46 @@ impl FolderSource {
         &self.unusable
     }
 
+    /// The documents whose frontmatter is not a YAML mapping, so that nothing
+    /// is known of them.
+    #[must_use]
+    pub fn unparsed(&self) -> &[PathBuf] {
+        &self.unparsed
+    }
+
+    /// Each entity here, with every record and concept that claims to be it. With
+    /// more than one, the specification does not say which holds (section 7.4).
+    pub fn entities(&self) -> impl Iterator<Item = (&Identifier, &[Located])> {
+        let all = self.held.iter();
+        let all = all.filter(|(id, _)| matches!(id, Identifier::Entity { .. }));
+        all.map(|(id, claims)| (id, claims.as_slice()))
+    }
+
+    /// A sentence for each entity that is claimed more than once.
+    pub fn repeated_entities(&self) -> impl Iterator<Item = (&Identifier, String)> {
+        let repeated = self.entities().filter(|(_, claims)| claims.len() > 1);
+        repeated.map(|(id, claims)| {
+            let files = claims.iter().filter_map(|one| one.place.as_deref());
+            let files: Vec<String> = files.map(|file| file.display().to_string()).collect();
+            let urn = id.urn().unwrap_or_default();
+            (
+                id,
+                format!("{urn} is claimed more than once: {}", files.join(", ")),
+            )
+        })
+    }
+
+    /// The concept in `file`, a resolved path.
+    #[must_use]
+    pub fn at(&self, file: &Path) -> Option<&Located> {
+        let concepts = self.held.values().flatten();
+        let mut concepts = concepts.filter(|one| one.record == Record::Concept);
+        concepts.find(|one| one.place.as_deref() == Some(file))
+    }
+
     /// What a caller should be told of these files, in words: how many could not
-    /// be read, and each file in `.mif/entities/` that cannot be used.
+    /// be read, each document with a mistake in its frontmatter, and each file in
+    /// `.mif/entities/` that cannot be used.
     fn warnings(&self) -> impl Iterator<Item = String> + '_ {
         let unread = (self.unread > 0).then(|| {
             format!(
@@ -95,7 +137,14 @@ impl FolderSource {
                 file.display()
             )
         });
-        unread.into_iter().chain(unusable)
+        let unparsed = self.unparsed.iter().map(|file| {
+            format!(
+                "{} is not used: its frontmatter is not valid YAML; a link to its id is reported \
+                 as unresolved",
+                file.display()
+            )
+        });
+        unread.into_iter().chain(unparsed).chain(unusable)
     }
 
     fn text(&mut self, file: &Path) -> Option<String> {
@@ -114,15 +163,18 @@ impl FolderSource {
         let Some(text) = self.text(file) else {
             return;
         };
-        let Ok((frontmatter, _)) = mif_frontmatter::parse_markdown(&text) else {
-            return;
+        let frontmatter = match mif_frontmatter::parse_markdown(&text) {
+            Ok((frontmatter, _)) => frontmatter,
+            // A page without frontmatter is no document.
+            Err(FrontmatterError::MissingFrontmatter) => return,
+            Err(_) => {
+                self.unparsed.push(file.to_path_buf());
+                return;
+            },
         };
         let id = ["@id", "id"].iter().find_map(|key| frontmatter.get(*key));
         let id = id.and_then(|id| Identifier::of_frontmatter_id(id.as_str()?));
-        let Some(id) = id else {
-            return;
-        };
-        let record = |record| Located {
+        let record = |record, id: &Identifier| Located {
             source: self.name.clone(),
             record,
             id: id.clone(),
@@ -133,11 +185,17 @@ impl FolderSource {
             rank: 0,
         };
         let claimed = text_at(&frontmatter, &["entity", "entity_id"]);
-        if let Some(entity) = claimed.and_then(|urn| Identifier::of_entity_id(&urn)) {
-            let of_entity = record(Record::ConceptOfEntity);
+        let kind = text_at(&frontmatter, &["entity", "entity_type"]);
+        let entity = claimed.and_then(|id| Identifier::of_described(&id, kind.as_deref()));
+        if let Some(entity) = entity {
+            // It claims the entity also without an id of its own.
+            let of_entity = record(Record::ConceptOfEntity, id.as_ref().unwrap_or(&entity));
             self.held.entry(entity).or_default().push(of_entity);
         }
-        let mut concept = record(Record::Concept);
+        let Some(id) = id else {
+            return;
+        };
+        let mut concept = record(Record::Concept, &id);
         // The first file, in the order of their paths, that has an id keeps it.
         let held = self.held.entry(id).or_default();
         concept.rank = held.len();
@@ -168,6 +226,39 @@ impl FolderSource {
     }
 }
 
+/// The record that the file at the end of a path is, wherever it is: a markdown
+/// file with frontmatter, or a JSON-LD document. `None` for a file that is neither,
+/// that cannot be read, or that has a name which no concept has.
+fn record_in(file: &Path, source: &str) -> Option<Located> {
+    if mif_core::is_reserved_file(file) {
+        return None;
+    }
+    let text = std::fs::read_to_string(file).ok()?;
+    let markdown = mif_frontmatter::parse_markdown(&text).ok();
+    let markdown = markdown.and_then(|(frontmatter, _)| serde_json::to_value(frontmatter).ok());
+    let is_markdown = markdown.is_some();
+    let record: serde_json::Value = markdown.or_else(|| serde_json::from_str(&text).ok())?;
+    let text_at = |path: &str| record.pointer(path).and_then(serde_json::Value::as_str);
+    let id = text_at("/@id").or_else(|| text_at("/id"));
+    let id = id.and_then(Identifier::of_frontmatter_id);
+    // Any other JSON is data, and no document.
+    if id.is_none() && !is_markdown {
+        return None;
+    }
+    Some(Located {
+        source: source.to_owned(),
+        record: Record::Concept,
+        id: id.unwrap_or(Identifier::NotAUrn),
+        place: Some(file.to_path_buf()),
+        name: text_at("/title").map(str::to_owned),
+        entity_type: text_at("/entity/entity_type").map(str::to_owned),
+        ontology: text_at("/ontology/id")
+            .or_else(|| named_ontology(&record))
+            .map(str::to_owned),
+        rank: 0,
+    })
+}
+
 /// The text at `path` in `frontmatter`.
 fn text_at(frontmatter: &Mapping, path: &[&str]) -> Option<String> {
     let (first, rest) = path.split_first()?;
@@ -194,6 +285,8 @@ pub struct BundleRecords {
     root: PathBuf,
     own: FolderSource,
     linked: Vec<FolderSource>,
+    /// The folder of each linked bundle that is read, resolved.
+    linked_folders: Vec<PathBuf>,
     notes: Vec<LinkedBundleNote>,
 }
 
@@ -247,6 +340,43 @@ impl BundleRecords {
     ) -> Self {
         let folders = BundleFolders::new(root, declared, within);
         let own = FolderSource::read(OWN_BUNDLE, folders.own_files(), stop);
+        Self::of_folders(own, &folders, stop)
+    }
+
+    /// Reads the folder `root`, resolved, of a set of documents that no
+    /// configuration describes ([`BundleFiles::of_set`]).
+    pub(crate) fn of_set(root: &Path) -> Self {
+        Self::alone(root, BundleFiles::of_set(root))
+    }
+
+    /// Reads the bundle at `root`, resolved, that has no configuration of its own:
+    /// the one at `by` declares it, with `declared`. Another of those can lie in it,
+    /// and its files are not read here.
+    pub(crate) fn of_linked(
+        root: &Path,
+        by: &Path,
+        declared: Vec<LinkedBundle>,
+        within: Option<&Path>,
+    ) -> Self {
+        let folders = BundleFolders::new(by, declared, within);
+        Self::alone(root, folders.files_of(root))
+    }
+
+    /// The bundle at `root`, which holds `files` and links to no other.
+    fn alone(root: &Path, files: BundleFiles) -> Self {
+        Self {
+            root: root.to_path_buf(),
+            own: FolderSource::read(OWN_BUNDLE, files, &|| false),
+            linked: Vec::new(),
+            linked_folders: Vec::new(),
+            notes: Vec::new(),
+        }
+    }
+
+    fn of_folders(own: FolderSource, folders: &BundleFolders, stop: &dyn Fn() -> bool) -> Self {
+        let linked_folders = folders.linked().iter();
+        let linked_folders = linked_folders.filter_map(|other| other.folder.clone().ok());
+        let linked_folders = linked_folders.collect();
         let mut linked = Vec::new();
         let mut notes = Vec::new();
         for other in folders.linked() {
@@ -273,6 +403,7 @@ impl BundleRecords {
             root: folders.root().to_path_buf(),
             own,
             linked,
+            linked_folders,
             notes,
         }
     }
@@ -287,6 +418,33 @@ impl BundleRecords {
     #[must_use]
     pub const fn own(&self) -> &FolderSource {
         &self.own
+    }
+
+    /// The folder of each linked bundle that is read, resolved.
+    #[must_use]
+    pub fn linked_folders(&self) -> &[PathBuf] {
+        &self.linked_folders
+    }
+
+    /// The concept in `file`, a resolved path, of the bundle or of one that it
+    /// links to.
+    #[must_use]
+    pub fn at(&self, file: &Path) -> Option<&Located> {
+        let mut all = std::iter::once(&self.own).chain(&self.linked);
+        all.find_map(|source| source.at(file))
+    }
+
+    /// The record that the file at the end of a path is: [`Self::at`], or what is in
+    /// the file, if it is a document that is no part of these bundles, such as one in
+    /// another bundle that lies in this.
+    pub(crate) fn record_at(&self, file: &Path) -> Option<Located> {
+        let read = || {
+            let folders = self.linked.iter().filter(|one| one.refused.is_none());
+            let mut folders = folders.zip(&self.linked_folders);
+            let linked = folders.find(|(_, folder)| file.starts_with(folder));
+            record_in(file, linked.map_or(OWN_BUNDLE, |(source, _)| source.name()))
+        };
+        self.at(file).cloned().or_else(read)
     }
 
     /// How many bundles the bundle declares.

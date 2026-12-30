@@ -97,8 +97,8 @@ This design is the **working concept**: the whole use case on one machine
 1. **Ingest** turns MIF documents, or a verified `mif-release` release, into
    rows: document metadata, passages with contextual headers, typed edges,
    entities, and aliases (Requirements 1, 2, 16, 17, 18).
-2. **The store** is one SQLite file behind one `RetrievalStore` trait
-   (Requirements 3, 11).
+2. **The store** is one SQLite file behind one type,
+   `mif_retrieval_store::Index` (Requirements 3, 11).
 3. **The pipeline** filters, retrieves hybrid candidates, optionally expands
    through the graph with personalized PageRank (PPR), fuses, reranks, and
    assembles context with claim checks (Requirements 4 to 10).
@@ -111,7 +111,7 @@ This design is the **working concept**: the whole use case on one machine
 
 Serving teams and enterprises, hosted models, audit, purge, and community
 summaries are designed in the [scale design](../graph-rag-scale/design.md).
-Nothing here depends on them; they build on the store trait and the pipeline
+Nothing here depends on them; they build on the store and the pipeline
 defined here.
 
 ## Decision log
@@ -224,10 +224,10 @@ flowchart LR
 
 | Crate | Responsibility | Requirements |
 | --- | --- | --- |
-| `mif-retrieval-core` | Data types, the edge-type registry, validity and freshness, scopes and principals, the edge reader and target resolution, the `RetrievalStore` trait, problem types, log events | 1, 3, 9, 11, 22 |
+| `mif-retrieval-core` | Data types, the edge-type registry, validity and freshness, scopes and principals, the edge reader and target resolution, problem types, log events | 1, 3, 9, 11, 22 |
 | `mif-retrieval-models` | `Embedder` and `Reranker` traits; candle implementations (MiniLM through `mif-embed`, gte-modernbert-base, Qwen3-Reranker-0.6B, the MiniLM cross-encoder) | 4, 5 |
 | `mif-retrieval-ingest` | Reading, sanitizing, personal-data scan, scope assignment, extraction, contextual headers, passage splitting, entity linking and merge proposals | 1, 2, 16, 17, 18 |
-| `mif-retrieval-store` | The SQLite schema, migrations, full-text and vector search, the `SqliteStore` implementation | 2, 3, 4 |
+| `mif-retrieval-store` | The SQLite schema, migrations, full-text and vector search, `Index` and `Writer` | 2, 3, 4 |
 | `mif-retrieval-graph` | Graph loading from the store, neighborhood, paths, dependents, relationships, changes, standing and supersession folding, PPR | 7, 8, 9 |
 | `mif-retrieval-pipeline` | Query understanding, date expressions, routing, fusion, reranking, freshness and trust factors, context assembly, claim checks | 4 to 10 |
 | `mif-retrieval-mcp` | The MCP server on rmcp 3.13 over standard input and output | 12 |
@@ -244,7 +244,7 @@ the crates.io registry.
 
 ## Components and interfaces
 
-### Core types and the store trait (satisfies Requirements 3, 7, 9, 11)
+### Core types and the store (satisfies Requirements 3, 7, 9, 11)
 
 ```rust
 pub struct DocId(String);            // "urn:mif:<uuid>", lowercased
@@ -262,21 +262,12 @@ pub struct Edge {
     pub valid_from: Option<Instant>, pub valid_until: Option<Instant>,
     pub metadata: serde_json::Value,
 }
-
-pub trait RetrievalStore {
-    fn doc(&self, id: &DocId, who: &Principal) -> Result<Option<DocMeta>, StoreError>;
-    fn lexical(&self, q: &LexicalQuery, who: &Principal) -> Result<Vec<Ranked>, StoreError>;
-    fn dense(&self, q: &DenseQuery, who: &Principal) -> Result<Vec<Ranked>, StoreError>;
-    fn edges(&self, id: &DocId, dir: Direction, who: &Principal, at: Instant)
-        -> Result<Vec<Edge>, StoreError>;
-    fn sections(&self, id: &DocId, who: &Principal) -> Result<Vec<Section>, StoreError>;
-    fn changes(&self, since: Instant, until: Instant, who: &Principal)
-        -> Result<Vec<Change>, StoreError>;
-    fn index_meta(&self) -> Result<IndexMeta, StoreError>;
-}
 ```
 
-Every method takes the principal, and every implementation filters on
+There is no store trait. `Index` in `mif-retrieval-store` has the reads as its own methods,
+such as `doc`, `lexical`, `dense`, `sections`, and `index_meta`.
+
+Every read for a caller takes the principal and filters on
 `acl_scope` inside the SQL statement, so no unscoped row reaches Rust
 (Requirement 11.1). The concept keeps every scope in one index file, so
 ranking over several scopes is one query over one corpus and its BM25
@@ -578,8 +569,9 @@ the MiniLM baseline (phase 0 only) embeds `Passage.text` unchanged, as
 `mif-store` does.
 
 **Entities.** A document with an `entity` block defines an entity: its URN is
-`entity.entity_id` when that is a `urn:mif:` URN, else the document's own
-identifier. Each item of `entities[]` names one (`defined = 0`). `aliases` holds,
+`entity.entity_id` when that is a `urn:mif:` URN, or the one that a short
+`entity_id` makes with the `entity_type` (MIF specification, section 7.4), else
+the document's own identifier. Each item of `entities[]` names one (`defined = 0`). `aliases` holds,
 with its kind, every name an entity or document goes by: `name`, `title`,
 `alias` (the document's `aliases[]` and the entity's), `exemplar`, and for an
 entity type `type-name`, `type-alias`, or `type-exemplar`, whose target is
@@ -816,7 +808,7 @@ PRAGMA user_version = 3;
 A build reads those files under the rules for documents: the paths to leave out,
 the scope rules, and the check for personal data. A relationship that names an
 entity (`urn:mif:entity:<type>:<name>`) is resolved when the graph is read, for
-one principal, by `mif-resolve`: to the document whose `entity.entity_id` it is,
+one principal, by `mif-resolve`: to the document whose `entity.entity_id` it is, whole or in short,
 or else to the record. Accepted merges are followed. When several files describe
 the entity, none is chosen. What a principal may not see is answered for like
 what is missing. A reader of a version 2 file finds no records, and says so by
@@ -1931,8 +1923,8 @@ latency gate holds for the default configuration.
 **Where it runs** (D32, ended by D67 on 2026-12-18: the same checks also run
 on GitHub for every pull request). Everything runs on the owner's machine. `just check`
 runs the fast suite on the committed fixture corpus with cached vectors (D24)
-before every merge into the local `main`; the repository's `.githooks`
-(enabled by `just hooks`) run it from Git's `pre-merge-commit` hook.
+before every merge into the local `main`; the hooks in `lefthook.yml`
+(enabled by `lefthook install`) run most of its checks before each push.
 `just eval-full` and the phase gates read the `design-patterns-for-ai` checkout
 from `MIF_RETRIEVAL_GOLD_CORPUS` and the plugin checkout from
 `MIF_RETRIEVAL_PLUGIN_REPO`. Both are existing local clones, so no token or

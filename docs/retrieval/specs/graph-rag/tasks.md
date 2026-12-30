@@ -104,7 +104,7 @@ Its acceptance, task 4.5, is the entry condition of the
   - [x] 0.2.5 In `mif-retrieval-core`, a minimal edge reader over MIF frontmatter
         (`relationships[]`, `entities[]`, citations, lineage) and the port of the plugin's
         `resolveTarget`, with tests, so the phase 0 generator can walk typed paths
-  - _Requirements: 20.1, 20.2, 20.4, 6.4, 1.2, 1.4; Design: Core types and the store trait, Target
+  - _Requirements: 20.1, 20.2, 20.4, 6.4, 1.2, 1.4; Design: Core types and the store, Target
     resolution, Decision log D18_
 
 - [x] 0.3 Build the fixture corpus
