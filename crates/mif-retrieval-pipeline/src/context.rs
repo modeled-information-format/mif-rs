@@ -155,7 +155,8 @@ fn read(
 }
 
 /// Some of the relationships of `doc` that hold, those to the documents of
-/// `listed` first and each type to a document once, how many it has, and the documents that it conflicts with.
+/// `listed` first and each type to a document once, how many it has, and the
+/// documents that it conflicts with.
 fn related(
     graph: &Graph,
     doc: &DocId,

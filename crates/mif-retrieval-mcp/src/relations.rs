@@ -243,7 +243,8 @@ pub struct ChangesSay {
     #[schemars(with = "String")]
     until: Instant,
     /// When the index was built, if `until` is later: a change to a document
-    /// after this instant is not in the answer.
+    /// after this instant is not in the answer. For a release it is the time of
+    /// the load, and its documents can be older.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<String>")]
     complete_until: Option<Instant>,

@@ -1448,7 +1448,8 @@ the index was built, and how many whole seconds ago (D69):
 ```
 
 `list_changes` has `complete_until` when `until` is later than the build of the index: a
-change to a document after that instant is not in the answer. `until` stays as it was asked,
+change to a document after that instant is not in the answer, and for a release one made
+before it can be missing too (D69). `until` stays as it was asked,
 because a document in the index can stop holding after the build. The problem "No such
 document" names the instant of the build in its `suggested_fix`.
 

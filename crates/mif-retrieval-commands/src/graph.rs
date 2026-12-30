@@ -458,7 +458,8 @@ fn said(metadata: &Value) -> String {
         let text = value
             .as_str()
             .map_or_else(|| value.to_string(), str::to_string);
-        format!("{name}: {text}")
+        // One relationship is one line.
+        format!("{name}: {text}").replace(['\n', '\r'], " ")
     });
     let fields = fields.collect::<Vec<_>>().join("; ");
     if fields.is_empty() {
@@ -706,7 +707,7 @@ mod tests {
     fn a_way_on_a_path_has_what_its_relationship_says_of_itself() {
         let step = |title: &str, ways: serde_json::Value| json!({"title": title, "path": format!("{title}.md"), "to_next": ways});
         let ways = json!([
-            {"type": "precedes", "direction": "outgoing", "metadata": {"condition": "it is dry", "turns": 2}},
+            {"type": "precedes", "direction": "outgoing", "metadata": {"condition": "it is\ndry", "turns": 2}},
             {"type": "precedes", "direction": "incoming", "metadata": {}},
             {"type": "uses", "direction": "incoming"},
         ]);

@@ -118,6 +118,15 @@ fn one_that_ended_under_another_condition_is_counted_as_left_out() {
     let left_out = |edges| {
         let g = Named::new(vec![doc(1, "a"), doc(2, "b")], edges, "2026-06-15");
         let found = walk(&g, 2);
+        let to_b = RelationshipQuery {
+            path_to: Some(g.id("b").clone()),
+            ..RelationshipQuery::of(vec![g.id("a").clone()])
+        };
+        let chain = g.graph.relationships(&to_b).unwrap();
+        if chain.hops.is_some() {
+            let same = (chain.total, chain.excluded_expired);
+            assert_eq!(same, (found.total, found.excluded_expired));
+        }
         (found.total, found.excluded_expired)
     };
     assert_eq!(
@@ -131,6 +140,11 @@ fn one_that_ended_under_another_condition_is_counted_as_left_out() {
     assert_eq!(
         left_out(vec![when("wet", past, 0), when("wet", None, 1)]),
         (1, 0)
+    );
+    let earlier = Some("2025-01-01");
+    assert_eq!(
+        left_out(vec![when("wet", earlier, 0), when("wet", past, 1)]),
+        (0, 2)
     );
 }
 

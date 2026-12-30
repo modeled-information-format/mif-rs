@@ -86,14 +86,20 @@ pub fn walk<'g>(
         }
         frontier = next;
     }
-    // One that ended and was declared again is listed, and not hidden, although
-    // the dates in the metadata of the two differ.
+    let left_out = left_out(&hidden, &listed);
+    (rows, left_out)
+}
+
+/// How many of the `hidden` relationships an answer with the `listed` ones
+/// leaves out. One that ended and was declared again is listed, although the
+/// dates in the metadata of the two differ.
+pub fn left_out(hidden: &HashSet<Key<'_>>, listed: &HashSet<Key<'_>>) -> usize {
     if hidden.is_empty() {
-        return (rows, 0);
+        return 0;
     }
     let listed: HashSet<_> = listed.iter().map(undated).collect();
-    let hidden: HashSet<_> = hidden.iter().map(undated).collect();
-    (rows, hidden.difference(&listed).count())
+    let hidden = hidden.iter().map(undated);
+    hidden.filter(|one| !listed.contains(one)).count()
 }
 
 /// `key` without the dates between which the relationship holds.

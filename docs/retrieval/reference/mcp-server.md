@@ -287,7 +287,7 @@ The structured answer has these fields at the top:
 | --- | --- |
 | `since` |  |
 | `until` |  |
-| `complete_until` | When the index was built, if `until` is later: a change to a document after this instant is not in the answer. |
+| `complete_until` | When the index was built, if `until` is later: a change to a document after this instant is not in the answer. For a release it is the time of the load, and its documents can be older. |
 | `total` |  |
 | `superseded` |  |
 | `ended` |  |

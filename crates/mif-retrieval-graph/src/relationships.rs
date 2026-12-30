@@ -10,7 +10,7 @@ use serde_json::Value;
 
 use crate::graph::{Direction, Follow, Graph, Link, Page};
 use crate::paths::MAX_HOPS;
-use crate::walk::{Row, walk};
+use crate::walk::{Row, key, left_out, walk};
 use crate::{EntityRecorded, GraphError};
 
 /// The most hops that a listing follows.
@@ -261,24 +261,26 @@ impl Graph {
         };
         let hides = |node| !follow.include_expired && self.lapsed(node);
         let search = self.search(start, goal, MAX_HOPS, &follow, hides);
-        let holds = |link: &Link<'_>| follow.include_expired || !self.out_of_window(link);
-        let mut rows = Vec::new();
+        let mut found = Found {
+            hops: search.hops,
+            ..Found::default()
+        };
         for row in search.first().unwrap_or_default() {
             let is_same = |link: &Link<'_>| {
                 (link.far, link.direction) == (row.link.far, row.link.direction)
                     && link.relation.edge_type == row.link.relation.edge_type
             };
-            let mut seen = HashSet::new();
-            let links = self.links(row.from).into_iter();
-            let links = links.filter(|link| is_same(link) && holds(link));
-            let links = links.filter(|link| seen.insert(&link.relation.metadata));
-            rows.extend(links.map(|link| Row { link, ..row }));
+            let links = self.links(row.from).into_iter().filter(is_same);
+            let ended = |link: &Link<'_>| !follow.include_expired && self.out_of_window(link);
+            let (ended, mut holding): (Vec<_>, Vec<_>) = links.partition(ended);
+            let mut listed = HashSet::new();
+            holding.retain(|link| listed.insert(key(row.from, link)));
+            let hidden = ended.iter().map(|link| key(row.from, link)).collect();
+            let rows = holding.into_iter().map(|link| Row { link, ..row });
+            found.rows.extend(rows);
+            found.excluded += left_out(&hidden, &listed);
         }
-        Found {
-            rows,
-            excluded: 0,
-            hops: search.hops,
-        }
+        found
     }
 
     /// The relationships of each of `starts`, or of the sets they make.

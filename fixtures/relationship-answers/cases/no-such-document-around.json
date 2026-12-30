@@ -1,0 +1,20 @@
+{
+  "tool": "expand_neighborhood",
+  "arguments": {
+    "id": "urn:mif:00000000-0000-4000-8000-000000000009"
+  },
+  "answer": {
+    "type": "https://modeled-information-format.github.io/mif-rs/references/errors/mif-retrieval-graph-no-document/v1",
+    "title": "No such document",
+    "status": 404,
+    "detail": "no document has the identifier urn:mif:00000000-0000-4000-8000-000000000009",
+    "instance": "urn:mif-retrieval-graph:mif-retrieval-graph-no-document",
+    "retry_after": null,
+    "suggested_fix": {
+      "description": "The index was built at 2026-03-01T06:00:00Z. If the document was added or renamed since, run `mif-retrieval index` and ask again.",
+      "applicability": "maybe_incorrect"
+    },
+    "code_actions": [],
+    "exit_code": 2
+  }
+}

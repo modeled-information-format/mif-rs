@@ -330,7 +330,11 @@ fn refusal(error: &ToolError, report: &Report) -> Refusal {
         _ => report.failed,
     };
     let mut problem = error.to_problem();
-    if let (ToolError::NoConcept(_), Some(built_at)) = (error, report.index_version) {
+    let no_document = matches!(
+        error,
+        ToolError::NoConcept(_) | ToolError::Graph(mif_retrieval_graph::GraphError::NoDocument(_))
+    );
+    if let Some(built_at) = report.index_version.filter(|_| no_document) {
         problem = problem.with_suggested_fix(rebuild(built_at));
     }
     Refusal {
