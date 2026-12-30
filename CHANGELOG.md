@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`mif-cli`**: `ontology check <path>... --ontologies-dir <dir>` checks records against the
+  ontologies that they name. It prints one line for each problem, or a report with
+  `--format json`, and ends with exit code 2 if there is an error. `--strict` makes an
+  undeclared attribute or namespace an error. A document that cannot be checked is the new
+  error [mif-cli-documents-not-checked](docs/references/errors/mif-cli-documents-not-checked/v1.md).
 - **`mif-resolve`**: a new library that finds the record that a `urn:mif:`
   identifier names, a concept or an entity, and checks its type against an
   ontology ([ADR-030](docs/adr/ADR-030-resolve-identifiers-in-one-crate.md)).

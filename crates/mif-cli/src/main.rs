@@ -8,6 +8,7 @@
 //! envelope when `--format json` is given or stderr is not a terminal (see
 //! [`mif_problem::OutputFormat::select`]).
 
+mod check;
 mod links;
 #[cfg(feature = "retrieval")]
 mod retrieval;
@@ -28,8 +29,8 @@ use mif_problem::{OutputFormat, ProblemMeta, ToProblem};
 )]
 struct Cli {
     /// Error rendering format. Defaults to `pretty` on a terminal and `json`
-    /// otherwise. Given as `json`, it also makes `search`, `get-passage` and
-    /// `resolve` print their results as JSON; without the flag they print
+    /// otherwise. Given as `json`, it also makes `search`, `get-passage`,
+    /// `resolve` and `ontology check` print their results as JSON; without the flag they print
     /// text.
     #[cfg_attr(
         feature = "retrieval",
@@ -394,6 +395,31 @@ enum OntologyCommand {
         #[arg(long)]
         ontologies_dir: PathBuf,
     },
+    /// Check records against the ontologies that they name (MIF
+    /// specification, sections 4.3 and 10.8): types, attributes, namespaces,
+    /// and relationships with their targets. No side effects.
+    ///
+    /// Each problem is one line on stdout, `FILE: error: CODE at PLACE: ...`
+    /// or `warning`, and with `--format json` there is one JSON report
+    /// instead. The exit code is 2 if there is an error, and 0 with warnings
+    /// alone.
+    Check {
+        /// The records: MIF documents (markdown with frontmatter, or JSON-LD
+        /// projections). A directory stands for every `.md` file with
+        /// frontmatter beneath it, but for `index.md` and `log.md`. Hidden
+        /// directories, `node_modules` and links to directories are not
+        /// entered.
+        #[arg(required = true, num_args = 1.., value_name = "PATH")]
+        paths: Vec<PathBuf>,
+        /// Directory containing ontology definition YAML files. Directories
+        /// inside it are not read.
+        #[arg(long, value_name = "DIR")]
+        ontologies_dir: PathBuf,
+        /// Report an undeclared attribute or namespace as an error, and not
+        /// as a warning. A target that cannot be found stays a warning.
+        #[arg(long)]
+        strict: bool,
+    },
 }
 
 /// Errors reported by the `mif-cli` binary itself.
@@ -486,6 +512,16 @@ enum CliError {
         /// How many folders could not be read.
         folders: usize,
     },
+    /// `ontology check` could not check every document.
+    #[error("{}", not_checked_message(*failed, *total, *errors))]
+    NotChecked {
+        /// How many documents and folders could not be checked.
+        failed: usize,
+        /// How many documents were found.
+        total: usize,
+        /// How many errors the check of the others found.
+        errors: usize,
+    },
     /// `prune` came to a file that may be a stored document, and cannot tell.
     #[error("cannot tell which document {path} is, so nothing was removed: {reason}")]
     UnclearDocument {
@@ -523,6 +559,15 @@ enum CliError {
         source: globset::Error,
     },
 }
+
+/// The problem type of [`CliError::NotChecked`].
+const NOT_CHECKED: ProblemMeta = ProblemMeta {
+    slug: "mif-cli-documents-not-checked",
+    version: "v1",
+    title: "Some documents could not be checked",
+    status: 422,
+    exit_code: 2,
+};
 
 impl CliError {
     #[must_use]
@@ -584,6 +629,7 @@ impl CliError {
                 status: 422,
                 exit_code: 2,
             },
+            Self::NotChecked { .. } => NOT_CHECKED,
             Self::UnclearDocument { .. } => ProblemMeta {
                 slug: "mif-cli-unclear-document",
                 version: "v1",
@@ -695,6 +741,11 @@ impl ToProblem for CliError {
                 ))
             },
             Self::NoBundle => advise("Give the root of the bundle with `--bundle`."),
+            Self::NotChecked { .. } => advise(
+                "Correct what the output names for each document or folder: the document until \
+                 `mif-cli validate` accepts it, the `.mif/config.yaml` of its bundle, or the \
+                 right to read the folder. Then check again.",
+            ),
             Self::UnclearDocument { .. } => advise(
                 "Correct the file, or leave it out with `--ignore` if it is no document. To \
                  remove what is stored for it, use `mif-cli remove`.",
@@ -850,6 +901,18 @@ fn search_mode(name: &str) -> mif_store::SearchMode {
     }
 }
 
+/// Runs one subcommand of `ontology`.
+fn run_ontology(command: &OntologyCommand, json: bool) -> Result<String, CliError> {
+    match command {
+        OntologyCommand::Resolve { id, ontologies_dir } => resolve(id, ontologies_dir),
+        OntologyCommand::Check {
+            paths,
+            ontologies_dir,
+            strict,
+        } => check::check(paths, ontologies_dir, *strict, json),
+    }
+}
+
 /// Runs one subcommand. `json` is whether `--format json` was given, which
 /// `search` and `get-passage` print their results by.
 fn run(command: &Command, json: bool) -> Result<String, CliError> {
@@ -866,9 +929,7 @@ fn run(command: &Command, json: bool) -> Result<String, CliError> {
             validate(file, *level, resolve.then_some(places), shape_of(shape)?)
         },
         Command::Resolve(asked) => links::resolve(asked, json).map(|answer| answer.text),
-        Command::Ontology { command } => match command {
-            OntologyCommand::Resolve { id, ontologies_dir } => resolve(id, ontologies_dir),
-        },
+        Command::Ontology { command } => run_ontology(command, json),
         Command::Ingest {
             files,
             db_path,
@@ -1212,18 +1273,10 @@ fn project_to_jsonld(
     contents: &str,
     shape: mif_frontmatter::FrontmatterShape,
 ) -> Result<serde_json::Value, CliError> {
-    let contents = contents.strip_prefix('\u{feff}').unwrap_or(contents);
-    if contents.trim_start().starts_with("---") {
-        mif_frontmatter::roundtrip_lossless(contents)?;
-        let (frontmatter, body) = mif_frontmatter::parse_markdown(contents)?;
-        Ok(mif_frontmatter::md_to_jsonld(&frontmatter, &body)?)
+    let jsonld = jsonld_of(path, contents)?;
+    if is_markdown(contents) {
+        mif_frontmatter::roundtrip_lossless(without_mark(contents))?;
     } else {
-        let jsonld: serde_json::Value =
-            serde_json::from_str(contents).map_err(|source| CliError::Json {
-                path: path.display().to_string(),
-                hint: mif_frontmatter::no_frontmatter_hint(path, contents),
-                source,
-            })?;
         // mif_frontmatter::jsonld_roundtrip_lossless proves the JSON-LD ->
         // markdown -> JSON-LD round trip is genuinely lossless (compares
         // reconstructed values against the original, not merely that the
@@ -1231,8 +1284,34 @@ fn project_to_jsonld(
         // loss, like a `timestamp` field with no backing
         // `created`/`modified` to regenerate it from, must surface here).
         mif_frontmatter::jsonld_roundtrip_lossless(&jsonld, shape)?;
-        Ok(jsonld)
     }
+    Ok(jsonld)
+}
+
+/// `contents` without a leading byte order mark.
+#[must_use]
+fn without_mark(contents: &str) -> &str {
+    contents.strip_prefix('\u{feff}').unwrap_or(contents)
+}
+
+/// Whether `contents` is markdown with frontmatter, and not JSON-LD.
+#[must_use]
+fn is_markdown(contents: &str) -> bool {
+    without_mark(contents).trim_start().starts_with("---")
+}
+
+/// The JSON-LD form of `contents`, with no proof of a round trip.
+fn jsonld_of(path: &Path, contents: &str) -> Result<serde_json::Value, CliError> {
+    let contents = without_mark(contents);
+    if is_markdown(contents) {
+        let (frontmatter, body) = mif_frontmatter::parse_markdown(contents)?;
+        return Ok(mif_frontmatter::md_to_jsonld(&frontmatter, &body)?);
+    }
+    serde_json::from_str(contents).map_err(|source| CliError::Json {
+        path: path.display().to_string(),
+        hint: mif_frontmatter::no_frontmatter_hint(path, contents),
+        source,
+    })
 }
 
 /// A stable, non-cryptographic hash of `contents`, used only to detect
@@ -1460,6 +1539,25 @@ fn batch_message(failed: usize, total: usize, folders: usize) -> String {
         format!("{unread}; no document failed")
     } else {
         format!("{documents}, and {unread}")
+    }
+}
+
+/// What an `ontology check` says when it could not check everything.
+#[must_use]
+fn not_checked_message(failed: usize, total: usize, errors: usize) -> String {
+    let unchecked = match failed {
+        1 => "1 document or folder".to_owned(),
+        _ => format!("{failed} documents or folders"),
+    };
+    let found = match total {
+        1 => "1 document".to_owned(),
+        _ => format!("{total} documents"),
+    };
+    let unchecked = format!("{unchecked} could not be checked, with {found} found");
+    match errors {
+        0 => unchecked,
+        1 => format!("{unchecked}; the check of the others found 1 error"),
+        _ => format!("{unchecked}; the check of the others found {errors} errors"),
     }
 }
 

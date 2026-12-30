@@ -31,7 +31,7 @@ Rust implementation of the [MIF (Modeled Information Format)](https://mif-spec.d
 | [`mif-frontmatter`](crates/mif-frontmatter) | library | Markdown frontmatter <-> JSON-LD lossless round-trip |
 | [`mif-embed`](crates/mif-embed) | library | Local sentence-embedding inference |
 | [`mif-store`](crates/mif-store) | library | `SQLite` vector store for document embeddings |
-| [`mif-cli`](crates/mif-cli) | binary | Command-line interface (`validate`, `resolve`, `ontology resolve`, `ingest`, `search`, `get-passage`, `find-similar`, `corpus-stats`, `remove`, `prune`, `roundtrip`, `emit-jsonld`, `emit-markdown`) |
+| [`mif-cli`](crates/mif-cli) | binary | Command-line interface (`validate`, `resolve`, `ontology resolve`, `ontology check`, `ingest`, `search`, `get-passage`, `find-similar`, `corpus-stats`, `remove`, `prune`, `roundtrip`, `emit-jsonld`, `emit-markdown`) |
 | [`mif-mcp`](crates/mif-mcp) | binary | MCP server exposing most of the same operations as tools (not `prune`), whole-directory validation and ingestion as tasks, and the mif-docs skills |
 | [`mif-retrieval-cli`](crates/mif-retrieval-cli) | binary | The program `mif-retrieval`: searches a folder of MIF documents by words and by meaning, answers questions from the graph of their relationships, and serves both to an agent over MCP |
 

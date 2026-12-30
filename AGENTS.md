@@ -25,12 +25,12 @@ crates/
   mif-core/src/         # Shared types: OntologyReference, EntityReference, EntityData, ConceptType
   mif-problem/src/      # RFC 9457 Problem Details error envelopes
   mif-schema/src/       # JSON Schema validation (vendored schemas under src/schemas/)
-  mif-ontology/src/     # Ontology extends-chain resolution + MIF-level classification model
+  mif-ontology/src/     # Ontology extends-chain resolution, the check of records, MIF-level classification model
   mif-frontmatter/src/  # Markdown frontmatter <-> JSON-LD lossless round-trip
   mif-resolve/src/      # Identifier resolution (urn:mif:) in bundles and other sources, with ontology checks
   mif-embed/src/        # Local sentence-embedding inference
   mif-store/src/        # SQLite vector store for document embeddings
-  mif-cli/src/          # CLI binary (thirteen subcommands — see this repo's CLAUDE.md for the full list)
+  mif-cli/src/          # CLI binary (fourteen subcommands — see this repo's CLAUDE.md for the full list)
   mif-mcp/src/          # MCP server binary (fifteen tools — see this repo's CLAUDE.md for the full list)
   mif-retrieval-*/src/  # Search and graph retrieval: libraries, and the binary mif-retrieval in mif-retrieval-cli
 ```
