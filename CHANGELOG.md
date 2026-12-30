@@ -122,6 +122,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of the text together, and the first ten of each list stay. The order of the
   answers changes in the mode `graph`, and in `auto` for questions about relationships and
   about time.
+- **`mif-retrieval`**: "What is used by X?" no longer counts as a question without an answer
+  only because MIF has a type `used-by` that no document of the collection uses. The outcome
+  `abstained` in the log changes, and the abstention scores of `eval run`. The answers do not.
 - **Release workflows**: a run that is started by hand publishes nothing, on any ref.
   Until now `release.yml` and `publish.yml` published when they were started by hand on
   a version tag, and `pipeline.yml` (stages `all` and `docker`) and `release-docker.yml`

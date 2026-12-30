@@ -1374,7 +1374,9 @@ that the question states is there, and the log's outcome is `abstained` when
 it is not: a count for the operator, and for the harness's abstention metric,
 and never part of an answer. A question states a relationship where the words before a name, or
 before the noun in front of it, are those of a type in use, compared as the
-router compares them. It is there when:
+router compares them. In use is a type that a document the principal may see has,
+or its inverse. A core type that none has is not: the words "used by" may then
+stand for another type, such as `executed-by`, so they state no type. It is there when:
 
 - each name with a stated type has a relationship of that type, or of one with
   the same words, in either direction (`uses` and `used-by`; and the four types

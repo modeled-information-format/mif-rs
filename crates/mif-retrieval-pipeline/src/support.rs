@@ -36,6 +36,10 @@ pub struct Stated {
 /// What the question `text` says of each document that it names, in order.
 /// `links` are at `places`, and `types` are the relationship types in use.
 pub fn stated(text: &str, links: &[Link], places: &[Range<usize>], types: &[&str]) -> Vec<Stated> {
+    // With one of the sources in use, the words of each of them say it.
+    let is_source = |name: &&str| SOURCES.contains(name);
+    let sources = SOURCES.iter().filter(|_| types.iter().any(is_source));
+    let types: BTreeSet<&str> = types.iter().chain(sources).copied().collect();
     let types: Vec<(Vec<String>, &str)> = types
         .iter()
         .map(|name| (stems(name.rsplit(':').next().unwrap_or(name)), *name))

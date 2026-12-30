@@ -210,6 +210,33 @@ mod graph {
         assert!(unsupported("What uses Document 59 and uses Document 60?"));
     }
 
+    /// The words of a core type that no document uses may stand for another type.
+    #[test]
+    fn a_core_type_that_nothing_uses_is_not_stated() {
+        let said = ["What is used by Document 60?", "What uses Document 60?"];
+        let unsupported = |index: &Index| {
+            said.map(|text| search(index, text, Mode::Auto, Walk::Rank).unsupported)
+        };
+        let other = [(58, "big:executed-by", 59), (59, "big:executed-by", 60)];
+        assert_eq!(unsupported(&index("not-in-use", &other)), [false, false]);
+        // The words of the type in use still state it, and it is not there.
+        let index_of = index("in-use", &[(58, "big:executed-by", 60), (58, "uses", 59)]);
+        assert_eq!(unsupported(&index_of), [true, true]);
+        // The words of any type by which one thing is the source of another
+        // state all of these types.
+        let source = [(58, "was-derived-from", 59), (57, "uses", 60)];
+        let source = index("source", &source);
+        let derived = |n| {
+            let text = format!("What is derived from Document {n}?");
+            search(&source, &text, Mode::Auto, Walk::Rank).unsupported
+        };
+        assert_eq!([59, 60].map(derived), [false, true]);
+        // Without any relationship there is nothing to find.
+        let alone = index("no-tie", &[(58, "big:executed-by", 59)]);
+        let text = "What is Document 60 executed by, and what is Document 58?";
+        assert!(search(&alone, text, Mode::Graph, Walk::Rank).unsupported);
+    }
+
     /// The threshold is for the best score, wherever the best one was before.
     #[test]
     fn a_question_is_answered_when_any_reranked_document_scores_enough() {
