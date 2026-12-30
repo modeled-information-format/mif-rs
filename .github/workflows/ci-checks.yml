@@ -161,13 +161,15 @@ jobs:
           cargo clippy --workspace --all-targets --all-features
           -- -D warnings
 
+  # No job here runs on macOS: GitHub often has no machine for it, and pull
+  # requests waited. `just check` on a Mac runs the same tests before a push.
   test:
     name: Test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     steps:
       - name: Checkout repository
         # v7.0.0
@@ -197,7 +199,7 @@ jobs:
       - name: Cache the sentence-transformers model
         # v5.0.3 — fetched from the network on first use (~90 MB). The key is
         # static because mif-embed pins one model (mif_embed::MODEL_ID). The
-        # path is mif-embed's own cache folder on Linux and on macOS.
+        # path is mif-embed's own cache folder on Linux.
         if: matrix.os != 'windows-latest'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
@@ -216,10 +218,8 @@ jobs:
 
       - name: Run tests
         env:
-          # Tests that need the model skip where it cannot be loaded. On these
-          # two systems they must fail instead, or CI could pass without them.
-          # macOS is one of them because a build of the whole workspace computes
-          # the vectors there with Apple's math library (ADR-027).
+          # Tests that need the model skip where it cannot be loaded. On
+          # Linux they must fail instead, or CI could pass without them.
           MIF_MODEL_REQUIRED: ${{ matrix.os != 'windows-latest' && '1' || '0' }}
         # All of them run, so that one run shows every failure.
         run: cargo test --workspace --all-features --verbose --no-fail-fast
@@ -234,7 +234,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest]
     env:
       MIF_MODEL_REQUIRED: "1"
     steps:

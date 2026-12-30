@@ -218,7 +218,7 @@ allowed. A needed git dependency must be added to `deny.toml`'s
 ## Test failures
 
 **Workflow:** `pipeline.yml` → `ci-checks.yml` (`test` job, matrix:
-`ubuntu-latest`, `macos-latest`, `windows-latest`)
+`ubuntu-latest`, `windows-latest`). No check runs on macOS: run `just check` on a Mac
 **Command:** `cargo test --all-features --verbose`
 
 ```bash
@@ -474,8 +474,8 @@ To merge when the checks pass, use `gh pr merge <number> --auto --squash`.
 | mif-mcp views | `just views-drift` and `just test-views` | Yes |
 | Format | `cargo fmt --all -- --check` | Yes |
 | Clippy | `cargo clippy --workspace --all-targets --all-features -- -D warnings` | Yes |
-| Test (ubuntu/macos/windows) | `cargo test --workspace --all-features --verbose` | Yes |
-| Test alone (ubuntu/macos) | `just test-alone` | Yes |
+| Test (ubuntu/windows) | `cargo test --workspace --all-features --verbose` | Yes |
+| Test alone (ubuntu) | `just test-alone` | Yes |
 | Documentation | `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features` | Yes |
 | Cargo Deny | `cargo deny check`, and `just test-release-check` | Yes |
 | MSRV | `cargo +1.95 check --workspace --all-features` | Yes |
