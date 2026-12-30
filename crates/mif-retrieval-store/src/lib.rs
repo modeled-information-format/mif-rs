@@ -26,7 +26,7 @@ pub use error::StoreError;
 pub use graph::{GraphDoc, GraphRows, is_below};
 pub use identifiers::{Described, EntityFile, Identifiers};
 pub use index::Index;
-pub use meta::{Meanings, Writer};
+pub use meta::{LinkPhrases, Meanings, Writer};
 pub use rank::{RankSource, kept};
 pub use rows::DocRows;
 pub use schema::{MIGRATE_V1_SQL, MIGRATE_V2_SQL, MIGRATE_V3_SQL, SCHEMA_VERSION};

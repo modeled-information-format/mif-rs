@@ -113,6 +113,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   only the whole identifier did. `mif-retrieval` finds it after the next `index`.
 - **A document whose frontmatter is not valid YAML** is named by `mif-cli validate --resolve`,
   `mif-cli resolve`, and `check_document_set`. Before, it was left out without a word.
+- **`mif-retrieval`** reads the ordinary words that an ontology gives for a relationship, in
+  the field `phrases` of MIF 1.8.0, such as "is looked after by" and "looks after". A question
+  with such words before a name counts as one about relationships, and the words say which way
+  the relationship leads. Where that relationship is not there, the log has the outcome
+  `abstained`. Without `phrases` nothing changes. An index takes them up at the next
+  `mif-retrieval index`.
+- **`mif-ontology`**: `ResolvedOntology::phrases` gives the words of a relationship by the
+  inheritance of MIF 1.8.0, and `is_symmetric` says whether it reads the same both ways. The
+  ontology check has the new warning `unusable-phrase`, and reports different phrases of
+  unrelated ontologies as `relationship-conflict`.
 
 ### Fixed
 
@@ -161,13 +171,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **MIF 1.7.0.** The vendored schemas move from MIF 1.6.0 to 1.7.0, and
-  `mif_schema::MIF_SPEC_VERSION` is `1.7.0`. A document can give single statements a
+- **MIF 1.8.0.** The vendored schemas move from MIF 1.6.0 to 1.8.0, and
+  `mif_schema::MIF_SPEC_VERSION` is `1.8.0`. A document can give single statements a
   confidence of their own in `provenance.statements` (section 12.4). The conversion between
   Markdown and JSON-LD keeps the list as it is, in both directions. A document that already
   has another kind of value under this key is now invalid. In an ontology definition, the
-  schema now checks `base_uri`, `mappings`, and the `metadata` of a relationship. An
-  ontology that has one of them in another form can no longer be loaded.
+  schema now checks `base_uri`, `mappings`, and the `metadata` and `phrases` of a
+  relationship. An ontology that has one of them in another form can no longer be loaded.
 - **`mif-retrieval serve`** reads the relationships and builds the graph for a search once,
   and keeps it until the index has another build. Before, it did so for each question. The
   answers do not change. `mif-retrieval-pipeline` has the new `Graphs` and

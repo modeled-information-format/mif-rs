@@ -9,6 +9,7 @@ use mif_retrieval_store::RankSource;
 
 use crate::Link;
 use crate::links::words;
+use crate::phrases::{self, Phrase, Way};
 
 /// How many relationships apart two documents may be and still be connected.
 const MAX_HOPS: usize = 3;
@@ -16,7 +17,7 @@ const MAX_HOPS: usize = 3;
 /// writes a relationship or provenance says it.
 const SOURCES: [&str; 4] = ["derived-from", "derives", "was-derived-from", "source-of"];
 /// Words that say nothing of which relationship is meant.
-const SMALL: [&str; 17] = [
+pub const SMALL: [&str; 17] = [
     "a", "an", "and", "at", "both", "by", "for", "from", "in", "into", "of", "on", "or", "the",
     "to", "with", "as",
 ];
@@ -28,14 +29,23 @@ const NOT_A_VERB: &str = "us";
 pub struct Stated {
     /// The documents that the name may mean.
     documents: BTreeSet<DocId>,
-    /// The relationship types that the words before the name may mean; none
-    /// when they mean no type in use.
-    types: BTreeSet<String>,
+    /// The relationship types that the words before the name may mean, and
+    /// which way they lead; none when they mean no type in use.
+    types: BTreeSet<(String, Way)>,
+    /// Where the phrase of the ontology is that says it.
+    pub phrase: Option<Range<usize>>,
 }
 
 /// What the question `text` says of each document that it names, in order.
-/// `links` are at `places`, and `types` are the relationship types in use.
-pub fn stated(text: &str, links: &[Link], places: &[Range<usize>], types: &[&str]) -> Vec<Stated> {
+/// `links` are at `places`, `types` are the relationship types in use, and
+/// `phrases` the ordinary words for them.
+pub fn stated(
+    text: &str,
+    links: &[Link],
+    places: &[Range<usize>],
+    types: &[&str],
+    phrases: &[Phrase<'_>],
+) -> Vec<Stated> {
     // With one of the sources in use, the words of each of them say it.
     let is_source = |name: &&str| SOURCES.contains(name);
     let sources = SOURCES.iter().filter(|_| types.iter().any(is_source));
@@ -49,6 +59,7 @@ pub fn stated(text: &str, links: &[Link], places: &[Range<usize>], types: &[&str
     let mut from = 0;
     for place in places {
         let between = text.get(from..place.start).unwrap_or_default();
+        let start = from;
         from = place.end;
         let said = stems(between);
         // A noun may stand before the name: "conflicts with the policy A".
@@ -58,10 +69,29 @@ pub fn stated(text: &str, links: &[Link], places: &[Range<usize>], types: &[&str
             .filter(|(stems, _)| said.ends_with(stems) || before.ends_with(stems));
         // The longest, so that "part of the hub" is not "part of".
         let most = ends.clone().map(|(stems, _)| stems.len()).max();
-        let meant = ends.filter(|(stems, _)| Some(stems.len()) == most);
-        let mut meant: BTreeSet<String> = meant.map(|(_, name)| (*name).to_string()).collect();
-        if SOURCES.iter().any(|name| meant.contains(*name)) {
-            meant.extend(SOURCES.map(str::to_string));
+        let mut worded = phrases::said(between, phrases);
+        if most > Some(worded.weight) {
+            worded.types.clear();
+        }
+        // A phrase says the direction, which the same words as a name do not.
+        let as_phrase = |stems: &Vec<String>| {
+            let mut alike = types.iter().filter(|(other, _)| other == stems);
+            alike.any(|(_, name)| worded.types.iter().any(|(held, _)| held == name))
+        };
+        let longest = most.max((!worded.types.is_empty()).then_some(worded.weight));
+        let meant = ends.filter(|(stems, _)| Some(stems.len()) == longest && !as_phrase(stems));
+        let mut meant: BTreeSet<(String, Way)> = meant
+            .map(|(_, name)| ((*name).to_string(), Way::Either))
+            .collect();
+        let phrase = worded.place.filter(|_| !worded.types.is_empty());
+        let phrase = phrase.map(|at| start + at.start..start + at.end);
+        let worded = worded.types.into_iter();
+        meant.extend(worded.map(|(name, way)| (name.to_string(), way)));
+        if meant
+            .iter()
+            .any(|(name, _)| SOURCES.contains(&name.as_str()))
+        {
+            meant.extend(SOURCES.map(|name| (name.to_string(), Way::Either)));
         }
         let alike = words(between)
             .iter()
@@ -77,6 +107,7 @@ pub fn stated(text: &str, links: &[Link], places: &[Range<usize>], types: &[&str
         all.push(Stated {
             documents: named.filter_map(|link| link.document.clone()).collect(),
             types: meant,
+            phrase,
         });
     }
     all.retain(|stated| !stated.documents.is_empty());
@@ -105,7 +136,7 @@ pub fn stems_and_of(text: &str) -> Vec<String> {
 
 /// `word` without the ending of a verb's form, so that "serves" and "served"
 /// are one.
-fn stem(word: &str) -> String {
+pub fn stem(word: &str) -> String {
     let endings = ["ing", "ed", "es", "s", "e"].into_iter();
     let cut = endings
         // "address" has no ending, and "addresses" has.
@@ -148,8 +179,12 @@ pub fn is_there(stated: &[Stated], source: &RankSource, at: Option<Instant>) -> 
     })
 }
 
-/// The documents that each document has a relationship with, by type.
-struct Near<'s>(BTreeMap<&'s DocId, Vec<(&'s str, &'s DocId)>>);
+/// A relationship of a document: its type, whether it leads to the document or
+/// starts there, and the other document.
+type OneNear<'s> = (&'s str, Way, &'s DocId);
+
+/// The relationships of each document.
+struct Near<'s>(BTreeMap<&'s DocId, Vec<OneNear<'s>>>);
 
 impl<'s> Near<'s> {
     fn new(source: &'s RankSource, stated: &[Stated], at: Option<Instant>) -> Self {
@@ -160,7 +195,7 @@ impl<'s> Near<'s> {
             holds(&doc.window()) || named()
         });
         let docs: BTreeSet<&DocId> = docs.map(|doc| &doc.id).collect();
-        let mut near: BTreeMap<&DocId, Vec<(&str, &DocId)>> = BTreeMap::new();
+        let mut near: BTreeMap<&DocId, Vec<OneNear<'_>>> = BTreeMap::new();
         let ends = |edge: &'s Edge| {
             let window = Window {
                 from: edge.valid_from,
@@ -171,14 +206,15 @@ impl<'s> Near<'s> {
         };
         for edge in &source.edges {
             if let Some((a, b)) = ends(edge) {
-                near.entry(a).or_default().push((&edge.edge_type, b));
-                near.entry(b).or_default().push((&edge.edge_type, a));
+                let edge_type = edge.edge_type.as_str();
+                near.entry(a).or_default().push((edge_type, Way::From, b));
+                near.entry(b).or_default().push((edge_type, Way::To, a));
             }
         }
         Self(near)
     }
 
-    fn all(&self, doc: &DocId) -> &[(&'s str, &'s DocId)] {
+    fn all(&self, doc: &DocId) -> &[OneNear<'s>] {
         self.0.get(doc).map_or(&[], Vec::as_slice)
     }
 
@@ -186,8 +222,12 @@ impl<'s> Near<'s> {
     /// when it states any.
     fn of(&self, stated: &Stated) -> BTreeSet<&'s DocId> {
         let near = stated.documents.iter().flat_map(|doc| self.all(doc));
-        near.filter(|(edge_type, _)| stated.types.is_empty() || stated.types.contains(*edge_type))
-            .map(|(_, doc)| *doc)
+        let is_meant = |edge_type: &str, leads: Way| {
+            let mut types = stated.types.iter();
+            types.any(|(name, way)| name == edge_type && (*way == Way::Either || *way == leads))
+        };
+        near.filter(|(name, leads, _)| stated.types.is_empty() || is_meant(name, *leads))
+            .map(|(_, _, doc)| *doc)
             .collect()
     }
 
@@ -197,7 +237,7 @@ impl<'s> Near<'s> {
         let mut seen: BTreeSet<&DocId> = one.documents.iter().collect();
         for _ in 0..MAX_HOPS {
             let next = seen.iter().flat_map(|doc| self.all(doc));
-            let next: Vec<&DocId> = next.map(|(_, doc)| *doc).collect();
+            let next: Vec<&DocId> = next.map(|(_, _, doc)| *doc).collect();
             seen.extend(next);
         }
         other.documents.iter().any(|doc| seen.contains(doc))
@@ -206,6 +246,8 @@ impl<'s> Near<'s> {
 
 #[cfg(test)]
 mod tests {
+    use mif_retrieval_store::LinkPhrases;
+
     use super::*;
     use crate::links::words;
 
@@ -242,17 +284,31 @@ mod tests {
                 tier: 1,
             })
             .collect();
-        stated(text, &links, &places, &TYPES)
+        let holds = LinkPhrases::from([(
+            "uses".to_string(),
+            (
+                vec!["relies on".to_string()],
+                vec!["is relied on by".to_string()],
+            ),
+        )]);
+        stated(
+            text,
+            &links,
+            &places,
+            &TYPES,
+            &phrases::phrases(&holds, &TYPES),
+        )
     }
 
     #[test]
     fn the_words_before_a_name_say_its_relationship() {
         let types = |text: &str| -> Vec<Vec<String>> {
             let all = said(text).into_iter();
-            all.map(|stated| stated.types.into_iter().collect())
-                .collect()
+            let names = |stated: Stated| stated.types.into_iter().map(|(name, _)| name).collect();
+            all.map(names).collect()
         };
         let both = ["used-by", "uses"];
+        assert_eq!(types("What relies on a1 or b1?"), [["uses"], ["uses"]]);
         assert_eq!(types("What is used by a1?"), [both]);
         // "both A and B", and a noun before the name.
         assert_eq!(types("Who uses both a1 and b1?"), [both, both]);
@@ -325,6 +381,9 @@ mod tests {
             ("What uses a1?", true),
             ("What supplies a1?", false),
             ("What is a1?", true),
+            // 4 relies on 1, and not the other way round.
+            ("What relies on a1?", true),
+            ("What is relied on by a1?", false),
             // One document has both.
             ("What uses a1 and is led by b1?", true),
             ("What uses a1 and uses c1?", false),
