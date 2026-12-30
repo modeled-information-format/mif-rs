@@ -1,6 +1,7 @@
 //! A short name that is the whole title of one document, and a part of the
 //! titles of others.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use mif_retrieval_mcp::Engine;
@@ -25,8 +26,9 @@ fn bundle(name: &str, documents: &[(&str, &str, Option<usize>)]) -> Engine {
                 id(other)
             )
         });
+        let (title, more) = title.split_once('\n').unwrap_or((title, ""));
         let text = format!(
-            "---\nid: {}\ntype: semantic\ncreated: 2026-01-01T00:00:00Z\ntitle: {title}\n\
+            "---\n{more}\nid: {}\ntype: semantic\ncreated: 2026-01-01T00:00:00Z\ntitle: {title}\n\
              entity:\n  name: {title}\n  entity_type: {entity}\n{knows}---\n\n# {title}\n\n\
              A record of the harbor.\n",
             id(n).trim_start_matches("urn:mif:")
@@ -134,4 +136,120 @@ fn of_several_namesakes_none_is_taken_and_at_most_five_are_listed() {
         id(0),
         "{answer}"
     );
+}
+
+/// What a search says that the question `query` names, and leads to.
+fn asked(engine: &Engine, query: &str) -> (Vec<(String, String)>, Vec<String>, Value) {
+    let answer = call(engine, "search", json!({"query": query}));
+    let text = |value: &Value| value.as_str().unwrap_or_default().to_string();
+    let names = answer["untrusted"]["question"]["names"].as_array();
+    let names = names.into_iter().flatten();
+    let names = names.map(|n| (text(&n["title"]), text(&n["matched"])));
+    let better = answer["better_asked"].as_array().into_iter().flatten();
+    let ids = ["concept", "from", "to"];
+    let ids = better.flat_map(|to| ids.map(|key| text(&to["arguments"][key])));
+    let ids = ids.filter(|id| !id.is_empty());
+    let pairs = answer["untrusted"]["question"]["pairs"].clone();
+    (names.collect(), ids.collect(), pairs)
+}
+
+#[test]
+fn what_joins_two_is_told_of_the_namesake_that_is_meant() {
+    let engine = people("pairs");
+    let (_, _, pairs) = asked(&engine, "How does Ada know Ben Ortiz?");
+    let pair = &pairs[0];
+    let ends: BTreeSet<_> = [&pair["from"], &pair["to"]].map(Value::to_string).into();
+    assert_eq!(
+        ends,
+        [json!(id(0)), json!(id(1))].map(|id| id.to_string()).into()
+    );
+    assert_eq!(pair["hops"], 1, "{pairs}");
+}
+
+/// The alias of a document says nothing of those that have its title in theirs.
+#[test]
+fn a_document_that_is_found_by_an_alias_has_no_namesakes() {
+    let engine = bundle(
+        "alias",
+        &[
+            ("Pump\naliases: [Quillon]", "pump", None),
+            ("Pump house roof", "roof", Some(2)),
+            ("Yard", "place", None),
+        ],
+    );
+    let (names, better, _) = asked(&engine, "What is Quillon for?");
+    assert!(
+        names.contains(&("Pump".to_string(), "name".to_string())),
+        "{names:?}"
+    );
+    assert!(names.iter().all(|(_, how)| how != "part"), "{names:?}");
+    assert!(
+        better.contains(&id(0)) && !better.contains(&id(1)),
+        "{better:?}"
+    );
+}
+
+#[test]
+fn one_of_two_namesakes_is_not_taken_because_the_question_names_the_other() {
+    let engine = bundle(
+        "two",
+        &[
+            ("Ada", "pronunciation", None),
+            ("Ada Lovell", "person", Some(3)),
+            ("Ada Byron", "person", Some(3)),
+            ("Yard", "place", None),
+        ],
+    );
+    let (_, better, _) = asked(&engine, "What did Ada Lovell say when Ada left?");
+    assert!(
+        better.contains(&id(1)) && !better.contains(&id(2)),
+        "{better:?}"
+    );
+}
+
+#[test]
+fn a_namesake_is_named_right_after_the_document_that_it_may_replace() {
+    let engine = bundle(
+        "four",
+        &[
+            ("Ada", "pronunciation", None),
+            ("Ada Lovell", "person", Some(2)),
+            ("North Yard", "place", None),
+            ("South Yard", "place", None),
+            ("West Yard", "place", None),
+        ],
+    );
+    let query = "Did Ada see the North Yard, the South Yard, and the West Yard?";
+    let (names, _, _) = asked(&engine, query);
+    let place = |title: &str| names.iter().position(|(name, _)| name == title);
+    assert_eq!(
+        place("Ada Lovell"),
+        place("Ada").map(|at| at + 1),
+        "{names:?}"
+    );
+    // The four that the question names, and the one that may be meant.
+    assert_eq!(names.len(), 5, "{names:?}");
+}
+
+#[test]
+fn a_relationship_that_has_ended_makes_nobody_the_one_that_is_meant() {
+    let engine = bundle(
+        "ended",
+        &[
+            ("Ada", "pronunciation", Some(3)),
+            ("Ada Lovell", "person", Some(2)),
+            ("Yard", "place", None),
+            (
+                "Old Yard\ntemporal: {validUntil: 2020-01-01T00:00:00Z}",
+                "place",
+                None,
+            ),
+        ],
+    );
+    let (names, better, _) = asked(&engine, "Who does Ada know?");
+    assert!(
+        names.contains(&("Ada Lovell".to_string(), "part".to_string())),
+        "{names:?}"
+    );
+    assert_eq!(better, [id(1)]);
 }

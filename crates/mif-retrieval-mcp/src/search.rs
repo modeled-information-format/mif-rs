@@ -209,9 +209,9 @@ impl Engine {
         } else {
             Vec::new()
         };
-        let sure = with_namesakes(&graph, &mut names);
-        let better_asked = pointers(&sure, first && temporal, dated.filter(|_| first));
-        let question = question(&graph, &names);
+        let meant = with_namesakes(&graph, &query.text, &mut names);
+        let better_asked = pointers(&meant.sure, first && temporal, dated.filter(|_| first));
+        let question = question(&graph, &names, &meant);
         let says = Says {
             listed: Listed {
                 as_of: found.as_of,
