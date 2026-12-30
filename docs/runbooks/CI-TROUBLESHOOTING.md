@@ -218,7 +218,8 @@ allowed. A needed git dependency must be added to `deny.toml`'s
 ## Test failures
 
 **Workflow:** `pipeline.yml` → `ci-checks.yml` (`test` job, matrix:
-`ubuntu-latest`, `windows-latest`). No check runs on macOS: run `just check` on a Mac
+`ubuntu-latest`, and for a release `windows-latest`). No check runs on macOS: run
+`just check` on a Mac
 **Command:** `cargo test --all-features --verbose`
 
 ```bash
@@ -382,9 +383,8 @@ calling org reusables). `pin-check / pin-check` is required to merge;
 
 ## Docker build failures
 
-**Workflow:** `pipeline.yml` (`docker` job, needs `ci` + `gate`, calls
-`release-docker.yml`). Runs on every push to `main`/`master` and on tags;
-on a PR it builds without pushing (`push: ${{ github.event_name !=
+**Workflow:** `pipeline.yml` (`docker` job, needs `gate`, calls
+`release-docker.yml`). Runs on tags; on the pull request of a release it builds without pushing (`push: ${{ github.event_name !=
 'pull_request' }}`). The job itself is gated on `needs.gate.outputs.has-bin-target
 == 'true'` (dynamically resolved from `cargo metadata`, not hardcoded) —
 true from day one here, since `mif-cli`, `mif-mcp`, and `mif-retrieval-cli` carry
@@ -468,20 +468,24 @@ To merge when the checks pass, use `gh pr merge <number> --auto --squash`.
 
 ## Quick reference: CI jobs and local equivalents
 
+A pull request runs the short set. The jobs marked "release" run only on the pull
+request of a release (a branch named `release/...` or `chore/release-...`), and by hand:
+`gh workflow run pipeline.yml --ref <branch> -f stage=ci`.
+
 | CI job | Local equivalent | In `ci-checks.yml`'s `all-checks-pass`? |
 |---|---|---|
 | MIF schema drift | `just schema-drift` | Yes |
 | mif-mcp views | `just views-drift` and `just test-views` | Yes |
 | Format | `cargo fmt --all -- --check` | Yes |
 | Clippy | `cargo clippy --workspace --all-targets --all-features -- -D warnings` | Yes |
-| Test (ubuntu/windows) | `cargo test --workspace --all-features --verbose` | Yes |
-| Test alone (ubuntu) | `just test-alone` | Yes |
-| Documentation | `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features` | Yes |
+| Test (ubuntu; windows: release) | `cargo test --workspace --all-features --verbose` | Yes |
+| Test alone (release) | `just test-alone` | Yes |
+| Documentation (release) | `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features` | Yes |
 | Cargo Deny | `cargo deny check`, and `just test-release-check` | Yes |
-| MSRV | `cargo +1.95 check --workspace --all-features` | Yes |
-| Retrieval evaluation | `just eval-ci`, `just docs-reference --check`, and `just test-models` (for `mif-cli`) | Yes |
-| Coverage | `cargo llvm-cov --workspace --all-features` (90% threshold) | No — separate workflow (`ci-coverage.yml`) |
-| CodeQL (SAST) | Static analysis, no local equivalent | No — separate workflow (`quality-gates.yml`) |
+| MSRV (release) | `cargo +1.95 check --workspace --all-features` | Yes |
+| Retrieval evaluation (release) | `just eval-ci`, `just docs-reference --check`, and `just test-models` (for `mif-cli`) | Yes |
+| Coverage | `cargo llvm-cov --workspace --all-features` (90% threshold) | No — `ci-coverage.yml`, by hand only |
+| CodeQL (SAST) | Static analysis, no local equivalent | No — `quality-gates.yml`, every week |
 | Security Audit | `just audit` | No — separate workflow (`security-audit.yml`) |
 | Style | No local equivalent; see [Style failures](#style-failures) | No — separate workflow (`style-gate.yml`) |
 | pin-check / actionlint | No local equivalent for pin-check; `actionlint` for the linter | No — separate `pipeline.yml` jobs |

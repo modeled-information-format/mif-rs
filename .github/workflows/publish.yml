@@ -122,12 +122,9 @@ jobs:
         run: cargo package --workspace --list --allow-dirty
 
       - name: Run pre-publish checks
-        run: |
-          cargo fmt --all -- --check
-          cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-          cargo test --workspace --all-features --locked
-          cargo doc --workspace --no-deps --all-features --locked
-          cargo deny check
+        # The pull request of the release ran the full checks, and release.yml
+        # tests the tag. The dry run below builds every crate as it is published.
+        run: cargo deny check
 
       # This IS the packaging verification for an interdependent workspace,
       # not just a publish rehearsal: a bare `cargo package --workspace`

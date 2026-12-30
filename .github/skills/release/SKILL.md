@@ -133,8 +133,8 @@ NOTES
    - `CHANGELOG.md` has content under `## [Unreleased]` — a release with
      an empty changelog means something is off; ask the user what this
      release contains.
-   - Latest pipeline run on main is green
-     (`gh run list --workflow=pipeline.yml --branch main --limit 1`).
+   - The release branch is named `release/v<X.Y.Z>`: only that name makes its
+     pull request run the full checks. `main` and the tag do not run them.
 4. Semver gut-check: if Unreleased contains breaking changes or an MSRV
    bump and the user asked for a patch, raise it before proceeding.
 

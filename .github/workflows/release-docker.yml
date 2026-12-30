@@ -13,8 +13,7 @@ name: Docker
           Comma-separated buildx platform list. Defaults to amd64 only —
           arm64 goes through QEMU emulation, which is slow even with
           cargo-chef's dependency-layer caching; the caller opts into
-          arm64 explicitly for actual releases (tag pushes), not every
-          push to main.
+          arm64 explicitly for actual releases (tag pushes).
         type: string
         default: linux/amd64
     outputs:
@@ -149,7 +148,7 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=semver,pattern={{major}}
             type=sha
-            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=latest,enable=${{ github.ref_type == 'tag' }}
 
       # The first build compiles the shared builder stage for every image;
       # it is the only step that exports the cache (mode=max) — each later
@@ -187,7 +186,7 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=semver,pattern={{major}}
             type=sha
-            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=latest,enable=${{ github.ref_type == 'tag' }}
 
       - name: Build and push Docker image (mif-mcp)
         id: build-mif-mcp
@@ -220,7 +219,7 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=semver,pattern={{major}}
             type=sha
-            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=latest,enable=${{ github.ref_type == 'tag' }}
 
       - name: Build and push Docker image (mif-retrieval)
         id: build-mif-retrieval

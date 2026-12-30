@@ -310,8 +310,9 @@ git fetch origin
 git switch -c release/vX.Y.Z origin/main
 ```
 
-- [ ] All CI checks pass on `main` (check
-      [Actions](https://github.com/modeled-information-format/mif-rs/actions))
+- [ ] Name the branch `release/...`: that name makes its pull request run the full
+      checks, with Windows and the images. No other pull request runs them, and
+      neither does the tag, so never tag a commit that did not come from one
 - [ ] Every crate can be published. **Do not tag while this fails**:
   ```bash
   just check-publishable

@@ -65,10 +65,9 @@ Attested delivery has two distinct points where evidence is produced and bound t
 a subject, and keeping them conceptually separate is the key to understanding the
 whole system.
 
-The first is **merge-time**: every push or pull request to `main` runs SAST
-(CodeQL), SCA (OSV-Scanner), and an IaC/license scan (Trivy) over the source tree.
-Supply-chain posture (OpenSSF Scorecard) runs on pushes to `main` and once a week,
-not on pull requests. Each emits SARIF, uploaded to the repository's code-scanning
+The first is the **weekly scan** of `main`: SAST (CodeQL), SCA (OSV-Scanner), an
+IaC/license scan (Trivy), and supply-chain posture (OpenSSF Scorecard) run over the
+source tree. A pull request does not run them. Each emits SARIF, uploaded to the repository's code-scanning
 hub. **These scans report; they do not block a merge.** Branch protection requires
 only `CI Checks / All Checks Pass` and `pin-check / pin-check`, so a reviewer has to
 look at the scan results. This is a **repository-level** signal — it says
@@ -174,8 +173,7 @@ owned workflow means the attestation asserts two independent things at once:
 *where* the build ran (this repo, via `--repo`) and *who* signed it (the central
 workflow, via `--signer-workflow`) — and a verifier has to check both, because
 `--repo` alone is insufficient to catch a spoofed signer. The container path
-runs on every push to `main`/`master` and every tag (building without pushing on
-a PR); it is gated on `has-bin-target`, not on any crate's publish status — see
+runs on every tag (and builds without pushing on the pull request of a release); it is gated on `has-bin-target`, not on any crate's publish status — see
 above.
 
 ## Why crates.io publishing uses OIDC, not a stored token

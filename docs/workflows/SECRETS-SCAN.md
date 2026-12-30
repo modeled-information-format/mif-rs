@@ -65,6 +65,7 @@ release binaries of both tools.
 ```yaml
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -77,7 +78,7 @@ jobs:
 
 | Event | Condition |
 | --- | --- |
-| `push` | Any branch |
+| `push` | Branch `main` |
 | `pull_request` | Any branch |
 | `workflow_dispatch` | Manual |
 

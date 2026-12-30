@@ -189,9 +189,10 @@ cargo deny check
 
 ## CI/CD and releases
 
-CI (`pipeline.yml`, `quality-gates.yml`) runs formatting, lint, tests, docs,
-supply-chain checks, and the org's SAST/SCA/Trivy scans on every push to
-`main` and every PR. Scorecard runs on a push and on a schedule, not on a PR.
+A pull request runs formatting, lint, the tests on Linux, and the supply-chain
+checks (`pipeline.yml`). The pull request of a release runs the full checks and
+builds the images. The org's SAST/SCA/Trivy scans and Scorecard run every week
+(`quality-gates.yml`), and a release runs its own scans.
 Releases are tag-triggered (`release.yml`, `publish.yml`) and produce SLSA-attested, multi-platform binaries
 for `mif-cli`, `mif-mcp`, and `mif-retrieval`, plus crates.io publication via Trusted
 Publishing. See [`docs/runbooks/RELEASING.md`](docs/runbooks/RELEASING.md)

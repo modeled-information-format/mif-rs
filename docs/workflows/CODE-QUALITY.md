@@ -59,8 +59,6 @@ workspace and publishes them as a single markdown report artifact.
 
 ```yaml
 on:
-  pull_request:
-    branches: [main, master]
   workflow_dispatch:
 ```
 
@@ -68,7 +66,6 @@ on:
 
 | Event | Condition |
 | --- | --- |
-| `pull_request` | Target branch `main` or `master` |
 | `workflow_dispatch` | Manual, any branch |
 
 ## Permissions
