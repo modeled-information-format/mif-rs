@@ -257,6 +257,15 @@ eval-full: test-models eval-sanity
     node eval/parity/compare.mjs "${CARGO_TARGET_DIR:-target}/release/mif-retrieval" \
         "$MIF_RETRIEVAL_PLUGIN_REPO" "$MIF_RETRIEVAL_GOLD_CORPUS"
 
+# Needs MIF_RETRIEVAL_GOLD_CORPUS and MIF_RETRIEVAL_PLUGIN_REPO, as eval-full does.
+# After a new commit in a lock file: write the known differences from the plugin again
+parity-record:
+    : "${MIF_RETRIEVAL_GOLD_CORPUS:?set it to a design-patterns-for-ai clone}"
+    : "${MIF_RETRIEVAL_PLUGIN_REPO:?set it to an obsidian-plugin clone}"
+    cargo build -q --release -p mif-retrieval-cli
+    node eval/parity/compare.mjs "${CARGO_TARGET_DIR:-target}/release/mif-retrieval" \
+        "$MIF_RETRIEVAL_PLUGIN_REPO" "$MIF_RETRIEVAL_GOLD_CORPUS" --record
+
 # Needs clones of mif-release, design-patterns-for-ai and the plugin: see the script.
 # Test the whole use case: a release, its index, an index served over MCP, and every gate
 acceptance:

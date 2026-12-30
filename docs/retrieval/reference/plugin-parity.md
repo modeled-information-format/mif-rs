@@ -37,20 +37,21 @@ documents cannot be compared. The same neighborhoods of up to 15 documents are
 among the 910.
 
 `eval/parity/known-differences.json` lists each of the 246 questions whose answer
-differs, with the decision. It names a question by a fingerprint, because the
-identifiers of the corpus are not public. For each one, `compare.mjs` works out from the
-plugin's own answers about the documents what the decision must change:
+differs, with the decision. It names a question by a fingerprint, because not
+all identifiers of the corpus are public. For every question about paths and
+changes, also where the two agree, `compare.mjs` works out the right answers:
 
 - **D61**: from the plugin's relationships it finds the shortest paths itself. In
   the plugin's order they must be the plugin's answer, and in the order of D61
   they must be that of `mif-retrieval`.
-- **D60**: without the documents that were created or modified, the answer must be
-  the plugin's.
+- **D60**: to the plugin's changes it adds each document that was created or
+  modified in the period, by the dates in the document. That must be the answer of
+  `mif-retrieval`, in the same order and with the same counts.
 
-It fails when an answer differs and is not listed, when a listed answer differs in
-any other way, and when a listed answer does not differ any more. After a new
-commit in `eval/plugin.lock` or `eval/gold.lock`, `--record` writes the list
-again. It refuses a difference that neither decision explains.
+It fails when an answer is not the one that was worked out, when one differs and
+is not listed, and when a listed one does not differ any more. After a new commit
+in `eval/plugin.lock` or `eval/gold.lock`, `just parity-record` writes the list
+again. It refuses while an answer is not the one that was worked out.
 
 ## Differences in reading
 
