@@ -78,6 +78,7 @@ mod check;
 pub mod confidence;
 mod definition;
 pub mod entity_type;
+mod phrases;
 mod relationships;
 pub mod resolved;
 
@@ -100,6 +101,7 @@ pub use confidence::{
 };
 pub use definition::{NamespaceDefinition, TraitDefinition, comparable_namespace};
 pub use entity_type::{EntityType, EntityViolation};
+pub use phrases::Phrases;
 pub use relationships::{End, LinkProblem, Target, type_token};
 pub use resolved::{Conflict, ConflictKind, ResolvedOntology, TraitFields};
 

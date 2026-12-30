@@ -93,6 +93,8 @@ pub struct ResolvedOntology {
     entity_types: BTreeMap<String, EntityType>,
     traits: BTreeMap<String, TraitDefinition>,
     relationships: BTreeMap<String, Value>,
+    /// The relationships for which the ontology itself states phrases.
+    own_phrases: BTreeSet<String>,
     conflicts: Vec<Conflict>,
 }
 
@@ -179,6 +181,11 @@ impl ResolvedOntology {
         let (relationships, mut in_conflict) = combine_relationships(chain, &above);
         let (namespaces, hints_in_conflict) = combine_namespaces(chain, &above);
         in_conflict.extend(hints_in_conflict);
+        let own = chain
+            .last()
+            .into_iter()
+            .flat_map(|definition| &definition.relationships)
+            .filter(|(_, stated)| stated.get("phrases").is_some());
         let mut resolved = Self {
             id: id.to_string(),
             version: chain
@@ -199,6 +206,7 @@ impl ResolvedOntology {
             entity_types,
             traits,
             relationships,
+            own_phrases: own.map(|(name, _)| name.clone()).collect(),
             conflicts: Vec::new(),
         };
         let of_traits = resolved.entity_types.keys().flat_map(|name| {
@@ -422,6 +430,11 @@ impl ResolvedOntology {
     #[must_use]
     pub const fn relationships(&self) -> &BTreeMap<String, Value> {
         &self.relationships
+    }
+
+    /// Whether the ontology itself states phrases for the relationship `name`.
+    pub(crate) fn states_phrases(&self, name: &str) -> bool {
+        self.own_phrases.contains(name)
     }
 
     /// True when the ontology `id` is this one, or extends this one
@@ -651,6 +664,7 @@ fn combine_relationships(
                 .collect();
             let same: fn(&Value, &Value) -> bool = match field.as_str() {
                 "from" | "to" => same_ends,
+                "phrases" => crate::phrases::same_phrases,
                 // They change nothing for a record, so two that differ are no
                 // conflict (sections 10.8.7 and 10.8.9).
                 "description" | "mappings" => |_, _| true,

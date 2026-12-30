@@ -86,6 +86,9 @@ pub enum ProblemCode {
     RelationshipConflict,
     /// Unrelated ontologies state another `type_hint` for one namespace.
     NamespaceConflict,
+    /// A phrase of a relationship is not used: it has only small words, or
+    /// reads backward and the relationship is symmetric.
+    UnusablePhrase,
     /// More than one record or concept of a bundle claims to be one entity.
     RepeatedEntity,
     /// There is no record to check.
@@ -115,6 +118,7 @@ impl ProblemCode {
             Self::ForbiddenSource => "forbidden-source",
             Self::ForbiddenTarget => "forbidden-target",
             Self::MissingTarget => "missing-target",
+            Self::UnusablePhrase => "unusable-phrase",
             Self::RepeatedEntity => "repeated-entity",
             Self::NoRecords => "no-records",
             Self::NoOntologies => "no-ontologies",
@@ -126,7 +130,7 @@ impl ProblemCode {
     pub const fn severity(self, strict: bool) -> Severity {
         match self {
             // The record stays valid (MIF specification, sections 5.3.1 and 7.4).
-            Self::MissingTarget | Self::RepeatedEntity => Severity::Warning,
+            Self::MissingTarget | Self::RepeatedEntity | Self::UnusablePhrase => Severity::Warning,
             Self::UndeclaredAttribute | Self::UndeclaredMetadata | Self::UndeclaredNamespace
                 if !strict =>
             {
@@ -446,7 +450,22 @@ impl OntologyCheck {
             };
             CheckProblem::new(code, conflict.to_string(), message)
         });
-        absent.chain(conflicts).collect()
+        let phrases = ontology.relationships().keys().flat_map(|name| {
+            let unused = ontology.unused_phrases(name).into_iter();
+            // One that this ontology only inherits is the parent's.
+            let is_the_parents = |place: &String| {
+                let mut parents = parents.iter().filter_map(|one| self.ontologies.get(one));
+                !ontology.states_phrases(name)
+                    && parents.any(|one| one.unused_phrases(name).contains_key(place))
+            };
+            unused
+                .filter(move |(place, _)| !is_the_parents(place))
+                .map(move |(place, reason)| {
+                    let place = format!("relationships.{name}.phrases.{place}");
+                    CheckProblem::new(ProblemCode::UnusablePhrase, place, reason)
+                })
+        });
+        absent.chain(conflicts).chain(phrases).collect()
     }
 
     /// The problems of `record`, the JSON-LD form of a MIF document, with the

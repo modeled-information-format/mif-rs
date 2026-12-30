@@ -1,6 +1,6 @@
 {
-  "mifSpecVersion": "1.7.0",
-  "source": "https://mif-spec.dev/schema/1.7.0/",
+  "mifSpecVersion": "1.8.0",
+  "source": "https://mif-spec.dev/schema/1.8.0/",
   "files": {
     "mif.schema.json": {
       "upstream": "mif.schema.json",
@@ -12,7 +12,7 @@
     },
     "ontology.schema.json": {
       "upstream": "ontology/ontology.schema.json",
-      "sha256": "16c4b3e0028040c33b9e04518b20c28bf4a6668070e01ab3d8f8c30b70171cb5"
+      "sha256": "007d53fcf00c793038aae0069ac8076098aa730afca0ec2cd0ef4d1032ef6790"
     },
     "definitions/entity-reference.schema.json": {
       "upstream": "definitions/entity-reference.schema.json",

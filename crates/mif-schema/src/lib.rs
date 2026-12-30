@@ -26,7 +26,7 @@ pub use formats::is_date_time;
 /// The MIF specification release the vendored schemas are taken from.
 ///
 /// Matches `mifSpecVersion` in `src/schemas/VENDOR.json`.
-pub const MIF_SPEC_VERSION: &str = "1.7.0";
+pub const MIF_SPEC_VERSION: &str = "1.8.0";
 
 const MIF_SCHEMA: &str = include_str!("schemas/mif.schema.json");
 const CITATION_SCHEMA: &str = include_str!("schemas/citation.schema.json");
@@ -700,6 +700,30 @@ mod tests {
         );
         assert!(with(base, "ex:berth", json!({ "type": "string" })).is_err());
         assert!(with(base, term, json!({})).is_err());
+    }
+
+    #[test]
+    fn an_ontology_gives_the_words_for_a_link_by_direction() {
+        // MIF 1.8.0, section 10.8.8.
+        let with = |phrases: serde_json::Value| {
+            validate_ontology_definition(&json!({
+                "ontology": { "id": "harbor", "version": "1.0.0" },
+                "relationships": { "moors-at": { "phrases": phrases } },
+            }))
+        };
+        with(json!({ "forward": ["moors at"], "backward": ["is the berth of"] })).unwrap();
+        with(json!({ "backward": ["is the berth of"] })).unwrap();
+        for wrong in [
+            json!({}),
+            json!("moors at"),
+            json!(["moors at"]),
+            json!({ "forward": "moors at" }),
+            json!({ "forward": [] }),
+            json!({ "forward": [" "] }),
+            json!({ "forwards": ["moors at"] }),
+        ] {
+            assert!(with(wrong.clone()).is_err(), "{wrong}");
+        }
     }
 
     #[test]
