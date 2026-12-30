@@ -134,7 +134,7 @@ List relationships. List the typed relationships of one document or several, tho
 | Argument | Type | Required | Meaning |
 | --- | --- | --- | --- |
 | `concept` | string or array of strings | yes | One document or up to 10, by identifier, path, or title. |
-| `combine` | `"each"`, `"intersect"`, `"union"`, `"subtract"` | no | What to do with the relationships of several documents. |
+| `combine` | `"each"`, `"intersect"`, `"union"`, `"subtract"` | no | What to do with the relationships of several documents. All but "each" give each document once, with one of its relationships. |
 | `depth` | integer | no | How many hops to follow, from 1 to 3 [default: 1]. |
 | `direction` | `"both"`, `"outgoing"`, `"incoming"` | no | Which relationships to follow. |
 | `types` | array of strings | no | Only these relationship types. Default: `[]`. |

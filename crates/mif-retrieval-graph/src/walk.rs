@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use mif_retrieval_core::cmp_utf16;
 use petgraph::graph::NodeIndex;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::graph::{Direction, Graph, Link};
 
@@ -63,7 +63,6 @@ pub fn walk<'g>(
     let mut rows = Vec::new();
     let mut seen = HashSet::from([start]);
     let mut listed = HashSet::new();
-    let mut listed_ends = HashSet::new();
     let mut hidden = HashSet::new();
     // Takes in a relationship, and returns the document that it is the
     // first to reach.
@@ -72,11 +71,10 @@ pub fn walk<'g>(
             return None;
         }
         if hides(&link) {
-            hidden.insert(ends(from, &link));
+            hidden.insert(key(from, &link));
             return None;
         }
         listed.insert(key(from, &link));
-        listed_ends.insert(ends(from, &link));
         rows.push(Row { hop, from, link });
         link.far.filter(|&far| seen.insert(far))
     };
@@ -90,7 +88,19 @@ pub fn walk<'g>(
     }
     // One that ended and was declared again is listed, and not hidden, although
     // the dates in the metadata of the two differ.
-    (rows, hidden.difference(&listed_ends).count())
+    if hidden.is_empty() {
+        return (rows, 0);
+    }
+    let listed: HashSet<_> = listed.iter().map(undated).collect();
+    let hidden: HashSet<_> = hidden.iter().map(undated).collect();
+    (rows, hidden.difference(&listed).count())
+}
+
+/// `key` without the dates between which the relationship holds.
+fn undated<'g>((ends, metadata): &Key<'g>) -> (Ends<'g>, Map<String, Value>) {
+    let mut fields = metadata.as_object().cloned().unwrap_or_default();
+    fields.retain(|name, _| name != "validFrom" && name != "validUntil");
+    (*ends, fields)
 }
 
 impl Graph {

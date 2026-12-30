@@ -59,7 +59,8 @@ cite the current one, or say that you cite an old one on purpose.
 Every answer is from an index, and `index` says when that was built
 (`built_at`) and how many seconds ago (`age_seconds`). A document that was
 added or changed since is not in the answer as it is now. When that matters,
-say so, and ask for `mif-retrieval index` to be run.
+say so, and ask for `mif-retrieval index` to be run. An index that a release was
+loaded into gives the time of the load: its documents can be older than that.
 
 A relationship may have `metadata`, such as the condition under which it
 holds. Say the condition when you state the relationship. Two relationships of

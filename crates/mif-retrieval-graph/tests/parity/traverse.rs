@@ -106,6 +106,34 @@ fn a_relationship_that_ended_does_not_hide_the_same_one_declared_again() {
     assert_eq!(walk(&g, 2).excluded_expired, 1);
 }
 
+/// Not of the plugin, which knows no metadata.
+#[test]
+fn one_that_ended_under_another_condition_is_counted_as_left_out() {
+    let when = |condition: &str, until: Option<&str>, ord| Edge {
+        valid_until: until.map(at),
+        metadata: serde_json::json!({"condition": condition, "validUntil": until}),
+        ..edge(&id(1), "precedes", Some(&id(2)), "b", ord)
+    };
+    let past = Some("2026-01-01");
+    let left_out = |edges| {
+        let g = Named::new(vec![doc(1, "a"), doc(2, "b")], edges, "2026-06-15");
+        let found = walk(&g, 2);
+        (found.total, found.excluded_expired)
+    };
+    assert_eq!(
+        left_out(vec![when("wet", past, 0), when("dry", None, 1)]),
+        (1, 1)
+    );
+    assert_eq!(
+        left_out(vec![when("wet", past, 0), when("dry", past, 1)]),
+        (0, 2)
+    );
+    assert_eq!(
+        left_out(vec![when("wet", past, 0), when("wet", None, 1)]),
+        (1, 0)
+    );
+}
+
 /// Not of the plugin: a vault that declares two conditions means both.
 #[test]
 fn relationships_that_differ_in_their_metadata_are_two() {
@@ -124,6 +152,17 @@ fn relationships_that_differ_in_their_metadata_are_two() {
     let listed = walk(&g, 2);
     assert_eq!(listed.total, 2);
     of(listed
+        .relationships
+        .into_iter()
+        .map(|r| r.metadata)
+        .collect());
+    let to_b = RelationshipQuery {
+        path_to: Some(g.id("b").clone()),
+        ..RelationshipQuery::of(vec![g.id("a").clone()])
+    };
+    let chain = g.graph.relationships(&to_b).unwrap();
+    assert_eq!((chain.hops, chain.total), (Some(1), 2));
+    of(chain
         .relationships
         .into_iter()
         .map(|r| r.metadata)

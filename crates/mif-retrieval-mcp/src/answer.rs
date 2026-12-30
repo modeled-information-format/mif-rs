@@ -95,8 +95,9 @@ pub struct Aged<T> {
 #[derive(JsonSchema)]
 #[expect(dead_code, reason = "only its schema is used")]
 struct Age {
-    /// When the index was built. What was added, changed, or removed since is
-    /// not in the answer.
+    /// When the index was built, or a release was last loaded into it. What was
+    /// added, changed, or removed since is not in the answer. The documents of
+    /// a release can be older than this.
     built_at: String,
     /// How many seconds ago that was.
     age_seconds: u64,

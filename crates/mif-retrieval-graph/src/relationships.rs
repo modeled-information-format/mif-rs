@@ -250,7 +250,9 @@ impl Graph {
         })
     }
 
-    /// The path from `start` to `goal` that is found first.
+    /// The path from `start` to `goal` that is found first. A step that is
+    /// declared under several conditions has a row for each: those of its type
+    /// and direction that differ in their metadata.
     fn path_rows(&self, query: &RelationshipQuery, start: NodeIndex, goal: NodeIndex) -> Found<'_> {
         // The direction is not used: a path goes either way.
         let follow = Follow {
@@ -259,8 +261,21 @@ impl Graph {
         };
         let hides = |node| !follow.include_expired && self.lapsed(node);
         let search = self.search(start, goal, MAX_HOPS, &follow, hides);
+        let holds = |link: &Link<'_>| follow.include_expired || !self.out_of_window(link);
+        let mut rows = Vec::new();
+        for row in search.first().unwrap_or_default() {
+            let is_same = |link: &Link<'_>| {
+                (link.far, link.direction) == (row.link.far, row.link.direction)
+                    && link.relation.edge_type == row.link.relation.edge_type
+            };
+            let mut seen = HashSet::new();
+            let links = self.links(row.from).into_iter();
+            let links = links.filter(|link| is_same(link) && holds(link));
+            let links = links.filter(|link| seen.insert(&link.relation.metadata));
+            rows.extend(links.map(|link| Row { link, ..row }));
+        }
         Found {
-            rows: search.first().unwrap_or_default(),
+            rows,
             excluded: 0,
             hops: search.hops,
         }

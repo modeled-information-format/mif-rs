@@ -257,7 +257,8 @@ pub enum OneWay {
 pub struct ListRelationships {
     /// One document or up to 10, by identifier, path, or title.
     pub concept: OneOrMore,
-    /// What to do with the relationships of several documents.
+    /// What to do with the relationships of several documents. All but "each"
+    /// give each document once, with one of its relationships.
     #[serde(default)]
     pub combine: Combined,
     /// How many hops to follow, from 1 to 3 [default: 1].
