@@ -3,7 +3,8 @@
 #[cfg(test)]
 mod check {
     use mif_ontology::{
-        OntologyCheck, OntologyError, ProblemCode, Severity, parse_full_definition, record_id,
+        OntologyCheck, OntologyDefinition, OntologyError, ProblemCode, Severity,
+        parse_full_definition, record_id,
     };
     use mif_problem::ToProblem;
     use serde_json::{Value, json};
@@ -293,7 +294,14 @@ ontology: {id: harbor, version: 1.0.0, extends: [coast]}
 relationships:
   berths-at: {metadata: {season: {type: string}}}
 ";
-        let mut check = check(&[coast, harbor]).unwrap();
+        // The schema refuses these forms since MIF 1.7.0, so they only reach the check
+        // in a definition that was not loaded from a file.
+        assert!(parse_full_definition(coast, "coast.yaml").is_err());
+        let definitions = [coast, harbor].map(|yaml| {
+            let definition: OntologyDefinition = serde_norway::from_str(yaml).unwrap();
+            (definition.metadata.id.clone(), definition)
+        });
+        let mut check = OntologyCheck::new(definitions.into()).unwrap();
         let mut record = record(&Value::Null);
         let metadata = json!({"season": 1, "lines": "four"});
         record["relationships"] = ["berths-at", "moors-at", "sails-to"]

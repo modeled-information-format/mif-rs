@@ -126,7 +126,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   confidence of their own in `provenance.statements` (section 12.4). The conversion between
   Markdown and JSON-LD keeps the list as it is, in both directions. A document that already
   has another kind of value under this key is now invalid. In an ontology definition, the
-  schema now checks `base_uri`, `mappings`, and the `metadata` of a relationship.
+  schema now checks `base_uri`, `mappings`, and the `metadata` of a relationship. An
+  ontology that has one of them in another form can no longer be loaded.
 - **The index of `mif-retrieval` has a new version, 3.** `mif-retrieval index`
   upgrades an index by itself, and reads the records of entities then. Until it
   has run, an index of 0.21.0 answers as before. An index that this release has
