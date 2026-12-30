@@ -458,6 +458,9 @@ Options:
       --name <NAME>
           The corpus's name in the allow-list and the lock
 
+      --ontologies <FOLDER>
+          Index the documents of arms 4 to 7 with the ontologies in this folder. Those of the corpus itself are never read
+
       --plugin-repo <PLUGIN_REPO>
           A clone of the Obsidian plugin, which must be at the commit in `plugin.lock`
 

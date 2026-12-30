@@ -22,7 +22,7 @@ pub enum EvalCommand {
     /// Record the owner's verdicts on gold items, and show whether the set is accepted.
     Review(ReviewArgs),
     /// Run the retrieval arms over a gold set, report, and check the baseline.
-    Run(RunArgs),
+    Run(Box<RunArgs>),
     /// Set how sure entity linking must be, from the links the owner accepted.
     Calibrate(CalibrateArgs),
     /// Test for which questions the graph arms are better, over several runs.
