@@ -133,7 +133,11 @@ mod tools {
             .unwrap();
         for ((tool, one), (_, other)) in calls(hidden, seen).into_iter().zip(calls(absent, seen)) {
             let shown = |arguments| match call(&engine, tool, arguments) {
-                Ok(body) => body.to_string(),
+                Ok(mut body) => {
+                    // A second can pass between the two calls.
+                    body["index"]["age_seconds"] = json!(0);
+                    body.to_string()
+                },
                 Err(Refusal {
                     problem, untrusted, ..
                 }) => format!("{problem:?} {untrusted:?}"),
