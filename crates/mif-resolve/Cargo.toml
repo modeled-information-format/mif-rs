@@ -1,0 +1,30 @@
+[package]
+name = "mif-resolve"
+description = "Resolves the identifiers of the MIF (Modeled Information Format) ecosystem to their records, and checks them against an ontology"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+keywords = ["mif", "urn"]
+categories = ["data-structures"]
+
+[lints]
+workspace = true
+
+# Never here: SQLite, a store, a retrieval crate, a search model, MCP, or anything that
+# uses the network (ADR-030). A store or an index implements `Source` on its own side.
+[dependencies]
+mif-core.workspace = true
+mif-frontmatter.workspace = true
+mif-ontology.workspace = true
+serde_json.workspace = true
+serde_norway.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+mif-problem.workspace = true
+mif-store.workspace = true
+tempfile.workspace = true

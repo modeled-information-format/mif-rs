@@ -1927,6 +1927,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "mif-resolve"
+version = "0.21.0"
+dependencies = [
+ "mif-core",
+ "mif-frontmatter",
+ "mif-ontology",
+ "mif-problem",
+ "mif-store",
+ "serde_json",
+ "serde_norway",
+ "tempfile",
+ "thiserror 2.0.24",
+]
+
+[[package]]
 name = "mif-retrieval-cli"
 version = "0.21.0"
 dependencies = [

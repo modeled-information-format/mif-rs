@@ -28,9 +28,9 @@ mod ontology;
 mod urn;
 
 pub use bundle::{
-    BUNDLE_CONFIG, BundleError, BundleLinks, BundlePlace, LinkedBundle, LinkedBundleNote,
-    LinkedBundleProblem, Resolution, bundle_of, bundle_of_folder, bundle_root, config_root,
-    config_root_of_folder, linked_bundles,
+    BUNDLE_CONFIG, BUNDLE_ENTITIES, BundleError, BundleFiles, BundleFolders, BundleLinks,
+    BundlePlace, LinkedBundle, LinkedBundleNote, LinkedBundleProblem, LinkedFolder, Resolution,
+    bundle_of, bundle_of_folder, bundle_root, config_root, config_root_of_folder, linked_bundles,
 };
 pub use concept::ConceptType;
 pub use entity::{EntityData, EntityId, EntityReference, EntityType, KnownEntityType};

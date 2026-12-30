@@ -24,6 +24,10 @@ use crate::urn::{CONCEPT_URN_PREFIX, is_concept_urn};
 /// The bundle configuration file, relative to the root of the bundle.
 pub const BUNDLE_CONFIG: &str = ".mif/config.yaml";
 
+/// The folder of a bundle's entity records (section 7.4), relative to the root
+/// of the bundle.
+pub const BUNDLE_ENTITIES: &str = ".mif/entities";
+
 /// File names that are never a concept, in any folder of a bundle (MIF
 /// specification §3.3: "Every `.md` file in the bundle other than the OKF
 /// reserved filenames `index.md` and `log.md` is a concept"). The walks that
@@ -321,70 +325,72 @@ fn same_identifiers(_a: &Path, _b: &Path) -> bool {
     false
 }
 
-/// The concepts of one bundle: each frontmatter `id`, as a lower-case UUID,
-/// with the file that has it.
-#[derive(Debug, Default)]
-struct Index {
-    ids: BTreeMap<String, PathBuf>,
-    /// Files and folders that could not be read.
-    refused: usize,
+/// The files beneath one folder that hold the records of a bundle.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BundleFiles {
+    /// The `.md` files that may be a concept, in path order.
+    pub documents: Vec<PathBuf>,
+    /// The YAML files in [`BUNDLE_ENTITIES`], in path order. Each may be the
+    /// record of an entity (section 7.4).
+    pub entities: Vec<PathBuf>,
+    /// How many files and folders could not be read.
+    pub refused: usize,
 }
 
-impl Index {
-    /// Reads every concept beneath `root`. `id_of` gives the frontmatter
-    /// `id` of a file: `Ok(None)` for a file with none, or one that is no
-    /// MIF document; an error for a file that cannot be read.
-    ///
-    /// The folders in `apart` are not entered: they are the linked bundles
-    /// that lie inside this one, whose concepts are theirs.
+impl BundleFiles {
+    /// Finds the files beneath `root`. The folders in `apart` are not entered:
+    /// they are the linked bundles that lie inside this one, whose records are
+    /// theirs.
     #[must_use]
-    fn read(
-        root: &Path,
-        apart: &[PathBuf],
-        id_of: &dyn Fn(&Path) -> std::io::Result<Option<String>>,
-    ) -> Self {
-        let mut index = Self::default();
-        let mut files = Vec::new();
-        index.walk(root, apart, &mut files);
-        // In path order, and the first file with an id keeps it, so that the
-        // answer does not depend on the order a folder is listed in.
-        files.sort();
-        for file in files {
-            match id_of(&file) {
-                Ok(Some(id)) => {
-                    let uuid = id.strip_prefix(CONCEPT_URN_PREFIX).unwrap_or(&id);
-                    index.ids.entry(uuid.to_ascii_lowercase()).or_insert(file);
-                },
-                Ok(None) => {},
-                Err(_) => index.refused += 1,
-            }
-        }
-        index
+    fn find(root: &Path, apart: &[PathBuf]) -> Self {
+        let mut found = Self::default();
+        found.walk(root, &root.join(BUNDLE_ENTITIES), apart);
+        // In path order, so that no answer depends on the order that a folder
+        // is listed in.
+        found.documents.sort();
+        found.entities.sort();
+        found
     }
 
-    /// Collects the `.md` files beneath `folder`, without the reserved file
-    /// names. Hidden folders and `node_modules` are not entered, as in the
-    /// other walks of these tools, except `.mif`, which holds a bundle's
-    /// entity definitions. No link is followed, to a folder or to a file: a
-    /// link can lead outside the bundle, or to a file of another bundle
-    /// inside it, and the file it leads to is read where it really is.
-    fn walk(&mut self, folder: &Path, apart: &[PathBuf], files: &mut Vec<PathBuf>) {
+    /// The entity records alone, beneath `root`, for a caller that finds the
+    /// documents by rules of its own.
+    ///
+    /// ```
+    /// let none = mif_core::BundleFiles::entities_of(std::path::Path::new("no-such-folder"));
+    /// assert_eq!(none, mif_core::BundleFiles::default());
+    /// ```
+    #[must_use]
+    pub fn entities_of(root: &Path) -> Self {
+        let mut found = Self::default();
+        let folder = root.join(BUNDLE_ENTITIES);
+        // `.mif` and `entities` may themselves be links, which lead outside.
+        let is_real = |path: &Path| std::fs::symlink_metadata(path).is_ok_and(|at| at.is_dir());
+        if is_real(&root.join(".mif")) && is_real(&folder) {
+            found.walk(&folder, &folder, &[]);
+            found.documents.clear();
+            found.entities.sort();
+        }
+        found
+    }
+
+    /// Collects the files beneath `folder`, without the reserved file names.
+    /// Hidden folders and `node_modules` are not entered, as in the other walks
+    /// of these tools, except `.mif`, which holds a bundle's entity
+    /// definitions. No link is followed, to a folder or to a file: a link can
+    /// lead outside the bundle, or to a file of another bundle inside it, and
+    /// the file it leads to is read where it really is.
+    fn walk(&mut self, folder: &Path, entities: &Path, apart: &[PathBuf]) {
         let Ok(entries) = std::fs::read_dir(folder) else {
             self.refused += 1;
             return;
         };
         for entry in entries {
-            let Ok(entry) = entry else {
+            let Ok((path, kind)) = entry.and_then(|entry| Ok((entry.path(), entry.file_type()?)))
+            else {
                 self.refused += 1;
                 continue;
             };
-            let path = entry.path();
-            let name = entry.file_name();
-            let name = name.to_string_lossy();
-            let Ok(kind) = entry.file_type() else {
-                self.refused += 1;
-                continue;
-            };
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
             // A folder with a configuration of its own is another bundle,
             // whether or not this one declares it.
             let entered = kind.is_dir()
@@ -392,14 +398,21 @@ impl Index {
                 && !apart.iter().any(|other| same_folder(other, &path))
                 && !path.join(BUNDLE_CONFIG).is_file();
             if entered {
-                self.walk(&path, apart, files);
-            } else if kind.is_dir() {
-                // A hidden folder, `node_modules`, or another bundle.
+                self.walk(&path, entities, apart);
             } else if kind.is_file() && is_concept_file(&path, &name) {
-                files.push(path);
+                self.documents.push(path);
+            } else if kind.is_file() && path.starts_with(entities) && is_yaml(&path) {
+                self.entities.push(path);
             }
         }
     }
+}
+
+/// Whether the file at `path` is YAML, by its name.
+#[must_use]
+fn is_yaml(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext == "yaml" || ext == "yml")
 }
 
 /// Whether the file at `path`, named `name`, may be a concept.
@@ -442,6 +455,18 @@ pub struct LinkedBundleNote {
     pub problem: LinkedBundleProblem,
 }
 
+impl LinkedBundleNote {
+    /// The note that `problem` stands in the way of reading `bundle`.
+    #[must_use]
+    pub fn of(bundle: &LinkedBundle, problem: LinkedBundleProblem) -> Self {
+        Self {
+            name: bundle.name.clone(),
+            location: bundle.location.clone(),
+            problem,
+        }
+    }
+}
+
 impl std::fmt::Display for LinkedBundleNote {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let Self { name, location, .. } = self;
@@ -477,6 +502,127 @@ impl std::fmt::Display for LinkedBundleNote {
                  concept in one of them is reported as unresolved"
             ),
         }
+    }
+}
+
+/// A bundle that another one declares, and the folder it is in, or why it is
+/// not read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinkedFolder {
+    /// The declaration.
+    pub bundle: LinkedBundle,
+    /// The folder, resolved.
+    pub folder: Result<PathBuf, LinkedBundleProblem>,
+}
+
+/// A bundle and the bundles it links to, as folders: which of them may be
+/// read, and which files each one holds. It reads no document.
+#[derive(Debug, Clone)]
+pub struct BundleFolders {
+    root: PathBuf,
+    linked: Vec<LinkedFolder>,
+    /// Every declared folder, whether or not it may be read.
+    apart: Vec<PathBuf>,
+}
+
+impl BundleFolders {
+    /// The bundle at `root` and the bundles in `declared`, which the caller has
+    /// read from its configuration with [`linked_bundles`].
+    ///
+    /// With `within`, a linked bundle is read only when its location
+    /// resolves to that folder or one beneath it; any other has one answer.
+    /// The bundle at `root` itself is read whatever `within` is: the caller
+    /// checks it. A server that reads a configuration it did not write uses
+    /// this to stay inside the folder it works on.
+    #[must_use]
+    pub fn new(root: &Path, declared: Vec<LinkedBundle>, within: Option<&Path>) -> Self {
+        let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+        let folders: Vec<Result<PathBuf, LinkedBundleProblem>> = declared
+            .iter()
+            .map(|bundle| linked_folder(&root, &bundle.location))
+            .collect();
+        // A declared bundle may lie inside this one, or inside another
+        // declared bundle. Its records are its own, whether or not it may
+        // be read, so every walk leaves the other declared folders out.
+        let apart = folders.iter().flatten().cloned().collect();
+        // With a limit, a location is read only when it resolves to a folder
+        // inside the limit, and every other outcome gets one answer: what
+        // was found at a place outside the limit is not told.
+        let allowed = |folder: Result<PathBuf, LinkedBundleProblem>| match (folder, within) {
+            (Err(LinkedBundleProblem::Uri), _) => Err(LinkedBundleProblem::Uri),
+            (Ok(folder), Some(within)) if !folder.starts_with(within) => {
+                Err(LinkedBundleProblem::OutsideAllowedFolder)
+            },
+            (Err(_), Some(_)) => Err(LinkedBundleProblem::OutsideAllowedFolder),
+            (folder, _) => folder,
+        };
+        let linked = declared.into_iter().zip(folders);
+        let linked = linked.map(|(bundle, folder)| LinkedFolder {
+            bundle,
+            folder: allowed(folder),
+        });
+        Self {
+            linked: linked.collect(),
+            root,
+            apart,
+        }
+    }
+
+    /// The root of the bundle, resolved.
+    #[must_use]
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// The bundles that it declares, in the order declared.
+    #[must_use]
+    pub fn linked(&self) -> &[LinkedFolder] {
+        &self.linked
+    }
+
+    /// The files of the bundle itself.
+    #[must_use]
+    pub fn own_files(&self) -> BundleFiles {
+        BundleFiles::find(&self.root, &self.apart)
+    }
+
+    /// The files of the linked bundle at `folder`.
+    #[must_use]
+    pub fn files_of(&self, folder: &Path) -> BundleFiles {
+        let others = self.apart.iter();
+        let others = others.filter(|other| !same_folder(other, folder)).cloned();
+        BundleFiles::find(folder, &others.collect::<Vec<_>>())
+    }
+}
+
+/// The concepts of one bundle: each frontmatter `id`, as a lower-case UUID,
+/// with the file that has it.
+#[derive(Debug, Default)]
+struct Index {
+    ids: BTreeMap<String, PathBuf>,
+    /// Files and folders that could not be read.
+    refused: usize,
+}
+
+impl Index {
+    /// Reads the documents of `files`. The first file with an id keeps it.
+    #[must_use]
+    fn read(files: BundleFiles, id_of: &dyn Fn(&Path) -> std::io::Result<Option<String>>) -> Self {
+        let mut index = Self {
+            ids: BTreeMap::new(),
+            refused: files.refused,
+        };
+        for file in files.documents {
+            match id_of(&file) {
+                Ok(Some(id)) => {
+                    let uuid = id.strip_prefix(CONCEPT_URN_PREFIX).unwrap_or(&id);
+                    index.ids.entry(uuid.to_ascii_lowercase()).or_insert(file);
+                },
+                Ok(None) => {},
+                Err(_) => index.refused += 1,
+            }
+        }
+        index
     }
 }
 
@@ -555,53 +701,22 @@ impl BundleLinks {
         within: Option<&Path>,
         id_of: &dyn Fn(&Path) -> std::io::Result<Option<String>>,
     ) -> Self {
-        let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
-        let folders: Vec<Result<PathBuf, LinkedBundleProblem>> = declared
-            .iter()
-            .map(|bundle| linked_folder(&root, &bundle.location))
-            .collect();
-        // A declared bundle may lie inside this one, or inside another
-        // declared bundle. Its concepts are its own, whether or not it may
-        // be read, so every walk leaves the other declared folders out.
-        let apart: Vec<PathBuf> = folders.iter().flatten().cloned().collect();
-        let own = Index::read(&root, &apart, id_of);
-        // With a limit, a location is read only when it resolves to a folder
-        // inside the limit, and every other outcome gets one answer: what
-        // was found at a place outside the limit is not told.
-        let allowed = |folder: Result<PathBuf, LinkedBundleProblem>| match (folder, within) {
-            (Err(LinkedBundleProblem::Uri), _) => Err(LinkedBundleProblem::Uri),
-            (Ok(folder), Some(within)) if !folder.starts_with(within) => {
-                Err(LinkedBundleProblem::OutsideAllowedFolder)
-            },
-            (Err(_), Some(_)) => Err(LinkedBundleProblem::OutsideAllowedFolder),
-            (folder, _) => folder,
-        };
-        let folders = folders.into_iter().map(allowed);
+        let folders = BundleFolders::new(root, declared, within);
+        let own = Index::read(folders.own_files(), id_of);
         let mut linked = Vec::new();
         let mut notes = Vec::new();
-        for (LinkedBundle { name, location }, folder) in declared.into_iter().zip(folders) {
+        for LinkedFolder { bundle, folder } in folders.linked() {
             let (index, problem) = match folder {
                 Ok(folder) => {
-                    let others: Vec<PathBuf> = apart
-                        .iter()
-                        .filter(|other| !same_folder(other, &folder))
-                        .cloned()
-                        .collect();
-                    let index = Index::read(&folder, &others, id_of);
+                    let index = Index::read(folders.files_of(folder), id_of);
                     let refused = index.refused;
                     let problem = (refused > 0).then_some(LinkedBundleProblem::PartlyRead(refused));
                     (index, problem)
                 },
-                Err(problem) => (Index::default(), Some(problem)),
+                Err(problem) => (Index::default(), Some(problem.clone())),
             };
-            if let Some(problem) = problem {
-                notes.push(LinkedBundleNote {
-                    name: name.clone(),
-                    location,
-                    problem,
-                });
-            }
-            linked.push((name, index));
+            notes.extend(problem.map(|problem| LinkedBundleNote::of(bundle, problem)));
+            linked.push((bundle.name.clone(), index));
         }
         Self { own, linked, notes }
     }
