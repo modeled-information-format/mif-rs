@@ -42,8 +42,9 @@ pub enum Allowed {
 ///
 /// A `%20` stands for a space, and what follows a `#` is left out, as in a link of
 /// Markdown. The spelling has to be exact, also where the file system does not ask
-/// for that: the link is broken on another computer otherwise. For the same reason a
-/// path from the root of a disk, as Windows writes it (`C:\docs\a.md`), leads nowhere.
+/// for that: the link is broken on another computer otherwise. For the same reason,
+/// only a `/` separates steps, and a path that Windows alone understands, such as
+/// `sub\b.md` or `C:\b.md`, leads nowhere there either.
 #[must_use]
 pub fn follow_path(
     target: &str,
@@ -58,9 +59,7 @@ pub fn follow_path(
     } else {
         (&own[..], path.as_str())
     };
-    // Joined to a folder, such a path would take the place of the folder.
-    let from_a_disk = |step| matches!(step, Component::Prefix(_) | Component::RootDir);
-    if Path::new(steps).components().any(from_a_disk) {
+    if !steps.split('/').all(is_one_step) {
         return PathTarget::Nothing;
     }
     let mut outcome = PathTarget::Nothing;
@@ -222,6 +221,18 @@ fn without_steps_back(path: &Path) -> PathBuf {
         }
     }
     plain
+}
+
+/// Whether `step`, a part of a path between two `/`, is one step on this computer
+/// too. On Windows, `sub\b.md` is two, and `C:` starts again from a disk: joined to a
+/// folder, it would replace it.
+#[must_use]
+fn is_one_step(step: &str) -> bool {
+    let mut parts = Path::new(step).components();
+    let is_plain = parts.next().is_none_or(|part| {
+        !matches!(part, Component::Prefix(_) | Component::RootDir) && part.as_os_str() == step
+    });
+    is_plain && parts.next().is_none()
 }
 
 /// Whether `steps`, which leads from `start` to `resolved`, has each name in the
