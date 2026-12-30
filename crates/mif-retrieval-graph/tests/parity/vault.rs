@@ -319,7 +319,7 @@ fn a_wide_neighborhood_is_read_page_by_page() {
         offset = found.next_offset;
     }
     assert_eq!((nodes.len(), edges.len()), (151, 299));
-    edges.sort();
+    edges.sort_by_key(|edge| (edge.from.clone(), edge.edge_type.clone(), edge.to.clone()));
     edges.dedup();
     assert_eq!(edges.len(), 299);
 }

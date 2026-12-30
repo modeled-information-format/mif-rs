@@ -30,7 +30,8 @@ pub struct Piece {
     pub shown: Shown,
     /// Where the section is, when the text is not all of it.
     pub longer: Option<Place>,
-    /// Some of its relationships: those to other documents in the list first.
+    /// Some of its relationships: those to other documents in the list first. Those
+    /// that differ only in their metadata are there once.
     pub relationships: Vec<Related>,
     /// How many it has.
     pub relationships_total: usize,
@@ -154,7 +155,7 @@ fn read(
 }
 
 /// Some of the relationships of `doc` that hold, those to the documents of
-/// `listed` first, how many it has, and the documents that it conflicts with.
+/// `listed` first and each type to a document once, how many it has, and the documents that it conflicts with.
 fn related(
     graph: &Graph,
     doc: &DocId,
@@ -180,6 +181,16 @@ fn related(
             against.push(other.clone());
         }
     }
+    // A result names no metadata, and two that differ only in it would read alike.
+    let mut said = BTreeSet::new();
+    found.retain(|r| {
+        let far = r.to.as_ref().map(ToString::to_string);
+        said.insert((
+            r.edge_type.clone(),
+            r.direction,
+            far.or_else(|| r.target.clone()),
+        ))
+    });
     found.sort_by_key(|r| !r.to.as_ref().is_some_and(|to| listed.contains(to)));
     found.truncate(MAX_LINES);
     (found, total, against)

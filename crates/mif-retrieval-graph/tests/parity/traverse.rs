@@ -6,7 +6,7 @@ use mif_retrieval_graph::{
     Direction, Follow, Neighborhood, PathStep, Paths, RelationshipQuery, Relationships,
 };
 
-use crate::support::{Named, at, doc, edge, first, follow, id};
+use crate::support::{FIRST, Named, at, doc, edge, first, follow, id};
 
 fn all() -> Follow {
     Follow::default()
@@ -92,6 +92,7 @@ fn what_is_hidden_is_counted_and_not_walked_through() {
 fn a_relationship_that_ended_does_not_hide_the_same_one_declared_again() {
     let ended = |ord| Edge {
         valid_until: Some(at("2026-01-01")),
+        metadata: serde_json::json!({"validUntil": "2026-01-01"}),
         ..edge(&id(1), "uses", Some(&id(2)), "b", ord)
     };
     let again = |ord| edge(&id(1), "uses", Some(&id(2)), "b", ord);
@@ -103,6 +104,40 @@ fn a_relationship_that_ended_does_not_hide_the_same_one_declared_again() {
     }
     let g = Named::new(vec![doc(1, "a"), doc(2, "b")], vec![ended(0)], "2026-06-15");
     assert_eq!(walk(&g, 2).excluded_expired, 1);
+}
+
+/// Not of the plugin: a vault that declares two conditions means both.
+#[test]
+fn relationships_that_differ_in_their_metadata_are_two() {
+    let when = |condition: &str, ord| Edge {
+        metadata: serde_json::json!({"condition": condition}),
+        ..edge(&id(1), "precedes", Some(&id(2)), "b", ord)
+    };
+    // The third says the same as the first.
+    let edges = vec![when("wet", 0), when("dry", 1), when("wet", 2)];
+    let g = Named::new(vec![doc(1, "a"), doc(2, "b")], edges, "2026-06-15");
+    let conditions = ["wet", "dry"];
+    let of = |metadata: Vec<serde_json::Value>| {
+        let texts = metadata.iter().map(|m| m["condition"].as_str().unwrap());
+        assert_eq!(texts.collect::<Vec<_>>(), conditions);
+    };
+    let listed = walk(&g, 2);
+    assert_eq!(listed.total, 2);
+    of(listed
+        .relationships
+        .into_iter()
+        .map(|r| r.metadata)
+        .collect());
+    // From either end, and between two documents that are both the farthest.
+    for start in ["a", "b"] {
+        let found = g.graph.neighborhood(g.id(start), 1, FIRST, &all()).unwrap();
+        assert_eq!(found.total_edges, 2);
+        of(found.edges.into_iter().map(|e| e.metadata).collect());
+    }
+    let mut found = paths(&g, ("a", "b"), 2, 3, &all());
+    assert_eq!((found.total, found.paths.len()), (1, 1));
+    let ways = std::mem::take(&mut found.paths[0][0].to_next);
+    of(ways.into_iter().map(|w| w.metadata).collect());
 }
 
 const HUB: [&str; 9] = [

@@ -61,6 +61,10 @@ Every answer is from an index, and `index` says when that was built
 added or changed since is not in the answer as it is now. When that matters,
 say so, and ask for `mif-retrieval index` to be run.
 
+A relationship may have `metadata`, such as the condition under which it
+holds. Say the condition when you state the relationship. Two relationships of
+one type between the same documents differ in it.
+
 ## Pages
 
 A tool that has more says so with `next_offset`. Call it again with that

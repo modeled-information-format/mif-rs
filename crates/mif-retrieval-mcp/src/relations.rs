@@ -16,7 +16,7 @@ use serde_json::{Map, Value, json};
 use crate::answer::{Answer, Body, DocRef, Listed};
 use crate::engine::{Engine, Work, known_types, resolve};
 use crate::entity::EntityOf;
-use crate::envelope::{Name, Text};
+use crate::envelope::{Metadata, Name, Text};
 use crate::{ToolError, args};
 
 /// The most documents whose relationships are listed together.
@@ -68,6 +68,8 @@ struct Row {
     entity: Option<EntityOf>,
     strength: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
+    metadata: Option<Metadata>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     counts: Option<NamedCounts>,
 }
 
@@ -82,6 +84,7 @@ impl Row {
             target: related.target.map(Name),
             entity: related.entity.map(Into::into),
             strength: related.strength,
+            metadata: Metadata::of(related.metadata),
             counts: related.counts.map(Into::into),
         }
     }
@@ -97,6 +100,7 @@ impl Row {
             target: None,
             entity: None,
             strength: declared.strength,
+            metadata: Metadata::of(declared.metadata),
             counts: None,
         }
     }
@@ -156,6 +160,8 @@ struct Between {
     edge_type: Name,
     #[schemars(with = "String")]
     to: DocId,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    metadata: Option<Metadata>,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -202,6 +208,8 @@ struct WayOn {
     edge_type: Name,
     #[schemars(with = "String")]
     direction: Direction,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    metadata: Option<Metadata>,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -486,6 +494,7 @@ impl Engine {
             from: edge.from,
             edge_type: Name(edge.edge_type),
             to: edge.to,
+            metadata: Metadata::of(edge.metadata),
         });
         let edges: Vec<Between> = edges.collect();
         let says = NeighborhoodSays {
@@ -704,6 +713,7 @@ pub fn on_path(graph: &Graph, path: Vec<mif_retrieval_graph::Step>) -> Vec<OnPat
         let ways = step.to_next.into_iter().map(|way| WayOn {
             edge_type: Name(way.edge_type),
             direction: way.direction,
+            metadata: Metadata::of(way.metadata),
         });
         let to_next = ways.collect();
         DocRef::of(graph, &step.id).map(|doc| OnPath {

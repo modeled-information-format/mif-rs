@@ -1,11 +1,12 @@
 //! Entities that no document defines, and only a record in `.mif/entities/`
 //! describes.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, HashSet};
 
 use mif_retrieval_core::{DocId, Target, resolve_target};
 use mif_retrieval_store::{EntityFile, GraphDoc};
 use serde::Serialize;
+use serde_json::Value;
 
 use crate::graph::{Direction, Follow, Graph, Link, Page};
 use crate::relationships::{MAX_RELATIONSHIPS, Related, decimal};
@@ -54,6 +55,9 @@ pub struct Declares {
     pub edge_type: String,
     /// The strength, from 0 to 1.
     pub strength: f64,
+    /// Its metadata, or `null`.
+    #[serde(skip_serializing_if = "Value::is_null")]
+    pub metadata: Value,
 }
 
 impl Graph {
@@ -128,7 +132,7 @@ impl Graph {
             )
         });
         let mut answer = DeclaredTo::default();
-        let (mut all, mut said) = (Vec::new(), BTreeSet::new());
+        let (mut all, mut said) = (Vec::new(), HashSet::new());
         for (doc, node, link) in links.flatten() {
             let relation = link.relation;
             if link.direction != Direction::Outgoing || !follow.typed(&link) {
@@ -144,12 +148,13 @@ impl Graph {
                 continue;
             }
             // A document can say the same twice, in two spellings of the target.
-            if said.insert((&doc.id, relation.edge_type.as_str())) {
+            if said.insert((&doc.id, relation.edge_type.as_str(), &relation.metadata)) {
                 *answer.types.entry(relation.edge_type.clone()).or_default() += 1;
                 all.push(Declares {
                     from: doc.id.clone(),
                     edge_type: relation.edge_type.clone(),
                     strength: decimal(relation.strength),
+                    metadata: relation.metadata.clone(),
                 });
             }
         }

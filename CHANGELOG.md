@@ -14,6 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `impact`, `connect`, `changes`, and `gaps`, as text and as JSON. `list_changes` gives
   `complete_until` when it is asked beyond the build of the index, and the error "No such
   document" names that instant and suggests `mif-retrieval index`.
+- **`mif-retrieval`**: the tools `list_relationships`, `expand_neighborhood`, `find_path`, and
+  `read_concepts` with `about` give the `metadata` of each relationship, such as the
+  condition under which it holds, and so does the command `connect`. Relationships that
+  differ only in their metadata are now all listed; before, only the first was. In
+  `mif-retrieval-graph`, `Related`, `Declares`, `TypedEdge`, and `Way` have the new field
+  `metadata`, and `TypedEdge` has no order any more.
 - **`mif-retrieval-core`**: `IndexAge`.
 - **`mif-mcp`**: `validate_mif_document`, `validate_mif_corpus`, `ingest_mif_document`, and
   `ingest_mif_corpus` take `ontologies_dir` and `strict`, and then also check each document

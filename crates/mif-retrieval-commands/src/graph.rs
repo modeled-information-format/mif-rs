@@ -395,7 +395,25 @@ fn way(way: &Value) -> String {
     } else {
         "is the target of"
     };
-    format!("{who} {}", plain(&way["type"]))
+    format!("{who} {}{}", plain(&way["type"]), said(&way["metadata"]))
+}
+
+/// What a relationship says of itself, such as the condition under which it
+/// holds, in brackets after a space; empty when it says nothing.
+fn said(metadata: &Value) -> String {
+    let fields = metadata.as_object().into_iter().flatten();
+    let fields = fields.map(|(name, value)| {
+        let text = value
+            .as_str()
+            .map_or_else(|| value.to_string(), str::to_string);
+        format!("{name}: {text}")
+    });
+    let fields = fields.collect::<Vec<_>>().join("; ");
+    if fields.is_empty() {
+        fields
+    } else {
+        format!(" ({fields})")
+    }
 }
 
 /// The answer of `find_path`, for a person.
@@ -605,6 +623,23 @@ mod tests {
             out,
             "No relationships join the two\n\n0 lines are about both, 0 of them in the two documents\n"
         );
+    }
+
+    #[test]
+    fn a_way_on_a_path_has_what_its_relationship_says_of_itself() {
+        let step = |title: &str, ways: serde_json::Value| json!({"title": title, "path": format!("{title}.md"), "to_next": ways});
+        let ways = json!([
+            {"type": "precedes", "direction": "outgoing", "metadata": {"condition": "it is dry", "turns": 2}},
+            {"type": "precedes", "direction": "incoming", "metadata": {}},
+            {"type": "uses", "direction": "incoming"},
+        ]);
+        let answer = json!({
+            "hops": 1, "total": 1, "lines_total": 0, "lines_within": 0,
+            "untrusted": {"paths": [[step("a", ways), step("b", json!([]))]], "together": []},
+        });
+        let expected = "    | declares precedes (condition: it is dry; turns: 2); \
+                        is the target of precedes; is the target of uses\n";
+        assert!(connect(&answer).contains(expected), "{}", connect(&answer));
     }
 
     #[test]

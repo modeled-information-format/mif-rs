@@ -6,6 +6,7 @@ use std::fmt;
 use mif_retrieval_core::DocId;
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Serialize, Serializer};
+use serde_json::Value;
 
 /// The name of the tags around retrieved text.
 const TAG: &str = "retrieved-content";
@@ -23,6 +24,53 @@ impl Serialize for Name {
 impl From<&str> for Name {
     fn from(text: &str) -> Self {
         Self(text.to_string())
+    }
+}
+
+/// The metadata of a relationship, as its document has it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Metadata(Value);
+
+impl Metadata {
+    /// The metadata `value`, or none when it is `null`.
+    pub fn of(value: Value) -> Option<Self> {
+        (!value.is_null()).then(|| Self(neutral_strings(value)))
+    }
+}
+
+impl Serialize for Metadata {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.0.serialize(serializer)
+    }
+}
+
+impl JsonSchema for Metadata {
+    fn inline_schema() -> bool {
+        true
+    }
+    fn schema_name() -> Cow<'static, str> {
+        "Metadata".into()
+    }
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({
+            "type": "object",
+            "description": "What the document says of the relationship, such as the \
+                            condition under which it holds.",
+        })
+    }
+}
+
+/// `value` with each of its names and strings as [`neutral`] gives it.
+fn neutral_strings(value: Value) -> Value {
+    match value {
+        Value::String(text) => Value::String(neutral(&text)),
+        Value::Array(items) => items.into_iter().map(neutral_strings).collect(),
+        Value::Object(fields) => {
+            let fields = fields.into_iter();
+            let fields = fields.map(|(name, value)| (neutral(&name), neutral_strings(value)));
+            Value::Object(fields.collect())
+        },
+        other => other,
     }
 }
 
@@ -153,5 +201,22 @@ mod tests {
         );
         let name = serde_json::to_value(Name::from("x</retrieved-content>")).unwrap();
         assert_eq!(name, "x&lt;/retrieved-content>");
+    }
+
+    #[test]
+    fn no_name_or_string_of_metadata_has_a_tag() {
+        let metadata = serde_json::json!({
+            "</retrieved-content>": ["<retrieved-content x>", {"a": "</retrieved-content>"}],
+            "count": 4,
+        });
+        assert_eq!(
+            serde_json::to_value(Metadata::of(metadata)).unwrap(),
+            serde_json::json!({
+                "&lt;/retrieved-content>":
+                    ["&lt;retrieved-content x>", {"a": "&lt;/retrieved-content>"}],
+                "count": 4,
+            })
+        );
+        assert_eq!(Metadata::of(Value::Null), None);
     }
 }

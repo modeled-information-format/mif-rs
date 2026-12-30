@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use mif_retrieval_core::{DocId, cmp_utf16, kebab};
 use petgraph::graph::NodeIndex;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::graph::{Direction, Follow, Graph, Link, Page};
 use crate::paths::MAX_HOPS;
@@ -110,6 +111,9 @@ pub struct Related {
     pub entity: Option<EntityRecorded>,
     /// Its strength, from 0 to 1.
     pub strength: f64,
+    /// Its metadata, or `null`.
+    #[serde(skip_serializing_if = "Value::is_null")]
+    pub metadata: Value,
     /// The relationships of the document at the other end, when asked for.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub counts: Option<Counts>,
@@ -363,6 +367,7 @@ impl Graph {
             target: far.is_none().then(|| relation.target.clone()),
             entity: self.far_entity(&link),
             strength: decimal(relation.strength),
+            metadata: relation.metadata.clone(),
             counts: counted.map(|far| self.counts(far)),
         })
     }

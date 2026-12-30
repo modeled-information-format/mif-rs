@@ -1,7 +1,3 @@
-expand-neighborhood
-find-path
-list-relationships-of-two
-list-relationships
 notices
 trace-impact-two-steps
 trace-impact

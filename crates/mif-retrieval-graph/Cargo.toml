@@ -21,7 +21,7 @@ mif-retrieval-core.workspace = true
 mif-retrieval-store.workspace = true
 petgraph.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
-serde_json.workspace = true

@@ -4,6 +4,7 @@ use std::collections::HashSet;
 
 use mif_retrieval_core::cmp_utf16;
 use petgraph::graph::NodeIndex;
+use serde_json::Value;
 
 use crate::graph::{Direction, Graph, Link};
 
@@ -21,12 +22,21 @@ pub struct Row<'g> {
 /// One end of a relationship: a document, or what the target says.
 type End<'g> = Result<NodeIndex, &'g str>;
 
-/// What makes two relationships one: the ends in the direction declared, and
-/// the type.
-pub type Key<'g> = (End<'g>, &'g str, End<'g>);
+/// The ends of a relationship in the direction declared, and its type.
+pub type Ends<'g> = (End<'g>, &'g str, End<'g>);
+
+/// What makes two relationships one: the ends, the type, and the metadata. Two
+/// that differ only in their metadata, such as in the condition under which
+/// they hold, are two.
+pub type Key<'g> = (Ends<'g>, &'g Value);
 
 /// The key of `link`, read from `from`.
 pub fn key<'g>(from: NodeIndex, link: &Link<'g>) -> Key<'g> {
+    (ends(from, link), &link.relation.metadata)
+}
+
+/// The ends and the type of `link`, read from `from`.
+fn ends<'g>(from: NodeIndex, link: &Link<'g>) -> Ends<'g> {
     let far = link.far.ok_or(link.relation.target.as_str());
     let edge_type = link.relation.edge_type.as_str();
     match link.direction {
@@ -53,6 +63,7 @@ pub fn walk<'g>(
     let mut rows = Vec::new();
     let mut seen = HashSet::from([start]);
     let mut listed = HashSet::new();
+    let mut listed_ends = HashSet::new();
     let mut hidden = HashSet::new();
     // Takes in a relationship, and returns the document that it is the
     // first to reach.
@@ -61,10 +72,11 @@ pub fn walk<'g>(
             return None;
         }
         if hides(&link) {
-            hidden.insert(key(from, &link));
+            hidden.insert(ends(from, &link));
             return None;
         }
         listed.insert(key(from, &link));
+        listed_ends.insert(ends(from, &link));
         rows.push(Row { hop, from, link });
         link.far.filter(|&far| seen.insert(far))
     };
@@ -76,8 +88,9 @@ pub fn walk<'g>(
         }
         frontier = next;
     }
-    // One that ended and was declared again is listed, and not hidden.
-    (rows, hidden.difference(&listed).count())
+    // One that ended and was declared again is listed, and not hidden, although
+    // the dates in the metadata of the two differ.
+    (rows, hidden.difference(&listed_ends).count())
 }
 
 impl Graph {

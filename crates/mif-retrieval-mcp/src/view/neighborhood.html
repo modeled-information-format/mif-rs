@@ -115,7 +115,8 @@
         const next = path[hop + 1];
         for (const way of next ? step.to_next ?? [] : []) {
           const [from, to] = way.direction === "incoming" ? [next.id, step.id] : [step.id, next.id];
-          seen.set(JSON.stringify([from, way.type, to]), { from, type: way.type, to });
+          const { type, metadata } = way;
+          seen.set(JSON.stringify([from, type, to, metadata]), { from, type, to, metadata });
         }
       });
     }
@@ -172,9 +173,16 @@
 
   const shown = () => edges.filter((edge) => !hiddenTypes.has(edge.type));
   const titleOf = (id) => nodes.find((node) => node.id === id)?.title ?? id;
+  // What a relationship says of itself, such as its condition.
+  const said = (metadata) => {
+    const text = (value) => (typeof value === "string" ? value : JSON.stringify(value));
+    const parts = Object.entries(metadata ?? {}).map(([name, value]) => `${name}: ${text(value)}`);
+    return parts.length ? ` (${parts.join("; ")})` : "";
+  };
   const relationsOf = (id) => shown().flatMap((edge) => {
-    const out = edge.from === id ? [{ type: edge.type, to: edge.to, out: true }] : [];
-    return edge.to === id ? [...out, { type: edge.type, to: edge.from, out: false }] : out;
+    const { type, from, to } = edge, note = said(edge.metadata);
+    const out = from === id ? [{ type, note, to, out: true }] : [];
+    return to === id ? [...out, { type, note, to: from, out: false }] : out;
   });
 
   const drawColumns = (name) => {
@@ -206,8 +214,8 @@
   const describe = () => {
     for (const button of at("columns").querySelectorAll(".node")) {
       const relations = relationsOf(button.dataset.id);
-      const told = relations.map(({ type, to, out }) =>
-        (out ? `${type} ${titleOf(to)}` : `${titleOf(to)} ${type} this`));
+      const told = relations.map(({ type, note, to, out }) =>
+        (out ? `${type} ${titleOf(to)}` : `${titleOf(to)} ${type} this`) + note);
       button.querySelector(".unseen").textContent = told.length ? `. ${told.join("; ")}` : "";
     }
   };
@@ -267,10 +275,11 @@
     drawEdges();
     const detail = at("detail"), name = make("h2", node.title), relations = make("ul");
     name.id = "name";
-    for (const { type, to, out } of relationsOf(node.id)) {
+    for (const { type, note, to, out } of relationsOf(node.id)) {
       const item = make("li");
       if (out) item.append(make("code", type), ` ${titleOf(to)}`);
       else item.append(`${titleOf(to)} `, make("code", type), " this");
+      item.append(note);
       relations.append(item);
     }
     const open = make("button", "Show the graph around this one", "open"), text = make("pre", "Reading");
