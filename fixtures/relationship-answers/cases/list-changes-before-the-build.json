@@ -1,0 +1,38 @@
+{
+  "tool": "list_changes",
+  "arguments": {
+    "since": "2026-02-05",
+    "until": "2026-02-06"
+  },
+  "answer": {
+    "since": "2026-02-05T00:00:00Z",
+    "until": "2026-02-06T00:00:00Z",
+    "total": 1,
+    "superseded": 0,
+    "ended": 0,
+    "created": 1,
+    "modified": 0,
+    "entity_types": {
+      "vessel": 1
+    },
+    "untrusted": {
+      "changes": [
+        {
+          "kind": "created",
+          "at": "2026-02-05T09:00:00Z",
+          "from": {
+            "id": "urn:mif:00000000-0000-4000-8000-000000000005",
+            "title": "Grey Heron",
+            "path": "things/grey-heron.md",
+            "concept_type": "semantic",
+            "entity_type": "vessel"
+          }
+        }
+      ]
+    },
+    "index": {
+      "built_at": "2026-03-01T06:00:00Z",
+      "age_seconds": 604800
+    }
+  }
+}

@@ -1,0 +1,119 @@
+{
+  "tool": "expand_neighborhood",
+  "arguments": {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "depth": 2
+  },
+  "answer": {
+    "as_of": "2026-03-08T06:00:00Z",
+    "total_nodes": 4,
+    "total_edges": 7,
+    "omitted": {
+      "nodes": 0,
+      "edges": 0,
+      "expired": 0,
+      "unresolved": 0
+    },
+    "untrusted": {
+      "nodes": [
+        {
+          "id": "urn:mif:00000000-0000-4000-8000-000000000001",
+          "title": "Check Tickets",
+          "path": "steps/check-tickets.md",
+          "concept_type": "procedural",
+          "entity_type": "step",
+          "hop": 0
+        },
+        {
+          "id": "urn:mif:00000000-0000-4000-8000-000000000002",
+          "title": "Cast Off",
+          "path": "steps/cast-off.md",
+          "concept_type": "procedural",
+          "entity_type": "step",
+          "hop": 1
+        },
+        {
+          "id": "urn:mif:00000000-0000-4000-8000-000000000004",
+          "title": "Moor",
+          "path": "steps/moor.md",
+          "concept_type": "procedural",
+          "entity_type": "step",
+          "hop": 1
+        },
+        {
+          "id": "urn:mif:00000000-0000-4000-8000-000000000003",
+          "title": "Cross the Bay",
+          "path": "steps/cross-the-bay.md",
+          "concept_type": "procedural",
+          "entity_type": "step",
+          "hop": 2
+        },
+        {
+          "id": "urn:mif:00000000-0000-4000-8000-000000000005",
+          "title": "Grey Heron",
+          "path": "things/grey-heron.md",
+          "concept_type": "semantic",
+          "entity_type": "vessel",
+          "hop": 2
+        }
+      ],
+      "edges": [
+        {
+          "from": "urn:mif:00000000-0000-4000-8000-000000000001",
+          "type": "precedes",
+          "to": "urn:mif:00000000-0000-4000-8000-000000000002",
+          "metadata": {
+            "condition": "every ticket is checked"
+          }
+        },
+        {
+          "from": "urn:mif:00000000-0000-4000-8000-000000000001",
+          "type": "precedes",
+          "to": "urn:mif:00000000-0000-4000-8000-000000000002",
+          "metadata": {
+            "condition": "the harbor master waives the check",
+            "approved_by": [
+              "harbor master",
+              "mate"
+            ]
+          }
+        },
+        {
+          "from": "urn:mif:00000000-0000-4000-8000-000000000004",
+          "type": "signals",
+          "to": "urn:mif:00000000-0000-4000-8000-000000000001"
+        },
+        {
+          "from": "urn:mif:00000000-0000-4000-8000-000000000002",
+          "type": "precedes",
+          "to": "urn:mif:00000000-0000-4000-8000-000000000003",
+          "metadata": {
+            "condition": "the wind is below 20 knots"
+          }
+        },
+        {
+          "from": "urn:mif:00000000-0000-4000-8000-000000000002",
+          "type": "sails-with",
+          "to": "urn:mif:00000000-0000-4000-8000-000000000005"
+        },
+        {
+          "from": "urn:mif:00000000-0000-4000-8000-000000000003",
+          "type": "quay:hands-over",
+          "to": "urn:mif:00000000-0000-4000-8000-000000000004",
+          "metadata": {
+            "quay:berth": 4
+          }
+        },
+        {
+          "from": "urn:mif:00000000-0000-4000-8000-000000000003",
+          "type": "sails-with",
+          "to": "urn:mif:00000000-0000-4000-8000-000000000005"
+        }
+      ]
+    },
+    "index": {
+      "built_at": "2026-03-01T06:00:00Z",
+      "age_seconds": 604800
+    }
+  }
+}

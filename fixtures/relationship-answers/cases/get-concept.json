@@ -1,0 +1,37 @@
+{
+  "tool": "get_concept",
+  "arguments": {
+    "concept": "00000000-0000-4000-8000-000000000005"
+  },
+  "answer": {
+    "as_of": "2026-03-08T06:00:00Z",
+    "total_chars": 39,
+    "revision": "a06c781af614403f",
+    "untrusted": {
+      "concept": {
+        "id": "urn:mif:00000000-0000-4000-8000-000000000005",
+        "title": "Grey Heron",
+        "path": "things/grey-heron.md",
+        "concept_type": "semantic",
+        "entity_type": "vessel",
+        "freshness": "timeless",
+        "created": "2026-02-05T09:00:00Z",
+        "relationship_counts": {
+          "outgoing": {},
+          "incoming": {
+            "relates-to": 1,
+            "sails-with": 2
+          }
+        },
+        "headings": [
+          "Grey Heron"
+        ],
+        "text": "<retrieved-content doc=\"urn:mif:00000000-0000-4000-8000-000000000005\"># Grey Heron\n\nA boat with a green hull.</retrieved-content>"
+      }
+    },
+    "index": {
+      "built_at": "2026-03-01T06:00:00Z",
+      "age_seconds": 604800
+    }
+  }
+}

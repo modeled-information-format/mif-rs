@@ -1,0 +1,50 @@
+{
+  "tool": "search",
+  "arguments": {
+    "query": "gangway ticket",
+    "limit": 1
+  },
+  "answer": {
+    "as_of": "2026-03-08T06:00:00Z",
+    "total": 6,
+    "excluded_expired": 0,
+    "next_offset": 1,
+    "mode": "hybrid",
+    "reranked": false,
+    "folded_superseded": 0,
+    "untrusted": {
+      "results": [
+        {
+          "id": "urn:mif:00000000-0000-4000-8000-000000000001",
+          "title": "Check Tickets",
+          "path": "steps/check-tickets.md",
+          "concept_type": "procedural",
+          "entity_type": "step",
+          "score": 0.03252247488101534,
+          "freshness": "timeless",
+          "text": "<retrieved-content doc=\"urn:mif:00000000-0000-4000-8000-000000000001\">Check Tickets\nThe crew looks at each ticket at the gangway.</retrieved-content>",
+          "shows": "section",
+          "relationships": [
+            {
+              "type": "precedes",
+              "direction": "outgoing",
+              "id": "urn:mif:00000000-0000-4000-8000-000000000002",
+              "title": "Cast Off"
+            },
+            {
+              "type": "signals",
+              "direction": "incoming",
+              "id": "urn:mif:00000000-0000-4000-8000-000000000004",
+              "title": "Moor"
+            }
+          ],
+          "relationships_total": 2
+        }
+      ]
+    },
+    "index": {
+      "built_at": "2026-03-01T06:00:00Z",
+      "age_seconds": 604800
+    }
+  }
+}

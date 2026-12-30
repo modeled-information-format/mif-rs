@@ -1,0 +1,94 @@
+{
+  "tool": "list_relationships",
+  "arguments": {
+    "concept": "00000000-0000-4000-8000-000000000001"
+  },
+  "answer": {
+    "as_of": "2026-03-08T06:00:00Z",
+    "total": 3,
+    "excluded_expired": 0,
+    "untrusted": {
+      "concepts": [
+        {
+          "concept": {
+            "id": "urn:mif:00000000-0000-4000-8000-000000000001",
+            "title": "Check Tickets",
+            "path": "steps/check-tickets.md",
+            "concept_type": "procedural",
+            "entity_type": "step"
+          },
+          "relationship_counts": {
+            "outgoing": {
+              "precedes": 2
+            },
+            "incoming": {
+              "signals": 1
+            }
+          }
+        }
+      ],
+      "types": [
+        "precedes",
+        "signals"
+      ],
+      "relationships": [
+        {
+          "hop": 1,
+          "from": "urn:mif:00000000-0000-4000-8000-000000000001",
+          "type": "precedes",
+          "direction": "outgoing",
+          "to": {
+            "id": "urn:mif:00000000-0000-4000-8000-000000000002",
+            "title": "Cast Off",
+            "path": "steps/cast-off.md",
+            "concept_type": "procedural",
+            "entity_type": "step"
+          },
+          "strength": 0.9,
+          "metadata": {
+            "condition": "every ticket is checked"
+          }
+        },
+        {
+          "hop": 1,
+          "from": "urn:mif:00000000-0000-4000-8000-000000000001",
+          "type": "precedes",
+          "direction": "outgoing",
+          "to": {
+            "id": "urn:mif:00000000-0000-4000-8000-000000000002",
+            "title": "Cast Off",
+            "path": "steps/cast-off.md",
+            "concept_type": "procedural",
+            "entity_type": "step"
+          },
+          "strength": 0.4,
+          "metadata": {
+            "condition": "the harbor master waives the check",
+            "approved_by": [
+              "harbor master",
+              "mate"
+            ]
+          }
+        },
+        {
+          "hop": 1,
+          "from": "urn:mif:00000000-0000-4000-8000-000000000001",
+          "type": "signals",
+          "direction": "incoming",
+          "to": {
+            "id": "urn:mif:00000000-0000-4000-8000-000000000004",
+            "title": "Moor",
+            "path": "steps/moor.md",
+            "concept_type": "procedural",
+            "entity_type": "step"
+          },
+          "strength": 1.0
+        }
+      ]
+    },
+    "index": {
+      "built_at": "2026-03-01T06:00:00Z",
+      "age_seconds": 604800
+    }
+  }
+}

@@ -14,6 +14,9 @@ records against their ontologies. They come from the MIF repository, and
 `ontology-check/SOURCE.json` names the commit. Do not edit them here: change them there, then
 run `.github/scripts/copy-ontology-cases.sh <MIF checkout> <commit>`.
 
+[`relationship-answers/`](relationship-answers/README.md) holds a small bundle and the exact answer of
+each retrieval tool about it.
+
 `corpus/` is a MIF vault of 64 documents for tests and the fast evaluation
 suite. `crates/mif-retrieval-eval/tests/fixture_corpus.rs` validates each one
 against the MIF schema and checks that the corpus covers what the tests need.

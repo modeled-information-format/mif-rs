@@ -1,0 +1,101 @@
+{
+  "tool": "trace_impact",
+  "arguments": {
+    "concept": "00000000-0000-4000-8000-000000000002"
+  },
+  "answer": {
+    "as_of": "2026-03-08T06:00:00Z",
+    "total": 0,
+    "excluded_expired": 0,
+    "concepts": 0,
+    "kinds": {},
+    "untrusted": {
+      "concept": {
+        "id": "urn:mif:00000000-0000-4000-8000-000000000002",
+        "title": "Cast Off",
+        "path": "steps/cast-off.md",
+        "concept_type": "procedural",
+        "entity_type": "step"
+      },
+      "terms": [],
+      "lines": [],
+      "relationships": [
+        {
+          "hop": 1,
+          "from": "urn:mif:00000000-0000-4000-8000-000000000002",
+          "type": "precedes",
+          "direction": "outgoing",
+          "to": {
+            "id": "urn:mif:00000000-0000-4000-8000-000000000003",
+            "title": "Cross the Bay",
+            "path": "steps/cross-the-bay.md",
+            "concept_type": "procedural",
+            "entity_type": "step"
+          },
+          "strength": 1.0,
+          "metadata": {
+            "condition": "the wind is below 20 knots"
+          }
+        },
+        {
+          "hop": 1,
+          "from": "urn:mif:00000000-0000-4000-8000-000000000002",
+          "type": "precedes",
+          "direction": "incoming",
+          "to": {
+            "id": "urn:mif:00000000-0000-4000-8000-000000000001",
+            "title": "Check Tickets",
+            "path": "steps/check-tickets.md",
+            "concept_type": "procedural",
+            "entity_type": "step"
+          },
+          "strength": 0.9,
+          "metadata": {
+            "condition": "every ticket is checked"
+          }
+        },
+        {
+          "hop": 1,
+          "from": "urn:mif:00000000-0000-4000-8000-000000000002",
+          "type": "precedes",
+          "direction": "incoming",
+          "to": {
+            "id": "urn:mif:00000000-0000-4000-8000-000000000001",
+            "title": "Check Tickets",
+            "path": "steps/check-tickets.md",
+            "concept_type": "procedural",
+            "entity_type": "step"
+          },
+          "strength": 0.4,
+          "metadata": {
+            "condition": "the harbor master waives the check",
+            "approved_by": [
+              "harbor master",
+              "mate"
+            ]
+          }
+        },
+        {
+          "hop": 1,
+          "from": "urn:mif:00000000-0000-4000-8000-000000000002",
+          "type": "sails-with",
+          "direction": "outgoing",
+          "to": {
+            "id": "urn:mif:00000000-0000-4000-8000-000000000005",
+            "title": "Grey Heron",
+            "path": "things/grey-heron.md",
+            "concept_type": "semantic",
+            "entity_type": "vessel"
+          },
+          "strength": 1.0
+        }
+      ]
+    },
+    "index": {
+      "built_at": "2026-03-01T06:00:00Z",
+      "age_seconds": 604800
+    },
+    "relationships_total": 4,
+    "relationships_excluded_expired": 0
+  }
+}

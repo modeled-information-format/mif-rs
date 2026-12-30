@@ -1,0 +1,6 @@
+namespaces:
+  quay: https://example.org/quay/
+relationship_types:
+  - name: HandsOver
+    namespace: quay
+    description: The step hands the boat over to the next crew

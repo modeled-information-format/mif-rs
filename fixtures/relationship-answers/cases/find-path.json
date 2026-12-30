@@ -1,0 +1,110 @@
+{
+  "tool": "find_path",
+  "arguments": {
+    "from": "00000000-0000-4000-8000-000000000001",
+    "to": "00000000-0000-4000-8000-000000000003"
+  },
+  "answer": {
+    "as_of": "2026-03-08T06:00:00Z",
+    "hops": 2,
+    "total": 2,
+    "untrusted": {
+      "paths": [
+        [
+          {
+            "id": "urn:mif:00000000-0000-4000-8000-000000000001",
+            "title": "Check Tickets",
+            "path": "steps/check-tickets.md",
+            "concept_type": "procedural",
+            "entity_type": "step",
+            "to_next": [
+              {
+                "type": "signals",
+                "direction": "incoming"
+              }
+            ]
+          },
+          {
+            "id": "urn:mif:00000000-0000-4000-8000-000000000004",
+            "title": "Moor",
+            "path": "steps/moor.md",
+            "concept_type": "procedural",
+            "entity_type": "step",
+            "to_next": [
+              {
+                "type": "quay:hands-over",
+                "direction": "incoming",
+                "metadata": {
+                  "quay:berth": 4
+                }
+              }
+            ]
+          },
+          {
+            "id": "urn:mif:00000000-0000-4000-8000-000000000003",
+            "title": "Cross the Bay",
+            "path": "steps/cross-the-bay.md",
+            "concept_type": "procedural",
+            "entity_type": "step"
+          }
+        ],
+        [
+          {
+            "id": "urn:mif:00000000-0000-4000-8000-000000000001",
+            "title": "Check Tickets",
+            "path": "steps/check-tickets.md",
+            "concept_type": "procedural",
+            "entity_type": "step",
+            "to_next": [
+              {
+                "type": "precedes",
+                "direction": "outgoing",
+                "metadata": {
+                  "condition": "every ticket is checked"
+                }
+              },
+              {
+                "type": "precedes",
+                "direction": "outgoing",
+                "metadata": {
+                  "condition": "the harbor master waives the check",
+                  "approved_by": [
+                    "harbor master",
+                    "mate"
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "id": "urn:mif:00000000-0000-4000-8000-000000000002",
+            "title": "Cast Off",
+            "path": "steps/cast-off.md",
+            "concept_type": "procedural",
+            "entity_type": "step",
+            "to_next": [
+              {
+                "type": "precedes",
+                "direction": "outgoing",
+                "metadata": {
+                  "condition": "the wind is below 20 knots"
+                }
+              }
+            ]
+          },
+          {
+            "id": "urn:mif:00000000-0000-4000-8000-000000000003",
+            "title": "Cross the Bay",
+            "path": "steps/cross-the-bay.md",
+            "concept_type": "procedural",
+            "entity_type": "step"
+          }
+        ]
+      ]
+    },
+    "index": {
+      "built_at": "2026-03-01T06:00:00Z",
+      "age_seconds": 604800
+    }
+  }
+}

@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 use globset::GlobSet;
 use mif_ontology::CalibrationConfig;
 use mif_retrieval_core::{Event, Instant, Principal};
-use mif_retrieval_ingest::{Extractor, Indexer, Ontologies, PersonalDataCheck, Reader, ScopeRules};
+use mif_retrieval_ingest::{
+    Build, Extractor, Indexer, Ontologies, PersonalDataCheck, Reader, ScopeRules,
+};
 use mif_retrieval_mcp::{Engine, Settings};
 use mif_retrieval_models::{Embedder, ModelError, ModelId};
 use mif_retrieval_pipeline::Routing;
@@ -63,7 +65,8 @@ pub fn index(name: &str) -> Result<PathBuf, Box<dyn Error>> {
     Ok(file)
 }
 
-fn fixtures() -> PathBuf {
+/// The folder of all fixtures.
+pub fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures")
 }
 
@@ -76,6 +79,19 @@ pub fn build(file: &Path, root: &Path) -> Result<(), Box<dyn Error>> {
 
 /// The same, by the scope rules `scopes`.
 pub fn build_with(file: &Path, root: &Path, scopes: &str) -> Result<(), Box<dyn Error>> {
+    build_at(file, root, scopes, Ontologies::default(), Instant::now())?;
+    Ok(())
+}
+
+/// The same, with `ontologies` and at the instant `at`. Returns what the build
+/// reports.
+pub fn build_at(
+    file: &Path,
+    root: &Path,
+    scopes: &str,
+    ontologies: Ontologies,
+    at: Instant,
+) -> Result<Build, Box<dyn Error>> {
     let embedder = Words::new();
     let indexer = Indexer {
         reader: Reader {
@@ -83,16 +99,15 @@ pub fn build_with(file: &Path, root: &Path, scopes: &str) -> Result<(), Box<dyn 
         },
         extractor: Extractor {
             scopes: ScopeRules::parse(scopes, "test")?,
-            ontologies: Ontologies::default(),
+            ontologies,
             release: None,
-            indexed_at: Instant::now(),
+            indexed_at: at,
         },
         embedder: &embedder,
         ignore: GlobSet::empty(),
         calibration: CalibrationConfig::default(),
     };
-    indexer.run(root, &mut Index::open(file)?)?;
-    Ok(())
+    Ok(indexer.run(root, &mut Index::open(file)?)?)
 }
 
 /// One who may read `scopes`.
@@ -112,6 +127,16 @@ pub fn engine(
     scopes: &[&str],
     log: impl Fn(&Event) + Send + Sync + 'static,
 ) -> Result<Engine, Box<dyn Error>> {
+    engine_at(file, scopes, None, log)
+}
+
+/// The same, whose clock stands still at `now` when it is given.
+pub fn engine_at(
+    file: &Path,
+    scopes: &[&str],
+    now: Option<Instant>,
+    log: impl Fn(&Event) + Send + Sync + 'static,
+) -> Result<Engine, Box<dyn Error>> {
     Ok(Engine::new(Settings {
         file: file.to_path_buf(),
         who: principal(scopes)?,
@@ -119,7 +144,7 @@ pub fn engine(
         reranking: Ok(None),
         routing: Routing::built_in()?,
         calibration: CalibrationConfig::default(),
-        now: None,
+        now,
         log: Box::new(log),
     })?)
 }

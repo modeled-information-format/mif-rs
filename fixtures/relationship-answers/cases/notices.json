@@ -1,0 +1,15 @@
+{
+  "answer": [
+    {
+      "path": "steps/moor.md",
+      "notice": "undeclared-relationship",
+      "relationship": "signals"
+    },
+    {
+      "path": "things/pier-lantern.md",
+      "notice": "unknown-type",
+      "ontology": "harbor",
+      "entity_type": "lantern"
+    }
+  ]
+}
