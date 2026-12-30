@@ -1050,6 +1050,12 @@ intended difference, and the parity corpus check reports any it meets.
   machine.
 - **Output:** documents ranked by their own mass plus their best passage's
   mass, top 50, fused with the lexical and dense lists by RRF at constant 60.
+  The walk's list counts twice, as much as the two others together. Counted once,
+  a document that only relationships lead to was lost behind 50 that have the
+  question's words, and with it the end of a path.
+  The first 10 documents of each list stay among the 50, so that many related
+  documents cannot push out the best match of the text either. Documents that are
+  related as the question says go before them.
 
 ```rust
 // mif-retrieval-graph
