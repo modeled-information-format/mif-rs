@@ -58,6 +58,12 @@ doc-build:
 watch:
     cargo watch -x 'test --all-features'
 
+# Give OLD the path of an older mif-cli to see its answers beside the new ones
+# Show how identifiers resolve and how records are checked against an ontology
+demo-resolution OLD="":
+    cargo build -q -p mif-cli
+    fixtures/resolution-demo/demo.sh "${CARGO_TARGET_DIR:-target}/debug/mif-cli" {{ if OLD == "" { "" } else { quote(OLD) } }}
+
 # === Linting & Formatting ===
 
 # Format code
