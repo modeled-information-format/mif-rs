@@ -5,9 +5,12 @@ name: Pipeline
 # checks and the images run for a release: on its pull request (a branch named
 # `release/...` or `chore/release-...`), and by hand. A tag builds and publishes
 # the images of the commit that the release pull request tested. A push to main
-# runs nothing here.
+# runs the short checks only when Cargo.lock changed: they fill the build caches,
+# which pull requests can read from main only.
 "on":
   push:
+    branches: [main]
+    paths: [Cargo.lock]
     tags:
       - "v*.*.*"
   pull_request:
@@ -102,13 +105,14 @@ jobs:
     name: CI Checks
     if: >-
       github.event_name == 'pull_request'
+      || github.ref == 'refs/heads/main'
       || inputs.stage == 'all'
       || inputs.stage == 'ci'
       || inputs.stage == 'docker'
     uses: ./.github/workflows/ci-checks.yml
     with:
       full: >-
-        ${{ github.event_name != 'pull_request'
+        ${{ github.event_name == 'workflow_dispatch'
         || startsWith(github.head_ref, 'release/')
         || startsWith(github.head_ref, 'chore/release-') }}
     secrets:
@@ -155,7 +159,7 @@ jobs:
     # its own build step in release-docker.yml, which stops without one.
     if: >-
       needs.gate.outputs.has-bin-target == 'true'
-      && (github.ref_type == 'tag'
+      && ((github.event_name == 'push' && github.ref_type == 'tag')
       || startsWith(github.head_ref, 'release/')
       || startsWith(github.head_ref, 'chore/release-')
       || inputs.stage == 'all'

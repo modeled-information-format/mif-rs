@@ -148,7 +148,6 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=semver,pattern={{major}}
             type=sha
-            type=raw,value=latest,enable=${{ github.ref_type == 'tag' }}
 
       # The first build compiles the shared builder stage for every image;
       # it is the only step that exports the cache (mode=max) — each later
@@ -186,7 +185,6 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=semver,pattern={{major}}
             type=sha
-            type=raw,value=latest,enable=${{ github.ref_type == 'tag' }}
 
       - name: Build and push Docker image (mif-mcp)
         id: build-mif-mcp
@@ -219,7 +217,6 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=semver,pattern={{major}}
             type=sha
-            type=raw,value=latest,enable=${{ github.ref_type == 'tag' }}
 
       - name: Build and push Docker image (mif-retrieval)
         id: build-mif-retrieval

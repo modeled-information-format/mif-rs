@@ -65,10 +65,9 @@ gh run rerun <run-id>            # re-run the entire workflow
 ## Step 2 — Reproduce locally
 
 `mif-rs` is orchestrated top-level by `pipeline.yml`, which calls
-`ci-checks.yml` (schema-drift, views, fmt, clippy, test, test-alone, doc, site, deny, msrv, retrieval-eval), `ci-coverage.yml`
-(coverage), and the org's `pin-check` / `validate-workflows` (actionlint)
-reusable workflows. Pull requests also run `quality-gates.yml`, `style-gate.yml`,
-`secrets-scan.yml`, `spell-check.yml`, and `code-quality.yml`. Two checks are
+`ci-checks.yml` (schema-drift, views, fmt, clippy, test, test-alone, doc, site, deny, msrv, retrieval-eval), and the org's `pin-check` / `validate-workflows` (actionlint)
+reusable workflows. Pull requests also run `style-gate.yml`,
+`secrets-scan.yml`, and `spell-check.yml`. Two checks are
 required to merge: `CI Checks / All Checks Pass` and `pin-check / pin-check`.
 
 Reproduce the main checks locally:
@@ -330,7 +329,7 @@ failure in the run's annotations:
 
 ## Coverage
 
-**Workflow:** `pipeline.yml` → `ci-coverage.yml` (`coverage` job)
+**Workflow:** `ci-coverage.yml` (`coverage` job), by hand only
 **Tool:** `cargo-llvm-cov` 0.9.1, workspace-wide, all features
 **Threshold:** the job's own "Check coverage threshold" step fails (`exit 1`)
 if line coverage drops below **90%** — the Codecov upload step's
@@ -351,7 +350,7 @@ cargo llvm-cov --workspace --all-features --summary-only
 
 **Workflow:** `quality-gates.yml` (`sast` job, calls the org's
 `reusable-sast-codeql.yml`)
-**Trigger:** push to `main`, every PR, weekly (Monday 06:00 UTC)
+**Trigger:** weekly (Monday 06:00 UTC), and by hand
 **Language:** `rust`, `build-mode: none`
 
 Review findings under **Security → Code scanning alerts**. If a finding is a

@@ -193,7 +193,10 @@ mod bundles {
                 .is_some()
         );
         // Two files with one ontology are still an error, wherever they lie.
-        write(&root, ".mif/ontologies/domain/sea.yaml", SEA);
+        // Another kind of file in a folder does not stop the definitions.
+        write(&root, ".mif/ontologies/domain/notes.yaml", "a: note\n");
+        assert!(Ontologies::of_bundle(&root).unwrap().is_some());
+        write(&root, ".mif/ontologies/domain/sea.ontology.yaml", SEA);
         let twice = Ontologies::of_bundle(&root).unwrap_err().to_string();
         assert!(twice.contains("sea.yaml"), "{twice}");
     }

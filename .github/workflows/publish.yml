@@ -122,9 +122,11 @@ jobs:
         run: cargo package --workspace --list --allow-dirty
 
       - name: Run pre-publish checks
-        # The pull request of the release ran the full checks, and release.yml
-        # tests the tag. The dry run below builds every crate as it is published.
-        run: cargo deny check
+        # A published version cannot be replaced, and a tag may point at a commit
+        # that was never tested, so the tests run here too.
+        run: |
+          cargo test --workspace --all-features --locked
+          cargo deny check
 
       # This IS the packaging verification for an interdependent workspace,
       # not just a publish rehearsal: a bare `cargo package --workspace`

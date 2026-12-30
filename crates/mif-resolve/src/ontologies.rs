@@ -28,7 +28,8 @@ impl Ontologies {
     }
 
     /// Reads the definitions that the bundle at `root` keeps in
-    /// `.mif/ontologies` and the folders in it (section 10.8.1). `None` if it has
+    /// `.mif/ontologies`, and those named `*.ontology.yaml` in the folders in it
+    /// (section 10.8.1), where other YAML files are left alone. `None` if it has
     /// no such folder, or if the folder is a link that leads out of the bundle.
     /// No link out of the bundle is followed further down either.
     ///
@@ -48,7 +49,7 @@ impl Ontologies {
             return Ok(None);
         }
         let mut files = Vec::new();
-        definition_files(&folder, &within, &mut files)?;
+        definition_files(&folder, true, &within, &mut files)?;
         load_definitions_from_files(files).map(|found| Some(Self(found)))
     }
 
@@ -73,11 +74,12 @@ impl Ontologies {
     }
 }
 
-/// Adds the YAML files in `folder`, and in the folders beneath it that are not
-/// hidden, to `files`. A link to a folder is not followed, and one to a file only
+/// Adds the YAML files in `folder` to `files`, and from the folders beneath it that
+/// are not hidden, where `top` is false, those that are named as ontologies. A link to a folder is not followed, and one to a file only
 /// if `within` says that it leads to a place in the bundle.
 fn definition_files(
     folder: &Path,
+    top: bool,
     within: &dyn Fn(&Path) -> bool,
     files: &mut Vec<PathBuf>,
 ) -> Result<(), OntologyError> {
@@ -90,12 +92,15 @@ fn definition_files(
         let (path, kind) = (entry.path(), entry.file_type().map_err(refused)?);
         if kind.is_dir() {
             if !entry.file_name().to_string_lossy().starts_with('.') {
-                definition_files(&path, within, files)?;
+                definition_files(&path, false, within, files)?;
             }
             continue;
         }
         let is_yaml = path.extension().is_some_and(|e| e == "yaml" || e == "yml");
-        if is_yaml && (kind.is_file() || (path.is_file() && within(&path))) {
+        let is_named = path
+            .file_stem()
+            .is_some_and(|stem| stem.to_string_lossy().ends_with(".ontology"));
+        if is_yaml && (top || is_named) && (kind.is_file() || (path.is_file() && within(&path))) {
             files.push(path);
         }
     }
