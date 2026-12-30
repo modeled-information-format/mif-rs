@@ -70,9 +70,9 @@ The `quality-gates.yml` filesystem scan inherits that workflow's top-level trigg
 | `workflow_dispatch` | Manual |
 
 The `gate-image`/`attest-container-scan` jobs in `pipeline.yml` are event-driven
-(not scheduled): they run when `github.event_name != 'pull_request'` and,
-for `workflow_dispatch`, only when `inputs.stage` is `all` or `docker`. They
-additionally require `needs.gate.outputs.has-bin-target == 'true'` — true from
+(not scheduled): they run only when a version tag is pushed, because they need
+the image that the run has pushed. A run started by hand builds the images and
+pushes, scans and signs none. They additionally require `needs.gate.outputs.has-bin-target == 'true'` — true from
 day one in this workspace, since `mif-cli`, `mif-mcp`, and `mif-retrieval` are real `[[bin]]`
 targets (see "Current repository state" below for why this differs from the
 `crates-publishable` gate that governs crates.io/Homebrew).

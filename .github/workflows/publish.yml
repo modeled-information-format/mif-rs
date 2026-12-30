@@ -10,6 +10,10 @@ name: Publish to crates.io
 # independently, so repeat the Trusted Publishing linkage once per crate. It can be set up only for a crate that exists, so
 # the owner publishes the first version of a new crate by hand: see "Publish
 # a new crate for the first time" in docs/runbooks/RELEASING.md.
+#
+# Only the push of a tag publishes. A run started by hand is a rehearsal on any
+# ref, a tag too. To repeat a publish that failed, re-run the run that the tag
+# started: `gh run rerun <run-id> --failed`.
 
 "on":
   push:
@@ -107,7 +111,7 @@ jobs:
       # or bin/crate names, which differ per-crate and must never be read
       # positionally.
       - name: Assert tag version matches Cargo.toml
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         run: |
           TAG_VERSION="${GITHUB_REF#refs/tags/v}"
           CARGO_VERSION=$(cargo metadata --no-deps --locked --format-version 1 \
@@ -149,7 +153,7 @@ jobs:
       # exchange covers every crate `cargo publish --workspace` touches.
       - name: Authenticate with crates.io
         id: auth
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         # v1.0.4
         uses: >-
           rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9
@@ -161,7 +165,7 @@ jobs:
       # first and only pass the not-yet-published ones to `cargo publish`.
       - name: Resolve unpublished members
         id: unpublished
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         env:
           NAMES: ${{ needs.guard.outputs.publishable-names }}
         run: |
@@ -187,7 +191,7 @@ jobs:
 
       - name: Publish unpublished workspace members to crates.io
         if: >-
-          startsWith(github.ref, 'refs/tags/v')
+          github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
           && steps.unpublished.outputs.any == 'true'
         # cargo publish across a workspace can abort mid-plan with
         # "no packages ready to publish but N packages remain ... awaiting
@@ -233,7 +237,7 @@ jobs:
       # initial ordering. The step above ends only when crates.io lists every
       # crate, so the passes are for an index that answers late somewhere.
       - name: Package published crates for byte comparison
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         env:
           NAMES: ${{ needs.guard.outputs.publishable-names }}
         run: |
@@ -272,7 +276,7 @@ jobs:
       # wrong and must fail loudly), then attach SLSA provenance to all of
       # them in one call (subject-path accepts a glob).
       - name: Download published crates from registry
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         env:
           NAMES: ${{ needs.guard.outputs.publishable-names }}
         run: |
@@ -311,7 +315,7 @@ jobs:
           done
 
       - name: Attest crate provenance
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         # v4.1.0
         uses: >-
           actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
@@ -325,7 +329,7 @@ jobs:
       # not verified, and needs a person. The attestation can take a moment
       # to be served, hence the retries.
       - name: Verify crate provenance
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

@@ -383,8 +383,8 @@ calling org reusables). `pin-check / pin-check` is required to merge;
 ## Docker build failures
 
 **Workflow:** `pipeline.yml` (`docker` job, needs `gate`, calls
-`release-docker.yml`). Runs on tags; on the pull request of a release it builds without pushing (`push: ${{ github.event_name !=
-'pull_request' }}`). The job itself is gated on `needs.gate.outputs.has-bin-target
+`release-docker.yml`). Runs on tags; on the pull request of a release, and by hand, it builds without
+pushing (`push: ${{ github.event_name == 'push' }}`). The job itself is gated on `needs.gate.outputs.has-bin-target
 == 'true'` (dynamically resolved from `cargo metadata`, not hardcoded) —
 true from day one here, since `mif-cli`, `mif-mcp`, and `mif-retrieval-cli` carry
 `[[bin]]` targets — so the docker job always runs; it is not tied to any crate's
@@ -437,7 +437,7 @@ common failure points are:
 | `cannot tell if ... is on crates.io`, in the same step | crates.io gave no clear answer | Nothing was published. When crates.io answers again, run the failed jobs of all three workflows again |
 | `detected yanked crate`, in `publish.yml` | A crate in `Cargo.lock` was withdrawn after the last check | Nothing reached crates.io, and running it again does not help, because the tag fixes `Cargo.lock`. Run `cargo update -p <crate>`, and release a new version. The GitHub Release and the images of this tag can exist by then |
 | macos-amd64 build fails | Cross-target leg (`x86_64-apple-darwin` on `macos-latest`) | Check the toolchain step's `targets:` input; the other 4 legs build natively |
-| Cargo Audit gate fails | Real advisory in `Cargo.lock` | Fix via a normal PR first (see [DEPENDENCY-UPDATES.md](https://modeled-information-format.github.io/mif-rs/runbooks/dependency-updates/)), then restart the release |
+| Cargo Audit gate fails | Real advisory in `Cargo.lock` | Fix via a normal PR first (see [DEPENDENCY-UPDATES.md](https://modeled-information-format.github.io/mif-rs/runbooks/dependency-updates/)), then release a new version, because the tag fixes `Cargo.lock` |
 | Verify Attestations fails | Missing/unverifiable attestation | The fail-closed gate worked — no release was created. If the cause was temporary, run the failed jobs again: `gh run rerun <run-id> --failed`. If the code has to change, release with a **new** tag. Never run it again once the release exists |
 | crates.io publish fails, "No Trusted Publishing config found" | Trusted Publishing not configured for that crate | One-time setup per crate on crates.io: **Settings → Trusted Publishing**, workflow `publish.yml`, environment `release` |
 | Homebrew formula not updated | Expected: the workflow is turned off, and there is no tap | None |

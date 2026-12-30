@@ -20,12 +20,8 @@ name: Homebrew Package
   workflow_dispatch:
     inputs:
       version:
-        description: "Version to package"
+        description: "Version to preview: a run by hand pushes nothing"
         required: true
-      dry_run:
-        description: "Dry run (do not push)"
-        type: boolean
-        default: true
 
 # The tap push uses HOMEBREW_TAP_TOKEN (a PAT), not GITHUB_TOKEN —
 # this workflow only ever reads the source repository.
@@ -43,9 +39,10 @@ concurrency:
   group: >-
     homebrew-tap-push-${{ github.repository }}-${{
     (github.event_name != 'workflow_run' ||
-    (github.event.workflow_run.conclusion == 'success' &&
+    (github.event.workflow_run.event == 'push' &&
+    github.event.workflow_run.conclusion == 'success' &&
     startsWith(github.event.workflow_run.head_branch, 'v')))
-    && github.event.inputs.dry_run != 'true'
+    && github.event_name != 'workflow_dispatch'
     && 'push' || github.run_id }}
   cancel-in-progress: false
 
@@ -90,13 +87,14 @@ jobs:
       fail-fast: false
       matrix:
         bin: ${{ fromJson(needs.meta.outputs.bins) }}
-    # workflow_run fires for every Release completion, including branch
-    # dry-runs — only proceed for successful tag runs (head_branch is the
-    # tag name for tag-triggered runs). The group at the top of this file has
-    # the same condition: change both.
+    # workflow_run fires for every Release completion, including dry-runs
+    # started by hand, on a branch or a tag — only proceed for successful runs
+    # of a pushed tag (head_branch is then the tag name). The group at the top
+    # of this file has the same condition: change both.
     if: >-
       github.event_name != 'workflow_run' ||
-      (github.event.workflow_run.conclusion == 'success' &&
+      (github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.conclusion == 'success' &&
        startsWith(github.event.workflow_run.head_branch, 'v'))
 
     steps:
@@ -197,12 +195,12 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           echo "publishable: ${PUBLISHABLE}"
 
-      # Dry-runs never touch the tap repo, so previewing a formula
+      # A run started by hand is a dry run. It never touches the tap repo, so previewing a formula
       # requires neither HOMEBREW_TAP_TOKEN nor an existing tap.
       - name: Checkout homebrew tap
         if: >-
           steps.meta.outputs.publishable == 'true'
-          && github.event.inputs.dry_run != 'true'
+          && github.event_name != 'workflow_dispatch'
         # v7.0.0
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -257,7 +255,7 @@ jobs:
       - name: Commit and push formula
         if: >-
           steps.meta.outputs.publishable == 'true'
-          && github.event.inputs.dry_run != 'true'
+          && github.event_name != 'workflow_dispatch'
         env:
           VERSION: ${{ steps.release.outputs.version }}
           FORMULA: ${{ steps.meta.outputs.formula }}
@@ -282,7 +280,7 @@ jobs:
       - name: Show formula (dry run)
         if: >-
           steps.meta.outputs.publishable == 'true'
-          && github.event.inputs.dry_run == 'true'
+          && github.event_name == 'workflow_dispatch'
         env:
           FORMULA: ${{ steps.meta.outputs.formula }}
         run: |

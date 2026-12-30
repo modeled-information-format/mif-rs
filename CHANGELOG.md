@@ -100,6 +100,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A document whose frontmatter is not valid YAML** is named by `mif-cli validate --resolve`,
   `mif-cli resolve`, and `check_document_set`. Before, it was left out without a word.
 
+### Fixed
+
+- **Release workflows**: a run that is started by hand publishes nothing, on any ref.
+  Until now `release.yml` and `publish.yml` published when they were started by hand on
+  a version tag, and `pipeline.yml` (stages `all` and `docker`) and `release-docker.yml`
+  (with `push`) could push images from any ref. A run of `pipeline.yml` by hand still
+  builds the images, and no longer scans them, because the scan needs a pushed image.
+  `package-homebrew.yml` follows only a release that a pushed tag started, and by hand it
+  only shows the formulas: its input `dry_run` is gone. The tags up to v0.21.0 keep their
+  old workflow files, which still publish: never start one by hand on those tags.
+  To repeat a release that failed, re-run the run that the tag started.
+
 ### Changed
 
 - **The index of `mif-retrieval` has a new version, 3.** `mif-retrieval index`
