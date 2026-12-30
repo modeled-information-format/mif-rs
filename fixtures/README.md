@@ -9,6 +9,11 @@ by a script to measure retrieval over facts that change.
 Everything here is invented. The Quillmere Seed Library, its people, crops,
 rules, and every contact detail do not exist.
 
+[`ontology-check/`](ontology-check/README.md) holds the shared cases for the check of
+records against their ontologies. They come from the MIF repository, and
+`ontology-check/SOURCE.json` names the commit. Do not edit them here: change them there, then
+run `.github/scripts/copy-ontology-cases.sh <MIF checkout> <commit>`.
+
 `corpus/` is a MIF vault of 64 documents for tests and the fast evaluation
 suite. `crates/mif-retrieval-eval/tests/fixture_corpus.rs` validates each one
 against the MIF schema and checks that the corpus covers what the tests need.
