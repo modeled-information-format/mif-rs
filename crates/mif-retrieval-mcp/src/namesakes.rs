@@ -45,9 +45,10 @@ impl Namesakes {
         })
     }
 
-    /// Whether it is about the same name for the same document as `other`.
+    /// Whether it is about the same document as `other`, and so about the same
+    /// name, whatever its case.
     pub fn is_of(&self, other: &Self) -> bool {
-        self.name == other.name && self.taken_for == other.taken_for
+        self.taken_for == other.taken_for
     }
 }
 

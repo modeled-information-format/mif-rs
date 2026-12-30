@@ -122,7 +122,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`mif-retrieval`**: a short name that is the whole title of one document and part of the
   title of others no longer hides the others. The tools that take a name still use the
   document with that title, and list the others in `also_named`, those with the most
-  relationships first. A search names them beside a document that has no relationships, with
+  relationships first. A refusal and a prompt list them too. A search names them beside a document that has no relationships, with
   `matched: "part"`, and `better_asked` leads to one instead when it is the only one (#330).
 - **`mif-retrieval`**: a question that names what a document defines finds the document by its
   relationships, also when the document gives it an identifier in `entity.entity_id`. This

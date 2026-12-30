@@ -9,7 +9,7 @@ use rmcp::model::{
 };
 use serde_json::{Map, Value};
 
-use crate::engine::{Engine, Watch, Work, resolve};
+use crate::engine::{Engine, Watch, Work};
 use crate::resources::FIXED_MS;
 use crate::{Refusal, ToolError};
 
@@ -158,6 +158,14 @@ impl Engine {
             for (_, value) in filled.iter().filter(|(argument, _)| names(argument)) {
                 messages.push(self.embedded(value, work)?);
             }
+            if !work.namesakes().is_empty() {
+                let others = serde_json::to_string(work.namesakes())?;
+                let said = format!(
+                    "Other documents have a name above in their titles, and one of them may be \
+                     meant. If the document above does not fit, ask which one is: {others}"
+                );
+                messages.push(PromptMessage::new_text(Role::User, said));
+            }
             let count = messages.len();
             let prompt = GetPromptResult::new(messages).with_description(kind.description);
             Ok((prompt, count))
@@ -167,7 +175,7 @@ impl Engine {
     /// The document `name`, inside a message.
     fn embedded(&self, name: &str, work: &mut Work<'_>) -> Result<PromptMessage, ToolError> {
         let graph = self.graph(work, self.now())?;
-        let id = resolve(&graph, name)?;
+        let id = work.resolve(&graph, name)?;
         let document = self.document(&graph, &id, id.as_str(), work)?;
         let document = document.ok_or_else(|| ToolError::NoConcept(name.to_string()))?;
         let document = ContentBlock::Resource(EmbeddedResource::new(document));

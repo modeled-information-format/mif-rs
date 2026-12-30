@@ -253,3 +253,101 @@ fn a_relationship_that_has_ended_makes_nobody_the_one_that_is_meant() {
     );
     assert_eq!(better, [id(1)]);
 }
+
+#[test]
+fn a_document_and_its_namesake_are_two_when_the_question_names_both() {
+    let engine = bundle(
+        "both",
+        &[
+            ("Pump", "word", None),
+            ("Pump house", "place", Some(2)),
+            ("Yard", "place", None),
+        ],
+    );
+    let query = "How does the Pump relate to the Pump house?";
+    let (_, better, pairs) = asked(&engine, query);
+    assert!(
+        better.contains(&id(0)) && better.contains(&id(1)),
+        "{better:?}"
+    );
+    assert_eq!(pairs.as_array().map(Vec::len), Some(1), "{pairs}");
+    // Without the longer title around it, the short one is not in this one.
+    let (_, better, _) = asked(&engine, "What is the Pump house for?");
+    assert!(!better.contains(&id(0)), "{better:?}");
+}
+
+#[test]
+fn what_joins_two_is_told_once() {
+    let engine = bundle(
+        "once",
+        &[
+            ("Adah", "pronunciation", None),
+            ("Adah Lovell", "person", Some(2)),
+            ("North Yard", "place", None),
+            ("Lovell", "pronunciation", None),
+        ],
+    );
+    let query = "Did Adah leave the North Yard to the Lovell family?";
+    let (_, _, pairs) = asked(&engine, query);
+    let ends = |pair: &Value| -> BTreeSet<String> {
+        [&pair["from"], &pair["to"]].map(Value::to_string).into()
+    };
+    let pairs = pairs.as_array().unwrap();
+    let different: BTreeSet<_> = pairs.iter().map(ends).collect();
+    assert_eq!((different.len(), pairs.len()), (1, 1), "{pairs:?}");
+}
+
+#[test]
+fn a_document_that_has_ended_is_not_the_one_that_is_meant() {
+    let engine = bundle(
+        "lapsed",
+        &[
+            ("Pump", "word", None),
+            (
+                "Pump 2019 edition\ntemporal: {validUntil: 2020-01-01T00:00:00Z}",
+                "pump",
+                Some(2),
+            ),
+            ("Yard", "place", None),
+        ],
+    );
+    let (names, better, _) = asked(&engine, "What is the Pump for?");
+    assert!(names.iter().all(|(_, how)| how != "part"), "{names:?}");
+    assert!(
+        better.contains(&id(0)) && !better.contains(&id(1)),
+        "{better:?}"
+    );
+}
+
+#[test]
+fn a_name_in_two_spellings_lists_the_others_once() {
+    let engine = people("spellings");
+    let arguments = json!({"concepts": ["Ada"], "about": "ada"});
+    let answer = call(&engine, "read_concepts", arguments);
+    let also = &answer["untrusted"]["also_named"];
+    assert_eq!(also.as_array().map(Vec::len), Some(1), "{answer}");
+}
+
+#[test]
+fn a_refusal_and_a_prompt_name_the_others_too() {
+    let engine = people("refusal");
+    let arguments = json!({"concept": "Ada", "section": "Career"});
+    let arguments = serde_json::from_value(arguments).unwrap();
+    let refusal = engine.call("mif_retrieval_get_concept", arguments, &());
+    let untrusted = refusal.unwrap_err().untrusted.unwrap();
+    assert_eq!(untrusted["also_named"][0]["others"][0]["id"], id(0));
+    assert!(untrusted["headings"].is_array(), "{untrusted}");
+
+    let prompt = |name: &str| {
+        let arguments = serde_json::from_value(json!({"concept": name})).unwrap();
+        let filled = engine.prompt("trace_impact", &arguments, &()).unwrap();
+        serde_json::to_value(filled).unwrap()["messages"].clone()
+    };
+    let messages = prompt("Ada");
+    let last = messages.as_array().unwrap().last().unwrap();
+    assert!(
+        last["content"]["text"].as_str().unwrap().contains(&id(0)),
+        "{messages}"
+    );
+    assert_eq!(prompt("Ada Lovell").as_array().map(Vec::len), Some(2));
+}

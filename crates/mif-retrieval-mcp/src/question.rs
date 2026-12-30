@@ -2,10 +2,10 @@
 //! declared, and what there is between them. Facts to check, and no verdict
 //! on whether the documents answer the question (D64).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use mif_retrieval_core::DocId;
-use mif_retrieval_graph::{Direction, Graph};
+use mif_retrieval_graph::{Direction, Graph, Standing};
 use mif_retrieval_pipeline::Link;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -142,29 +142,47 @@ pub struct Meant {
 }
 
 /// Adds to `found`, after each document that has no relationships and whose
-/// title the question `text` has, those that may be meant instead: the documents
-/// with some that have the title in a longer one. When there is just one such, it
-/// takes the place of the document in what is returned.
+/// title the question `text` has, those that may be meant instead: the current
+/// documents with some that have the title in a longer one. When there is just
+/// one such, it takes the place of the document in what is returned, unless the
+/// question names the two apart.
 pub fn with_namesakes(graph: &Graph, text: &str, found: &mut Vec<(DocId, Matched)>) -> Meant {
     let text = text.to_lowercase();
     // A document that was found by another name has no namesakes by its title.
-    let has_title = |id: &DocId| {
-        let title = graph.doc(id).map(|doc| doc.name().trim().to_lowercase());
-        title.is_some_and(|title| has_word(&text, &title))
+    let title = |id: &DocId| {
+        let doc = graph.doc(id);
+        doc.map_or_else(String::new, |doc| doc.name().trim().to_lowercase())
     };
-    let named: Vec<DocId> = found.iter().map(|(id, _)| id.clone()).collect();
+    let named = found.clone();
+    let is_named = |id: &DocId| {
+        let mut sure = named.iter().filter(|(_, how)| *how != Matched::Alike);
+        sure.any(|(held, _)| held == id)
+    };
     let mut meant = Meant::default();
     let mut all = Vec::new();
     for (id, how) in std::mem::take(found) {
         // What is only like the question is no name to send a reader after.
         let is_name = how != Matched::Alike;
         let mut namesakes = Vec::new();
-        if is_name && has_title(&id) && relationships(graph, &id) == 0 {
+        let short = title(&id);
+        if is_name && has_word(&text, &short) && relationships(graph, &id) == 0 {
             namesakes = others(graph, &id);
-            namesakes.retain(|(_, count)| *count > 0);
-        }
-        if let [(only, _)] = namesakes.as_slice() {
-            meant.instead.insert(id.clone(), only.clone());
+            let longer = namesakes.iter().map(|(other, _)| other);
+            let longer: Vec<DocId> = longer.filter(|other| is_named(other)).cloned().collect();
+            let without = |text: String, other: &DocId| text.replace(&title(other), " ");
+            let rest = longer.iter().fold(text.clone(), without);
+            namesakes.retain(|(other, count)| {
+                *count > 0 && graph.standing(other) == Some(Standing::Current)
+            });
+            let instead = match (longer.first(), namesakes.as_slice()) {
+                // The question has the short title only as a part of the longer.
+                (Some(first), _) if !has_word(&rest, &short) => Some(first),
+                (None, [(only, _)]) => Some(only),
+                _ => None,
+            };
+            if let Some(instead) = instead {
+                meant.instead.insert(id.clone(), instead.clone());
+            }
         }
         let instead = meant.instead.get(&id).unwrap_or(&id);
         if is_name && !meant.sure.contains(instead) {
@@ -172,7 +190,9 @@ pub fn with_namesakes(graph: &Graph, text: &str, found: &mut Vec<(DocId, Matched
         }
         all.push((id, how));
         let new = namesakes.into_iter().map(|(other, _)| other);
-        let new = new.filter(|other| !named.contains(other)).take(BESIDE);
+        let new = new
+            .filter(|other| named.iter().all(|(held, _)| held != other))
+            .take(BESIDE);
         for other in new {
             if all.iter().all(|(held, _)| *held != other) {
                 all.push((other, Matched::Part));
@@ -197,7 +217,8 @@ pub fn question(graph: &Graph, found: &[(DocId, Matched)], meant: &Meant) -> Opt
     let mut ids: Vec<&DocId> = asked
         .map(|(id, _)| meant.instead.get(id).unwrap_or(id))
         .collect();
-    ids.dedup();
+    let mut seen = HashSet::new();
+    ids.retain(|id| seen.insert(*id));
     let names = found.iter().filter_map(|(id, matched)| {
         let counts = graph.by_type(id).ok()?.into_iter().map(|count| Count {
             edge_type: Name(count.edge_type),

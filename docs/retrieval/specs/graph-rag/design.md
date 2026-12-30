@@ -1382,6 +1382,15 @@ it has (as D63 finds them), then those that the search linked it to
 | `names[]` | The document, `matched` (`title`: the whole title, one of a single word as written; `name`: a name of the document in any case, as the pipeline's linking finds it; `part`: the question has the title of the document before it, which has no relationships that hold, and this one has some and that title in a longer one; `alike`: neither, and the document is the one most like the whole question, which may not be what is meant), and `relationships`: for each type it has, how many it `declares` and how many are `declared_by` others, whatever their dates, and how many of those are `not_holding` at the instant. A type that is not listed is one it has none of |
 | `pairs[]` | For each document and the next one named, with the only `part` in place of the document before it: `declared` (the types that one declares to the other, and which of the two), `hops` (the shortest path, null when none of at most 6 joins them), and `shared` (how many documents have a relationship with both) |
 
+An answer about a document that was given by a name, such as one of
+`get_concept` or `find_path`, has `untrusted.also_named` when that name is the
+whole title of one document and part of the title of others. It has an entry
+for each such name: `name` as it was given, `taken_for`, the document that the
+answer is about, `others`, at most five, those with the most relationships that
+hold first, and `others_total`. A refusal has it too, and a prompt says it in a
+message of its own. A search never takes a document that has ended or was
+superseded for the one that is meant.
+
 The counts of a name are of every relationship with another document
 (`Graph::by_type`), since a question may be about another time; a pair is of
 what holds at the instant, as `find_path` follows it (`Graph::between`). An answer of 2026-12-17 and before had
