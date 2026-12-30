@@ -1,5 +1,7 @@
 //! `mif_retrieval_search`.
 
+use std::sync::Arc;
+
 use mif_retrieval_core::{DocId, Freshness, Instant, Stage};
 use mif_retrieval_graph::{Direction, FoldOptions, FoldRow, Graph};
 use mif_retrieval_pipeline::{
@@ -242,6 +244,7 @@ impl Engine {
         let watch = |stage| work.begins(stage).is_ok();
         let searcher = Searcher::new(&work.index, settings.embedder.as_ref())?
             .with_watch(&watch)
+            .with_graphs(Arc::clone(&self.graphs))
             .with_reranking(reranking.filter(|_| reranks))
             .with_routing(settings.routing.clone())
             .with_calibration(settings.calibration.clone());
