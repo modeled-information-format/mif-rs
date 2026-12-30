@@ -20,6 +20,9 @@ use crate::{
 const RRF: f64 = 60.0;
 /// The most documents a search returns.
 pub const DEPTH: usize = 50;
+/// How many of the first documents of each list a search that uses the
+/// relationships always keeps.
+const KEPT: usize = 10;
 /// From how many of the best documents [`Walk::Neighbors`] goes on.
 const EXPANDED: usize = 10;
 
@@ -533,10 +536,11 @@ impl<'a> Searcher<'a> {
                 let mut near = hits(std::mem::take(&mut walked.documents));
                 near.truncate(DEPTH);
                 let [dense, lexical] = lists;
-                (
-                    best_of(&[dense.clone(), lexical.clone(), near], order),
-                    walked,
-                )
+                // The walk has two votes, as many as the two searches of the text
+                // together. With one, a document that only relationships lead to
+                // was lost behind those that hold the question's words.
+                let all = [dense.clone(), lexical.clone(), near.clone(), near];
+                (best_with_firsts(&all, order), walked)
             },
             Walk::Neighbors => {
                 let best = best_of(lists, order);
@@ -641,6 +645,41 @@ fn best_of(lists: &[Vec<Hit>], order: &Order) -> Vec<Candidate> {
     documents
 }
 
+/// As [`best_of`], but the first [`KEPT`] documents of each list are always
+/// among them, where those that `order` prefers leave room: neither the text nor
+/// the relationships can push out what the other found best.
+fn best_with_firsts(lists: &[Vec<Hit>], order: &Order) -> Vec<Candidate> {
+    let mut documents = fuse(lists);
+    order.apply(&mut documents);
+    let preferred = documents.iter().filter(|found| order.prefers(&found.doc));
+    let preferred = preferred.count();
+    let firsts: BTreeSet<&DocId> = lists
+        .iter()
+        .flat_map(|list| firsts(list))
+        .filter(|doc| !order.prefers(doc))
+        .collect();
+    let mut room = DEPTH.saturating_sub(firsts.len()).max(preferred);
+    documents.retain(|found| {
+        let first = firsts.contains(&found.doc);
+        let stays = first || room > 0;
+        if stays && !first {
+            room -= 1;
+        }
+        stays
+    });
+    documents.truncate(DEPTH);
+    documents
+}
+
+/// The first [`KEPT`] documents of `list`, without those that are worth the
+/// same as the next one: nothing says which of these are better.
+fn firsts(list: &[Hit]) -> impl Iterator<Item = &DocId> {
+    let next = list.get(KEPT).map(|hit| hit.score);
+    let first = list.iter().take(KEPT);
+    let first = first.filter(move |hit| Some(hit.score) != next);
+    first.map(|hit| &hit.doc)
+}
+
 /// The documents of `lists`, best first by RRF.
 fn fuse(lists: &[Vec<Hit>]) -> Vec<Candidate> {
     // Each document with its best share so far, which says whose passage it has.
@@ -693,6 +732,17 @@ mod tests {
         }
     }
 
+    /// The document with this number, worth less than those before it.
+    fn numbered(number: u32) -> Hit {
+        Hit {
+            doc: format!("urn:mif:00000000-0000-4000-8000-{number:012}")
+                .parse()
+                .unwrap(),
+            passage: PassageKey(i64::from(number)),
+            score: -f64::from(number),
+        }
+    }
+
     #[test]
     fn a_document_in_both_lists_comes_first_with_its_better_passage() {
         let dense = vec![hit(1, 10, 0.9), hit(2, 20, 0.8)];
@@ -709,16 +759,43 @@ mod tests {
         let added: Vec<f64> = shares(&list).map(|(_, share)| share).collect();
         assert_eq!(added, [1.0 / 61.0, 1.0 / 61.0, 1.0 / 63.0]);
 
-        let many = (0_u32..60).map(|n| Hit {
-            doc: format!("urn:mif:00000000-0000-4000-8000-{n:012}")
-                .parse()
-                .unwrap(),
-            passage: PassageKey(i64::from(n)),
-            score: -f64::from(n),
-        });
+        let many = (0..60).map(numbered);
         assert_eq!(
             best_of(&[many.collect(), Vec::new()], &Order::default()).len(),
             DEPTH
         );
+    }
+    #[test]
+    fn many_related_documents_do_not_push_out_the_best_of_the_text() {
+        let near: Vec<Hit> = (0..50).map(numbered).collect();
+        let lists = [Vec::new(), vec![numbered(60)], near.clone(), near];
+        let order = Order::default();
+        let holds = |found: &[Candidate], n| found.iter().any(|c| c.doc == numbered(n).doc);
+        assert!(!holds(&best_of(&lists, &order), 60));
+
+        let found = best_with_firsts(&lists, &order);
+        assert_eq!(found.len(), DEPTH);
+        assert!(holds(&found, 60) && holds(&found, 48) && !holds(&found, 49));
+    }
+    #[test]
+    fn the_best_of_the_text_does_not_push_out_what_the_question_asks_for() {
+        let text: Vec<Hit> = (100..110).map(numbered).collect();
+        let near: Vec<Hit> = (0..50).map(numbered).collect();
+        let asked = (0..45).map(|n| (numbered(n).doc, (1, 0)));
+        let order = Order(asked.collect());
+        let found = best_with_firsts(&[text, near], &order);
+        assert_eq!(found.len(), DEPTH);
+        let holds = |n| found.iter().any(|c| c.doc == numbered(n).doc);
+        assert!((0..45).all(holds) && (100..105).all(holds));
+    }
+
+    #[test]
+    fn documents_worth_the_same_are_not_cut_by_their_identifier() {
+        let mut list: Vec<Hit> = (0..20).map(numbered).collect();
+        for hit in &mut list[8..] {
+            hit.score = -8.0;
+        }
+        assert_eq!(firsts(&list).count(), 8);
+        assert_eq!(firsts(&list[..9]).count(), 9);
     }
 }
