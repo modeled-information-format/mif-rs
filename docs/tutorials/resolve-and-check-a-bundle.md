@@ -156,8 +156,10 @@ harbor/drafts/grey-gull.md: warning: missing-target at relationships[2]: the tar
 checked 2 records: 5 errors, 2 warnings
 ```
 
-Each line has the file, a code, and the place in the document. A problem
-description in JSON follows on standard error, and the exit code is 2.
+Each line has the file, a code, and the place in the document. The line
+`Error: the check against the ontology found 5 errors` follows on standard
+error, and the exit code is 2. If you send standard error to a file or another
+program, that line is a problem description in JSON instead.
 
 Look at the first line. The `harbor` ontology does not say where `moors-at` may
 start. That rule, `from: [vessel]`, comes from the `coast` ontology, which

@@ -3,7 +3,8 @@
 # their ontology, on the invented harbor in this folder. It writes no file.
 #
 # Each step prints its command and the real output, and is checked: the exit
-# code and one or more texts have to be there.
+# code has to be right, the expected texts have to be there, and a step that
+# expects no warning may print none.
 #
 # Usage: demo.sh [MIF_CLI [OLDER_MIF_CLI]]
 #   MIF_CLI        the program to show; default: target/debug/mif-cli
@@ -58,6 +59,11 @@ step() {
             failed=$((failed + 1))
         fi
     done <<<"$texts"
+    # A link warning that the step does not name is a difference too.
+    if [[ "$texts" != *"cannot lead"* && "$output" == *": warning: "* && "$expected" -eq 0 ]]; then
+        printf 'DIFFERS: expected no warning\n'
+        failed=$((failed + 1))
+    fi
     if [ -n "$old" ]; then
         output="$("$old" "$@" 2>&1)"
         code=$?
@@ -88,10 +94,14 @@ step "MIF has no rule to look this form up" 1 "not-dereferenceable" \
     resolve urn:mif:agent:writer --bundle harbor
 
 printf '\nPART 2: do the links of one document lead somewhere?\n'
-step "Every link of a good document" 0 "1 in linked bundles
-2 in this bundle" \
+step "Every link of a good document" 0 "links to a concept by identifier: 0 in this bundle
+1 in linked bundles, 0 unresolved
+links to an entity by identifier: 2 in this bundle, 0 unresolved" \
     validate harbor/vessels/sea-heron.md --resolve
-step "A draft: warnings, and the document stays valid" 0 "nobody names no entity" \
+step "A draft: warnings, and the document stays valid" 0 "'guided-by' cannot lead to the entity type 'berth'
+nobody names no entity
+2 in linked bundles, 0 unresolved
+links to an entity by identifier: 0 in this bundle, 1 unresolved" \
     validate harbor/drafts/grey-gull.md --resolve
 
 printf '\nPART 3: do the records fit their ontology?\n'
@@ -105,9 +115,11 @@ missing-attribute at citations
 wrong-value at relationships[0].metadata.season
 forbidden-target at relationships[1]
 missing-target at relationships[2]
-forbidden-source at relationships[0]" \
+forbidden-source at relationships[0]
+checked 2 records: 5 errors, 2 warnings" \
     ontology check harbor/drafts --ontologies-dir "$ontologies"
-step "--strict makes the undeclared attribute an error" 2 "error: undeclared-attribute at entity.colour" \
+step "--strict makes the undeclared attribute an error" 2 "error: undeclared-attribute at entity.colour
+checked 2 records: 6 errors, 1 warning" \
     ontology check harbor/drafts --ontologies-dir "$ontologies" --strict
 
 printf '\n%d steps, %d differences\n' "$steps" "$failed"
