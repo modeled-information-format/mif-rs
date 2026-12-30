@@ -21,7 +21,7 @@ use serde::Serialize;
 
 use crate::merges::{Similar, called, compare, proposals};
 use crate::names::{defines, names, types};
-use crate::ontologies::{definitions, unknown_names};
+use crate::ontologies::{definitions, link_phrases, unknown_names};
 use crate::passages::with_headers;
 use crate::{
     BuildReport, Context, EdgeTypes, Extractor, IngestError, PersonalDataCheck, Reader, Reading,
@@ -388,6 +388,8 @@ impl Indexer<'_> {
         };
         build.index_changed = unchanged != before || other_files;
         build.index_changed |= update.types_differ(&ontologies)?;
+        let phrases = link_phrases(&ontologies);
+        build.index_changed |= phrases != writer.link_phrases()?;
         if trial {
             in_use.append(&mut unstored);
             build.index_changed |= update.meanings_differ(&ontologies, &in_use)?;
@@ -401,6 +403,7 @@ impl Indexer<'_> {
         let meanings = update.meanings(&ontologies, &held, unstored)?;
         build.index_changed |= meanings != held;
         writer.put_index_meta(&meta)?;
+        writer.put_link_phrases(&phrases)?;
         Ok(writer.put_meanings(&meanings)?)
     }
 

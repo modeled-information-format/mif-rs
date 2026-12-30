@@ -181,6 +181,7 @@ D7, D19, D21, D22, D29 to D31, and D36 to D38, and D40.
 | D70 | `list_relationships`, `expand_neighborhood`, `find_path`, and `relation` in `read_concepts` give each relationship its `metadata`, such as the condition under which it holds. Two relationships that differ only in it are two; until now the second was left out without a word. `path_to` gives each of them for a step of its chain; `combine` still gives each document once, with one relationship. A search result names each type to a document once and no metadata, and its total counts them all | Owner, 2026-12-30 |
 | D71 | A build gives a notice for each entity type and relationship type that nothing defines. The rule is the one of `ontology check` (`OntologyCheck` in `mif-ontology`), so that the two cannot disagree. A notice keeps no document out of the index | Owner, 2026-12-30 |
 | D72 | `trace_impact` also lists the relationships of the document, in both directions, as `list_relationships` does, in `relationships` beside the lines, in pages of their own. The lines stay as they are. One hop unless the call asks for two or three: a change seldom reaches further, and a list of all that is near is `expand_neighborhood`. Until now a document that only a relationship ties to another was in no line and so in no answer | Owner, 2026-12-30 |
+| D73 | The ordinary words for a relationship come from the ontology (`phrases`, MIF 1.8.0), in one language, with a direction each. They first serve to see which relationship a question states and that it is one about relationships; the order of the documents does not use them. The questions that measure this are written by agents and by no person, so a result may be too favorable | Owner, 2026-12-30 |
 
 ## Architecture
 
@@ -827,7 +828,8 @@ binary knows (Requirement 3.3) is new behavior here; `mif-store` does not do
 it. `index_meta` holds the keys `schema_version`, `embedder`,
 `embedder_revision`, `dims`, `reranker`, `reranker_revision`, `ontologies`
 (JSON), `type_weights` (JSON), `inverse_types` (JSON), `source_commit`, `release_version`, `scope`, `pii_check`, `meanings`
-(JSON, see "Linked documents first"), `written` (see "The graph that is kept"),
+(JSON, see "Linked documents first"), `phrases` (JSON, see "Ordinary words for a
+relationship"), `written` (see "The graph that is kept"),
 and `built_at` (Requirement 1.7).
 
 Dense search is a brute-force scan of passages in the principal's scopes,
@@ -1143,7 +1145,8 @@ Routing is a deterministic classifier, evaluated in this order:
 3. **Relational or multi-hop**: two or more linked entities at tier 2 or
    better, or one linked entity plus a relation term (any relationship-type
    token, its words, or depends, related, connected, between, path, causes,
-   leads to).
+   leads to), or one linked entity after a phrase of the ontology (see "Ordinary
+   words for a relationship").
 4. **Factual**: anything else.
 
 A relation term is matched as whole words, whatever their case: the words of a
@@ -1435,6 +1438,33 @@ stand for another type, such as `executed-by`, so they state no type. It is ther
 
 Documents and edges that do not hold at the instant do not count, but for the
 documents that are named.
+
+**Ordinary words for a relationship.** An ontology may give a relationship
+`phrases` (MIF 1.8.0): `forward` reads from the document that has the
+relationship to its target ("is looked after by"), `backward` the other way
+("looks after"). They count where a question states a relationship, and make a
+question with one named document relational. Like the words of a name, they say
+nothing else of its kind: "looks after" is not about time. They do not change the order of the
+documents.
+
+- The words for a type are those of the nearest ontology of a chain that states
+  any. Those of ontologies that do not extend each other are put together. A
+  phrase that the ontology check calls `unusable-phrase`, and phrases in
+  conflict, are left out. The words for a symmetric type count both ways. They
+  are in `index_meta.phrases`; an index without it behaves as before.
+- A phrase counts where it stands right before a name, or before the one noun in
+  front of the name ("is looked after by the gardener A"). A small word is no
+  such noun: "is looked after by A" is not "looks after".
+- The words are compared without the endings of a verb. "Is" and its other forms
+  are one word, and "a", "an", and "the" say nothing. "Is" at the start of a
+  phrase may be missing ("looked after by A"), unless the rest is then a phrase
+  of the other way. "Is stored" is never "stores".
+- A `forward` phrase asks for a relationship that leads to the named document,
+  a `backward` one for one that starts there. Where the words are in both, or are
+  only those of the type, either way counts.
+- The phrase with the most words holds. Between a phrase and a type's name it is
+  the one with more words that say something; if they have as many, both count.
+  For the same type the phrase then counts and not the name.
 
 With a reranker, `abstain_threshold` in `routing.toml` adds a second rule: the
 best score must reach it. None is set. On the tuning questions of

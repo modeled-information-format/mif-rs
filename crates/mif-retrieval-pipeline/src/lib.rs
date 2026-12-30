@@ -17,6 +17,7 @@ mod error;
 mod hybrid;
 mod kept;
 mod links;
+mod phrases;
 mod rerank;
 mod route;
 mod support;

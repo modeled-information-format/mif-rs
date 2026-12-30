@@ -261,6 +261,21 @@ impl Writer<'_> {
         Ok(())
     }
 
+    /// The ordinary words for the relationship types, as they are now.
+    pub fn link_phrases(&self) -> Result<LinkPhrases, StoreError> {
+        read_link_phrases(&self.tx)
+    }
+
+    /// Writes the ordinary words for the relationship types. Call it after
+    /// [`Writer::put_index_meta`], which takes away what was there.
+    pub fn put_link_phrases(&self, phrases: &LinkPhrases) -> Result<(), StoreError> {
+        self.tx.execute(
+            "INSERT OR REPLACE INTO index_meta (key, value) VALUES ('phrases', ?1)",
+            [serde_json::json!(phrases).to_string()],
+        )?;
+        Ok(())
+    }
+
     /// Applies the changes, and logs which documents they changed.
     pub fn commit(self) -> Result<(), StoreError> {
         self.log_changes()?;
@@ -270,6 +285,11 @@ impl Writer<'_> {
 
 /// The texts that say what each relationship type means, with their vectors.
 pub type Meanings = BTreeMap<String, BTreeMap<String, Vec<f32>>>;
+
+/// The ordinary words for each relationship type, by its name in kebab case:
+/// those that read from the document with the relationship to its target, and
+/// those that read the other way.
+pub type LinkPhrases = BTreeMap<String, (Vec<String>, Vec<String>)>;
 
 /// What the index says about how it was built.
 pub fn read_index_meta(conn: &Connection) -> Result<IndexMeta, StoreError> {
@@ -312,6 +332,20 @@ impl Index {
     pub fn meanings(&self) -> Result<Meanings, StoreError> {
         read_meanings(&self.conn)
     }
+
+    /// The ordinary words for the relationship types; none in an index of
+    /// before they were kept.
+    pub fn link_phrases(&self) -> Result<LinkPhrases, StoreError> {
+        read_link_phrases(&self.conn)
+    }
+}
+
+fn read_link_phrases(conn: &Connection) -> Result<LinkPhrases, StoreError> {
+    let mut query = conn.prepare_cached("SELECT value FROM index_meta WHERE key = 'phrases'")?;
+    let held: Option<String> = query.query_row([], |row| row.get(0)).optional()?;
+    let read = held.map(|json| serde_json::from_str(&json));
+    let damaged = |_| StoreError::Damaged("index_meta.phrases is not readable".to_string());
+    Ok(read.transpose().map_err(damaged)?.unwrap_or_default())
 }
 
 fn read_meanings(conn: &Connection) -> Result<Meanings, StoreError> {

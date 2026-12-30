@@ -12,6 +12,7 @@ use mif_retrieval_store::{Filter, Hit, Index, PassageKey, StoreError};
 use crate::asked::{Asked, Order};
 use crate::kept::{Graphs, Source};
 use crate::links::{links, named, without};
+use crate::phrases::phrases;
 use crate::route::route;
 use crate::support::{Stated, is_there, stated};
 use crate::{
@@ -458,22 +459,30 @@ impl<'a> Searcher<'a> {
         let (links, places) = links(self.index, text, vector, who, &self.calibration)?;
         let types = self.index.edge_types(who)?;
         let in_use: Vec<&str> = types.iter().map(String::as_str).collect();
+        // A core type that nothing uses says nothing here. "Used by" is the core
+        // type `used-by`, but where no document has that type, the words may
+        // stand for one that they do not name, such as `executed-by`.
+        let phrases = phrases(&self.index.link_phrases()?, &in_use);
+        understood.stated = stated(text, &links, &places, &in_use, &phrases);
         if query.mode == Mode::Graph {
             understood.plan.graph = Some(self.walk);
         } else {
             let mut known: Vec<&str> = TypeWeights::core_types().collect();
             known.extend(&in_use);
-            let route = route(text, instant.is_some(), links.len(), &places, known);
+            // "Looks after" is no word about time.
+            let mut silent = places.clone();
+            silent.extend(understood.stated.iter().filter_map(|s| s.phrase.clone()));
+            let by_phrase = silent.len() > places.len();
+            let mut route = route(text, instant.is_some(), links.len(), &silent, known);
+            if route == Route::Factual && links.len() == 1 && by_phrase {
+                route = Route::Relational;
+            }
             understood.plan = self.routing.plan(route);
             understood.route = Some(route);
             if self.routing.linked_first && !places.is_empty() {
                 understood.asked = Asked::read(text, &links, &places, self.index.kinds(who)?);
             }
         }
-        // A core type that nothing uses says nothing here. "Used by" is the core
-        // type `used-by`, but where no document has that type, the words may
-        // stand for one that they do not name, such as `executed-by`.
-        understood.stated = stated(text, &links, &places, &in_use);
         understood.links = links;
         Ok(understood)
     }

@@ -633,6 +633,30 @@ mod indexer {
         assert_eq!(bench.all("index.db"), before);
     }
 
+    /// The words for a relationship come from the bundle's ontologies alone, and
+    /// an index that has others is another index.
+    #[test]
+    fn the_index_keeps_the_words_for_each_relationship() {
+        let bench = Bench::new("phrases");
+        let held = || {
+            let index = Index::open(&bench.folder.join("index.db")).unwrap();
+            index.link_phrases().unwrap()
+        };
+        bench.run();
+        assert!(held().is_empty());
+        let said = "description: \"A variety is grown in a plot\"";
+        let ontology = ".mif/ontologies/seed-library.ontology.yaml";
+        let with = format!("{said}\n    phrases: {{forward: [stands in], backward: [holds]}}");
+        bench.edit(ontology, said, &with);
+        assert!(bench.run().index_changed);
+        let expected = (vec!["stands in".to_string()], vec!["holds".to_string()]);
+        assert_eq!(held().get("grown-in"), Some(&expected));
+        assert!(!bench.run().index_changed);
+        bench.edit(ontology, &with, said);
+        assert!(bench.run().index_changed);
+        assert!(held().is_empty());
+    }
+
     /// What a relationship type means comes from its name and from the bundle's
     /// ontologies, and is embedded again only when that changes.
     #[test]

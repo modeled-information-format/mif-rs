@@ -211,6 +211,35 @@ mod graph {
         assert!(unsupported("What uses Document 59 and uses Document 60?"));
     }
 
+    /// The ontology's own words for a relationship also say which way it leads.
+    #[test]
+    fn the_words_of_an_ontology_state_a_relationship() {
+        let edges = [(58, "big:tended-by", 60), (57, "uses", 59)];
+        let asked = |index: &Index| {
+            let texts = [
+                "What is looked after by Document 60?",
+                "Who looks after Document 60?",
+                "Who looks after the pond Document 58?",
+                "What is looked after by Document 58?",
+            ];
+            texts.map(|text| {
+                let found = search(index, text, Mode::Auto, Walk::Rank);
+                (found.route == Some(Route::Relational), found.unsupported)
+            })
+        };
+        let without = index("no-words", &edges);
+        assert_eq!(asked(&without), [(false, false); 4]);
+        let index = index("words", &edges);
+        let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("graph-words.db");
+        let words = r#"{"tended-by": [["is looked after by"], ["looks after"]]}"#;
+        Connection::open(path)
+            .unwrap()
+            .execute("INSERT INTO index_meta VALUES ('phrases', ?1)", [words])
+            .unwrap();
+        let expected = [(true, false), (true, true), (true, false), (true, true)];
+        assert_eq!(asked(&index), expected);
+    }
+
     /// The words of a core type that no document uses may stand for another type.
     #[test]
     fn a_core_type_that_nothing_uses_is_not_stated() {
