@@ -105,6 +105,12 @@ impl Work<'_> {
         Ok(id)
     }
 
+    /// The names that were resolved and that other documents have in their
+    /// titles too.
+    pub fn namesakes(&self) -> &[Namesakes] {
+        &self.namesakes
+    }
+
     /// Tells who follows the call that `stage` begins, and fails when they
     /// have left.
     pub fn begins(&self, stage: Stage) -> Result<(), ToolError> {
@@ -280,6 +286,7 @@ impl Engine {
         report.not_reranked = work.not_reranked;
         report.abstained = work.abstained;
         report.failed = work.failed;
+        report.namesakes = work.namesakes;
         answer
     }
 
@@ -329,17 +336,23 @@ struct Report {
     not_reranked: bool,
     abstained: bool,
     failed: Option<Stage>,
+    namesakes: Vec<Namesakes>,
     index_version: Option<Instant>,
 }
 
 fn refusal(error: &ToolError, report: &Report) -> Refusal {
     let names = |list: &[String]| -> Vec<Name> { list.iter().map(|n| Name(n.clone())).collect() };
-    let untrusted = match error {
+    let mut untrusted = match error {
         ToolError::UnknownType { known, .. } => Some(json!({"types": names(known)})),
         ToolError::NoSection { headings, .. } => Some(json!({"headings": names(headings)})),
         ToolError::SeveralRecords { paths, .. } => Some(json!({"paths": names(paths)})),
         _ => None,
     };
+    // What went wrong with one document may not with the one that was meant.
+    if !report.namesakes.is_empty() {
+        let all = untrusted.get_or_insert_with(|| json!({}));
+        all["also_named"] = json!(report.namesakes);
+    }
     let stage = match error {
         ToolError::Pipeline(error) => Some(error.stage()),
         // A query that cannot be answered is no failure of a stage.
