@@ -180,6 +180,7 @@ D7, D19, D21, D22, D29 to D31, and D36 to D38, and D40.
 | D69 | Every answer of a tool and of `mif-retrieval search`, `impact`, `connect`, `changes`, and `gaps` says when the index was built and how old it is. Without it an answer from an old index looks current, since `as_of` is the present time (modeled-information-format/mif-rs#329) | Proposed 2026-12-30: the recommended option, taken on the owner's standing instruction; the owner has not seen the text yet |
 | D70 | `list_relationships`, `expand_neighborhood`, `find_path`, and `relation` in `read_concepts` give each relationship its `metadata`, such as the condition under which it holds. Two relationships that differ only in it are two; until now the second was left out without a word. A search result names each type to a document once and no metadata, and its total counts them all | Proposed 2026-12-30, for modeled-information-format/mif-rs#326; the owner has not seen the text yet |
 | D71 | A build gives a notice for each entity type and relationship type that nothing defines. The rule is the one of `ontology check` (`OntologyCheck` in `mif-ontology`), so that the two cannot disagree. A notice keeps no document out of the index | Proposed 2026-12-30, for modeled-information-format/mif-rs#326; the owner has not seen the text yet |
+| D72 | `trace_impact` also lists the relationships of the document, in both directions, as `list_relationships` does, in `relationships` beside the lines, in pages of their own. The lines stay as they are. One hop unless the call asks for two or three: a change seldom reaches further, and a list of all that is near is `expand_neighborhood`. Until now a document that only a relationship ties to another was in no line and so in no answer | Proposed 2026-12-30, for modeled-information-format/mif-rs#326; the owner has not seen the text yet |
 
 ## Architecture
 
@@ -845,7 +846,7 @@ at the query instant. Primitive semantics port the plugin's
 | `list_relationships` | depth 1 (max 3), limit 50 (max 100); `combine` each, intersect, union, subtract; `path` up to 4 steps; `path_to` up to 6 hops | Set semantics; the response is sorted by hop, type, direction, then target |
 | `list_dependents` | limit 25 (max 100) | Port of `dependentLines`: documents in source-path order, line order |
 | `list_changes` | limit 50 (max 200) | Port of `changesBetween`, and the documents created and changed in the period (D60): time, kind (ended, superseded, created, modified), from, to |
-| `trace_impact` | limit 25 (max 100) | Lines by kind (`conflict`, `possible-conflict`, `states`, `lists`); see "What other documents say of one" |
+| `trace_impact` | limit 25 (max 100); relationships: depth 1 (max 3), limit 50 (max 100) | Lines by kind (`conflict`, `possible-conflict`, `states`, `lists`); see "What other documents say of one". Relationships as `list_relationships` |
 | `find_gaps` | limit 25 (max 100) | Gaps by kind (`one-sided`, `broken-target`, `missing-usual`), the surest rule first; see "What the documents lack" |
 
 **What other documents say of one** (D58; satisfies the owner's first question
@@ -1163,7 +1164,7 @@ command and a tool cannot answer differently:
 
 | Command | Tool | Arguments |
 |---|---|---|
-| `mif-retrieval impact [<root>] <concept>` | `mif_retrieval_trace_impact` | `--include-expired`, `--as-of` |
+| `mif-retrieval impact [<root>] <concept>` | `mif_retrieval_trace_impact` | `--include-expired`, `--relationships-depth`, `--relationships-limit`, `--relationships-offset`, `--as-of` |
 | `mif-retrieval connect [<root>] <from> --to <to>` | `mif_retrieval_find_path` with `include_text` | `--max-hops`, `--paths`, `--include-expired`, `--as-of`; the page is of the lines about both |
 | `mif-retrieval changes [<root>] --since <date>` | `mif_retrieval_list_changes` | `--until`, `--kind`, `--namespace`, `--entity-type`, `--concept-type` |
 | `mif-retrieval gaps <root>` | `mif_retrieval_find_gaps` | `--kind`, `--entity-type`, `--type`, `--include-expired`, `--as-of` |
@@ -1399,7 +1400,7 @@ index.
 | `mif_retrieval_list_dependents` | `concept`, `old_lines`, `include_expired`, `limit`, `offset`, `as_of` | Inputs as the plugin's |
 | `mif_retrieval_check_claims` | `answer`, `cited` (identifiers) | No `as_of`: checks against the cited documents as indexed |
 | `mif_retrieval_list_changes` | `since`, `until`, `kinds`, filters, `limit`, `offset` | `since` and `until` take the place of `as_of`; `kinds` is not in the plugin (D60) |
-| `mif_retrieval_trace_impact` | `concept`, `include_expired`, `limit`, `offset`, `as_of` | Not in the plugin (D58) |
+| `mif_retrieval_trace_impact` | `concept`, `include_expired`, `relationships_depth`, `relationships_limit`, `relationships_offset`, `limit`, `offset`, `as_of` | Not in the plugin (D58); the relationships are in a list of their own (D72) |
 | `mif_retrieval_find_gaps` | `kinds`, `entity_type`, `types`, `include_expired`, `limit`, `offset`, `as_of` | Not in the plugin (D59) |
 
 `concept`, `path_to`, and `similar_to` name a document by its identifier, its

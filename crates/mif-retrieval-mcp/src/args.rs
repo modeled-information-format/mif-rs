@@ -385,9 +385,17 @@ pub struct ListDependents {
 pub struct TraceImpact {
     /// The document, by identifier, path, or title.
     pub concept: String,
-    /// Include lines in documents that are expired or superseded.
+    /// Include lines in documents that are expired or superseded, and
+    /// relationships that do not hold at that time or lead to such documents.
     #[serde(default)]
     pub include_expired: bool,
+    /// How many hops of relationships to follow, from 1 to 3 [default: 1].
+    pub relationships_depth: Option<usize>,
+    /// The most relationships, up to 100 [default: 50].
+    pub relationships_limit: Option<usize>,
+    /// How many relationships to skip, for their next page.
+    #[serde(default)]
+    pub relationships_offset: usize,
     /// The most lines, up to 100 [default: 25].
     pub limit: Option<usize>,
     /// How many lines to skip, for the next page.

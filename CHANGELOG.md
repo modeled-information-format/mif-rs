@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`mif-retrieval index`** gives a notice for each entity type and each relationship type
   that nothing defines, by the rule of `mif-cli ontology check`, once for a document. The
   document is indexed as before. `NoticeKind` in `mif-retrieval-ingest` has three new kinds.
+- **`mif-retrieval`**: `trace_impact` and `impact` also list the relationships of the document
+  in both directions, each with its type, direction, and metadata, in `relationships` beside
+  the lines. They follow one hop, or up to three with `relationships_depth`, in pages of
+  their own.
 - **`mif-retrieval-core`**: `IndexAge`.
 - **`mif-mcp`**: `validate_mif_document`, `validate_mif_corpus`, `ingest_mif_document`, and
   `ingest_mif_corpus` take `ontologies_dir` and `strict`, and then also check each document

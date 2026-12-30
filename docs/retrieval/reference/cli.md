@@ -157,19 +157,22 @@ Arguments:
   <CONCEPT>  The document, by identifier, path, or title
 
 Options:
-      --index <FILE>               The index file [default: the one that `index` writes]
-      --config <FILE>              The configuration file [default: $XDG_CONFIG_HOME/mif-retrieval/config.toml, if there is one]
-      --models <FILE>              The search models [default: the built-in ones]
-      --scope <SCOPE>              Search as one who may read this scope, such as local/_shared. May be repeated [default: the configuration file's `principal.scopes`, or else local/_local and local/_shared]
-      --rerank-candidates <COUNT>  Rerank this many of the best documents: 0, 10 or 20 [default: the configuration file's `rerank_candidates`, or else 0]
-      --reranker <NAME>            The reranker, by its name in the search models [default: the configuration file's `reranker`, or else the one those select]
-      --routing <FILE>             What each kind of question is searched for with [default: the configuration file's `routing`, or else the built-in one]
-      --limit <COUNT>              The most results on a page [default: the tool's]
-      --offset <COUNT>             How many results to skip, for the next page [default: 0]
-      --json                       Write the tool's answer as JSON
-      --include-expired            Lines of documents that do not hold now too
-      --as-of <DATE>               Answer for this date or time [default: now]
-  -h, --help                       Print help
+      --index <FILE>                  The index file [default: the one that `index` writes]
+      --config <FILE>                 The configuration file [default: $XDG_CONFIG_HOME/mif-retrieval/config.toml, if there is one]
+      --models <FILE>                 The search models [default: the built-in ones]
+      --scope <SCOPE>                 Search as one who may read this scope, such as local/_shared. May be repeated [default: the configuration file's `principal.scopes`, or else local/_local and local/_shared]
+      --rerank-candidates <COUNT>     Rerank this many of the best documents: 0, 10 or 20 [default: the configuration file's `rerank_candidates`, or else 0]
+      --reranker <NAME>               The reranker, by its name in the search models [default: the configuration file's `reranker`, or else the one those select]
+      --routing <FILE>                What each kind of question is searched for with [default: the configuration file's `routing`, or else the built-in one]
+      --limit <COUNT>                 The most results on a page [default: the tool's]
+      --offset <COUNT>                How many results to skip, for the next page [default: 0]
+      --json                          Write the tool's answer as JSON
+      --include-expired               Lines and relationships of documents that do not hold now too
+      --relationships-depth <COUNT>   How many hops of relationships to follow, from 1 to 3 [default: 1]
+      --relationships-limit <COUNT>   The most relationships on a page, up to 100 [default: 50]
+      --relationships-offset <COUNT>  How many relationships to skip, for their next page [default: 0]
+      --as-of <DATE>                  Answer for this date or time [default: now]
+  -h, --help                          Print help
 ```
 
 ## `mif-retrieval connect`

@@ -118,7 +118,8 @@ impl Tool {
                 "What a change to one document touches: the lines in other documents that cite or \
                  name it, whole and in order of what matters, conflicts first (a risk, an \
                  exception, a departure), then possible conflicts in documents that do not link \
-                 it, then what its dependents state about it."
+                 it, then what its dependents state about it. Beside the lines, the documents that \
+                 relationships tie to it, in both directions, each with its type and metadata."
             },
             Self::FindGaps => {
                 "What is missing among all the documents: a relationship that only one of two \

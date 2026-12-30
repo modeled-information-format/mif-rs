@@ -48,7 +48,7 @@ impl From<Counts> for NamedCounts {
 
 /// A relationship of a listing.
 #[derive(Serialize, JsonSchema)]
-struct Row {
+pub struct Row {
     hop: usize,
     /// The document that it was read from; none when an entity was asked about.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -74,7 +74,7 @@ struct Row {
 }
 
 impl Row {
-    fn of(graph: &Graph, related: Related) -> Self {
+    pub fn of(graph: &Graph, related: Related) -> Self {
         Self {
             hop: related.hop,
             from: Some(related.from),

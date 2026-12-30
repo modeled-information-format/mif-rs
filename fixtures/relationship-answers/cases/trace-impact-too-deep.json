@@ -1,0 +1,18 @@
+{
+  "tool": "trace_impact",
+  "arguments": {
+    "concept": "Cast Off",
+    "relationships_depth": 4
+  },
+  "answer": {
+    "type": "https://modeled-information-format.github.io/mif-rs/references/errors/mif-retrieval-mcp-invalid-argument/v1",
+    "title": "Invalid argument",
+    "status": 400,
+    "detail": "`relationships_depth` must be from 1 to 3",
+    "instance": "urn:mif-retrieval-mcp:mif-retrieval-mcp-invalid-argument",
+    "retry_after": null,
+    "suggested_fix": null,
+    "code_actions": [],
+    "exit_code": 2
+  }
+}

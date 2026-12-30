@@ -3,7 +3,9 @@
 use std::collections::BTreeMap;
 
 use mif_retrieval_core::{Instant, Stage};
-use mif_retrieval_graph::{Graph, ImpactKind, Said, Texts};
+use mif_retrieval_graph::{
+    Follow, Graph, GraphError, ImpactKind, MAX_DEPTH, RelationshipQuery, Said, Texts,
+};
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -11,12 +13,13 @@ use serde_json::{Map, Value};
 use crate::answer::{Answer, Body, DocRef, Listed};
 use crate::engine::{Engine, Work, resolve};
 use crate::envelope::{Name, Text};
+use crate::relations::Row;
 use crate::{ToolError, args};
 
 /// The answer of `trace_impact`.
 pub type Output = Body<Says, Found>;
 
-/// What the server says of the lines.
+/// What the server says of the lines and the relationships.
 #[derive(Serialize, JsonSchema)]
 pub struct Says {
     #[serde(flatten)]
@@ -27,6 +30,15 @@ pub struct Says {
     /// "conflict", "possible-conflict", "states", "lists".
     #[schemars(with = "BTreeMap<String, usize>")]
     kinds: BTreeMap<ImpactKind, usize>,
+    /// How many relationships there are within `relationships_depth`, on this
+    /// page and the others.
+    relationships_total: usize,
+    /// How many relationships were left out because they, or what they lead
+    /// to, do not hold then.
+    relationships_excluded_expired: usize,
+    /// The `relationships_offset` of their next page, when there is one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    relationships_next_offset: Option<usize>,
 }
 
 /// What the documents say.
@@ -37,6 +49,9 @@ pub struct Found {
     /// Its own terms, by which a possible conflict is found.
     terms: Vec<Name>,
     lines: Vec<Stated>,
+    /// The relationships of the document in both directions, as
+    /// `list_relationships` gives them, whether or not a line tells of them.
+    relationships: Vec<Row>,
 }
 
 /// A line of another document.
@@ -109,13 +124,25 @@ impl Engine {
         work: &mut Work<'_>,
     ) -> Result<Answer, ToolError> {
         let asked: args::TraceImpact = args::read(arguments)?;
+        let depth = asked.relationships_depth.unwrap_or(1);
+        let depth = args::within("relationships_depth", depth, 1, MAX_DEPTH)?;
         let graph = self.graph(work, asked.as_of.unwrap_or(now))?;
         let id = resolve(&graph, &asked.concept)?;
         let who = &self.settings.who;
         let page = args::page(asked.limit, 25, asked.offset);
-        let found = work.step(Stage::Graph, |index| {
+        let query = RelationshipQuery {
+            depth,
+            follow: Follow {
+                include_expired: asked.include_expired,
+                ..Follow::default()
+            },
+            page: args::page(asked.relationships_limit, 50, asked.relationships_offset),
+            ..RelationshipQuery::of(vec![id.clone()])
+        };
+        let (found, related) = work.step(Stage::Graph, |index| {
             let texts = Texts::load(index, who)?;
-            graph.impact(&texts, &id, asked.include_expired, page)
+            let found = graph.impact(&texts, &id, asked.include_expired, page)?;
+            Ok::<_, GraphError>((found, graph.relationships(&query)?))
         })?;
         let names = |list: Vec<String>| list.into_iter().map(Name).collect();
         let lines = stated(&graph, found.said);
@@ -128,15 +155,21 @@ impl Engine {
             },
             concepts: found.concepts,
             kinds: found.kinds,
+            relationships_total: related.total,
+            relationships_excluded_expired: related.excluded_expired,
+            relationships_next_offset: related.next_offset,
         };
+        let rows = related.relationships.into_iter();
+        let relationships: Vec<Row> = rows.map(|row| Row::of(&graph, row)).collect();
         Answer::of(
-            lines.len(),
+            lines.len() + relationships.len(),
             &Output {
                 says,
                 untrusted: Found {
                     concept: DocRef::of(&graph, &id),
                     terms: names(found.terms),
                     lines,
+                    relationships,
                 },
             },
         )
