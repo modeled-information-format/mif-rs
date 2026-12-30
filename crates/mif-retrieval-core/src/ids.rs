@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::str::FromStr;
 
+use mif_resolve::Identifier;
 use serde::{Deserialize, Serialize};
 
 use crate::CoreError;
@@ -26,17 +27,9 @@ impl DocId {
     /// assert!(DocId::parse("urn:mif:my-note").is_err());
     /// ```
     pub fn parse(raw: &str) -> Result<Self, CoreError> {
-        let lower = raw.trim().to_ascii_lowercase();
-        let urn = if lower.starts_with(mif_core::CONCEPT_URN_PREFIX) {
-            lower
-        } else {
-            format!("{}{lower}", mif_core::CONCEPT_URN_PREFIX)
-        };
-        if mif_core::is_concept_urn(&urn) {
-            Ok(Self(urn))
-        } else {
-            Err(CoreError::InvalidDocId(raw.to_string()))
-        }
+        let id = Identifier::of_frontmatter_id(raw.trim());
+        let urn = id.and_then(|id| id.urn()).map(Self);
+        urn.ok_or_else(|| CoreError::InvalidDocId(raw.to_string()))
     }
 
     /// The identifier as `urn:mif:<uuid>`.

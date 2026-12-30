@@ -803,7 +803,24 @@ version applied in an immediate transaction, with a read-only fallback that
 opens the file without migrating it and serves it with the queries this design
 defines for its stored version (Requirements 3.1, 3.2). Each later schema
 version will state the queries it adds and how a reader of an older version
-does without them. Refusing a file whose `user_version` is newer than the
+does without them. Version 3 adds `entity_records`, the records of entities that
+a bundle keeps in `.mif/entities/`:
+
+```sql
+CREATE TABLE entity_records (path TEXT PRIMARY KEY, urn TEXT NOT NULL, entity_type TEXT NOT NULL,
+  name TEXT, aliases TEXT NOT NULL, text TEXT NOT NULL, acl_scope TEXT NOT NULL);
+CREATE INDEX entity_records_scope ON entity_records (acl_scope, urn);
+PRAGMA user_version = 3;
+```
+
+A build reads those files under the rules for documents: the paths to leave out,
+the scope rules, and the check for personal data. A relationship that names an
+entity (`urn:mif:entity:<type>:<name>`) is resolved when the graph is read, for
+one principal, by `mif-resolve`: to the document whose `entity.entity_id` it is,
+or else to the record. Accepted merges are followed. When several files describe
+the entity, none is chosen. What a principal may not see is answered for like
+what is missing. A reader of a version 2 file finds no records, and says so by
+showing the target as written; the next build fills the table. Refusing a file whose `user_version` is newer than the
 binary knows (Requirement 3.3) is new behavior here; `mif-store` does not do
 it. `index_meta` holds the keys `schema_version`, `embedder`,
 `embedder_revision`, `dims`, `reranker`, `reranker_revision`, `ontologies`

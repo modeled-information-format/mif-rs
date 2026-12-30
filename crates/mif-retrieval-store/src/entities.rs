@@ -297,7 +297,7 @@ impl Writer<'_> {
     }
 
     /// What `read` makes of each row that `sql` finds.
-    fn every<T>(
+    pub(crate) fn every<T>(
         &self,
         sql: &str,
         read: impl Fn(&Row<'_>) -> Result<T, StoreError>,

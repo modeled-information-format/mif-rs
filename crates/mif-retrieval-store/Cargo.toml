@@ -17,6 +17,7 @@ workspace = true
 [dependencies]
 chrono.workspace = true
 mif-problem.workspace = true
+mif-resolve.workspace = true
 mif-retrieval-core.workspace = true
 rusqlite.workspace = true
 serde_json.workspace = true

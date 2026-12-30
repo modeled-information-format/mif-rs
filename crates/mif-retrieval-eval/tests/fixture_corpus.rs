@@ -199,7 +199,12 @@ mod fixture_corpus {
         let dangling: BTreeSet<&str> = corpus
             .edges()
             .filter(|e| e.dst.is_none())
-            .filter(|e| !matches!(resolve_target(&e.dst_raw, ""), Target::OtherUrn(_)))
+            .filter(|e| {
+                !matches!(
+                    resolve_target(&e.dst_raw, ""),
+                    Target::Entity(_) | Target::OtherUrn(_)
+                )
+            })
             .map(|e| e.dst_raw.as_str())
             .collect();
         assert_eq!(

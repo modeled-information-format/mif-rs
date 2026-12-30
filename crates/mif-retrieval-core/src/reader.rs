@@ -123,7 +123,9 @@ impl AuthoredEdge {
     fn into_edge(self, doc: &DocId, lookup: impl Fn(&Target) -> Option<DocId>) -> Option<Edge> {
         let dst = match &self.target {
             Target::ConceptUrn(_) | Target::Path(_) => lookup(&self.target),
-            Target::OtherUrn(_) | Target::External(_) | Target::Empty => None,
+            // Which document defines an entity can depend on who asks, so the
+            // graph looks it up.
+            Target::Entity(_) | Target::OtherUrn(_) | Target::External(_) | Target::Empty => None,
         };
         let kept = match self.origin {
             EdgeOrigin::Citation => dst.is_some(),
@@ -381,7 +383,7 @@ fn lineage(path: &str, projection: &Value) -> Vec<AuthoredEdge> {
         for raw in nodes.iter().filter_map(node_text) {
             let target = resolve_target(raw, path);
             let kept = match &target {
-                Target::Path(_) | Target::ConceptUrn(_) => true,
+                Target::Path(_) | Target::ConceptUrn(_) | Target::Entity(_) => true,
                 Target::OtherUrn(urn) => urn.starts_with(mif_core::CONCEPT_URN_PREFIX),
                 Target::External(_) | Target::Empty => false,
             };

@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use mif_retrieval_core::{DocId, Edge, EdgeOrigin, Instant, Principal, Window, cmp_utf16, kebab};
-use mif_retrieval_store::{GraphDoc, Index};
+use mif_retrieval_store::{GraphDoc, GraphRows, Identifiers, Index};
 use petgraph::graph::{DiGraph, NodeIndex};
 use petgraph::visit::EdgeRef;
 use serde::{Deserialize, Serialize};
@@ -99,16 +99,26 @@ pub struct Graph {
     nodes: DiGraph<Node, Relation>,
     ids: HashMap<DocId, NodeIndex>,
     at: Instant,
+    /// What the identifiers of documents and entities lead to.
+    pub(crate) identifiers: Identifiers,
 }
 
 impl Graph {
     /// Loads the graph that `who` may see, to be asked about `at`.
     pub fn load(index: &Index, who: &Principal, at: Instant) -> Result<Self, GraphError> {
-        let (docs, edges) = index.graph(who)?;
-        Ok(Self::new(docs, edges, at))
+        Ok(Self::of(index.graph(who)?, at))
     }
 
-    /// The graph of `docs` and the typed relationships among `edges`.
+    /// The graph of what the index holds for a principal.
+    pub fn of(rows: GraphRows, at: Instant) -> Self {
+        Self {
+            identifiers: rows.identifiers,
+            ..Self::new(rows.docs, rows.edges, at)
+        }
+    }
+
+    /// The graph of `docs` and the typed relationships among `edges`, which
+    /// knows of no entity.
     ///
     /// Edges are added by the path of the document that authors them, then in
     /// the order it has them, and every walk reads them in the order they were
@@ -144,7 +154,12 @@ impl Graph {
             };
             nodes.add_edge(src, far, relation);
         }
-        Self { nodes, ids, at }
+        Self {
+            nodes,
+            ids,
+            at,
+            identifiers: Identifiers::default(),
+        }
     }
 
     /// The instant the graph is asked about.

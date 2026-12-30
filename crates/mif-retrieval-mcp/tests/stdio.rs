@@ -145,7 +145,7 @@ fn answers_fit_their_schemas(file: &Path) -> Tried<()> {
     }
     let index = Index::open_read_only(file)?;
     let who = support::principal(&support::SCOPES)?;
-    let (documents, _) = index.graph(&who)?;
+    let documents = index.graph(&who)?.docs;
     let other = &documents.last().ok_or("no documents")?.id;
     let all = documents.iter().filter(|document| document.id != *other);
     let mut claims = Vec::new();

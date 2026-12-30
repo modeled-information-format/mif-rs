@@ -53,6 +53,13 @@ pub fn names(meta: &DocMeta, projection: &Value) -> Names {
     }
 }
 
+/// The entity that the document with `meta` and `projection` defines, when it
+/// is another than the document.
+pub fn defines(meta: &DocMeta, projection: &Value) -> Option<String> {
+    let entity = defined(meta, projection, projection.get("entity")?)?;
+    Some(entity.urn).filter(|urn| *urn != meta.id.to_string())
+}
+
 /// The entity that the document defines in its `entity` block.
 fn defined(meta: &DocMeta, projection: &Value, block: &Value) -> Option<Entity> {
     let name = text(block, "name")?;

@@ -1,0 +1,281 @@
+//! Links to entities: to those that a document defines, and to those that have
+//! only a record in `.mif/entities/`.
+
+use std::path::{Path, PathBuf};
+
+use mif_retrieval_core::{Evidence, Merge, MergeStatus, Principal};
+use mif_retrieval_mcp::{Engine, Refusal};
+use mif_retrieval_store::Index;
+use serde_json::{Value, json};
+
+use crate::support::{build_with, engine};
+
+const OPEN: &str = "local/open";
+const BOARD: &str = "local/board";
+const RULES: &str = "default = \"local/open\"\n\
+    [[rules]]\npath = \"board/**\"\nscope = \"local/board\"\n\
+    [[rules]]\npath = \".mif/entities/board/**\"\nscope = \"local/board\"\n";
+
+fn id(n: usize) -> String {
+    format!("urn:mif:00000000-0000-4000-8000-{n:012}")
+}
+
+/// A bundle whose documents link to the entities `targets`, one each.
+struct Bundle(PathBuf);
+
+impl Bundle {
+    fn new(name: &str, targets: &[&str]) -> Self {
+        let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("entities-{name}"));
+        let _ = std::fs::remove_dir_all(&root);
+        let this = Self(root);
+        for (n, target) in targets.iter().enumerate() {
+            let relationship = format!("relationships:\n  - type: uses\n    target: {target}\n");
+            this.document(&format!("d{n}.md"), n, &relationship);
+        }
+        this
+    }
+
+    fn file(&self, path: &str, text: &str) {
+        let path = self.0.join("bundle").join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    fn document(&self, path: &str, n: usize, more: &str) {
+        let id = id(n);
+        let text = format!(
+            "---\nid: {}\ntype: semantic\ncreated: 2026-01-01T00:00:00Z\ntitle: Document {n}\n\
+             {more}---\n\n# Document {n}\n\nIt is about seeds.\n",
+            id.trim_start_matches("urn:mif:")
+        );
+        self.file(path, &text);
+    }
+
+    fn defining(&self, path: &str, n: usize, urn: &str) {
+        let entity = format!("entity:\n  name: Oak\n  entity_type: tree\n  entity_id: {urn}\n");
+        self.document(path, n, &entity);
+    }
+
+    fn index(&self) -> PathBuf {
+        let file = self.0.join("index.db");
+        build_with(&file, &self.0.join("bundle"), RULES).unwrap();
+        file
+    }
+}
+
+fn call(engine: &Engine, tool: &str, arguments: Value) -> Result<Value, Refusal> {
+    let arguments = serde_json::from_value(arguments).unwrap();
+    engine.call(&format!("mif_retrieval_{tool}"), arguments, &())
+}
+
+fn as_one(file: &Path, scopes: &[&str]) -> Engine {
+    engine(file, scopes, |_| {}).unwrap()
+}
+
+fn first_link(engine: &Engine, n: usize) -> Value {
+    let found = call(engine, "list_relationships", json!({"concept": id(n)})).unwrap();
+    found["untrusted"]["relationships"][0].clone()
+}
+
+const ADA: &str = "id: ada\ntype: Person\nname: Ada\naliases: [Countess]\n";
+
+#[test]
+fn a_link_to_an_entity_with_a_record_says_what_the_entity_is() {
+    let bundle = Bundle::new(
+        "record",
+        &["urn:mif:entity:person:ada", "urn:mif:entity:person:bob"],
+    );
+    bundle.file(".mif/entities/ada.yaml", ADA);
+    let engine = as_one(&bundle.index(), &[OPEN]);
+
+    let link = first_link(&engine, 0);
+    assert_eq!(link["target"], "urn:mif:entity:person:ada");
+    assert_eq!(link["entity"]["name"], "Ada");
+    assert_eq!(link["entity"]["path"], ".mif/entities/ada.yaml");
+    let none = first_link(&engine, 1);
+    assert_eq!(none["target"], "urn:mif:entity:person:bob");
+    assert!(none.get("entity").is_none(), "{none}");
+}
+
+#[test]
+fn the_identifier_of_an_entity_reads_its_record_and_lists_what_links_to_it() {
+    let ada = "urn:mif:entity:person:ada";
+    let bundle = Bundle::new("read", &[ada, "URN:MIF:entity:person:ada"]);
+    bundle.file(".mif/entities/ada.yaml", ADA);
+    let engine = as_one(&bundle.index(), &[OPEN]);
+
+    let read = call(&engine, "get_concept", json!({"concept": ada})).unwrap();
+    let entity = &read["untrusted"]["entity"];
+    assert!(read["untrusted"].get("concept").is_none(), "{read}");
+    assert_eq!(entity["aliases"], json!(["Countess"]));
+    assert_eq!(entity["declared_to"], json!({"uses": 2}));
+    let text = entity["text"].as_str().unwrap();
+    assert!(text.starts_with("<retrieved-content entity=\""), "{text}");
+    assert!(text.contains("id: ada"), "{text}");
+    let changed = json!({"concept": ada, "revision": "0"});
+    let changed = call(&engine, "get_concept", changed).unwrap_err();
+    assert_eq!(changed.problem.status, 409);
+
+    let listed = call(&engine, "list_relationships", json!({"concept": ada})).unwrap();
+    assert_eq!(listed["total"], 2);
+    let from = |n: usize| listed["untrusted"]["relationships"][n]["to"]["id"].clone();
+    assert_eq!([from(0), from(1)], [json!(id(0)), json!(id(1))]);
+    let page = json!({"concept": ada, "limit": 1});
+    let page = call(&engine, "list_relationships", page).unwrap();
+    assert_eq!(
+        (&page["total"], &page["next_offset"]),
+        (&json!(2), &json!(1))
+    );
+    let out = json!({"concept": ada, "direction": "outgoing"});
+    let out = call(&engine, "list_relationships", out).unwrap();
+    assert_eq!(out["total"], 0);
+
+    // The other tools are about documents, and say what to do instead.
+    for (tool, arguments) in [
+        ("list_relationships", json!({"concept": ada, "depth": 2})),
+        ("trace_impact", json!({"concept": ada})),
+        ("find_path", json!({"from": ada, "to": id(0)})),
+    ] {
+        let problem = call(&engine, tool, arguments).unwrap_err().problem;
+        assert_eq!(problem.status, 400, "{tool}");
+        assert!(problem.detail.contains("get_concept"), "{}", problem.detail);
+    }
+}
+
+#[test]
+fn a_link_to_an_entity_leads_to_the_document_that_defines_it() {
+    let oak = "urn:mif:entity:tree:oak";
+    let bundle = Bundle::new("defined", &[oak]);
+    bundle.defining("oak.md", 7, oak);
+    let engine = as_one(&bundle.index(), &[OPEN]);
+
+    let link = first_link(&engine, 0);
+    assert_eq!(link["to"]["id"], id(7));
+    assert!(link.get("target").is_none(), "{link}");
+    let read = call(&engine, "get_concept", json!({"concept": oak})).unwrap();
+    assert_eq!(read["untrusted"]["concept"]["id"], id(7));
+    let path = json!({"from": id(0), "to": oak});
+    assert_eq!(call(&engine, "find_path", path).unwrap()["hops"], 1);
+}
+
+#[test]
+fn what_describes_a_hidden_entity_is_not_told_from_what_is_missing() {
+    let (ada, oak, none) = (
+        "urn:mif:entity:person:ada",
+        "urn:mif:entity:tree:oak",
+        "urn:mif:entity:tree:elm",
+    );
+    let bundle = Bundle::new("hidden", &[ada, oak, none]);
+    bundle.file(".mif/entities/board/ada.yaml", ADA);
+    bundle.defining("board/oak.md", 7, oak);
+    let file = bundle.index();
+    let engine = as_one(&file, &[OPEN]);
+    for (n, urn) in [ada, oak, none].into_iter().enumerate() {
+        let link = first_link(&engine, n);
+        let fields: Vec<&String> = link.as_object().unwrap().keys().collect();
+        assert_eq!(
+            fields,
+            ["hop", "from", "type", "direction", "target", "strength"]
+        );
+        assert_eq!(link["target"], urn);
+        for tool in ["get_concept", "list_relationships"] {
+            let problem = call(&engine, tool, json!({"concept": urn}))
+                .unwrap_err()
+                .problem;
+            assert_eq!(problem.status, 404, "{tool} {urn}");
+            assert!(problem.detail.contains(urn) && !problem.detail.contains("board"));
+        }
+    }
+    let engine = as_one(&file, &[OPEN, BOARD]);
+    assert_eq!(first_link(&engine, 0)["entity"]["name"], "Ada");
+    assert_eq!(first_link(&engine, 1)["to"]["id"], id(7));
+}
+
+#[test]
+fn an_entity_that_two_files_describe_is_not_chosen_between() {
+    let ada = "urn:mif:entity:person:ada";
+    let bundle = Bundle::new("several", &[ada]);
+    bundle.file(".mif/entities/ada.yaml", ADA);
+    bundle.file(".mif/entities/board/ada.yaml", ADA);
+    let file = bundle.index();
+    let both = as_one(&file, &[OPEN, BOARD]);
+    assert!(first_link(&both, 0).get("entity").is_none());
+    let problem = call(&both, "get_concept", json!({"concept": ada}));
+    let problem = problem.unwrap_err().problem;
+    assert_eq!(problem.status, 400);
+    assert!(problem.detail.contains(".mif/entities/board/ada.yaml"));
+    // Who sees one of them has no choice to make, and is told of no other.
+    assert_eq!(
+        first_link(&as_one(&file, &[OPEN]), 0)["entity"]["name"],
+        "Ada"
+    );
+}
+
+#[test]
+fn an_accepted_merge_leads_to_the_entity_that_was_kept() {
+    let (elm, oak) = ("urn:mif:entity:tree:elm", "urn:mif:entity:tree:oak");
+    let bundle = Bundle::new("merged", &[elm]);
+    bundle.defining("oak.md", 7, oak);
+    bundle.document(
+        "elm.md",
+        8,
+        &format!("entities:\n  - '@type': EntityReference\n    entity:\n      '@id': {elm}\n"),
+    );
+    let file = bundle.index();
+    assert_eq!(first_link(&as_one(&file, &[OPEN]), 0)["target"], elm);
+
+    let mut index = Index::open(&file).unwrap();
+    let writer = index.writer().unwrap();
+    let proposed_at = "2026-01-01T00:00:00Z".parse().unwrap();
+    let merge = Merge {
+        merge_id: "m1".to_string(),
+        kept: oak.to_string(),
+        merged: elm.to_string(),
+        evidence: Evidence::Alias("Oak".to_string()),
+        tier: "high".to_string(),
+        status: MergeStatus::Accepted,
+        proposed_at,
+        accepted_at: Some(proposed_at),
+        reversed_at: None,
+    };
+    writer.put_merges(&[merge]).unwrap();
+    writer.commit().unwrap();
+    drop(index);
+    assert_eq!(first_link(&as_one(&file, &[OPEN]), 0)["to"]["id"], id(7));
+}
+
+#[test]
+fn an_index_of_0_21_0_answers_as_it_did_and_the_next_build_adds_the_records() {
+    let bundle = Bundle::new("earlier", &["urn:mif:entity:person:ada"]);
+    bundle.file(".mif/entities/ada.yaml", ADA);
+    let file = bundle.index();
+    // Version 3 only adds a table, so without it this is a file of version 2.
+    let db = rusqlite::Connection::open(&file).unwrap();
+    db.execute_batch("DROP TABLE entity_records; PRAGMA user_version = 2;")
+        .unwrap();
+    drop(db);
+
+    let link = first_link(&as_one(&file, &[OPEN]), 0);
+    assert_eq!(link["target"], "urn:mif:entity:person:ada");
+    assert!(link.get("entity").is_none(), "{link}");
+    bundle.index();
+    assert_eq!(
+        first_link(&as_one(&file, &[OPEN]), 0)["entity"]["name"],
+        "Ada"
+    );
+
+    // A record that is removed is gone from the next build too.
+    std::fs::remove_file(bundle.0.join("bundle/.mif/entities/ada.yaml")).unwrap();
+    bundle.index();
+    assert!(
+        first_link(&as_one(&file, &[OPEN]), 0)
+            .get("entity")
+            .is_none()
+    );
+    let who = Principal {
+        subject: "test".to_string(),
+        scopes: [OPEN.parse().unwrap()].into(),
+    };
+    let index = Index::open_read_only(&file).unwrap();
+    assert!(index.entity_files(&who).unwrap().is_empty());
+}

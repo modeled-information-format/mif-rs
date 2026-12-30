@@ -71,13 +71,18 @@ fn fixtures() -> PathBuf {
 /// rules of the fixture corpus.
 pub fn build(file: &Path, root: &Path) -> Result<(), Box<dyn Error>> {
     let scopes = std::fs::read_to_string(fixtures().join("scopes.toml"))?;
+    build_with(file, root, &scopes)
+}
+
+/// The same, by the scope rules `scopes`.
+pub fn build_with(file: &Path, root: &Path, scopes: &str) -> Result<(), Box<dyn Error>> {
     let embedder = Words::new();
     let indexer = Indexer {
         reader: Reader {
             personal_data: PersonalDataCheck::Off,
         },
         extractor: Extractor {
-            scopes: ScopeRules::parse(&scopes, "test")?,
+            scopes: ScopeRules::parse(scopes, "test")?,
             ontologies: Ontologies::default(),
             release: None,
             indexed_at: Instant::now(),

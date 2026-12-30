@@ -1987,6 +1987,7 @@ dependencies = [
  "mif-core",
  "mif-frontmatter",
  "mif-problem",
+ "mif-resolve",
  "regex",
  "serde",
  "serde_json",
@@ -2042,10 +2043,12 @@ name = "mif-retrieval-ingest"
 version = "0.21.0"
 dependencies = [
  "globset",
+ "mif-core",
  "mif-embed",
  "mif-frontmatter",
  "mif-ontology",
  "mif-problem",
+ "mif-resolve",
  "mif-retrieval-core",
  "mif-retrieval-models",
  "mif-retrieval-store",
@@ -2077,6 +2080,7 @@ dependencies = [
  "mif-retrieval-store",
  "percent-encoding",
  "rmcp",
+ "rusqlite",
  "schemars",
  "serde",
  "serde_json",
@@ -2127,6 +2131,7 @@ version = "0.21.0"
 dependencies = [
  "chrono",
  "mif-problem",
+ "mif-resolve",
  "mif-retrieval-core",
  "rusqlite",
  "serde_json",

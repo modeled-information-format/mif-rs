@@ -14,6 +14,7 @@ mod complete;
 mod concept;
 mod concepts;
 mod engine;
+mod entity;
 mod envelope;
 mod error;
 mod events;

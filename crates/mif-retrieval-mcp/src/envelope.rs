@@ -35,6 +35,42 @@ pub struct Text {
     pub text: String,
 }
 
+/// Text of the record of the entity `urn`, which is no document.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecordText {
+    /// The entity.
+    pub urn: String,
+    /// The text of its record.
+    pub text: String,
+}
+
+impl fmt::Display for RecordText {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // An author chose the identifier, and it must not end the tag.
+        let urn = self.urn.replace(['"', '<', '>'], "_");
+        let text = neutral(&self.text);
+        write!(f, "<{TAG} entity=\"{urn}\">{text}</{TAG}>")
+    }
+}
+
+impl Serialize for RecordText {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
+impl JsonSchema for RecordText {
+    fn inline_schema() -> bool {
+        true
+    }
+    fn schema_name() -> Cow<'static, str> {
+        "RecordText".into()
+    }
+    fn json_schema(generator: &mut SchemaGenerator) -> Schema {
+        Text::json_schema(generator)
+    }
+}
+
 impl fmt::Display for Name {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&neutral(&self.0))

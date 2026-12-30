@@ -2,6 +2,8 @@
 //! (`src/engine/relationships.ts` at the commit in `eval/plugin.lock`), which
 //! in turn follows MIF's `okf_validate._resolve`.
 
+use mif_resolve::Identifier;
+
 use crate::kebab::is_js_space;
 
 /// What a relationship, citation, or lineage target names.
@@ -11,7 +13,11 @@ pub enum Target {
     Path(String),
     /// A concept identifier `urn:mif:<uuid>`, lowercased.
     ConceptUrn(String),
-    /// Any other `urn:` (an entity URN, for example), as written.
+    /// An entity identifier `urn:mif:entity:<type>:<name>`, in the one spelling
+    /// that identifiers are compared in.
+    Entity(String),
+    /// Any other `urn:`, as written: another namespace, a form that MIF
+    /// reserves, or one that is malformed.
     OtherUrn(String),
     /// An `http`, `https`, or `mailto` target, or a path escaping the bundle.
     ///
@@ -110,24 +116,6 @@ fn hex_byte(bytes: &[u8], at: usize) -> Option<u8> {
     u8::try_from(hi * 16 + lo).ok()
 }
 
-/// Whether `t` is `urn:mif:<uuid>` in any case, returning the lowercased UUID.
-fn concept_uuid(t: &str) -> Option<String> {
-    let prefix = t.get(..8)?;
-    if !prefix.eq_ignore_ascii_case("urn:mif:") {
-        return None;
-    }
-    let rest = &t[8..];
-    let shape = rest.len() == 36
-        && rest.char_indices().all(|(k, c)| {
-            if matches!(k, 8 | 13 | 18 | 23) {
-                c == '-'
-            } else {
-                c.is_ascii_hexdigit()
-            }
-        });
-    shape.then(|| rest.to_ascii_lowercase())
-}
-
 fn has_scheme_ci(t: &str, scheme: &str) -> bool {
     t.get(..scheme.len())
         .is_some_and(|p| p.eq_ignore_ascii_case(scheme))
@@ -136,8 +124,9 @@ fn has_scheme_ci(t: &str, scheme: &str) -> bool {
 /// Resolves a relationship target written in the document at bundle path
 /// `from` (for example `sub/c.md`).
 ///
-/// The rules, in order: drop a `#fragment` and trim; `urn:mif:<uuid>` is a
-/// concept; any other `urn:` is kept as written; `http:`, `https:`, and
+/// The rules, in order: drop a `#fragment` and trim; a `urn:` is what
+/// [`mif_resolve`] reads it as, a concept, an entity, or another one, which is
+/// kept as written; `http:`, `https:`, and
 /// `mailto:` are external; otherwise strip a leading `<` and a trailing `>`,
 /// decode as `decodeURI` does (keeping the text when that fails), join to the
 /// bundle root when it starts with `/` or to the source's folder otherwise,
@@ -156,11 +145,13 @@ pub fn resolve_target(raw: &str, from: &str) -> Target {
     if target.is_empty() {
         return Target::Empty;
     }
-    if let Some(uuid) = concept_uuid(target) {
-        return Target::ConceptUrn(format!("urn:mif:{uuid}"));
-    }
-    if target.starts_with("urn:") {
-        return Target::OtherUrn(target.to_string());
+    let identifier = Identifier::parse(target).identifier;
+    let urn = identifier.as_ref().ok().and_then(Identifier::urn);
+    match (identifier, urn) {
+        (Ok(Identifier::NotAUrn), _) => {},
+        (Ok(Identifier::Concept(_)), Some(urn)) => return Target::ConceptUrn(urn),
+        (_, Some(urn)) => return Target::Entity(urn),
+        (_, None) => return Target::OtherUrn(target.to_string()),
     }
     if ["http:", "https:", "mailto:"]
         .iter()
@@ -206,7 +197,7 @@ mod tests {
         );
         assert!(matches!(
             resolve_target("urn:mif:entity:person:x", "a.md"),
-            Target::OtherUrn(_)
+            Target::Entity(_)
         ));
         assert!(matches!(
             resolve_target("https://x.org/a.md", "a.md"),
@@ -237,8 +228,22 @@ mod tests {
         assert_eq!(resolve_target("a%2Fb.md", "a.md"), path("a%2Fb.md"));
         assert_eq!(resolve_target("./x/../y.md", "p/q/a.md"), path("p/q/y.md"));
         assert_eq!(resolve_target("\u{FEFF} b.md \t", "a.md"), path("b.md"));
-        // Uppercase scheme is not a concept-URN prefix for "other" URNs.
-        assert_eq!(resolve_target("URN:x", "a.md"), path("URN:x"));
+        // The letter case of `urn` does not count (RFC 8141, section 3.1). The
+        // plugin takes this one for a path.
+        assert_eq!(
+            resolve_target("URN:x", "a.md"),
+            Target::OtherUrn("URN:x".into())
+        );
+        assert_eq!(
+            resolve_target("URN:MIF:entity:person:x", "a.md"),
+            Target::Entity("urn:mif:entity:person:x".into())
+        );
+        for other in ["urn:mif:agent:x", "urn:mif:entity:x", "urn:mif:my-note"] {
+            assert_eq!(
+                resolve_target(other, "a.md"),
+                Target::OtherUrn(other.into())
+            );
+        }
     }
 
     #[test]

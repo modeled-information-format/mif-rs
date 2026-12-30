@@ -6,7 +6,7 @@ use rusqlite::{Row, ToSql, named_params};
 
 use crate::meta::{instant, parsed, scopes};
 use crate::rows::edge;
-use crate::{Filter, Index, StoreError};
+use crate::{Filter, Identifiers, Index, StoreError};
 
 /// What the graph needs to know of a document.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,13 +89,25 @@ impl Filter {
     }
 }
 
+/// What the graph is built from, for one principal.
+#[derive(Debug, Default)]
+pub struct GraphRows {
+    /// The documents that the principal may see, in no particular order.
+    pub docs: Vec<GraphDoc>,
+    /// The edges that those documents author, by document, origin, and
+    /// position.
+    pub edges: Vec<Edge>,
+    /// What the identifiers of documents and entities lead to.
+    pub identifiers: Identifiers,
+}
+
 impl Index {
-    /// The documents that `who` may see, in no particular order, and the
-    /// edges that those documents author, by document, origin, and position.
+    /// What the graph that `who` may see is built from.
     ///
     /// An edge that leads to a document `who` may not see has no `dst`, like
-    /// one that leads to no document.
-    pub fn graph(&self, who: &Principal) -> Result<(Vec<GraphDoc>, Vec<Edge>), StoreError> {
+    /// one that leads to no document. One that leads to an entity has that of
+    /// the document that defines it, when `who` may see one alone.
+    pub fn graph(&self, who: &Principal) -> Result<GraphRows, StoreError> {
         // One transaction, so that both are of the same build.
         let tx = self.conn.unchecked_transaction()?;
         let scopes = scopes(who);
@@ -124,7 +136,13 @@ impl Index {
         while let Some(row) = rows.next()? {
             edges.push(edge(row)?);
         }
-        Ok((docs, edges))
+        let identifiers = self.identifiers(&docs, who)?;
+        identifiers.tie(&mut edges);
+        Ok(GraphRows {
+            docs,
+            edges,
+            identifiers,
+        })
     }
 
     /// The sections of every document that `who` may see, in order, by

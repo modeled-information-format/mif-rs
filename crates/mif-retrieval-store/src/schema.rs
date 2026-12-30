@@ -6,7 +6,7 @@
 use rusqlite::{Connection, TransactionBehavior};
 
 /// The schema version this release writes, and the newest it reads.
-pub const SCHEMA_VERSION: i64 = 2;
+pub const SCHEMA_VERSION: i64 = 3;
 
 /// Version 1, as the design gives it.
 pub const MIGRATE_V1_SQL: &str = include_str!("schema_v1.sql");
@@ -15,8 +15,12 @@ pub const MIGRATE_V1_SQL: &str = include_str!("schema_v1.sql");
 /// entities and their names anew for the next build to fill.
 pub const MIGRATE_V2_SQL: &str = include_str!("schema_v2.sql");
 
+/// Version 3, which adds the records of entities in `.mif/entities/` for the
+/// next build to fill.
+pub const MIGRATE_V3_SQL: &str = include_str!("schema_v3.sql");
+
 /// The migrations in order: the one at index `n` leads to version `n + 1`.
-const MIGRATIONS: [&str; 2] = [MIGRATE_V1_SQL, MIGRATE_V2_SQL];
+const MIGRATIONS: [&str; 3] = [MIGRATE_V1_SQL, MIGRATE_V2_SQL, MIGRATE_V3_SQL];
 
 /// Brings the database to [`SCHEMA_VERSION`] in one immediate transaction. A
 /// newer database is left alone.

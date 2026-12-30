@@ -8,7 +8,7 @@ use rusqlite::{Row, named_params};
 
 use crate::entities::{alias, vector};
 use crate::meta::{parsed, scopes, stored};
-use crate::{GraphDoc, Index, PassageKey, StoreError};
+use crate::{GraphDoc, GraphRows, Index, PassageKey, StoreError};
 
 /// All that a ranking over the graph walks: what a principal may see of it.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -46,7 +46,7 @@ pub fn kept<'a>(merged: &'a BTreeMap<String, String>, urn: &'a str) -> &'a str {
 impl Index {
     /// What a ranking over the graph walks for `who`.
     pub fn rank_source(&self, who: &Principal) -> Result<RankSource, StoreError> {
-        let (docs, edges) = self.graph(who)?;
+        let GraphRows { docs, edges, .. } = self.graph(who)?;
         Ok(RankSource {
             docs,
             edges,
@@ -204,7 +204,7 @@ impl Index {
 
     /// What `read` makes of each row that `sql` finds, in which `seen` has the
     /// documents that `who` may see.
-    fn seen<T>(
+    pub(crate) fn seen<T>(
         &self,
         sql: &str,
         who: &Principal,
