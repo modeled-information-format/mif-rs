@@ -120,8 +120,8 @@ mutants:
 
 # === Template Sync ===
 
-# Template upstream repository — the template this repo forked from (see
-# CLAUDE.md's CI/CD section); pointing this at mif-rs itself made the sync a
+# Template upstream repository — the template this repo forked
+# from; pointing this at mif-rs itself made the sync a
 # self-referential no-op.
 template_repo := "attested-delivery/rust-template"
 template_branch := "main"

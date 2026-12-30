@@ -199,7 +199,7 @@ Publishing. See [`docs/runbooks/RELEASING.md`](docs/runbooks/RELEASING.md)
 for the full procedure and [`SECURITY.md`](SECURITY.md#verifying-release-artifacts)
 for artifact verification commands.
 
-See `CLAUDE.md` for full development conventions (lint configuration, error
+See [`AGENTS.md`](AGENTS.md) for the development conventions (linting, error
 handling, testing).
 
 ## Contributing

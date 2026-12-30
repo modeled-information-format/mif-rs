@@ -294,8 +294,19 @@ The vendored MIF schemas differ from the MIF release that
 just schema-drift     # names each file that differs
 ```
 
-To move to a newer MIF release, follow "Move to a New MIF Specification Release"
-in `CLAUDE.md`. If the job failed on `curl`, `mif-spec.dev` did not answer: run it
+To move to a newer MIF release:
+
+1. Copy each file listed in `crates/mif-schema/src/schemas/VENDOR.json` from
+   `https://mif-spec.dev/schema/<version>/<upstream>` over its vendored path.
+2. Set `mifSpecVersion`, `source`, and every `sha256` (`shasum -a 256 <file>`) in
+   `VENDOR.json`, and `MIF_SPEC_VERSION` in `crates/mif-schema/src/lib.rs`.
+3. Read the MIF release's CHANGELOG for rule changes that the schemas alone do not
+   carry (id forms, conformance levels). Update the code, the fixtures, and the README
+   compatibility table to match.
+4. Add a CHANGELOG entry that names the new MIF version.
+5. Verify: `just schema-drift && just check`.
+
+If the job failed on `curl`, `mif-spec.dev` did not answer: run it
 again.
 
 ## mif-mcp views failures

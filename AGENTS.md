@@ -2,9 +2,8 @@
 
 Instructions for AI coding agents working on this Rust project.
 
-**Read [CLAUDE.md](CLAUDE.md) for the full rules**, whatever agent you are. It has the
-steps to add a type or an error, and the documentation standard. Run `just check`
-before you commit.
+These are the rules for every agent. [CONTRIBUTING.md](CONTRIBUTING.md) has the steps to
+add an error. Run `just check` before you commit.
 
 ## Project Context
 
@@ -13,7 +12,7 @@ before you commit.
 - **Linting**: clippy with pedantic and nursery lints
 - **Formatting**: rustfmt (100-char lines, 4-space indent)
 - **Error Handling**: `thiserror` for custom error types
-- **Testing**: Built-in test framework (proptest is NOT currently a workspace dependency — see CLAUDE.md's Testing section for the pattern if adding it)
+- **Testing**: Built-in test framework (proptest is NOT currently a workspace dependency — see Property-Based Tests below for the pattern if adding it)
 - **Supply Chain**: cargo-deny for dependency auditing
 
 ## File Structure
@@ -30,8 +29,8 @@ crates/
   mif-resolve/src/      # Identifier resolution (urn:mif:) in bundles and other sources, with ontology checks
   mif-embed/src/        # Local sentence-embedding inference
   mif-store/src/        # SQLite vector store for document embeddings
-  mif-cli/src/          # CLI binary (fourteen subcommands — see this repo's CLAUDE.md for the full list)
-  mif-mcp/src/          # MCP server binary (fifteen tools — see this repo's CLAUDE.md for the full list)
+  mif-cli/src/          # CLI binary (fourteen subcommands)
+  mif-mcp/src/          # MCP server binary (fifteen tools)
   mif-retrieval-*/src/  # Search and graph retrieval: libraries, and the binary mif-retrieval in mif-retrieval-cli
 ```
 

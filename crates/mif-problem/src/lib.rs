@@ -11,7 +11,7 @@
 //! marker on every suggested fix and code action.
 //!
 //! This workspace deliberately has **no shared top-level error type** (see
-//! this repo's `CLAUDE.md`, "Why `thiserror` for Errors") — `mif-core`,
+//! `docs/adr/ADR-005-per-crate-thiserror-error-enums.md`) — `mif-core`,
 //! `mif-schema`, `mif-ontology`, `mif-frontmatter`, `mif-embed`, and `mif-store` each fail
 //! in genuinely different ways and keep their own `thiserror` enum. This
 //! crate does not change that: instead of one central `Error` enum with a
