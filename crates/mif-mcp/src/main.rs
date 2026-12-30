@@ -28,6 +28,7 @@ mod audit;
 mod batch;
 mod docset;
 mod identifier;
+mod ontology;
 mod project;
 mod server;
 mod skills;
@@ -44,6 +45,19 @@ struct ValidateParams {
     /// the default is a plain schema validation. MIF 1.4.0 Level 1 also
     /// requires an OKF bundle, which this per-file check does not cover.
     level: Option<u8>,
+    /// Directory containing ontology definition YAML files. If given, the document is
+    /// also checked against the ontology that it names: its types, attributes,
+    /// namespace, and relationships with their targets. An error makes
+    /// the document invalid; a warning is in the answer.
+    ontologies_dir: Option<PathBuf>,
+    /// With `ontologies_dir`: an undeclared attribute or namespace is an error,
+    /// and not a warning. Off by default.
+    strict: Option<bool>,
+    /// With `ontologies_dir`: a folder that holds the document, also at a depth. If the document is in
+    /// no bundle, the targets of its relationships are looked for in this folder
+    /// too. To check a document again that a batch tool reported, give the `dir`
+    /// of that call.
+    dir: Option<PathBuf>,
     /// The shape a JSON-LD document is read in. Ignored for
     /// markdown, whose shape is auto-detected. `"v1-canonical"` (default,
     /// the MIF v1.0 authoring convention) or `"pre-projected"`.
@@ -72,6 +86,19 @@ struct IngestParams {
     /// the store kept for the project in the current directory, under
     /// `$XDG_DATA_HOME/mif/stores`, created if absent.
     db_path: Option<PathBuf>,
+    /// Directory containing ontology definition YAML files. If given, the document is
+    /// also checked against the ontology that it names: its types, attributes,
+    /// namespace, and relationships with their targets. With an error
+    /// it is not stored; a warning is in the answer.
+    ontologies_dir: Option<PathBuf>,
+    /// With `ontologies_dir`: an undeclared attribute or namespace is an error,
+    /// and not a warning. Off by default.
+    strict: Option<bool>,
+    /// With `ontologies_dir`: a folder that holds the document, also at a depth. If the document is in
+    /// no bundle, the targets of its relationships are looked for in this folder
+    /// too. To check a document again that a batch tool reported, give the `dir`
+    /// of that call.
+    dir: Option<PathBuf>,
     /// The shape a JSON-LD document is read in. Ignored for
     /// markdown, whose shape is auto-detected. `"v1-canonical"` (default,
     /// the MIF v1.0 authoring convention) or `"pre-projected"`.
@@ -105,6 +132,10 @@ struct IngestReport {
     normalized: bool,
     /// Always `true` on success.
     stored: bool,
+    /// The warnings of the check against the document's ontology, and what
+    /// limited it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    ontology: Vec<String>,
     /// The document ID the embedding was stored under.
     id: String,
     /// The vector store database path used.
@@ -847,7 +878,7 @@ impl ToProblem for McpError {
 /// schema-checks the result against the canonical schema and the requested
 /// `level` floor (1, 2, or 3; defaults to 1). Unlike
 /// [`ingest_mif_document_inner`], this has no side effects: no embedding
-/// model load, no vector store write.
+/// model load, no vector store write. Returns the JSON-LD.
 ///
 /// # Errors
 ///
@@ -859,7 +890,7 @@ fn validate_mif_document_inner(
     file: &Path,
     level: Option<u8>,
     shape: mif_frontmatter::FrontmatterShape,
-) -> Result<String, McpError> {
+) -> Result<serde_json::Value, McpError> {
     let contents = std::fs::read_to_string(file).map_err(|source| McpError::Io {
         path: file.display().to_string(),
         source,
@@ -867,7 +898,23 @@ fn validate_mif_document_inner(
     let jsonld = project_to_jsonld(file, &contents, shape)?;
     let level = mif_schema::Level::try_from(level.unwrap_or(1))?;
     mif_schema::validate_level(&jsonld, level)?;
-    Ok(format!("{}: valid", file.display()))
+    Ok(jsonld)
+}
+
+/// Validates one document, and checks it against the ontology it names if the
+/// call asks for that. The verdict is the first line; warnings of the check
+/// follow it.
+fn validate_one(params: &ValidateParams) -> Result<String, McpError> {
+    let shape = parse_shape(params.shape.as_deref())?;
+    let file = &params.file;
+    let ontologies = params.ontologies_dir.as_deref();
+    let fit = ontology::Fit::of_one(ontologies, params.strict, file, params.dir.as_deref())?;
+    let jsonld = validate_mif_document_inner(file, params.level, shape)?;
+    let mut lines = vec![format!("{}: valid", file.display())];
+    let (warnings, notes) = fit.check_one(file, &jsonld)?;
+    lines.extend(warnings);
+    lines.extend(notes.into_iter().map(|note| format!("note: {note}")));
+    Ok(lines.join("\n"))
 }
 
 fn resolve_ontology_reference_inner(id: &str, ontologies_dir: &Path) -> Result<String, McpError> {
@@ -890,18 +937,10 @@ fn project_to_jsonld(
     contents: &str,
     shape: mif_frontmatter::FrontmatterShape,
 ) -> Result<serde_json::Value, McpError> {
-    let contents = contents.strip_prefix('\u{feff}').unwrap_or(contents);
-    if contents.trim_start().starts_with("---") {
-        mif_frontmatter::roundtrip_lossless(contents)?;
-        let (frontmatter, body) = mif_frontmatter::parse_markdown(contents)?;
-        Ok(mif_frontmatter::md_to_jsonld(&frontmatter, &body)?)
+    let jsonld = jsonld_of(path, contents)?;
+    if is_markdown(contents) {
+        mif_frontmatter::roundtrip_lossless(without_mark(contents))?;
     } else {
-        let jsonld: serde_json::Value =
-            serde_json::from_str(contents).map_err(|source| McpError::Json {
-                path: path.display().to_string(),
-                hint: mif_frontmatter::no_frontmatter_hint(path, contents),
-                source,
-            })?;
         // mif_frontmatter::jsonld_roundtrip_lossless proves the JSON-LD ->
         // markdown -> JSON-LD round trip is genuinely lossless (compares
         // reconstructed values against the original, not merely that the
@@ -909,8 +948,34 @@ fn project_to_jsonld(
         // loss, like a `timestamp` field with no backing
         // `created`/`modified` to regenerate it from, must surface here).
         mif_frontmatter::jsonld_roundtrip_lossless(&jsonld, shape)?;
-        Ok(jsonld)
     }
+    Ok(jsonld)
+}
+
+/// `contents` without a leading byte order mark.
+#[must_use]
+fn without_mark(contents: &str) -> &str {
+    contents.strip_prefix('\u{feff}').unwrap_or(contents)
+}
+
+/// Whether `contents` is markdown with frontmatter, and not JSON-LD.
+#[must_use]
+fn is_markdown(contents: &str) -> bool {
+    without_mark(contents).trim_start().starts_with("---")
+}
+
+/// The JSON-LD form of `contents`, with no proof of a round trip.
+fn jsonld_of(path: &Path, contents: &str) -> Result<serde_json::Value, McpError> {
+    let contents = without_mark(contents);
+    if is_markdown(contents) {
+        let (frontmatter, body) = mif_frontmatter::parse_markdown(contents)?;
+        return Ok(mif_frontmatter::md_to_jsonld(&frontmatter, &body)?);
+    }
+    serde_json::from_str(contents).map_err(|source| McpError::Json {
+        path: path.display().to_string(),
+        hint: mif_frontmatter::no_frontmatter_hint(path, contents),
+        source,
+    })
 }
 
 /// A stable, non-cryptographic hash of `contents`, used only to detect
@@ -937,14 +1002,30 @@ fn content_hash(contents: &str) -> String {
 
 /// Runs the full ingestion pipeline for one MIF document: validate (lint),
 /// prove a lossless round trip, embed its passages, and store them.
+///
+/// A document that does not pass the check in `fit` is not stored.
 fn ingest_mif_document_inner(
     file: &Path,
     db_path: Option<&Path>,
     shape: mif_frontmatter::FrontmatterShape,
+    fit: ontology::Fit,
 ) -> Result<IngestReport, McpError> {
     let mut run = IngestRun::default();
     let document = prepare(file, db_path, shape, &run)?;
-    run.store(document, db_path)
+    let (mut found, notes) = fit.check_one(file, &document.jsonld)?;
+    found.extend(notes);
+    let mut report = run.store(document, db_path)?;
+    report.ontology = found;
+    Ok(report)
+}
+
+/// The ingest that a call of the tool asks for.
+fn ingest_document(params: &IngestParams) -> Result<IngestReport, McpError> {
+    let shape = parse_shape(params.shape.as_deref())?;
+    let ontologies = params.ontologies_dir.as_deref();
+    let file = &params.file;
+    let fit = ontology::Fit::of_one(ontologies, params.strict, file, params.dir.as_deref())?;
+    ingest_mif_document_inner(file, params.db_path.as_deref(), shape, fit)
 }
 
 /// The vector store one ingest writes to.
@@ -1269,6 +1350,7 @@ fn write_document(
         model: embedded.model,
         model_version: embedded.model_version.clone(),
         normalized: mif_embed::NORMALIZED,
+        ontology: Vec::new(),
         stored: true,
         id: id.clone(),
         db: open.path.display().to_string(),
@@ -1845,7 +1927,9 @@ impl Mif {
         description = "Check one MIF document (markdown with frontmatter, or JSON-LD) against the \
                         canonical MIF schema, an optional level floor (1, 2 or 3; default 1), and \
                         a lossless round trip. Use it after writing or editing a document, and \
-                        before ingesting one. Answers with a one-line verdict, or a problem saying \
+                        before ingesting one. With `ontologies_dir` it also checks the document \
+                        against the ontology that it names. Answers with a one-line verdict, \
+                        followed by any warnings of that check, or a problem saying \
                         what failed and how to fix it. Reads only. For a whole directory use \
                         `validate_mif_corpus`.",
         annotations(
@@ -1855,13 +1939,8 @@ impl Mif {
             open_world_hint = false
         )
     )]
-    fn validate_mif_document(
-        &self,
-        Parameters(ValidateParams { file, level, shape }): Parameters<ValidateParams>,
-    ) -> String {
-        parse_shape(shape.as_deref())
-            .and_then(|shape| validate_mif_document_inner(&file, level, shape))
-            .unwrap_or_else(|error| error.to_problem().to_json())
+    fn validate_mif_document(&self, Parameters(params): Parameters<ValidateParams>) -> String {
+        validate_one(&params).unwrap_or_else(|error| error.to_problem().to_json())
     }
 
     #[tool(
@@ -1920,7 +1999,8 @@ impl Mif {
                         it, prove a lossless round trip, embed it as a summary passage plus \
                         passages per body section, and store them. Use it after a document passes \
                         `validate_mif_document`; ingesting the same file again replaces what was \
-                        stored. Answers with the stored id, the passage count and the store's \
+                        stored. With `ontologies_dir`, a document that does not fit its ontology \
+                        is not stored. Answers with the stored id, the passage count and the store's \
                         path. The first call downloads the embedding model once. For a whole \
                         directory use `ingest_mif_corpus`; follow with `search_documents`.",
         annotations(
@@ -1930,17 +2010,8 @@ impl Mif {
             open_world_hint = false
         )
     )]
-    fn ingest_mif_document(
-        &self,
-        Parameters(IngestParams {
-            file,
-            db_path,
-            shape,
-        }): Parameters<IngestParams>,
-    ) -> String {
-        let ingested = parse_shape(shape.as_deref())
-            .and_then(|shape| ingest_mif_document_inner(&file, db_path.as_deref(), shape));
-        match ingested {
+    fn ingest_mif_document(&self, Parameters(params): Parameters<IngestParams>) -> String {
+        match ingest_document(&params) {
             Ok(report) => serde_json::to_string(&report).unwrap_or_else(|_| "{}".to_string()),
             Err(error) => error.to_problem().to_json(),
         }
@@ -2173,7 +2244,8 @@ impl Mif {
     #[tool(
         description = "Validate every MIF markdown document beneath a directory, as \
                         `validate_mif_document` does for one, and answer with counts and the \
-                        failures. Use it in place of one call per file. A client that \
+                        failures. With `ontologies_dir` it also checks each document against the \
+                        ontology that it names. Use it in place of one call per file. A client that \
                         supports MCP tasks gets a task to poll and may cancel it. Reads only. \
                         Fix a listed file, then check it with `validate_mif_document`.",
         annotations(
@@ -2195,7 +2267,8 @@ impl Mif {
                         store, as `ingest_mif_document` does for one, loading the embedding \
                         model once. Use it to index or refresh a whole corpus in place of one \
                         call per file; with `changed_only`, documents that did not change are \
-                        left alone. Answers with counts and the failures. An error of the \
+                        left alone. With `ontologies_dir`, a document that does not fit its \
+                        ontology is not stored. Answers with counts and the failures. An error of the \
                         store or the model ends it, and says how far it got. A client that \
                         supports MCP tasks gets a task to poll and may cancel it. Writes the \
                         store, and one line to the audit log for each document it stores or \
@@ -2409,6 +2482,9 @@ mod tests {
             }"#,
         );
         let result = Mif.validate_mif_document(Parameters(ValidateParams {
+            ontologies_dir: None,
+            strict: None,
+            dir: None,
             shape: None,
             file: file.path().to_path_buf(),
             level: None,
@@ -2425,6 +2501,9 @@ mod tests {
         // property, not one this test runs an assertion against.
         let file = write_temp_file(VALID_MARKDOWN_FIXTURE);
         let result = Mif.validate_mif_document(Parameters(ValidateParams {
+            ontologies_dir: None,
+            strict: None,
+            dir: None,
             shape: None,
             file: file.path().to_path_buf(),
             level: None,
@@ -2439,6 +2518,9 @@ mod tests {
         // markdown-vs-JSON-LD dispatch.
         let file = write_temp_file(&format!("\u{feff}{VALID_MARKDOWN_FIXTURE}"));
         let result = Mif.validate_mif_document(Parameters(ValidateParams {
+            ontologies_dir: None,
+            strict: None,
+            dir: None,
             shape: None,
             file: file.path().to_path_buf(),
             level: None,
@@ -2450,6 +2532,9 @@ mod tests {
     fn validate_tool_reports_invalid_document_as_problem_json() {
         let file = write_temp_file(r#"{"content": "missing required fields"}"#);
         let result = Mif.validate_mif_document(Parameters(ValidateParams {
+            ontologies_dir: None,
+            strict: None,
+            dir: None,
             shape: None,
             file: file.path().to_path_buf(),
             level: None,
@@ -2475,6 +2560,9 @@ mod tests {
             }"#,
         );
         let result = Mif.validate_mif_document(Parameters(ValidateParams {
+            ontologies_dir: None,
+            strict: None,
+            dir: None,
             shape: None,
             file: file.path().to_path_buf(),
             level: Some(2),
@@ -2503,6 +2591,9 @@ mod tests {
             }"#,
         );
         let result = Mif.validate_mif_document(Parameters(ValidateParams {
+            ontologies_dir: None,
+            strict: None,
+            dir: None,
             shape: None,
             file: file.path().to_path_buf(),
             level: Some(2),
@@ -2514,6 +2605,9 @@ mod tests {
     fn validate_tool_reports_an_out_of_range_level_as_problem_json() {
         let file = write_temp_file(VALID_MARKDOWN_FIXTURE);
         let result = Mif.validate_mif_document(Parameters(ValidateParams {
+            ontologies_dir: None,
+            strict: None,
+            dir: None,
             shape: None,
             file: file.path().to_path_buf(),
             level: Some(9),
@@ -2529,6 +2623,9 @@ mod tests {
     #[test]
     fn validate_tool_reports_missing_file_as_problem_json() {
         let result = Mif.validate_mif_document(Parameters(ValidateParams {
+            ontologies_dir: None,
+            strict: None,
+            dir: None,
             shape: None,
             file: "/nonexistent/mif-mcp-test-fixture.json".into(),
             level: None,
@@ -2549,6 +2646,9 @@ mod tests {
         // status of a file that may not be read.
         let dir = tempfile::tempdir().unwrap();
         let result = Mif.validate_mif_document(Parameters(ValidateParams {
+            ontologies_dir: None,
+            strict: None,
+            dir: None,
             shape: None,
             file: dir.path().to_path_buf(),
             level: None,
@@ -2574,6 +2674,9 @@ mod tests {
     fn validate_tool_reports_invalid_json_as_problem_json() {
         let file = write_temp_file("not json");
         let result = Mif.validate_mif_document(Parameters(ValidateParams {
+            ontologies_dir: None,
+            strict: None,
+            dir: None,
             shape: None,
             file: file.path().to_path_buf(),
             level: None,
@@ -2650,6 +2753,9 @@ Test content via MCP.
         for contents in [&crlf, &with_mark] {
             let file = write_temp_file(contents);
             let validated = Mif.validate_mif_document(Parameters(ValidateParams {
+                ontologies_dir: None,
+                strict: None,
+                dir: None,
                 shape: None,
                 file: file.path().to_path_buf(),
                 level: None,
@@ -2899,6 +3005,9 @@ Test content via MCP.
         let db_path = db_dir.path().join("vectors.db");
 
         let result = Mif.ingest_mif_document(Parameters(IngestParams {
+            ontologies_dir: None,
+            strict: None,
+            dir: None,
             shape: None,
             file: file.path().to_path_buf(),
             db_path: Some(db_path.clone()),
@@ -2932,6 +3041,9 @@ No type field.
         );
 
         let result = Mif.ingest_mif_document(Parameters(IngestParams {
+            ontologies_dir: None,
+            strict: None,
+            dir: None,
             shape: None,
             file: invalid_file.path().to_path_buf(),
             db_path: Some(db_path.clone()),
@@ -3032,6 +3144,7 @@ No type field.
             file.path(),
             Some(&db_path),
             mif_frontmatter::FrontmatterShape::V1Canonical,
+            crate::ontology::Fit::default(),
         )
         .unwrap_err();
         let message = error.to_string();
@@ -3075,6 +3188,7 @@ No type field.
             std::path::Path::new("/nonexistent/mif-mcp-fixture.json"),
             Some(&db_path),
             mif_frontmatter::FrontmatterShape::V1Canonical,
+            crate::ontology::Fit::default(),
         )
         .unwrap_err();
         assert_eq!(error.to_problem().status, 404);
@@ -3093,6 +3207,7 @@ No type field.
             file.path(),
             Some(&db_path),
             mif_frontmatter::FrontmatterShape::V1Canonical,
+            crate::ontology::Fit::default(),
         )
         .unwrap_err();
         assert!(error.to_string().starts_with("failed to write"), "{error}");
@@ -3158,6 +3273,9 @@ No type field.
             mif_core::concept_uuid(id)
         ));
         Mif.ingest_mif_document(Parameters(IngestParams {
+            ontologies_dir: None,
+            strict: None,
+            dir: None,
             shape: None,
             file: file.path().to_path_buf(),
             db_path: Some(db_path.to_path_buf()),
@@ -3592,6 +3710,9 @@ No type field.
             )
             .unwrap();
             let report = Mif.ingest_mif_document(Parameters(IngestParams {
+                ontologies_dir: None,
+                strict: None,
+                dir: None,
                 shape: None,
                 file,
                 db_path: Some(db_path.clone()),
@@ -3670,6 +3791,9 @@ No type field.
             )
             .unwrap();
             let report = Mif.ingest_mif_document(Parameters(IngestParams {
+                ontologies_dir: None,
+                strict: None,
+                dir: None,
                 shape: None,
                 file,
                 db_path: Some(db_path.clone()),

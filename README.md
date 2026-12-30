@@ -25,8 +25,8 @@ Rust implementation of the [MIF (Modeled Information Format)](https://mif-spec.d
 |---|---|---|
 | [`mif-core`](crates/mif-core) | library | Shared types: `OntologyReference`, `EntityReference`, `EntityData`, `ConceptType` |
 | [`mif-schema`](crates/mif-schema) | library | JSON Schema validation of MIF documents, citations, and ontology definitions |
-| [`mif-ontology`](crates/mif-ontology) | library | Ontology `extends` chain resolution, of any depth, the entity types and relationships a chain defines, and a check of an entity block against its type |
-| [`mif-resolve`](crates/mif-resolve) | library | Resolution of `urn:mif:` identifiers, of concepts and of entities, to their records, with checks against an ontology |
+| [`mif-ontology`](crates/mif-ontology) | library | Ontology `extends` chain resolution, of any depth, the entity types and relationships a chain defines, and a check of an entity block against its type, and the check of a record against the ontology that it names (`OntologyCheck`) |
+| [`mif-resolve`](crates/mif-resolve) | library | Resolution of `urn:mif:` identifiers, of concepts and of entities, to their records, with checks against an ontology, and the check of a set of records (`RecordSetCheck`) |
 | [`mif-problem`](crates/mif-problem) | library | RFC 9457 Problem Details error envelopes |
 | [`mif-frontmatter`](crates/mif-frontmatter) | library | Markdown frontmatter <-> JSON-LD lossless round-trip |
 | [`mif-embed`](crates/mif-embed) | library | Local sentence-embedding inference |

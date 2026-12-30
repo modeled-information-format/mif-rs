@@ -56,6 +56,27 @@ fn check_against(ontologies_dir: &Path, strict: bool) -> Result<RecordSetCheck<'
     Ok(RecordSetCheck::new(check, strict, read_target))
 }
 
+/// The check for an `ingest`, if a folder is named for it. That folder has to
+/// have an ontology to check against.
+///
+/// # Errors
+///
+/// Returns [`CliError::Ontology`] if an ontology cannot be used, or there is
+/// none.
+pub fn for_ingest(
+    ontologies_dir: Option<&Path>,
+    strict: bool,
+) -> Result<Option<RecordSetCheck<'static>>, CliError> {
+    let Some(folder) = ontologies_dir else {
+        return Ok(None);
+    };
+    let set = check_against(folder, strict)?;
+    if let Some(none) = set.without_ontologies() {
+        mif_resolve::refuse_errors(&[none])?;
+    }
+    Ok(Some(set))
+}
+
 /// The document in `file`, if it is a valid one.
 fn read_record(file: &Path) -> Result<Value, CliError> {
     let text = std::fs::read_to_string(file).map_err(|source| CliError::Io {

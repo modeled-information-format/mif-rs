@@ -12,6 +12,12 @@ export interface Failure {
   detail: string;
 }
 
+/** One document that passed with warnings of the check against its ontology. */
+export interface Warned {
+  file: string;
+  detail: string;
+}
+
 /** The report a batch tool returns as JSON text. */
 export interface BatchReport {
   action: string;
@@ -27,6 +33,8 @@ export interface BatchReport {
   not_reached?: number;
   failures?: Failure[];
   failures_omitted?: number;
+  warned?: Warned[];
+  warned_omitted?: number;
   note?: string;
 }
 
@@ -137,6 +145,31 @@ function row(document: Document, failure: Failure, recheck: Recheck | null): HTM
   return line;
 }
 
+/** The documents of `report` with warnings, or `null` if there are none. */
+function warnings(document: Document, report: BatchReport): HTMLElement | null {
+  const warned = report.warned ?? [];
+  const omitted = report.warned_omitted ?? 0;
+  if (warned.length + omitted === 0) return null;
+  const part = element(document, "section");
+  part.append(element(document, "h2", "Warnings"));
+  if (omitted > 0) part.append(element(document, "p", `Not listed: ${omitted} more.`, "note"));
+  if (warned.length === 0) return part;
+  const table = element(document, "table");
+  const head = element(document, "tr");
+  for (const title of ["File", "Warnings"]) head.append(element(document, "th", title));
+  const top = element(document, "thead");
+  top.append(head);
+  const body = element(document, "tbody");
+  for (const { file, detail } of warned) {
+    const line = element(document, "tr");
+    line.append(element(document, "td", file), element(document, "td", detail));
+    body.append(line);
+  }
+  table.append(top, body);
+  part.append(table);
+  return part;
+}
+
 /** Draws `report` into `root`. `recheck` is `null` when a file cannot be checked alone. */
 export function renderReport(root: HTMLElement, report: BatchReport, recheck: Recheck | null): void {
   const document = root.ownerDocument;
@@ -161,8 +194,10 @@ export function renderReport(root: HTMLElement, report: BatchReport, recheck: Re
   if (report.note) root.append(element(document, "p", report.note, "note"));
 
   const failures = report.failures ?? [];
+  const warned = warnings(document, report);
   if (failures.length === 0) {
     if (report.failed === 0) root.append(element(document, "p", "Nothing failed.", "note"));
+    if (warned !== null) root.append(warned);
     return;
   }
 
@@ -201,6 +236,7 @@ export function renderReport(root: HTMLElement, report: BatchReport, recheck: Re
   });
   say(rows.length);
   root.append(filter, shown, table);
+  if (warned !== null) root.append(warned);
 }
 
 /** How far a running job has come, as `get_job_progress` answers. */

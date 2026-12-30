@@ -45,6 +45,7 @@ tempfile.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+serde_norway.workspace = true
 tokio = { workspace = true, features = ["io-util"] }
 rusqlite.workspace = true
 sha2.workspace = true

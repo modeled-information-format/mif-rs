@@ -14,6 +14,7 @@ use rmcp::schemars;
 
 use crate::McpError;
 use crate::audit::AuditLog;
+use crate::ontology::{Fit, refuse_strict_alone};
 
 /// The most characters a report may hold.
 pub(crate) const REPORT_LIMIT: usize = 25_000;
@@ -39,6 +40,14 @@ pub(crate) struct ValidateCorpusParams {
     /// MIF level floor to require of every document (1, 2, or 3). Defaults
     /// to 1.
     pub(crate) level: Option<u8>,
+    /// Directory containing ontology definition YAML files. If given, each document is
+    /// also checked against the ontology that it names: its types, attributes,
+    /// namespace, and relationships with their targets. An error is a
+    /// failure of that document; warnings are listed apart.
+    pub(crate) ontologies_dir: Option<PathBuf>,
+    /// With `ontologies_dir`: an undeclared attribute or namespace is an error,
+    /// and not a warning. Off by default.
+    pub(crate) strict: Option<bool>,
     /// The most failures to list (default 25, at most 100). The counts
     /// always cover every document.
     pub(crate) max_failures: Option<usize>,
@@ -61,6 +70,14 @@ pub(crate) struct IngestCorpusParams {
     /// stored again.
     #[serde(default)]
     pub(crate) changed_only: bool,
+    /// Directory containing ontology definition YAML files. If given, each document is
+    /// also checked against the ontology that it names: its types, attributes,
+    /// namespace, and relationships with their targets. A document
+    /// with an error is not stored; warnings are listed apart.
+    pub(crate) ontologies_dir: Option<PathBuf>,
+    /// With `ontologies_dir`: an undeclared attribute or namespace is an error,
+    /// and not a warning. Off by default.
+    pub(crate) strict: Option<bool>,
     /// The most failures to list (default 25, at most 100). The counts
     /// always cover every document.
     pub(crate) max_failures: Option<usize>,
@@ -101,6 +118,15 @@ pub(crate) struct Failure {
     detail: String,
 }
 
+/// The warnings that the check against the ontology gave for one document.
+#[derive(Debug, serde::Serialize)]
+pub(crate) struct Warned {
+    /// The document's path.
+    file: String,
+    /// Each warning, cut to a bounded length together.
+    detail: String,
+}
+
 /// The answer of a batch job.
 #[derive(Debug, serde::Serialize)]
 pub(crate) struct BatchReport {
@@ -134,6 +160,12 @@ pub(crate) struct BatchReport {
     /// Failures counted in `failed` and not listed in `failures`.
     #[serde(skip_serializing_if = "is_zero")]
     failures_omitted: usize,
+    /// Up to `max_failures` of the documents with warnings, in path order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    warned: Vec<Warned>,
+    /// Documents with warnings that are not listed in `warned`.
+    #[serde(skip_serializing_if = "is_zero")]
+    warned_omitted: usize,
     /// What to do about what was left out, about the audit log, or about the
     /// store of an earlier release.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -230,8 +262,8 @@ impl BatchReport {
     }
 
     /// The report as JSON text of at most [`REPORT_LIMIT`] characters:
-    /// failures are dropped from the end of the list, and counted in
-    /// `failures_omitted`, until it fits.
+    /// warnings and then failures are dropped from the end of their list, and
+    /// counted in `warned_omitted` or `failures_omitted`, until it fits.
     #[must_use]
     pub(crate) fn render(mut self) -> String {
         loop {
@@ -243,7 +275,14 @@ impl BatchReport {
                 );
             }
             let text = serde_json::to_string(&self).unwrap_or_else(|_| "{}".to_owned());
-            if text.chars().count() <= REPORT_LIMIT || self.failures.pop().is_none() {
+            if text.chars().count() <= REPORT_LIMIT {
+                return text;
+            }
+            if self.warned.pop().is_some() {
+                self.warned_omitted += 1;
+                continue;
+            }
+            if self.failures.pop().is_none() {
                 return text;
             }
             self.failures_omitted += 1;
@@ -339,7 +378,14 @@ fn validate(
     // A level that does not exist is the call's mistake, and not a fault of
     // every document.
     mif_schema::Level::try_from(params.level.unwrap_or(1))?;
+    refuse_strict_alone(params.ontologies_dir.as_deref(), params.strict)?;
     let mut found = documents(&params.dir, progress)?;
+    let mut fit = fit_for(
+        params.ontologies_dir.as_deref(),
+        params.strict,
+        &params.dir,
+        &found,
+    )?;
     let mut report = start("validate", &params.dir, &found);
     let limit = failure_limit(params.max_failures);
     for (done, file) in found.documents.iter().enumerate() {
@@ -347,11 +393,16 @@ fn validate(
             break;
         }
         let outcome = found.unread.remove(file).map_or_else(
-            || crate::validate_mif_document_inner(file, params.level, SHAPE).map(drop),
+            || {
+                let record = crate::validate_mif_document_inner(file, params.level, SHAPE)?;
+                fit.check(file, &record)
+            },
             Err,
         );
+        let outcome = outcome.map(|warnings| warn(&mut report, file, &warnings, limit));
         tally(&mut report, file, outcome, limit);
     }
+    remark_check(&mut report, fit);
     finish(&report, progress);
     Ok(report)
 }
@@ -364,7 +415,14 @@ fn ingest(
     if params.db_path.is_none() {
         crate::in_project(&params.dir)?;
     }
+    refuse_strict_alone(params.ontologies_dir.as_deref(), params.strict)?;
     let mut found = documents(&params.dir, progress)?;
+    let mut fit = fit_for(
+        params.ontologies_dir.as_deref(),
+        params.strict,
+        &params.dir,
+        &found,
+    )?;
     let mut report = start("ingest", &params.dir, &found);
     let (db, earlier_store) = crate::resolve_ingest_path(params.db_path.as_deref())?;
     report.db = Some(db.display().to_string());
@@ -389,7 +447,13 @@ fn ingest(
             tally(&mut report, file, Err(error), limit);
             continue;
         }
-        let outcome = match crate::prepare(file, params.db_path.as_deref(), SHAPE, &run) {
+        let mut warnings = Vec::new();
+        let prepared = crate::prepare(file, params.db_path.as_deref(), SHAPE, &run);
+        let prepared = prepared.and_then(|document| {
+            warnings = fit.check(file, &document.jsonld)?;
+            Ok(document)
+        });
+        let outcome = match prepared {
             Ok(document) => ingest_one(document, params, &mut run),
             Err(error) => Ok(Err(error)),
         };
@@ -399,6 +463,7 @@ fn ingest(
                 // What ends the job is why this one is not stored.
                 drop(audit.map(|mut log| log.record("ingest", file, &db, "failed")));
                 remark_replaced(&mut report, &run.replaced);
+                remark_check(&mut report, fit);
                 return Err(if done == 0 {
                     error
                 } else {
@@ -409,6 +474,10 @@ fn ingest(
                 });
             },
         };
+        // One that was not stored is a failure, and in that list alone.
+        if outcome.is_ok() {
+            warn(&mut report, file, &warnings, limit);
+        }
         if let (Ok(Outcome::Unchanged), Some(count)) = (&outcome, &mut report.unchanged) {
             *count += 1;
             report.succeeded += 1;
@@ -425,8 +494,52 @@ fn ingest(
         tally(&mut report, file, outcome.map(drop), limit);
     }
     remark_replaced(&mut report, &run.replaced);
+    remark_check(&mut report, fit);
     finish(&report, progress);
     Ok(report)
+}
+
+/// The check that a job asks for of the documents `found` in `dir`. A walk that was
+/// stopped has no document to check.
+fn fit_for(
+    ontologies_dir: Option<&Path>,
+    strict: Option<bool>,
+    dir: &Path,
+    found: &Found,
+) -> Result<Fit, McpError> {
+    if found.cut_short {
+        return Ok(Fit::default());
+    }
+    Fit::new(ontologies_dir, strict, &found.places, Some(dir))
+}
+
+/// Adds the `warnings` of the document in `file`, if there are any.
+fn warn(report: &mut BatchReport, file: &Path, warnings: &[String], limit: usize) {
+    if warnings.is_empty() {
+        return;
+    }
+    if report.warned.len() >= limit {
+        report.warned_omitted += 1;
+        return;
+    }
+    report.warned.push(Warned {
+        file: file.display().to_string(),
+        detail: warnings.join("; ").chars().take(DETAIL_LIMIT).collect(),
+    });
+}
+
+/// Adds to the note how many documents have warnings, and what limited the
+/// check against the ontologies.
+fn remark_check(report: &mut BatchReport, fit: Fit) {
+    let warned = report.warned.len() + report.warned_omitted;
+    if warned > 0 {
+        report.remark(&format!(
+            "{warned} document(s) have warnings of the check against their ontology."
+        ));
+    }
+    for note in fit.notes() {
+        report.remark(&format!("Ontology check: {note}."));
+    }
 }
 
 /// Adds to the note which documents replaced those of other files.
@@ -519,6 +632,8 @@ fn start(action: &'static str, dir: &Path, found: &Found) -> BatchReport {
         not_reached: 0,
         failures: Vec::new(),
         failures_omitted: 0,
+        warned: Vec::new(),
+        warned_omitted: 0,
         note: None,
         cancelled: cut_short,
         cut_short,
@@ -572,15 +687,29 @@ fn tally(report: &mut BatchReport, file: &Path, outcome: Result<(), McpError>, l
 fn documents(dir: &Path, progress: &dyn Progress) -> Result<Found, McpError> {
     let mut found = Found::default();
     walk_documents(dir, &mut found, &|| progress.cancelled())?;
+    found.places.clone_from(&found.documents);
     found.documents = mif_core::distinct_files(found.documents);
     found.skipped = mif_core::distinct_files(found.skipped);
     Ok(found)
+}
+
+/// Every path at which there is a MIF markdown document beneath `dir`.
+///
+/// # Errors
+///
+/// Returns [`McpError::Io`] if `dir` itself cannot be read.
+pub(crate) fn places(dir: &Path) -> Result<Vec<PathBuf>, McpError> {
+    let mut found = Found::default();
+    walk_documents(dir, &mut found, &|| false)?;
+    Ok(found.documents)
 }
 
 /// What a walk found.
 #[derive(Debug, Default)]
 pub(crate) struct Found {
     pub(crate) documents: Vec<PathBuf>,
+    /// The documents before a file and a link to it became one.
+    places: Vec<PathBuf>,
     /// The `.md` files that are no documents: they do not open with
     /// frontmatter.
     pub(crate) skipped: Vec<PathBuf>,
@@ -658,7 +787,7 @@ pub(crate) fn walk_documents(
 /// cannot be read counts as well: it may be a document, and leaving it out
 /// would hide that it was never looked at.
 #[must_use]
-fn is_markdown_document(file: &Path) -> bool {
+pub(crate) fn is_markdown_document(file: &Path) -> bool {
     file.extension().is_some_and(|ext| ext == "md")
         && first_bytes(file).map_or(true, |start| {
             mif_frontmatter::opens_with_frontmatter(&start)
@@ -694,6 +823,8 @@ mod tests {
 
     fn validate(dir: &Path, max_failures: Option<usize>) -> serde_json::Value {
         let job = Job::Validate(ValidateCorpusParams {
+            ontologies_dir: None,
+            strict: None,
             dir: dir.to_path_buf(),
             level: None,
             max_failures,
@@ -792,6 +923,8 @@ mod tests {
         }
         let dir = corpus(2, 0);
         let job = Job::Validate(ValidateCorpusParams {
+            ontologies_dir: None,
+            strict: None,
             dir: dir.path().to_path_buf(),
             level: None,
             max_failures: None,
@@ -830,6 +963,8 @@ mod tests {
             return;
         }
         let job = Job::Ingest(super::IngestCorpusParams {
+            ontologies_dir: None,
+            strict: None,
             dir: dir.path().to_path_buf(),
             db_path: Some(db),
             changed_only: false,
@@ -845,6 +980,8 @@ mod tests {
         let store = tempfile::tempdir().unwrap();
         let ingest = |changed_only| {
             let job = Job::Ingest(super::IngestCorpusParams {
+                ontologies_dir: None,
+                strict: None,
                 dir: dir.path().to_path_buf(),
                 db_path: Some(store.path().join("vectors.db")),
                 changed_only,
@@ -868,6 +1005,8 @@ mod tests {
         // Another file with the id takes its place, which is said.
         let other = corpus(1, 0);
         let job = Job::Ingest(super::IngestCorpusParams {
+            ontologies_dir: None,
+            strict: None,
             dir: other.path().to_path_buf(),
             db_path: Some(store.path().join("vectors.db")),
             changed_only: false,
@@ -886,6 +1025,8 @@ mod tests {
             std::fs::set_permissions(&db, std::fs::Permissions::from_mode(0o444)).unwrap();
             let Job::Ingest(params) = job else { return };
             let again = Job::Ingest(super::IngestCorpusParams {
+                ontologies_dir: None,
+                strict: None,
                 changed_only: true,
                 ..params
             });
@@ -898,6 +1039,8 @@ mod tests {
     fn a_store_that_cannot_be_opened_ends_the_job_with_that_one_problem() {
         let dir = corpus(3, 1);
         let job = Job::Ingest(super::IngestCorpusParams {
+            ontologies_dir: None,
+            strict: None,
             dir: dir.path().to_path_buf(),
             // A folder is no store.
             db_path: Some(dir.path().to_path_buf()),
@@ -978,6 +1121,8 @@ mod tests {
         }
         let dir = corpus(1, 0);
         let job = Job::Ingest(super::IngestCorpusParams {
+            ontologies_dir: None,
+            strict: None,
             dir: dir.path().to_path_buf(),
             db_path: Some(dir.path().join("vectors.db")),
             changed_only: false,
@@ -1035,6 +1180,8 @@ mod tests {
     fn a_level_that_does_not_exist_is_a_problem_with_the_call() {
         for dir in [corpus(1, 0), corpus(0, 0)] {
             let job = Job::Validate(ValidateCorpusParams {
+                ontologies_dir: None,
+                strict: None,
                 dir: dir.path().to_path_buf(),
                 level: Some(4),
                 max_failures: None,
@@ -1083,6 +1230,8 @@ mod tests {
     fn a_report_never_exceeds_its_character_limit() {
         let dir = corpus(0, 200);
         let job = Job::Validate(ValidateCorpusParams {
+            ontologies_dir: None,
+            strict: None,
             dir: dir.path().to_path_buf(),
             level: None,
             max_failures: Some(usize::MAX),
@@ -1099,6 +1248,8 @@ mod tests {
     #[test]
     fn a_missing_directory_is_reported_as_a_problem() {
         let job = Job::Validate(ValidateCorpusParams {
+            ontologies_dir: None,
+            strict: None,
             dir: "/nonexistent/mif-corpus".into(),
             level: None,
             max_failures: None,
@@ -1124,6 +1275,8 @@ mod tests {
     fn a_cancelled_job_stops_and_says_how_many_documents_it_did_not_reach() {
         let dir = corpus(5, 0);
         let job = Job::Validate(ValidateCorpusParams {
+            ontologies_dir: None,
+            strict: None,
             dir: dir.path().to_path_buf(),
             level: None,
             max_failures: None,

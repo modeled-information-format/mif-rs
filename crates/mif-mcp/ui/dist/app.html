@@ -8971,87 +8971,103 @@ function v6(e, t, n) {
 	}
 	return r.append(a), r;
 }
-function y6(e, t, n) {
+function y6(e, t) {
+	let n = t.warned ?? [], r = t.warned_omitted ?? 0;
+	if (n.length + r === 0) return null;
+	let i = Q(e, "section");
+	if (i.append(Q(e, "h2", "Warnings")), r > 0 && i.append(Q(e, "p", `Not listed: ${r} more.`, "note")), n.length === 0) return i;
+	let a = Q(e, "table"), o = Q(e, "tr");
+	for (let t of ["File", "Warnings"]) o.append(Q(e, "th", t));
+	let s = Q(e, "thead");
+	s.append(o);
+	let c = Q(e, "tbody");
+	for (let { file: t, detail: r } of n) {
+		let n = Q(e, "tr");
+		n.append(Q(e, "td", t), Q(e, "td", r)), c.append(n);
+	}
+	return a.append(s, c), i.append(a), i;
+}
+function b6(e, t, n) {
 	let r = e.ownerDocument, i = t.action === "ingest" ? "Ingest" : "Validation", a = t.action === "ingest" ? "stored" : "passed", o = Q(r, "ul", void 0, "counts");
 	o.append(_6(r, t.total, "documents"), _6(r, t.succeeded - (t.unchanged ?? 0), a, "ok"), _6(r, t.failed, "failed", t.failed > 0 ? "bad" : void 0)), t.unchanged && o.append(_6(r, t.unchanged, "unchanged", "ok")), t.skipped && o.append(_6(r, t.skipped, "skipped: no frontmatter")), t.not_reached && o.append(_6(r, t.not_reached, "not reached", "bad"));
 	let s = t.db ? `${t.dir} into ${t.db}` : t.dir;
 	e.replaceChildren(Q(r, "h1", `${i} report`), Q(r, "p", s, "where"), o), t.note && e.append(Q(r, "p", t.note, "note"));
-	let c = t.failures ?? [];
+	let c = t.failures ?? [], l = y6(r, t);
 	if (c.length === 0) {
-		t.failed === 0 && e.append(Q(r, "p", "Nothing failed.", "note"));
+		t.failed === 0 && e.append(Q(r, "p", "Nothing failed.", "note")), l !== null && e.append(l);
 		return;
 	}
-	let l = Q(r, "input");
-	l.type = "search", l.placeholder = "Filter failures by file, problem or detail", l.setAttribute("aria-label", l.placeholder);
-	let u = Q(r, "table"), d = Q(r, "tr");
+	let u = Q(r, "input");
+	u.type = "search", u.placeholder = "Filter failures by file, problem or detail", u.setAttribute("aria-label", u.placeholder);
+	let d = Q(r, "table"), f = Q(r, "tr");
 	for (let e of [
 		"File",
 		"Problem",
 		"Detail",
 		""
-	]) d.append(Q(r, "th", e));
-	let f = Q(r, "tbody"), p = c.map((e) => v6(r, e, n));
-	f.append(...p);
-	let m = Q(r, "thead");
-	m.append(d), u.append(m, f);
-	let h = Q(r, "p", void 0, "note"), g = (e) => {
+	]) f.append(Q(r, "th", e));
+	let p = Q(r, "tbody"), m = c.map((e) => v6(r, e, n));
+	p.append(...m);
+	let h = Q(r, "thead");
+	h.append(f), d.append(h, p);
+	let g = Q(r, "p", void 0, "note"), _ = (e) => {
 		let n = t.failures_omitted ?? 0, r = n > 0 ? `; ${n} more are not listed` : "";
-		h.textContent = `${e} of ${c.length} listed failures shown${r}.`;
+		g.textContent = `${e} of ${c.length} listed failures shown${r}.`;
 	};
-	l.addEventListener("input", () => {
-		let e = l.value.trim().toLowerCase(), t = 0;
-		for (let n of p) {
+	u.addEventListener("input", () => {
+		let e = u.value.trim().toLowerCase(), t = 0;
+		for (let n of m) {
 			let r = [...n.cells].slice(0, 3).map((e) => e.textContent ?? ""), i = e === "" || r.join(" ").toLowerCase().includes(e);
 			n.hidden = !i, i && (t += 1);
 		}
-		g(t);
-	}), g(p.length), e.append(l, h, u);
+		_(t);
+	}), _(m.length), e.append(u, g, d), l !== null && e.append(l);
 }
-function b6(e) {
+function x6(e) {
 	return h6(e) && typeof e.state == "string" && typeof e.done == "number" && typeof e.total == "number";
 }
-function x6(e, t, n) {
+function S6(e, t, n) {
 	let r = e.ownerDocument, i = Q(r, "progress");
 	i.max = Math.max(n.total, 1), i.value = n.done, i.setAttribute("aria-label", "Documents done");
 	let a = n.total > 0 ? `${n.done} of ${n.total} done` : "Finding the documents";
 	e.replaceChildren(Q(r, "h1", "Working"), Q(r, "p", t, "where"), i, Q(r, "p", a, "note")), n.working_on && e.append(Q(r, "p", n.working_on, "where"));
 }
-function S6(e, t, n) {
+function C6(e, t, n) {
 	let r = e.ownerDocument;
 	e.replaceChildren(Q(r, "h1", t)), n && e.append(Q(r, "p", n, "note"));
 }
 // src/graph.ts
-function C6(e) {
+function w6(e) {
 	return h6(e) && typeof e.complete == "boolean" && typeof e.documents == "number" && typeof e.relationships == "number";
 }
-var w6 = "http://www.w3.org/2000/svg", T6 = 520, E6 = T6 / 2, eb = 200, tb = 24;
-function nb(e, t, n) {
-	let r = e.createElementNS(w6, t);
+var T6 = "http://www.w3.org/2000/svg", E6 = 520, eb = E6 / 2, tb = 200, nb = 24;
+function rb(e, t, n) {
+	let r = e.createElementNS(T6, t);
 	for (let [e, t] of Object.entries(n)) r.setAttribute(e, String(t));
 	return r;
 }
-function rb(e) {
+function ib(e) {
 	let t = e.split("/").pop() ?? e;
-	return t.length > tb ? `${t.slice(0, 23)}…` : t;
+	return t.length > nb ? `${t.slice(0, 23)}…` : t;
 }
-function ib(e, t, n, r, i) {
-	let a = nb(e, "svg", {
-		viewBox: `-150 0 820 ${T6}`,
+function ab(e, t, n, r, i) {
+	let a = rb(e, "svg", {
+		viewBox: `-150 0 820 ${E6}`,
 		role: "group",
 		class: "graph"
 	}), o = new Map();
 	t.forEach((e, n) => {
 		let r = 2 * Math.PI * n / Math.max(t.length, 1) - Math.PI / 2;
 		o.set(e.file, {
-			x: E6 + eb * Math.cos(r),
-			y: E6 + eb * Math.sin(r)
+			x: eb + tb * Math.cos(r),
+			y: eb + tb * Math.sin(r)
 		});
 	});
 	let s = [];
 	for (let t of n) {
 		let n = o.get(t.from), r = o.get(t.to);
 		if (!n || !r) continue;
-		let i = nb(e, "line", {
+		let i = rb(e, "line", {
 			x1: n.x,
 			y1: n.y,
 			x2: r.x,
@@ -9068,14 +9084,14 @@ function ib(e, t, n, r, i) {
 	for (let n of t) {
 		let t = o.get(n.file);
 		if (!t) continue;
-		let s = nb(e, "circle", {
+		let s = rb(e, "circle", {
 			cx: t.x,
 			cy: t.y,
 			r: 7,
 			class: r.has(n.file) ? "node bad" : "node",
 			tabindex: 0,
 			role: "button"
-		}), u = n.title ?? n.file, d = e.createElementNS(w6, "title");
+		}), u = n.title ?? n.file, d = e.createElementNS(T6, "title");
 		if (d.textContent = r.has(n.file) ? `${u} (has a target that is no member)` : u, s.append(d), s.setAttribute("aria-label", d.textContent), s.addEventListener("click", () => i(n.file)), s.addEventListener("keydown", (e) => {
 			let t = e.key;
 			(t === "Enter" || t === " ") && (e.preventDefault(), i(n.file));
@@ -9083,13 +9099,13 @@ function ib(e, t, n, r, i) {
 			dot: s,
 			file: n.file
 		}), a.append(s), l) {
-			let r = t.x >= E6, i = nb(e, "text", {
+			let r = t.x >= eb, i = rb(e, "text", {
 				x: t.x + (r ? 11 : -11),
 				y: t.y + 4,
 				"text-anchor": r ? "start" : "end",
 				class: "label"
 			});
-			i.textContent = rb(n.file), a.append(i);
+			i.textContent = ib(n.file), a.append(i);
 		}
 	}
 	return {
@@ -9103,7 +9119,7 @@ function ib(e, t, n, r, i) {
 		}
 	};
 }
-function ab(e, t, n) {
+function ob(e, t, n) {
 	let r = Q(e, "table"), i = Q(e, "tr");
 	for (let n of t) i.append(Q(e, "th", n));
 	let a = Q(e, "thead");
@@ -9116,7 +9132,7 @@ function ab(e, t, n) {
 	}
 	return r.append(a, o), r;
 }
-function ob(e, t) {
+function sb(e, t) {
 	let n = e.ownerDocument, r = t.unresolved ?? [], i = t.unreadable ?? [], a = Object.entries(t.duplicate_ids ?? {}), o = t.resolved_elsewhere ?? [], s = t.linked_bundle_notes ?? [], c = Q(n, "ul", void 0, "counts"), l = (e, t, r) => {
 		let i = Q(n, "li", void 0, r);
 		i.append(Q(n, "b", String(e)), t), c.append(i);
@@ -9134,7 +9150,7 @@ function ob(e, t) {
 				return;
 			}
 			let t = f.find((t) => t.file === e), i = p.filter((t) => t.from === e || t.to === e), c = r.filter((t) => t.file === e), l = o.filter((t) => t.file === e), d = Q(n, "button", "Show all");
-			if (d.type = "button", d.addEventListener("click", () => u(null)), s.replaceChildren(Q(n, "h2", t?.title ?? e), Q(n, "p", e, "where"), d), i.length > 0 && s.append(ab(n, [
+			if (d.type = "button", d.addEventListener("click", () => u(null)), s.replaceChildren(Q(n, "h2", t?.title ?? e), Q(n, "p", e, "where"), d), i.length > 0 && s.append(ob(n, [
 				"From",
 				"Relationship",
 				"To"
@@ -9142,7 +9158,7 @@ function ob(e, t) {
 				e.from,
 				e.type,
 				e.to
-			]))), c.length > 0 && s.append(Q(n, "p", "Targets that are no member:", "note state-bad"), ab(n, ["Relationship", "Target"], c.map((e) => [e.type, e.target]))), l.length > 0 && s.append(Q(n, "p", "Targets that are a concept of a linked bundle:", "note"), ab(n, [
+			]))), c.length > 0 && s.append(Q(n, "p", "Targets that are no member:", "note state-bad"), ob(n, ["Relationship", "Target"], c.map((e) => [e.type, e.target]))), l.length > 0 && s.append(Q(n, "p", "Targets that are a concept of a linked bundle:", "note"), ob(n, [
 				"Relationship",
 				"Target",
 				"Linked bundle",
@@ -9158,10 +9174,10 @@ function ob(e, t) {
 			}
 		}, l = () => void 0, u = (e) => {
 			l(e), c(e);
-		}, d = ib(n, f, p, i, u);
+		}, d = ab(n, f, p, i, u);
 		l = d.mark, e.append(d.svg), t.graph_omitted && e.append(Q(n, "p", `The set is too large to draw whole: ${t.graph_omitted} more members or relationships are not listed, and a relationship is drawn only when both its documents are.`, "note")), t.omitted && e.append(Q(n, "p", "Only the members with a listed lost target are marked.", "note")), e.append(s), c(null);
 	}
-	if (r.length > 0 && e.append(Q(n, "h2", "Targets that are no member"), ab(n, [
+	if (r.length > 0 && e.append(Q(n, "h2", "Targets that are no member"), ob(n, [
 		"Document",
 		"Relationship",
 		"Target"
@@ -9169,7 +9185,7 @@ function ob(e, t) {
 		e.file,
 		e.type,
 		e.target
-	]))), a.length > 0 && (e.append(Q(n, "h2", "Ids used by more than one document"), ab(n, ["Id", "Documents"], a.map(([e, t]) => [e, t.join(", ")]))), t.duplicates_omitted && e.append(Q(n, "p", `${t.duplicates_omitted} more ids or documents with a shared id are not listed.`, "note"))), i.length > 0 && e.append(Q(n, "h2", "Files that could not be used"), ab(n, [
+	]))), a.length > 0 && (e.append(Q(n, "h2", "Ids used by more than one document"), ob(n, ["Id", "Documents"], a.map(([e, t]) => [e, t.join(", ")]))), t.duplicates_omitted && e.append(Q(n, "p", `${t.duplicates_omitted} more ids or documents with a shared id are not listed.`, "note"))), i.length > 0 && e.append(Q(n, "h2", "Files that could not be used"), ob(n, [
 		"File",
 		"Problem",
 		"Detail"
@@ -9177,7 +9193,7 @@ function ob(e, t) {
 		e.file,
 		e.problem.split("/").pop() ?? e.problem,
 		e.detail
-	]))), t.omitted && e.append(Q(n, "p", `${t.omitted} more entries are not listed.`, "note")), o.length > 0 && e.append(Q(n, "h2", "Targets that are a concept of a linked bundle"), ab(n, [
+	]))), t.omitted && e.append(Q(n, "p", `${t.omitted} more entries are not listed.`, "note")), o.length > 0 && e.append(Q(n, "h2", "Targets that are a concept of a linked bundle"), ob(n, [
 		"Document",
 		"Relationship",
 		"Target",
@@ -9196,18 +9212,18 @@ function ob(e, t) {
 	t.elsewhere_omitted && e.append(Q(n, "p", `${t.elsewhere_omitted} more targets or linked bundles are not listed.`, "note"));
 }
 // src/search.ts
-function sb(e) {
+function cb(e) {
 	return h6(e) && Array.isArray(e.matches) && e.matches.every((e) => h6(e) && typeof e.id == "string" && typeof e.score == "number");
 }
-var cb = (e) => (e.cosine ?? e.score).toFixed(3);
-function lb(e, t, n, r, i) {
+var lb = (e) => (e.cosine ?? e.score).toFixed(3);
+function ub(e, t, n, r, i) {
 	let a = Q(e, "li", void 0, "match");
 	a.dataset.id = t.id;
 	let o = [t.entity_type, t.concept_type].filter((e) => typeof e == "string");
 	a.append(Q(e, "h2", t.title ?? t.path ?? t.id), Q(e, "p", [
 		t.path ?? t.id,
 		...o,
-		`similarity ${cb(t)}`
+		`similarity ${lb(t)}`
 	].join(" · "), "where")), t.heading && a.append(Q(e, "p", t.heading, "heading"));
 	let s = Q(e, "p", t.text ?? "", "passage");
 	t.text && a.append(s);
@@ -9234,13 +9250,13 @@ function lb(e, t, n, r, i) {
 	let d = Q(e, "p", void 0, "actions");
 	return d.append(l, u), a.append(c, d), a;
 }
-function ub(e, t, n, r, i) {
+function db(e, t, n, r, i) {
 	let a = e.ownerDocument, o = Q(a, "ol", void 0, "matches"), s = Q(a, "h1", t), c = Q(a, "p", void 0, "note"), l = 0, u = () => {
 		l += 1;
 		let e = l;
 		return () => e === l;
 	}, d = (e, t) => {
-		s.textContent = e, c.className = "note", c.textContent = t.matches.length === 0 ? "Nothing matched." : `${t.matches.length} documents, most similar first.`, o.replaceChildren(...t.matches.map((e) => lb(a, e, i, u, d)));
+		s.textContent = e, c.className = "note", c.textContent = t.matches.length === 0 ? "Nothing matched." : `${t.matches.length} documents, most similar first.`, o.replaceChildren(...t.matches.map((e) => ub(a, e, i, u, d)));
 	};
 	e.replaceChildren(s);
 	let f = i.search;
@@ -9269,28 +9285,32 @@ function ub(e, t, n, r, i) {
 	e.append(c, o), d(t, r);
 }
 // src/main.ts
-var db = document.getElementById("view"), fb = new f6({
+var fb = document.getElementById("view"), pb = new f6({
 	name: "mif-mcp views",
 	version: "0.1.0"
 }), $ = {};
-function pb(e) {
+function mb(e) {
 	e?.theme && function(e) {
 		let t = document.documentElement;
 		t.setAttribute("data-theme", e), t.style.colorScheme = e;
 	}(e.theme), e?.styles?.variables && l6(e.styles.variables), e?.styles?.css?.fonts && u6(e.styles.css.fonts);
 }
-var mb = async (e) => {
-	let t = typeof $.level == "number" ? { level: $.level } : {}, n = await fb.callServerTool({
+var hb = async (e) => {
+	let t = { file: e };
+	for (let e of [
+		"level",
+		"ontologies_dir",
+		"strict"
+	]) $[e] !== void 0 && $[e] !== null && (t[e] = $[e]);
+	t.ontologies_dir !== void 0 && typeof $.dir == "string" && (t.dir = $.dir);
+	let n = await pb.callServerTool({
 		name: "validate_mif_document",
-		arguments: {
-			file: e,
-			...t
-		}
+		arguments: t
 	}), r = p6(n), i = m6(r);
-	return g6(i) ? i.detail ?? i.title ?? i.type : !n.isError && r !== null && r.trimEnd().endsWith(": valid") ? null : `Could not check: ${r ?? "the tool gave no answer"}`;
+	return g6(i) ? i.detail ?? i.title ?? i.type : !n.isError && r !== null && r.split("\n", 1)[0]?.trimEnd().endsWith(": valid") ? null : `Could not check: ${r ?? "the tool gave no answer"}`;
 };
-async function hb(e, t) {
-	let n = await fb.callServerTool({
+async function gb(e, t) {
+	let n = await pb.callServerTool({
 		name: e,
 		arguments: t
 	}), r = p6(n), i = m6(r);
@@ -9298,40 +9318,40 @@ async function hb(e, t) {
 	if (n.isError || r === null) throw Error(r ?? "the tool gave no answer");
 	return r;
 }
-function gb() {
+function _b() {
 	let e = {};
 	for (let t of ["db_path", "extra_db_paths"]) $[t] !== void 0 && $[t] !== null && (e[t] = $[t]);
 	return e;
 }
-var _b = [];
-function vb(e) {
-	for (let t of e.matches) typeof t.root == "string" && !_b.includes(t.root) && _b.push(t.root);
+var vb = [];
+function yb(e) {
+	for (let t of e.matches) typeof t.root == "string" && !vb.includes(t.root) && vb.push(t.root);
 }
-async function yb(e, t) {
-	let n = m6(await hb(e, t));
-	if (!sb(n)) throw Error("the answer was not a list of matches");
-	return vb(n), n;
+async function bb(e, t) {
+	let n = m6(await gb(e, t));
+	if (!cb(n)) throw Error("the answer was not a list of matches");
+	return yb(n), n;
 }
-function bb(e) {
-	if (!e) return gb();
+function xb(e) {
+	if (!e) return _b();
 	let t = Array.isArray($.extra_db_paths) ? $.extra_db_paths : [], n = [
 		$.db_path,
 		...t,
-		..._b
+		...vb
 	].filter((t, n, r) => typeof t == "string" && t !== e && r.indexOf(t) === n);
 	return {
 		db_path: e,
 		...n.length > 0 ? { extra_db_paths: n } : {}
 	};
 }
-function xb() {
+function Sb() {
 	return {
-		search: typeof $.query == "string" ? (e) => yb("search_documents", {
+		search: typeof $.query == "string" ? (e) => bb("search_documents", {
 			...$,
 			query: e
 		}) : null,
 		similar: async (e, t) => {
-			let n = bb(t), r = await yb("find_similar_documents", {
+			let n = xb(t), r = await bb("find_similar_documents", {
 				id: e,
 				...n
 			});
@@ -9339,7 +9359,7 @@ function xb() {
 			return r;
 		},
 		section: async (e, t, n) => {
-			let r = n ? { db_path: n } : gb(), i = m6(await hb("get_passage", {
+			let r = n ? { db_path: n } : _b(), i = m6(await gb("get_passage", {
 				id: e,
 				...t ? { heading: t } : {},
 				...r
@@ -9349,57 +9369,57 @@ function xb() {
 		}
 	};
 }
-function Sb(e) {
-	Cb += 1;
-	let t = Cb;
-	ob(db, e), e.members === void 0 && hb("check_document_set", {
+function Cb(e) {
+	wb += 1;
+	let t = wb;
+	sb(fb, e), e.members === void 0 && gb("check_document_set", {
 		...$,
 		links: !0
 	}).then((n) => {
 		let r = m6(n);
-		t === Cb && C6(r) && r.documents === e.documents && r.complete === e.complete && ob(db, r);
+		t === wb && w6(r) && r.documents === e.documents && r.complete === e.complete && sb(fb, r);
 	}).catch(() => {});
 }
-var Cb = 0, wb = 1e3, Tb = 5e3, Eb = 5, e8, t8 = 0;
-function n8() {
-	t8 += 1, Cb += 1, clearTimeout(e8), e8 = void 0;
+var wb = 0, Tb = 1e3, Eb = 5e3, e8 = 5, t8, n8 = 0;
+function r8() {
+	n8 += 1, wb += 1, clearTimeout(t8), t8 = void 0;
 }
-async function r8(e, t, n = 0, r = !1) {
+async function i8(e, t, n = 0, r = !1) {
 	try {
-		let i = await fb.callServerTool({
+		let i = await pb.callServerTool({
 			name: "get_job_progress",
 			arguments: e
 		}), a = m6(p6(i));
-		if (t !== t8 || i.isError || !b6(a)) return;
+		if (t !== n8 || i.isError || !x6(a)) return;
 		let o = a.state === "working";
-		if (o) x6(db, e.dir ?? "", a);
+		if (o) S6(fb, e.dir ?? "", a);
 		else if (r && a.state !== "unknown") return;
 		let s = o ? 0 : n + 1;
-		e8 = setTimeout(() => void r8(e, t, s, r || o), s > Eb ? Tb : wb);
+		t8 = setTimeout(() => void i8(e, t, s, r || o), s > e8 ? Eb : Tb);
 	} catch {}
 }
-fb.ontoolinput = (e) => {
-	n8(), $ = e.arguments ?? {}, _b = [];
+pb.ontoolinput = (e) => {
+	r8(), $ = e.arguments ?? {}, vb = [];
 	let t = typeof $.dir == "string" ? $.dir : "";
-	S6(db, "Working", t ? `Going through ${t}.` : void 0);
-	let n = fb.getHostContext()?.toolInfo?.tool.name, r = n === "validate_mif_corpus" || n === "ingest_mif_corpus", i = $.db_path;
-	r && t && r8({
+	C6(fb, "Working", t ? `Going through ${t}.` : void 0);
+	let n = pb.getHostContext()?.toolInfo?.tool.name, r = n === "validate_mif_corpus" || n === "ingest_mif_corpus", i = $.db_path;
+	r && t && i8({
 		tool: n,
 		dir: t,
 		...typeof i == "string" ? { db_path: i } : {}
-	}, t8);
-}, fb.ontoolresult = (e) => {
-	n8();
+	}, n8);
+}, pb.ontoolresult = (e) => {
+	r8();
 	let t = m6(p6(e));
-	if (h6(t) && typeof t.action == "string" && typeof t.total == "number" && typeof t.succeeded == "number" && typeof t.failed == "number") y6(db, t, t.action === "validate" ? mb : null);
-	else if (C6(t)) Sb(t);
-	else if (sb(t)) {
+	if (h6(t) && typeof t.action == "string" && typeof t.total == "number" && typeof t.succeeded == "number" && typeof t.failed == "number") b6(fb, t, t.action === "validate" ? hb : null);
+	else if (w6(t)) Cb(t);
+	else if (cb(t)) {
 		let e = typeof $.query == "string" ? $.query : "";
-		vb(t), ub(db, e ? `Search: ${e}` : typeof $.id == "string" ? "Similar documents" : "Search results", e, t, xb());
-	} else g6(t) ? S6(db, t.title ?? "The job could not run", t.detail) : S6(db, "Nothing to show", "The tool's answer was not a report this view can draw.");
-}, fb.ontoolcancelled = () => {
-	n8(), S6(db, "Cancelled", "The job was stopped before it answered.");
-}, fb.onhostcontextchanged = (e) => pb(e), S6(db, "Waiting for the result"), fb.connect().then(() => pb(fb.getHostContext())).catch((e) => S6(db, "Not connected to a host", String(e)));</script>
+		yb(t), db(fb, e ? `Search: ${e}` : typeof $.id == "string" ? "Similar documents" : "Search results", e, t, Sb());
+	} else g6(t) ? C6(fb, t.title ?? "The job could not run", t.detail) : C6(fb, "Nothing to show", "The tool's answer was not a report this view can draw.");
+}, pb.ontoolcancelled = () => {
+	r8(), C6(fb, "Cancelled", "The job was stopped before it answered.");
+}, pb.onhostcontextchanged = (e) => mb(e), C6(fb, "Waiting for the result"), pb.connect().then(() => mb(pb.getHostContext())).catch((e) => C6(fb, "Not connected to a host", String(e)));</script>
     <style rel="stylesheet" crossorigin>:root{--lightningcss-light:initial;--lightningcss-dark: ;color-scheme:light dark;--ok:#34d3e8;--warn:#f5b642;--text:var(--color-text-primary,CanvasText);--muted:var(--color-text-secondary,GrayText);--surface:var(--color-background-secondary,color-mix(in srgb, CanvasText 5%, Canvas));--line:var(--color-border-primary,color-mix(in srgb, CanvasText 18%, Canvas));font-family:var(--font-sans,system-ui, sans-serif);font-size:var(--font-text-sm-size,14px)}@media (prefers-color-scheme:dark){:root{--lightningcss-light: ;--lightningcss-dark:initial}}body{color:var(--text);background:var(--color-background-primary,Canvas);margin:0;padding:12px}h1{margin:0 0 4px;font-size:1.1rem}.where{color:var(--muted);overflow-wrap:anywhere;margin:0 0 12px}.counts{flex-wrap:wrap;gap:8px;margin:0 0 12px;padding:0;list-style:none;display:flex}.counts li{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:6px 10px}.counts b{margin-right:6px;font-size:1.2rem}.counts .ok{border-left:4px solid var(--ok)}.counts .bad{border-left:4px solid var(--warn)}.note{color:var(--muted);margin:0 0 12px}input[type=search]{box-sizing:border-box;width:100%;color:inherit;background:var(--surface);border:1px solid var(--line);font:inherit;border-radius:6px;margin:0 0 8px;padding:6px 8px}table{border-collapse:collapse;width:100%}th,td{text-align:left;vertical-align:top;border-top:1px solid var(--line);overflow-wrap:anywhere;padding:6px 8px}th{color:var(--muted);font-weight:600}button{font:inherit;color:inherit;background:var(--surface);border:1px solid var(--line);cursor:pointer;border-radius:6px;padding:3px 8px}button:disabled{cursor:default;opacity:.6}.state-ok{color:var(--ok)}.state-bad{color:var(--warn)}progress{width:100%}h2{margin:12px 0 4px;font-size:1rem}.graph{width:100%;max-width:820px;margin:0 auto 12px;display:block}.graph .edge{stroke:var(--muted);stroke-width:1px;opacity:.55}.graph .edge.on{stroke:var(--ok);stroke-width:2px;opacity:1}.graph .edge.off{opacity:.12}.graph .node{fill:var(--ok);stroke:var(--text);stroke-width:1px;cursor:pointer}.graph .node.bad{fill:var(--warn)}.graph .node[aria-pressed=true]{stroke-width:3px}.graph .node:focus-visible{outline:2px solid var(--text);outline-offset:2px}.graph .label{fill:var(--muted);font-size:10px}.again{gap:8px;margin:0 0 8px;display:flex}.again input[type=search]{margin:0}.matches{margin:0;padding:0;list-style:none}.match{border-top:1px solid var(--line);padding:8px 0}.match h2{margin-top:0}.match .where{margin-bottom:4px}.match .heading{margin:0 0 4px;font-weight:600}.match .passage{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 6px}.actions{flex-wrap:wrap;gap:8px;margin:0;display:flex}
 /*$vite$:1*/</style>
   </head>

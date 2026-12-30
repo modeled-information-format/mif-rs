@@ -161,6 +161,16 @@ enum Command {
         /// the file is also reachable from the prune root.
         #[arg(long, value_name = "GLOB")]
         ignore: Vec<String>,
+        /// Also check each document against the ontology that it names, with
+        /// the ontology definition YAML files in this directory, as
+        /// `ontology check` does. A document with an error is not stored; a
+        /// warning is a line on stderr.
+        #[arg(long, value_name = "DIR")]
+        ontologies_dir: Option<PathBuf>,
+        /// With `--ontologies-dir`: an undeclared attribute or namespace is an
+        /// error, and not a warning.
+        #[arg(long, requires = "ontologies_dir")]
+        strict: bool,
         /// The shape a JSON-LD document is read in. One that does not
         /// survive the round trip in the default shape may be
         /// `pre-projected`.
@@ -935,14 +945,15 @@ fn run(command: &Command, json: bool) -> Result<String, CliError> {
             db_path,
             changed_only,
             ignore,
+            ontologies_dir,
+            strict,
             shape,
-        } => ingest_paths(
-            files,
-            db_path.as_deref(),
-            *changed_only,
-            ignore,
-            shape_of(shape)?,
-        ),
+        } => {
+            let mut context = IngestContext::new(db_path.as_deref())?;
+            context.shape = shape_of(shape)?;
+            context.check = check::for_ingest(ontologies_dir.as_deref(), *strict)?;
+            ingest_paths(files, context, *changed_only, ignore)
+        },
         Command::Search {
             query,
             db_path,
@@ -1344,6 +1355,8 @@ fn content_hash(contents: &str) -> String {
 struct IngestContext {
     /// How to read a JSON-LD document that does not say it itself.
     shape: mif_frontmatter::FrontmatterShape,
+    /// The check against the ontologies, if it was asked for.
+    check: Option<mif_resolve::RecordSetCheck<'static>>,
     db_path: PathBuf,
     /// Whether the store is the default one, which is for the user alone.
     private: bool,
@@ -1363,6 +1376,7 @@ impl IngestContext {
         let (db_path, note) = resolve_ingest_path(db_path)?;
         Ok(Self {
             shape: mif_frontmatter::FrontmatterShape::V1Canonical,
+            check: None,
             db_path,
             private,
             note,
@@ -1371,6 +1385,68 @@ impl IngestContext {
             unchanged: 0,
             stored: HashMap::new(),
         })
+    }
+
+    /// Names what the run was given to the check, if there is one.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CliError::Ontology`] if there is a check and no document.
+    fn give(&mut self, given: &[PathBuf], is_empty: bool) -> Result<(), CliError> {
+        if let Some(mut check) = self.check.take() {
+            if is_empty {
+                return Ok(mif_resolve::refuse_errors(&check.finish().problems)?);
+            }
+            check.give(given);
+            self.check = Some(check);
+        }
+        Ok(())
+    }
+
+    /// Checks the document in `file` against its ontology, if that was asked
+    /// for, and prints the warnings.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CliError::Ontology`] if it does not fit, or if that cannot be
+    /// found out.
+    fn fits(&mut self, file: &Path, jsonld: &serde_json::Value) -> Result<(), CliError> {
+        let Some(check) = &mut self.check else {
+            return Ok(());
+        };
+        let findings = check.record(file, jsonld)?;
+        mif_resolve::refuse_errors(&findings)?;
+        for warning in findings {
+            complain(format_args!("{warning}"));
+        }
+        Ok(())
+    }
+
+    /// Prints what limited the check, if there was one, and how many documents
+    /// had nothing to be checked against.
+    fn end_check(&mut self) {
+        let Some(check) = self.check.take() else {
+            return;
+        };
+        let report = check.finish();
+        for note in report.notes {
+            complain(format_args!("note: {note}"));
+        }
+        // What concerns a document was printed with it.
+        // A run without a document was refused before, so an empty set here has documents
+        // that could not be checked, and each has its own line.
+        let empty = mif_ontology::ProblemCode::NoRecords;
+        let of_the_set = report.problems.iter().filter(|one| one.file.is_none());
+        for found in of_the_set.filter(|one| one.code != empty) {
+            complain(format_args!("{found}"));
+        }
+        if report.without_ontology > 0 {
+            complain(format_args!(
+                "note: {} of {} document(s) name no ontology, so there was nothing to check \
+                 them against",
+                report.without_ontology, report.records
+            ));
+        }
     }
 
     fn embedder(&mut self) -> Result<&mif_embed::Embedder, CliError> {
@@ -1421,18 +1497,18 @@ impl IngestContext {
 /// of loading the model or of writing the output ends the batch.
 fn ingest_paths(
     paths: &[PathBuf],
-    db_path: Option<&Path>,
+    mut context: IngestContext,
     changed_only: bool,
     ignore: &[String],
-    shape: mif_frontmatter::FrontmatterShape,
 ) -> Result<String, CliError> {
     let ignore = Ignore::new(ignore)?;
-    let mut context = IngestContext::new(db_path)?;
-    context.shape = shape;
     if let [file] = paths
         && !file.is_dir()
     {
-        return ingest_one(file, &mut context, changed_only);
+        context.give(paths, false)?;
+        let done = ingest_one(file, &mut context, changed_only);
+        context.end_check();
+        return done;
     }
 
     let mut files = Vec::new();
@@ -1464,12 +1540,17 @@ fn ingest_paths(
         complain(format_args!("{}: error: {error}", folder.display()));
     }
     // One file named twice, or reached by a link too, is one document.
+    let given = [paths, &files].concat();
     let files = mif_core::distinct_files(files);
+    if !files.is_empty() || unread.is_empty() {
+        context.give(&given, files.is_empty())?;
+    }
     let mut failed = 0;
     for (done, file) in files.iter().enumerate() {
         match ingest_one(file, &mut context, changed_only) {
             Ok(line) => {
                 if let Err(error) = say(&line) {
+                    context.end_check();
                     ended(file, done + 1, failed, files.len(), &context);
                     return Err(error);
                 }
@@ -1479,6 +1560,7 @@ fn ingest_paths(
                 if matches!(error, CliError::Store(_) | CliError::Write { .. })
                     || (matches!(error, CliError::Embed(_)) && context.embedder.is_none()) =>
             {
+                context.end_check();
                 ended(file, done, failed, files.len(), &context);
                 return Err(error);
             },
@@ -1488,6 +1570,7 @@ fn ingest_paths(
             },
         }
     }
+    context.end_check();
     let unchanged = match context.unchanged {
         0 => String::new(),
         count => format!(", {count} unchanged"),
@@ -1612,6 +1695,7 @@ fn ingest_one(
         .and_then(serde_json::Value::as_str)
         .map_or_else(|| file.display().to_string(), ToString::to_string);
     check_id_is_free(&id, file, &context.stored)?;
+    context.fits(file, &jsonld)?;
     let hash = content_hash(&contents);
     let db = context.db_path.display().to_string();
     let source = mif_store::document_source(&context.db_path, file);
@@ -2541,6 +2625,18 @@ mod tests {
         });
     }
 
+    fn ingest_with(
+        paths: &[PathBuf],
+        db_path: Option<&Path>,
+        changed_only: bool,
+        ignore: &[String],
+        shape: mif_frontmatter::FrontmatterShape,
+    ) -> Result<String, CliError> {
+        let mut context = IngestContext::new(db_path)?;
+        context.shape = shape;
+        ingest_paths(paths, context, changed_only, ignore)
+    }
+
     #[test]
     fn validate_accepts_a_conformant_document() {
         let file = write_temp_file(
@@ -3351,6 +3447,8 @@ No type field.
         warm_embedding_model_cache();
         let doc_file = write_temp_file(VALID_MARKDOWN_FIXTURE);
         let ingest_result = run_text(&Command::Ingest {
+            ontologies_dir: None,
+            strict: false,
             shape: "v1-canonical".to_owned(),
             files: vec![doc_file.path().to_path_buf()],
             db_path: Some(db_path.clone()),
@@ -3830,7 +3928,7 @@ No type field.
         )
         .unwrap();
 
-        let error = ingest_paths(
+        let error = ingest_with(
             &[docs],
             Some(&db_path),
             false,
@@ -3871,7 +3969,7 @@ No type field.
             (mif_frontmatter::FrontmatterShape::PreProjected, true),
         ] {
             assert_eq!(validate(&file, 1, None, shape).is_ok(), accepted);
-            let ingested = ingest_paths(&files, Some(&db_path), false, &[], shape);
+            let ingested = ingest_with(&files, Some(&db_path), false, &[], shape);
             assert_eq!(ingested.is_ok(), accepted, "{ingested:?}");
         }
     }
@@ -3891,7 +3989,7 @@ No type field.
         fs::set_permissions(&closed, fs::Permissions::from_mode(0o000)).unwrap();
         // The administrator may read it all the same.
         let refused = fs::read_dir(&closed).is_err();
-        let ingested = ingest_paths(
+        let ingested = ingest_with(
             std::slice::from_ref(&docs),
             Some(&db_path),
             false,
@@ -3927,7 +4025,7 @@ No type field.
         mif_store::VectorStore::open(&db_path).unwrap();
         std::os::unix::fs::symlink("nowhere.md", docs.join("link.md")).unwrap();
 
-        let error = ingest_paths(
+        let error = ingest_with(
             std::slice::from_ref(&docs),
             Some(&db_path),
             false,
@@ -3963,7 +4061,7 @@ No type field.
 
         // The second run finds a.md unchanged, and b.md still shares its id.
         for changed_only in [false, true] {
-            let error = ingest_paths(
+            let error = ingest_with(
                 std::slice::from_ref(&docs),
                 Some(&db_path),
                 changed_only,
@@ -3994,7 +4092,7 @@ No type field.
         fs::write(&file, sectioned_document("a", "A", "Alpha.", "Team.")).unwrap();
         let files = [file.clone()];
 
-        let first = ingest_paths(
+        let first = ingest_with(
             &files,
             Some(&db_path),
             true,
@@ -4002,7 +4100,7 @@ No type field.
             mif_frontmatter::FrontmatterShape::V1Canonical,
         )
         .unwrap();
-        let second = ingest_paths(
+        let second = ingest_with(
             &files,
             Some(&db_path),
             true,
@@ -4015,7 +4113,7 @@ No type field.
             sectioned_document("a", "A", "Alpha, revised.", "Team."),
         )
         .unwrap();
-        let third = ingest_paths(
+        let third = ingest_with(
             &files,
             Some(&db_path),
             true,
@@ -4023,7 +4121,7 @@ No type field.
             mif_frontmatter::FrontmatterShape::V1Canonical,
         )
         .unwrap();
-        let unconditional = ingest_paths(
+        let unconditional = ingest_with(
             &files,
             Some(&db_path),
             false,
@@ -4052,7 +4150,7 @@ No type field.
             })
             .collect();
 
-        let message = ingest_paths(
+        let message = ingest_with(
             &files,
             Some(&db_path),
             false,
@@ -4471,7 +4569,7 @@ No type field.
         let before = dir.path().join("active").join("a.md");
         let after = dir.path().join("retired").join("a.md");
         fs::write(&before, sectioned_document("a", "A", "Alpha.", "Team.")).unwrap();
-        ingest_paths(
+        ingest_with(
             std::slice::from_ref(&before),
             Some(&db_path),
             true,
@@ -4481,7 +4579,7 @@ No type field.
         .unwrap();
 
         fs::rename(&before, &after).unwrap();
-        let moved = ingest_paths(
+        let moved = ingest_with(
             std::slice::from_ref(&after),
             Some(&db_path),
             true,
