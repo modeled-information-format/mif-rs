@@ -3,6 +3,8 @@
 #[cfg(test)]
 mod entities;
 #[cfg(test)]
+mod namesakes;
+#[cfg(test)]
 mod relationship_answers;
 #[cfg(test)]
 mod support;

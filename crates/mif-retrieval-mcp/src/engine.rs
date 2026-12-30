@@ -21,6 +21,7 @@ use crate::answer::Answer;
 use crate::complete::Pace;
 use crate::envelope::Name;
 use crate::error::{not_reranked, rebuild};
+use crate::namesakes::Namesakes;
 use crate::tool::Tool;
 use crate::{Refusal, ToolError};
 
@@ -87,11 +88,23 @@ pub struct Work<'w> {
     pub not_reranked: bool,
     /// Whether the answer says that the documents do not answer the question.
     pub abstained: bool,
+    /// The names of the call that other documents have in their titles too.
+    namesakes: Vec<Namesakes>,
     /// The stage that failed.
     failed: Option<Stage>,
 }
 
 impl Work<'_> {
+    /// The document of `graph` that `name` names, as [`resolve`] finds it. The
+    /// answer then lists the others that the name can mean.
+    pub fn resolve(&mut self, graph: &Graph, name: &str) -> Result<DocId, ToolError> {
+        let id = resolve(graph, name)?;
+        let namesakes = Namesakes::of(graph, name, &id);
+        let new = namesakes.filter(|new| !self.namesakes.iter().any(|held| held.is_of(new)));
+        self.namesakes.extend(new);
+        Ok(id)
+    }
+
     /// Tells who follows the call that `stage` begins, and fails when they
     /// have left.
     pub fn begins(&self, stage: Stage) -> Result<(), ToolError> {
@@ -172,7 +185,8 @@ impl Engine {
         };
         let answer = self.logged(tool.name(), watch, |work| {
             let age = work.age;
-            let answer = self.run(tool, arguments, work)?.aged(age)?;
+            let answer = self.run(tool, arguments, work)?;
+            let answer = answer.with_namesakes(&work.namesakes)?.aged(age)?;
             Ok((answer.body, answer.results))
         });
         answer.map(Value::Object)
@@ -258,6 +272,7 @@ impl Engine {
             stages: StageTimes::default(),
             not_reranked: false,
             abstained: false,
+            namesakes: Vec::new(),
             failed: None,
         };
         let answer = run(&mut work);

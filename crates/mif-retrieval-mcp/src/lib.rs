@@ -20,6 +20,7 @@ mod error;
 mod events;
 mod gaps;
 mod impact;
+mod namesakes;
 mod pages;
 mod pointer;
 mod prompts;

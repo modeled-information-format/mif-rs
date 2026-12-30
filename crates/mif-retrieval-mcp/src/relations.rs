@@ -14,7 +14,7 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use crate::answer::{Answer, Body, DocRef, Listed};
-use crate::engine::{Engine, Work, known_types, resolve};
+use crate::engine::{Engine, Work, known_types};
 use crate::entity::EntityOf;
 use crate::envelope::{Metadata, Name, Text};
 use crate::{ToolError, args};
@@ -410,9 +410,12 @@ impl Engine {
         if let Some(answer) = of_entity(&graph, &asked, &names, work)? {
             return Ok(answer);
         }
-        let concepts: Result<Vec<DocId>, _> =
-            names.iter().map(|name| resolve(&graph, name)).collect();
-        let path_to = asked.path_to.as_deref().map(|name| resolve(&graph, name));
+        let concepts: Result<Vec<DocId>, _> = names
+            .iter()
+            .map(|name| work.resolve(&graph, name))
+            .collect();
+        let path_to = asked.path_to.as_deref();
+        let path_to = path_to.map(|name| work.resolve(&graph, name));
         let path = asked.path.into_iter().map(|hop| PathStep {
             edge_type: hop.edge_type,
             direction: match hop.direction {
@@ -539,7 +542,8 @@ impl Engine {
         known_types(&graph, &asked.types)?;
         let follow = args::follow(asked.types, asked.direction, asked.include_expired);
         let limit = asked.limit.unwrap_or(3);
-        let (from, to) = (resolve(&graph, &asked.from)?, resolve(&graph, &asked.to)?);
+        let from = work.resolve(&graph, &asked.from)?;
+        let to = work.resolve(&graph, &asked.to)?;
         let who = &self.settings.who;
         let lines = args::page(asked.lines_limit, 10, asked.lines_offset);
         let (found, stated, both) = work.step(Stage::Graph, |index| {
@@ -604,7 +608,7 @@ impl Engine {
         let asked: args::ListDependents = args::read(arguments)?;
         args::within("the number of old_lines", asked.old_lines.len(), 1, 50)?;
         let graph = self.graph(work, asked.as_of.unwrap_or(now))?;
-        let id = resolve(&graph, &asked.concept)?;
+        let id = work.resolve(&graph, &asked.concept)?;
         let who = &self.settings.who;
         let page = args::page(asked.limit, 25, asked.offset);
         let found = work.step(Stage::Graph, |index| {

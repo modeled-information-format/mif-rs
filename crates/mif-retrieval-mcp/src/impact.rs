@@ -11,7 +11,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use crate::answer::{Answer, Body, DocRef, Listed};
-use crate::engine::{Engine, Work, resolve};
+use crate::engine::{Engine, Work};
 use crate::envelope::{Name, Text};
 use crate::relations::Row;
 use crate::{ToolError, args};
@@ -127,7 +127,7 @@ impl Engine {
         let depth = asked.relationships_depth.unwrap_or(1);
         let depth = args::within("relationships_depth", depth, 1, MAX_DEPTH)?;
         let graph = self.graph(work, asked.as_of.unwrap_or(now))?;
-        let id = resolve(&graph, &asked.concept)?;
+        let id = work.resolve(&graph, &asked.concept)?;
         let who = &self.settings.who;
         let page = args::page(asked.limit, 25, asked.offset);
         let query = RelationshipQuery {
