@@ -57,6 +57,13 @@ static ONE_OF: LazyLock<Pattern> = LazyLock::new(|| Pattern::new(r"(?i)\b(?:an?|
 static FILE: LazyLock<Pattern> = LazyLock::new(|| Pattern::new(FILE_NAME));
 /// What makes a compound of the word before it, as in "one-page".
 static COMPOUND: LazyLock<Pattern> = LazyLock::new(|| Pattern::new(r"^[\-\x{2010}\x{2011}]\p{L}"));
+/// Words that are one number: one above ninety-nine, or a year such as
+/// "nineteen ninety-five".
+static LARGER: LazyLock<Pattern> = LazyLock::new(|| {
+    Pattern::new(&format!(
+        r"(?i)\b(?:{SCALES}|point)\b|^(?:\p{{L}}+teen|twenty)\s+(?:ten|eleven|twelve|\p{{L}}+(?:teen|ty))\b"
+    ))
+});
 /// What joins the numbers after a locator, as in "pages ten and twelve".
 static JOINED: LazyLock<Pattern> =
     LazyLock::new(|| Pattern::new(r"(?i)^\s*(?:to|and|or|,|[\-–/])\s*$"));
@@ -121,11 +128,13 @@ pub fn worded(text: &str) -> Vec<Worded> {
 }
 
 /// The places of the numbers in the words at `run`. The last of them belongs to
-/// the compound that it begins, so that "twenty one-page reports" are twenty.
+/// the compound that it begins, so that "twenty one-page reports" are twenty,
+/// unless the words are one number above ninety-nine or a year.
 fn apart(text: &str, run: Range<usize>) -> Vec<Range<usize>> {
     let after = text.get(run.end..).unwrap_or_default();
     let words = text.get(run.clone()).unwrap_or_default();
     let last = words.rfind(char::is_whitespace);
+    let last = last.filter(|_| !LARGER.is_match(words));
     match last.filter(|_| COMPOUND.is_match(after) && !UNIT.is_match(after)) {
         Some(at) => {
             let first = words.get(..at).unwrap_or_default().trim_end().len();
@@ -198,8 +207,8 @@ mod tests {
     #[test]
     fn every_pattern_can_be_read() {
         let all = [
-            &RUN, &UNIT, &CLOCK, &LOCATOR, &ORDINAL, &SECOND, &ONE_OF, &FILE, &COMPOUND, &JOINED,
-            &OF,
+            &RUN, &UNIT, &CLOCK, &LOCATOR, &ORDINAL, &SECOND, &ONE_OF, &FILE, &COMPOUND, &LARGER,
+            &JOINED, &OF,
         ];
         assert!(all.iter().all(|pattern| pattern.is_readable()));
     }
@@ -228,6 +237,7 @@ mod tests {
         assert_eq!(values("twenty one-page reports"), [20, 1]);
         assert_eq!(values("thirty two-person teams"), [30, 2]);
         assert_eq!(values("ten first-place medals"), [10]);
+        assert_eq!(values("ten thirty-minute talks"), [10, 30]);
         assert_eq!(values("a thirty-four-year lease"), [34]);
     }
 
@@ -248,6 +258,10 @@ mod tests {
             "the thirty second floor",
             "the first",
             "read twelve-factor.md",
+            "a one hundred and twenty-page report",
+            "a one hundred ninety-nine-year lease",
+            "a ten thousand-page archive",
+            "a nineteen ninety-five-style page",
             "tenants, someone, and the twenties",
         ] {
             let found = values(text);
