@@ -1891,6 +1891,7 @@ dependencies = [
  "mif-frontmatter",
  "mif-ontology",
  "mif-problem",
+ "mif-resolve",
  "mif-schema",
  "mif-store",
  "rmcp",

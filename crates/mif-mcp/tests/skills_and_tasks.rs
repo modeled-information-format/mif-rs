@@ -157,7 +157,7 @@ fn the_tools_are_listed_once_each_in_a_fixed_order() {
             .collect()
     };
     let names = list(&mut session);
-    assert_eq!(names.len(), 14, "{names:?}");
+    assert_eq!(names.len(), 15, "{names:?}");
     let mut sorted = names.clone();
     sorted.sort();
     sorted.dedup();
@@ -167,6 +167,7 @@ fn the_tools_are_listed_once_each_in_a_fixed_order() {
         "validate_mif_corpus",
         "ingest_mif_corpus",
         "check_document_set",
+        "resolve_identifier",
     ] {
         assert!(
             names.iter().any(|have| have == name),
@@ -392,7 +393,7 @@ fn the_tools_are_served_when_the_built_in_skills_cannot_be_unpacked() {
     let instructions = session.hello["result"]["instructions"].as_str().unwrap();
     assert!(instructions.contains("not being served"), "{instructions}");
     let tools = session.call("tools/list", &json!({}));
-    assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 14);
+    assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 15);
 }
 
 #[test]
@@ -933,7 +934,7 @@ fn a_client_that_shows_views_can_read_a_jobs_progress_and_no_other_is_offered_it
         {"mimeTypes": ["text/html;profile=mcp-app"]}}});
     let mut session = Session::start(dir.path(), &["--no-skills"], &shows_views);
     let tools = session.call("tools/list", &json!({}));
-    assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 15);
+    assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 16);
     let progress = tool_named(&tools, "get_job_progress");
     assert_eq!(progress["_meta"]["ui"]["visibility"], json!(["app"]));
     assert_eq!(progress["annotations"]["readOnlyHint"], true);

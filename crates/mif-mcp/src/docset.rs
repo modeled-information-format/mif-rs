@@ -1,8 +1,8 @@
 //! The link-completeness check of a document set: every `relationships[]`
-//! target of a member resolves to another member. When asked, a
-//! `urn:mif:<uuid>` target that is no member is also looked for in the
-//! bundles that the member's bundle declares in `linked_bundles` (MIF
-//! 1.6.0, section 5.3.1).
+//! target of a member resolves to another member. When asked, a `urn:mif:`
+//! target that is no member is also looked for with [`mif_resolve`]: a concept
+//! in the bundles that the member's bundle declares in `linked_bundles` (MIF
+//! 1.6.0, section 5.3.1), and an entity in the member's own bundle.
 //!
 //! This is the deterministic half of the `doc-set-planner` skill's
 //! validate step. It reads documents and writes nothing.
@@ -11,6 +11,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Component, Path, PathBuf};
 
 use mif_problem::ToProblem;
+use mif_resolve::{
+    BundleRecords, Finding, Identifier, OWN_BUNDLE, Ontologies, Outcome, Resolution, Vocabulary,
+    named_ontology, stated_entity_type,
+};
 use rmcp::schemars;
 
 /// The most unresolved targets, unreadable files or duplicated ids a report
@@ -40,10 +44,14 @@ pub(crate) struct CheckDocumentSetParams {
     pub(crate) links: bool,
     /// Also look for a `urn:mif:<uuid>` target that is no member in the
     /// bundles that the member's bundle declares under `linked_bundles` in
-    /// its `.mif/config.yaml` (MIF 1.6.0, section 5.3.1). A target found
-    /// there is listed in `resolved_elsewhere` and does not make the set
-    /// incomplete. The bundle of a member is the nearest folder above it
-    /// with a `.mif/config.yaml`. A linked bundle outside the project folder
+    /// its `.mif/config.yaml` (MIF 1.6.0, section 5.3.1), and for a
+    /// `urn:mif:entity:` target among the entities of the member's own bundle.
+    /// A concept found there is listed in `resolved_elsewhere`, an entity is
+    /// counted in `entity_links`, and neither makes the set incomplete. The
+    /// types at both ends of each relationship are held to the ontology that
+    /// the member names, if it is in the bundle's `.mif/ontologies`. The
+    /// bundle of a member is the nearest folder above it with a
+    /// `.mif/config.yaml`. A linked bundle outside the project folder
     /// is not read, and is named in `linked_bundle_notes`. Off by default:
     /// it reads folders outside the set.
     #[serde(default)]
@@ -108,6 +116,20 @@ struct Unresolved {
     target: String,
 }
 
+/// A relationship that the ontology of the declaring document does not admit.
+#[derive(Debug, serde::Serialize)]
+struct Fault {
+    /// The document that declares the relationship.
+    file: String,
+    /// The relationship type.
+    #[serde(rename = "type")]
+    relationship: String,
+    /// The target as written.
+    target: String,
+    /// What is wrong.
+    finding: String,
+}
+
 /// A file that could not be read as a MIF document.
 #[derive(Debug, serde::Serialize)]
 struct Unreadable {
@@ -137,9 +159,23 @@ pub(crate) struct DocumentSetReport {
     /// answer. They do not make the set incomplete.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     resolved_elsewhere: Vec<Elsewhere>,
-    /// Linked bundles that were not read, or not read in full, when
-    /// `resolve_links` was asked for; and that a configuration was not read
-    /// which an unresolved path may depend on.
+    /// How many targets are no member and name an entity of the member's own
+    /// bundle, when `resolve_links` was asked for.
+    #[serde(skip_serializing_if = "crate::batch::is_zero")]
+    entity_links: usize,
+    /// How many targets have a form that MIF gives no rule to look up: a URN of
+    /// another namespace, or a reserved one such as `urn:mif:agent:`. They are
+    /// neither resolved nor missing.
+    #[serde(skip_serializing_if = "crate::batch::is_zero")]
+    not_looked_up: usize,
+    /// Relationships that the ontology does not admit, when `resolve_links`
+    /// was asked for, as many as fit in a bounded answer. They do not make the
+    /// set incomplete.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    ontology_findings: Vec<Fault>,
+    /// Linked bundles that were not read, or not read in full, and ontologies
+    /// that were not used, when `resolve_links` was asked for; and that a
+    /// configuration was not read which an unresolved path may depend on.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     linked_bundle_notes: Vec<String>,
     /// Ids more than one member has, each with the files that have it, as
@@ -153,7 +189,8 @@ pub(crate) struct DocumentSetReport {
     /// Unresolved targets and unreadable files left out of their lists.
     #[serde(skip_serializing_if = "Option::is_none")]
     omitted: Option<usize>,
-    /// Targets resolved elsewhere and notes left out of their lists.
+    /// Targets resolved elsewhere, ontology findings and notes left out of
+    /// their lists.
     #[serde(skip_serializing_if = "Option::is_none")]
     elsewhere_omitted: Option<usize>,
     /// Duplicated ids left out of `duplicate_ids`, and files left out of
@@ -186,6 +223,11 @@ struct Member {
     resolved: PathBuf,
     id: Option<String>,
     title: Option<String>,
+    /// The entity that it defines, by `entity.entity_id` (section 7.6).
+    defines: Option<String>,
+    entity_type: Option<String>,
+    /// The ontology that it names.
+    ontology: Option<String>,
     relationships: Vec<(String, String)>,
 }
 
@@ -244,13 +286,22 @@ pub(crate) fn check(
     check_within(params, project, stop)
 }
 
+/// `id` in the one spelling to compare identifiers in. A text that is no
+/// identifier of a concept or an entity is returned as it is.
+#[must_use]
+fn comparable(id: &str) -> String {
+    let identifier = Identifier::parse(id).identifier.ok();
+    let urn = identifier.and_then(|identifier| identifier.urn());
+    urn.unwrap_or_else(|| id.to_owned())
+}
+
 /// The ids that more than one of `members` has, with the files.
 #[must_use]
 fn duplicates(members: &[Member]) -> BTreeMap<String, Vec<String>> {
     let mut ids: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for member in members {
         if let Some(id) = &member.id {
-            ids.entry(mif_core::comparable_id(id))
+            ids.entry(comparable(id))
                 .or_default()
                 .push(member.file.display().to_string());
         }
@@ -273,6 +324,27 @@ fn distinct(files: impl Iterator<Item = PathBuf>) -> BTreeMap<PathBuf, Vec<PathB
         }
     }
     by_resolved
+}
+
+impl Unreadable {
+    fn of(file: &Path, error: &crate::McpError) -> Self {
+        let problem = error.to_problem();
+        Self {
+            file: file.display().to_string(),
+            problem: problem.problem_type,
+            detail: problem.detail.chars().take(300).collect(),
+        }
+    }
+}
+
+impl MemberEntry {
+    fn of(member: &Member) -> Self {
+        Self {
+            file: member.file.display().to_string(),
+            id: member.id.clone(),
+            title: member.title.clone(),
+        }
+    }
 }
 
 /// [`check`], with the folder that `resolve_links` may read bundles in:
@@ -304,14 +376,7 @@ fn check_within(
                 others: names,
                 ..member
             }),
-            Err(error) => {
-                let problem = error.to_problem();
-                unreadable.push(Unreadable {
-                    file: file.display().to_string(),
-                    problem: problem.problem_type,
-                    detail: problem.detail.chars().take(300).collect(),
-                });
-            },
+            Err(error) => unreadable.push(Unreadable::of(&file, &error)),
         }
     }
 
@@ -322,6 +387,9 @@ fn check_within(
         mut unresolved,
         mut links,
         mut resolved_elsewhere,
+        entity_links,
+        not_looked_up,
+        mut ontology_findings,
         bundles,
         mut unusable,
         note,
@@ -342,11 +410,13 @@ fn check_within(
     let omitted =
         unresolved.len().saturating_sub(LIST_LIMIT) + unreadable.len().saturating_sub(LIST_LIMIT);
     let elsewhere_omitted = resolved_elsewhere.len().saturating_sub(LIST_LIMIT)
-        + linked_bundle_notes.len().saturating_sub(LIST_LIMIT);
+        + linked_bundle_notes.len().saturating_sub(LIST_LIMIT)
+        + ontology_findings.len().saturating_sub(LIST_LIMIT);
     unresolved.truncate(LIST_LIMIT);
     unreadable.truncate(LIST_LIMIT);
     resolved_elsewhere.truncate(LIST_LIMIT);
     linked_bundle_notes.truncate(LIST_LIMIT);
+    ontology_findings.truncate(LIST_LIMIT);
     let (ids_left_out, files_left_out) = bound_duplicates(&mut ids);
     let duplicates_omitted = ids_left_out + files_left_out.values().sum::<usize>();
     let in_graph = members.len() + links.len();
@@ -354,11 +424,7 @@ fn check_within(
     let listed: Vec<MemberEntry> = members
         .iter()
         .take(GRAPH_LIMIT)
-        .map(|member| MemberEntry {
-            file: member.file.display().to_string(),
-            id: member.id.clone(),
-            title: member.title.clone(),
-        })
+        .map(MemberEntry::of)
         .collect();
     let mut report = DocumentSetReport {
         complete,
@@ -367,6 +433,9 @@ fn check_within(
         relationships,
         unresolved,
         resolved_elsewhere,
+        entity_links,
+        not_looked_up,
+        ontology_findings,
         linked_bundle_notes,
         duplicate_ids: ids,
         unreadable,
@@ -400,6 +469,9 @@ struct Followed {
     links: Vec<Link>,
     /// Filled when `resolve_links` was asked for.
     resolved_elsewhere: Vec<Elsewhere>,
+    entity_links: usize,
+    not_looked_up: usize,
+    ontology_findings: Vec<Fault>,
     bundles: Bundles,
     /// The bundle configurations that cannot be used.
     unusable: Vec<Unreadable>,
@@ -407,8 +479,8 @@ struct Followed {
     note: Option<String>,
 }
 
-/// Follows each relationship of each member: to a member, to a concept of a
-/// linked bundle when `resolve_links` was asked for, or nowhere.
+/// Follows each relationship of each member: to a member, to a record outside
+/// the set when `resolve_links` was asked for, or nowhere.
 #[must_use]
 fn follow(
     members: &[Member],
@@ -425,38 +497,44 @@ fn follow(
         if stop() {
             break;
         }
+        // Without a relationship there is nothing to look for in its bundle.
+        let resolving = params.resolve_links && !member.relationships.is_empty();
+        let homes = if resolving {
+            found.bundles.of(member, stop)
+        } else {
+            Vec::new()
+        };
+        let ontology = found.bundles.ontology(member, &homes);
+        let mut vocabulary = Vocabulary::new(ontology.as_ref());
+        if let Some(home) = homes.first() {
+            vocabulary = vocabulary.with_bundle_types(home);
+        }
         for (relationship, target) in &member.relationships {
             if stop() {
                 break;
             }
             found.relationships += 1;
-            match index.resolves(target, member) {
+            let to = index.resolves(target, member);
+            let answer = found.bundles.answer(&homes, target);
+            if params.resolve_links {
+                let faults = faults(&vocabulary, relationship, member, to, &answer);
+                found
+                    .ontology_findings
+                    .extend(faults.iter().map(|fault| Fault {
+                        file: member.file.display().to_string(),
+                        relationship: relationship.clone(),
+                        target: target.clone(),
+                        finding: fault.to_string(),
+                    }));
+            }
+            match to {
                 Some(to) if params.links => found.links.push(Link {
                     from: member.file.display().to_string(),
                     relationship: relationship.clone(),
                     to: to.file.display().to_string(),
                 }),
                 Some(_) => {},
-                None => {
-                    let elsewhere = params
-                        .resolve_links
-                        .then(|| found.bundles.linked(member, target, stop))
-                        .flatten();
-                    match elsewhere {
-                        Some((bundle, to)) => found.resolved_elsewhere.push(Elsewhere {
-                            file: member.file.display().to_string(),
-                            relationship: relationship.clone(),
-                            target: target.clone(),
-                            bundle,
-                            to,
-                        }),
-                        None => found.unresolved.push(Unresolved {
-                            file: member.file.display().to_string(),
-                            relationship: relationship.clone(),
-                            target: target.clone(),
-                        }),
-                    }
-                },
+                None => found.outside(member, relationship, answer),
             }
         }
     }
@@ -469,6 +547,57 @@ fn follow(
         );
     }
     found
+}
+
+/// What is wrong with a relationship by `vocabulary`: `to` is the member that
+/// it leads to, and `answer` what its target is outside the set.
+fn faults(
+    vocabulary: &Vocabulary<'_>,
+    relationship: &str,
+    from: &Member,
+    to: Option<&Member>,
+    answer: &Resolution,
+) -> Vec<Finding> {
+    let from = from.entity_type.as_deref();
+    to.map_or_else(
+        || vocabulary.check_link(relationship, from, answer),
+        |to| vocabulary.check_ends(relationship, from, to.entity_type.as_deref()),
+    )
+}
+
+impl Followed {
+    /// Notes a relationship of `member` whose target is no member, and is what
+    /// `answer` says.
+    fn outside(&mut self, member: &Member, relationship: &str, answer: Resolution) {
+        let file = member.file.display().to_string();
+        let relationship = relationship.to_owned();
+        let target = answer.asked;
+        let to_entity = matches!(answer.identifier, Some(Identifier::Entity { .. }));
+        match answer.outcome {
+            Outcome::NotDereferenceable(kind) if kind != mif_resolve::Kind::NotAUrn => {
+                self.not_looked_up += 1;
+            },
+            // More than one record of an entity is still an entity that is there.
+            Outcome::Found(_) | Outcome::Ambiguous(_) if to_entity => self.entity_links += 1,
+            Outcome::Found(record) if record.source != OWN_BUNDLE => {
+                let to = record.place.map(|place| place.display().to_string());
+                self.resolved_elsewhere.push(Elsewhere {
+                    file,
+                    relationship,
+                    target,
+                    bundle: record.source,
+                    to: to.unwrap_or_default(),
+                });
+            },
+            // A concept of the member's own bundle that is no member of the
+            // set is missing from the set, and stays unresolved.
+            _ => self.unresolved.push(Unresolved {
+                file,
+                relationship,
+                target,
+            }),
+        }
+    }
 }
 
 /// Keeps at most [`LIST_LIMIT`] of the duplicated `ids` and at most
@@ -512,7 +641,10 @@ fn fit_lists(report: &mut DocumentSetReport, limit: usize) {
     while length(report) > limit {
         // What was found elsewhere is not a fault of the set, so it gives
         // way before the lists that say what is wrong.
-        if report.resolved_elsewhere.pop().is_some() || report.linked_bundle_notes.pop().is_some() {
+        if report.resolved_elsewhere.pop().is_some()
+            || report.ontology_findings.pop().is_some()
+            || report.linked_bundle_notes.pop().is_some()
+        {
             report.elsewhere_omitted = Some(report.elsewhere_omitted.unwrap_or(0) + 1);
             continue;
         }
@@ -574,7 +706,11 @@ fn fit(report: &mut DocumentSetReport, in_graph: usize) {
 struct Bundles {
     /// By bundle root. `None` for a bundle whose configuration cannot be
     /// used.
-    read: BTreeMap<PathBuf, Option<mif_core::BundleLinks>>,
+    read: BTreeMap<PathBuf, Option<BundleRecords>>,
+    /// The ontology definitions that each of those bundles keeps.
+    ontologies: BTreeMap<PathBuf, Option<Ontologies>>,
+    /// Why an ontology was not used.
+    unused: BTreeSet<String>,
     /// The members whose bundle is not read because its folder is outside
     /// the project folder, for the note. The folder itself is not named:
     /// that would tell what lies outside the project folder.
@@ -587,33 +723,58 @@ struct Bundles {
 }
 
 impl Bundles {
-    /// The linked bundle, and the file in it, that `target` of `member`
-    /// names. `None` when it names no concept of a linked bundle: a concept
-    /// of the member's own bundle that is no member of the set is missing
-    /// from the set, and stays unresolved.
-    fn linked(
-        &mut self,
-        member: &Member,
-        target: &str,
-        stop: &dyn Fn() -> bool,
-    ) -> Option<(String, String)> {
-        if !target.starts_with(mif_core::CONCEPT_URN_PREFIX) {
-            return None;
-        }
-        // A member reached by a link is in the bundle of the link as well.
+    /// The roots of the bundles that `member` is in, each of them read. A
+    /// member reached by a link is in the bundle of the link as well.
+    fn of(&mut self, member: &Member, stop: &dyn Fn() -> bool) -> Vec<PathBuf> {
+        let mut roots = Vec::new();
         for folder in member.folders() {
-            let Some(root) = self.bundle_root(member, &folder) else {
-                continue;
-            };
-            match self.links(&root, stop).map(|links| links.resolve(target)) {
-                Some(mif_core::Resolution::Linked { bundle, file, .. }) => {
-                    return Some((bundle.to_owned(), file.display().to_string()));
-                },
-                Some(mif_core::Resolution::Own(_)) => return None,
-                _ => {},
+            let root = self.bundle_root(member, &folder);
+            if let Some(root) = root.filter(|root| !roots.contains(root)) {
+                self.read(&root, stop);
+                roots.push(root);
             }
         }
-        None
+        roots
+    }
+
+    /// What `target` comes to in the bundles at `roots`: the first answer that
+    /// has a record, or else that of the last.
+    #[must_use]
+    fn answer(&self, roots: &[PathBuf], target: &str) -> Resolution {
+        let read = roots
+            .iter()
+            .filter_map(|root| self.read.get(root)?.as_ref());
+        let mut last = None;
+        for records in read {
+            let answer = records.resolve(target);
+            if answer.identifier.is_none() || answer.outcome != Outcome::Unresolved {
+                return answer;
+            }
+            last = Some(answer);
+        }
+        last.unwrap_or_else(|| mif_resolve::Resolver::new().resolve(target))
+    }
+
+    /// The ontology that `member` names, from the first of its bundles at
+    /// `roots`.
+    fn ontology(
+        &mut self,
+        member: &Member,
+        roots: &[PathBuf],
+    ) -> Option<mif_ontology::ResolvedOntology> {
+        let (id, root) = member.ontology.as_deref().zip(roots.first())?;
+        if !self.ontologies.contains_key(root) {
+            let read = Ontologies::of_bundle(root).unwrap_or_else(|error| {
+                let note = format!("the bundle's ontologies are not used: {error}");
+                self.unused.insert(format!("{}: {note}", root.display()));
+                None
+            });
+            self.ontologies.insert(root.clone(), read);
+        }
+        let definitions = self.ontologies.get(root)?.as_ref()?;
+        let resolved = definitions.resolve_or_say(id);
+        let said = resolved.map_err(|why| self.unused.insert(format!("{}: {why}", root.display())));
+        said.ok()
     }
 
     /// The root of the bundle that `folder`, one of those of `member`, is
@@ -647,28 +808,21 @@ impl Bundles {
         }
     }
 
-    /// The links of the bundle at `root`, read on first use. `None` when it
-    /// declares no linked bundle, or its configuration cannot be used.
-    fn links(&mut self, root: &Path, stop: &dyn Fn() -> bool) -> Option<&mif_core::BundleLinks> {
-        if !self.read.contains_key(root) {
-            // A bundle that declares none is not read: nothing can be found.
-            let links = match mif_core::linked_bundles(root) {
-                Ok(declared) if declared.is_empty() => None,
-                // A configuration is not written by whoever calls the tool,
-                // so a linked bundle outside the project folder is not read.
-                Ok(declared) => Some(mif_core::BundleLinks::with_declared(
-                    root,
-                    declared,
-                    self.limit.as_deref(),
-                    // The rest of the reading is dropped with the report.
-                    &|file| if stop() { Ok(None) } else { concept_id(file) },
-                )),
-                // [`Roots`] has read it before, and lists it.
-                Err(_) => None,
-            };
-            self.read.insert(root.to_path_buf(), links);
+    /// Reads the bundle at `root`, on first use.
+    fn read(&mut self, root: &Path, stop: &dyn Fn() -> bool) {
+        if self.read.contains_key(root) {
+            return;
         }
-        self.read.get(root)?.as_ref()
+        // [`Roots`] has read the configuration before, and lists it if it
+        // cannot be used.
+        let declared = mif_core::linked_bundles(root).ok();
+        // A configuration is not written by whoever calls the tool, so a
+        // linked bundle outside the project folder is not read. Once `stop`
+        // says so, the rest of the reading is dropped with the report.
+        let limit = self.limit.as_deref();
+        let records =
+            declared.map(|declared| BundleRecords::with_declared(root, declared, limit, stop));
+        self.read.insert(root.to_path_buf(), records);
     }
 
     /// One line for each linked bundle that was not read, or not read in
@@ -699,34 +853,16 @@ impl Bundles {
             let Some(links) = links else { continue };
             let root = root.display();
             notes.extend(links.notes().iter().map(|note| format!("{root}: {note}")));
-            if links.unread() > 0 {
+            let unread = links.own().unread();
+            if unread > 0 {
                 notes.push(format!(
-                    "{root}: {} file(s) or folder(s) of this bundle could not be read",
-                    links.unread()
+                    "{root}: {unread} file(s) or folder(s) of this bundle could not be read"
                 ));
             }
         }
+        notes.extend(self.unused.iter().cloned());
         notes
     }
-}
-
-/// The frontmatter `id` of the document at `path`, for
-/// [`mif_core::BundleLinks`]: `None` for a file that is no MIF document.
-fn concept_id(path: &Path) -> std::io::Result<Option<String>> {
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
-        // Not UTF-8 text: no MIF document, and not a file that was refused.
-        Err(error) if error.kind() == std::io::ErrorKind::InvalidData => return Ok(None),
-        Err(error) => return Err(error),
-    };
-    let Ok((frontmatter, _)) = mif_frontmatter::parse_markdown(&text) else {
-        return Ok(None);
-    };
-    Ok(["@id", "id"]
-        .iter()
-        .find_map(|key| frontmatter.get(*key))
-        .and_then(|id| id.as_str())
-        .map(str::to_owned))
 }
 
 fn read(
@@ -762,6 +898,12 @@ fn read(
         resolved,
         id: text(&jsonld, "@id"),
         title: text(&jsonld, "title"),
+        defines: jsonld
+            .pointer("/entity/entity_id")
+            .and_then(serde_json::Value::as_str)
+            .map(comparable),
+        entity_type: stated_entity_type(&jsonld).map(str::to_owned),
+        ontology: named_ontology(&jsonld).map(str::to_owned),
         relationships,
     })
 }
@@ -794,10 +936,16 @@ impl<'a> Index<'a> {
         // The first member of an id stands for it, as it is listed first.
         for member in members {
             if let Some(id) = &member.id {
-                let holders: &mut Vec<_> = by_id.entry(mif_core::comparable_id(id)).or_default();
+                let holders: &mut Vec<_> = by_id.entry(comparable(id)).or_default();
                 holders.push(member);
             }
             by_path.insert(member.resolved.clone(), member);
+        }
+        // A member that defines an entity is one of its records (section 7.6).
+        for member in members {
+            if let Some(urn) = &member.defines {
+                by_id.entry(urn.clone()).or_default().push(member);
+            }
         }
         for member in members {
             for name in member.names() {
@@ -846,8 +994,8 @@ impl<'a> Index<'a> {
     /// document itself is never the answer: a relationship is to another.
     #[must_use]
     fn resolves(&self, target: &str, from: &Member) -> Option<&'a Member> {
-        if target.starts_with("urn:") {
-            let holders = self.by_id.get(&mif_core::comparable_id(target))?;
+        if Identifier::parse(target).identifier != Ok(Identifier::NotAUrn) {
+            let holders = self.by_id.get(&comparable(target))?;
             let mut others = holders.iter().copied();
             return others.find(|member| member.resolved != from.resolved);
         }
@@ -1970,6 +2118,89 @@ mod tests {
             notes[0].as_str().unwrap().contains("linked bundle 'gone'"),
             "{report}"
         );
+    }
+
+    fn links_to(targets: &[&str]) -> String {
+        let links = targets
+            .iter()
+            .map(|target| format!("  - type: uses\n    target: {target}\n"));
+        format!("relationships:\n{}", links.collect::<Vec<_>>().concat())
+    }
+
+    #[test]
+    fn a_form_without_a_lookup_rule_is_counted_and_not_unresolved() {
+        let dir = tempfile::tempdir().unwrap();
+        let targets = ["urn:mif:agent:writer", "urn:mif:bundle:sea", "urn:isbn:1"];
+        std::fs::write(dir.path().join("a.md"), document(A, &links_to(&targets))).unwrap();
+        let report = report(dir.path());
+        assert_eq!(report["complete"], true, "{report}");
+        assert_eq!(report["not_looked_up"], 3);
+        // One that is malformed leads nowhere, and is told.
+        let malformed = links_to(&["urn:mif:my-note"]);
+        std::fs::write(dir.path().join("a.md"), document(A, &malformed)).unwrap();
+        let report = self::report(dir.path());
+        assert_eq!(report["unresolved"][0]["target"], "urn:mif:my-note");
+    }
+
+    #[test]
+    fn a_link_to_an_entity_of_the_members_bundle_is_resolved() {
+        let dir = story();
+        let story = dir.path().join("story");
+        let set = story.join("set");
+        let (ada, bo) = ("urn:mif:entity:person:ada", "urn:mif:entity:person:bo");
+        let text = document(A, &links_to(&[ada, bo]));
+        std::fs::write(set.join("a.md"), text).unwrap();
+        std::fs::create_dir(story.join(".mif/entities")).unwrap();
+        std::fs::write(
+            story.join(".mif/entities/ada.yaml"),
+            "id: ada\ntype: person\n",
+        )
+        .unwrap();
+
+        let plain = resolved(&set, false);
+        assert_eq!(plain["unresolved"].as_array().unwrap().len(), 2, "{plain}");
+        let report = resolved(&set, true);
+        assert_eq!(report["entity_links"], 1, "{report}");
+        let unresolved = report["unresolved"].as_array().unwrap();
+        assert_eq!(unresolved.len(), 1, "{report}");
+        assert_eq!(unresolved[0]["target"], bo);
+    }
+
+    #[test]
+    fn a_link_to_an_entity_that_a_member_defines_is_a_link_inside_the_set() {
+        let dir = tempfile::tempdir().unwrap();
+        let ada = "urn:mif:entity:person:ada";
+        std::fs::write(dir.path().join("a.md"), document(A, &links_to(&[ada]))).unwrap();
+        assert_eq!(report(dir.path())["complete"], false);
+        let entity = format!("entity:\n  name: Ada\n  entity_type: person\n  entity_id: {ada}\n");
+        std::fs::write(dir.path().join("b.md"), document(B, &entity)).unwrap();
+        assert_eq!(report(dir.path())["complete"], true);
+    }
+
+    #[test]
+    fn what_the_ontology_of_a_member_does_not_allow_is_told_and_is_not_unresolved() {
+        let dir = story();
+        let story = dir.path().join("story");
+        let set = story.join("set");
+        std::fs::create_dir(story.join(".mif/ontologies")).unwrap();
+        let sea = "ontology:\n  id: sea\n  version: 1.0.0\nentity_types:\n  - name: ship\n    \
+                   base: semantic\n  - name: port\n    base: semantic\nrelationships:\n  \
+                   sails-to:\n    from: [ship]\n    to: [port]\n";
+        std::fs::write(story.join(".mif/ontologies/sea.yaml"), sea).unwrap();
+        let member = |kind: &str, more: &str| {
+            format!("ontology:\n  id: sea\nentity:\n  name: X\n  entity_type: {kind}\n{more}")
+        };
+        let to_b = format!("relationships:\n  - type: sails-to\n    target: urn:mif:{B}\n");
+        std::fs::write(set.join("b.md"), document(B, &member("ship", ""))).unwrap();
+        std::fs::write(set.join("a.md"), document(A, &member("ship", &to_b))).unwrap();
+        let report = resolved(&set, true);
+        assert_eq!(report["complete"], true, "{report}");
+        let findings = report["ontology_findings"].as_array().unwrap();
+        assert_eq!(findings.len(), 1, "{report}");
+        // The end that the ontology allows is no finding.
+        std::fs::write(set.join("b.md"), document(B, &member("port", ""))).unwrap();
+        let report = resolved(&set, true);
+        assert!(report.get("ontology_findings").is_none(), "{report}");
     }
 
     #[test]

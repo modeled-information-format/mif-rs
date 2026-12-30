@@ -1,6 +1,6 @@
 //! MCP server for the MIF (Modeled Information Format) ecosystem.
 //!
-//! Exposes fourteen operations as MCP tools, the mif-docs skills, and batch
+//! Exposes fifteen operations as MCP tools, the mif-docs skills, and batch
 //! jobs as tasks (see [`server`]). Among the tools: `validate_mif_document`,
 //! `resolve_ontology_reference`, `ingest_mif_document`,
 //! `search_documents`, `find_similar_documents`, `corpus_stats`,
@@ -27,6 +27,7 @@ mod apps;
 mod audit;
 mod batch;
 mod docset;
+mod identifier;
 mod project;
 mod server;
 mod skills;
@@ -543,6 +544,12 @@ enum McpError {
     /// Storing the embedding vector failed.
     #[error(transparent)]
     Store(#[from] mif_store::StoreError),
+    /// A bundle's configuration cannot be used.
+    #[error(transparent)]
+    Bundle(#[from] mif_core::BundleError),
+    /// `resolve_identifier` was given no bundle, and the project folder is none.
+    #[error("no bundle was given, and the project folder has no .mif/config.yaml")]
+    NoBundle,
     /// A tool that writes was given a path outside the project folder.
     #[error("{path} is outside the project folder {project}")]
     OutsideProject {
@@ -660,6 +667,13 @@ impl McpError {
                 status: 400,
                 exit_code: 2,
             },
+            Self::NoBundle => ProblemMeta {
+                slug: "mif-mcp-no-bundle",
+                version: "v1",
+                title: "No bundle to resolve in",
+                status: 404,
+                exit_code: 2,
+            },
             Self::OutsideProject { .. } => ProblemMeta {
                 slug: "mif-mcp-outside-project",
                 version: "v1",
@@ -724,6 +738,7 @@ impl McpError {
             | Self::Frontmatter(_)
             | Self::Embed(_)
             | Self::Folders(_)
+            | Self::Bundle(_)
             | Self::Store(_)
             | Self::Ended { .. } => ProblemMeta {
                 slug: "delegated",
@@ -744,6 +759,7 @@ impl ToProblem for McpError {
             Self::Frontmatter(inner) => inner.to_problem(),
             Self::Embed(inner) => inner.to_problem(),
             Self::Folders(inner) => inner.to_problem(),
+            Self::Bundle(inner) => inner.to_problem(),
             Self::Store(inner) => inner.to_problem(),
             Self::Write { source, .. } => {
                 let (status, fix) = mif_problem::classify_write_error(source);
@@ -780,6 +796,10 @@ impl ToProblem for McpError {
                      name the store to put them in with `db_path`. To work on another folder, \
                      start the server with `--project <folder>` or `MIF_PROJECT_DIR` naming \
                      it. Tools that only read, such as `validate_mif_document`, take any path.",
+            ),
+            Self::NoBundle => self.advise(
+                "Name the root folder of the bundle with `bundle`, or start the server with \
+                     `--project <folder>` naming a folder that has a `.mif/config.yaml`.",
             ),
             Self::Arguments(_) => self.advise(
                 "Call the tool again with the arguments its input schema lists in \
@@ -1866,6 +1886,33 @@ impl Mif {
     }
 
     #[tool(
+        description = "Resolve one `urn:mif:` identifier to its record: a concept in the bundle \
+                        or in one that it links to, or an entity of the bundle. Use it to find \
+                        what a relationship target names, or why it names nothing. Answers with \
+                        `outcome` (`found`, `ambiguous`, `unresolved`, `malformed`, or \
+                        `not-dereferenceable` for a form that MIF gives no lookup rule), the \
+                        `record` with its path, the `trail` of where it was looked for, and \
+                        `findings` where the ontology does not have its entity type. To read the \
+                        record, open its path; to check every link of a document set, use \
+                        check_document_set with `resolve_links`. Reads only.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    fn resolve_identifier(
+        &self,
+        Parameters(params): Parameters<identifier::ResolveIdentifierParams>,
+    ) -> String {
+        identifier::resolve(&params).map_or_else(
+            |error| error.to_problem().to_json(),
+            |answer| answer.to_string(),
+        )
+    }
+
+    #[tool(
         description = "Add one MIF document to the vector store so it can be searched: validate \
                         it, prove a lossless round trip, embed it as a summary passage plus \
                         passages per body section, and store them. Use it after a document passes \
@@ -2173,8 +2220,11 @@ impl Mif {
                         or by a path from the declaring document's folder, and no two members \
                         share an id. Use it after writing a document set, such as one the \
                         doc-set-planner skill plans. Reads only. Answers `complete` and what \
-                        is unresolved. `links: true` also lists the members and the links \
-                        between them, as many as fit; leave it off unless you need the graph.",
+                        is unresolved. `resolve_links: true` also looks for `urn:mif:` targets \
+                        in linked bundles and among the bundle's entities, and holds both ends \
+                        of each relationship to the ontology. `links: true` also lists the \
+                        members and the links between them, as many as fit; leave it off unless \
+                        you need the graph.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,

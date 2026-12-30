@@ -251,7 +251,8 @@ impl Server {
             "Validate, ingest, and semantically search MIF documents, and resolve MIF ontology \
              references. `validate_mif_corpus` and `ingest_mif_corpus` work through a whole \
              directory, as a task for a client that supports MCP tasks; `check_document_set` \
-             says whether a set of documents links only to its own members.",
+             says whether a set of documents links only to its own members, and \
+             `resolve_identifier` what a `urn:mif:` identifier leads to.",
         );
         let serves = |catalog: &Arc<SkillCatalog>| !catalog.skills().is_empty();
         if self.skills.as_ref().is_some_and(serves) {
