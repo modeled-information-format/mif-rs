@@ -8,8 +8,11 @@
 //! [`BundleRecords`] are the sources of a bundle: its own files, and those of
 //! the bundles that it links to (MIF 1.6.0, section 5.3.1).
 //!
-//! The crate reads identifiers only. A path in a relationship is for the
-//! caller, and [`Kind::NotAUrn`] says that a text is one.
+//! A [`Resolver`] reads identifiers only, and [`Kind::NotAUrn`] says that a text
+//! is none. [`follow_path`] follows a path in a relationship, and
+//! [`BundleRecords::resolve_link`] either of the two. [`RecordSetCheck`] checks a
+//! set of documents, with their relationships, against the ontologies that they
+//! name.
 
 mod entity;
 mod files;
@@ -25,10 +28,11 @@ mod vocabulary;
 pub use entity::EntityRecord;
 pub use files::{BundleRecords, FolderSource, OWN_BUNDLE};
 pub use identifier::{Identifier, Note, Parsed, Reason, Reserved};
+pub use mif_ontology::type_token;
 pub use ontologies::{Ontologies, named_ontology, ontology_of, stated_entity_type};
 pub use paths::{Allowed, PathTarget, folder_of, follow_path, is_path, roots_around};
 pub use record_set::{CheckFinding, CheckReport, ReadRecord, RecordSetCheck, refuse_errors};
 pub use resolver::{
     Kind, Located, Outcome, Record, Resolution, Resolver, Role, Source, SourceError, Step, Told,
 };
-pub use vocabulary::{Finding, Vocabulary, type_token};
+pub use vocabulary::{Finding, Vocabulary};

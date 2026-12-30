@@ -86,10 +86,12 @@ enum Command {
         #[arg(long, default_value_t = 1)]
         level: u8,
         /// Also resolve each relationship target that is a `urn:mif:`
-        /// identifier. A concept is looked for in the document's bundle, then in
+        /// identifier or a path to a file. A concept is looked for in the document's bundle, then in
         /// each bundle its `.mif/config.yaml` declares under
         /// `linked_bundles`, in the order declared (MIF 1.6.0, section
-        /// 5.3.1); an entity in the bundle only. A target that does not
+        /// 5.3.1); an entity in the bundle only. A path starts at the
+        /// document's folder, or with a `/` in front at the root of the bundle
+        /// (section 5.3). A target that does not
         /// resolve is reported and leaves the document valid, and so is one
         /// that the ontology does not admit.
         #[arg(long)]

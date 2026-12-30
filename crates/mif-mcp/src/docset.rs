@@ -9,11 +9,13 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 
+use mif_ontology::{End, ResolvedOntology};
 use mif_problem::ToProblem;
 use mif_resolve::{
-    BundleRecords, Finding, Identifier, OWN_BUNDLE, Ontologies, Outcome, Resolution, Vocabulary,
-    named_ontology, stated_entity_type,
+    Allowed, BundleRecords, Finding, Identifier, OWN_BUNDLE, Ontologies, Outcome, PathTarget,
+    Resolution, Vocabulary, follow_path, is_path, named_ontology, stated_entity_type,
 };
 use rmcp::schemars;
 
@@ -42,14 +44,14 @@ pub(crate) struct CheckDocumentSetParams {
     /// them, and they make the answer long.
     #[serde(default)]
     pub(crate) links: bool,
-    /// Also look for a `urn:mif:<uuid>` target that is no member in the
-    /// bundles that the member's bundle declares under `linked_bundles` in
+    /// Also look for a `urn:mif:<uuid>` target or a path that is no member in
+    /// the bundles that the member's bundle declares under `linked_bundles` in
     /// its `.mif/config.yaml` (MIF 1.6.0, section 5.3.1), and for a
     /// `urn:mif:entity:` target among the entities of the member's own bundle.
     /// A concept found there is listed in `resolved_elsewhere`, an entity is
     /// counted in `entity_links`, and neither makes the set incomplete. The
-    /// types at both ends of each relationship are held to the ontology that
-    /// the member names, if it is in the bundle's `.mif/ontologies`. The
+    /// type of each relationship and those at its ends are held to the ontology
+    /// that the member names, if it is in the bundle's `.mif/ontologies`. The
     /// bundle of a member is the nearest folder above it with a
     /// `.mif/config.yaml`. A linked bundle outside the project folder
     /// is not read, and is named in `linked_bundle_notes`. Off by default:
@@ -286,12 +288,6 @@ pub(crate) fn check(
     check_within(params, project, stop)
 }
 
-/// Whether `target` is a path, and no identifier in any letter case.
-#[must_use]
-fn is_path(target: &str) -> bool {
-    Identifier::parse(target).identifier == Ok(Identifier::NotAUrn)
-}
-
 /// `id` in the one spelling to compare identifiers in. A text that is no
 /// identifier of a concept or an entity is returned as it is.
 #[must_use]
@@ -511,17 +507,27 @@ fn follow(
             Vec::new()
         };
         let ontology = found.bundles.ontology(member, &homes);
-        let mut vocabulary = Vocabulary::new(ontology.as_ref());
+        let all = found.bundles.all_ontologies(&homes);
+        let mut vocabulary = Vocabulary::new(ontology.as_ref()).with_ontologies(&all);
         if let Some(home) = homes.first() {
             vocabulary = vocabulary.with_bundle_types(home);
+            if let Some(declared) = found.bundles.relationship_types(home) {
+                vocabulary = vocabulary.with_relationship_types(declared);
+            }
         }
+        let folders = member.folders();
         for (relationship, target) in &member.relationships {
             if stop() {
                 break;
             }
             found.relationships += 1;
+            let answer = found.bundles.answer(&homes, target, &folders);
             let to = index.resolves(target, member);
-            let answer = found.bundles.answer(&homes, target);
+            let to = if homes.is_empty() {
+                to
+            } else {
+                index.in_bundle(&answer, to, member)
+            };
             if params.resolve_links {
                 let faults = faults(&vocabulary, relationship, member, to, &answer);
                 found
@@ -569,10 +575,13 @@ fn faults(
     let Some(to) = to else {
         return vocabulary.check_link(relationship, from, answer);
     };
-    let stated = to.entity_type.as_deref();
+    // An entity that is claimed more than once is not judged.
+    let is_one = !matches!(answer.outcome, Outcome::Ambiguous(_));
+    let stated = to.entity_type.as_deref().filter(|_| is_one);
     let id = answer.identifier.as_ref();
     let mut findings = id.map_or_else(Vec::new, |id| vocabulary.check_type(id, stated));
-    findings.extend(vocabulary.check_ends(relationship, from, stated));
+    let to = End::new(stated.map(str::to_owned), to.ontology.clone());
+    findings.extend(vocabulary.check_relationship(relationship, from, Some(&to)));
     findings
 }
 
@@ -720,6 +729,8 @@ struct Bundles {
     read: BTreeMap<PathBuf, Option<BundleRecords>>,
     /// The ontology definitions that each of those bundles keeps.
     ontologies: BTreeMap<PathBuf, Option<Ontologies>>,
+    /// The same, each with the chain that it extends.
+    resolved: BTreeMap<PathBuf, Arc<BTreeMap<String, ResolvedOntology>>>,
     /// Why an ontology was not used.
     unused: BTreeSet<String>,
     /// The members whose bundle is not read because its folder is outside
@@ -748,31 +759,35 @@ impl Bundles {
         roots
     }
 
-    /// What `target` comes to in the bundles at `roots`: the first answer that
-    /// has a record, or else that of the last.
+    /// What `target`, in a document that is in `folders`, comes to in the bundles
+    /// at `roots`: the first answer that has a record, or else that of the last.
     #[must_use]
-    fn answer(&self, roots: &[PathBuf], target: &str) -> Resolution {
+    fn answer(&self, roots: &[PathBuf], target: &str, folders: &[PathBuf]) -> Resolution {
+        let may_read = |place: &Path| may_read_in(self.limit.as_deref(), place);
         let read = roots
             .iter()
             .filter_map(|root| self.read.get(root)?.as_ref());
+        let mut answers = read.flat_map(|records| {
+            let folders = folders.iter();
+            folders.map(|folder| records.resolve_link(target, folder, &may_read))
+        });
         let mut last = None;
-        for records in read {
-            let answer = records.resolve(target);
+        let found = answers.find_map(|answer| {
             if answer.identifier.is_none() || answer.outcome != Outcome::Unresolved {
-                return answer;
+                return Some(answer);
             }
             last = Some(answer);
+            None
+        });
+        if let Some(found) = found {
+            return found;
         }
         last.unwrap_or_else(|| mif_resolve::Resolver::new().resolve(target))
     }
 
     /// The ontology that `member` names, from the first of its bundles at
     /// `roots`.
-    fn ontology(
-        &mut self,
-        member: &Member,
-        roots: &[PathBuf],
-    ) -> Option<mif_ontology::ResolvedOntology> {
+    fn ontology(&mut self, member: &Member, roots: &[PathBuf]) -> Option<ResolvedOntology> {
         let (id, root) = member.ontology.as_deref().zip(roots.first())?;
         if !self.ontologies.contains_key(root) {
             let read = Ontologies::of_bundle(root).unwrap_or_else(|error| {
@@ -783,9 +798,40 @@ impl Bundles {
             self.ontologies.insert(root.clone(), read);
         }
         let definitions = self.ontologies.get(root)?.as_ref()?;
-        let resolved = definitions.resolve_or_say(id);
-        let said = resolved.map_err(|why| self.unused.insert(format!("{}: {why}", root.display())));
-        said.ok()
+        let (resolved, said) = definitions.resolve_or_say(id);
+        let said = said.map(|why| format!("{}: {why}", root.display()));
+        self.unused.extend(said);
+        resolved
+    }
+
+    /// Every ontology of the first bundle at `roots`, once [`Self::ontology`] has
+    /// read them: a target can name another one than the member does.
+    fn all_ontologies(&mut self, roots: &[PathBuf]) -> Arc<BTreeMap<String, ResolvedOntology>> {
+        let read = roots.first().and_then(|root| {
+            let definitions = self.ontologies.get(root)?.as_ref()?;
+            let all = self.resolved.entry(root.clone());
+            Some(Arc::clone(
+                all.or_insert_with(|| Arc::new(definitions.all())),
+            ))
+        });
+        read.unwrap_or_default()
+    }
+
+    /// The relationship types that the bundle at `root` declares, or a note if
+    /// they cannot be read.
+    fn relationship_types(&mut self, root: &Path) -> Option<BTreeSet<String>> {
+        match mif_core::declared_relationship_types(root) {
+            Ok(declared) => Some(declared),
+            // [`Roots`] lists a configuration that cannot be used at all.
+            Err(_) if mif_core::linked_bundles(root).is_err() => None,
+            Err(error) => {
+                self.unused.insert(format!(
+                    "{}: whether the type of a relationship is declared is not checked: {error}",
+                    root.display()
+                ));
+                None
+            },
+        }
     }
 
     /// The root of the bundle that `folder`, one of those of `member`, is
@@ -863,7 +909,9 @@ impl Bundles {
         for (root, links) in &self.read {
             let Some(links) = links else { continue };
             let root = root.display();
-            let warnings = links.warnings().into_iter();
+            let repeated = links.own().repeated_entities();
+            let repeated = repeated.map(|(_, sentence)| sentence);
+            let warnings = links.warnings().into_iter().chain(repeated);
             notes.extend(warnings.map(|warning| format!("{root}: {warning}")));
         }
         notes.extend(self.unused.iter().cloned());
@@ -923,15 +971,26 @@ enum Place<'a> {
     Nothing,
 }
 
+impl<'a> Place<'a> {
+    const fn member(self) -> Option<&'a Member> {
+        match self {
+            Self::Member(member) => Some(member),
+            Self::Other | Self::Nothing => None,
+        }
+    }
+}
+
 /// The members by the names a relationship can give them.
 #[derive(Debug)]
 struct Index<'a> {
     by_id: HashMap<String, Vec<&'a Member>>,
-    /// By each absolute path a member was given by, and by where it is.
+    /// By where each member is, with links resolved.
     by_path: HashMap<PathBuf, &'a Member>,
     /// The roots of each member's bundle-relative paths, by where it is.
     /// Folders in one list are equals; the lists are tried in order.
     roots: HashMap<PathBuf, Vec<Vec<PathBuf>>>,
+    /// See [`Roots::reach`], by each folder that a path can start at.
+    reach: HashMap<PathBuf, Vec<PathBuf>>,
 }
 
 impl<'a> Index<'a> {
@@ -953,102 +1012,124 @@ impl<'a> Index<'a> {
                 by_id.entry(urn.clone()).or_default().push(member);
             }
         }
-        for member in members {
-            for name in member.names() {
-                by_path.entry(name).or_insert(member);
+        let mut starts = HashMap::new();
+        let mut reach = HashMap::new();
+        let members = members.iter();
+        // A configuration that nothing here depends on is not read.
+        for member in members.filter(|member| resolve_links || member.has_path_target()) {
+            let of_member = roots.of(member);
+            let folders = of_member.iter().flatten().cloned();
+            for folder in folders.chain(member.folders()) {
+                let folders = roots.reach(&folder);
+                reach.extend(folders.map(|folders| (folder, folders)));
             }
+            starts.insert(member.resolved.clone(), of_member);
         }
-        let roots = members
-            .iter()
-            // A configuration that nothing here depends on is not read.
-            .filter(|member| resolve_links || member.has_path_target())
-            .map(|member| (member.resolved.clone(), roots.of(member)))
-            .collect();
         Self {
             by_id,
             by_path,
-            roots,
-        }
-    }
-
-    #[must_use]
-    fn at(&self, path: &Path) -> Place<'a> {
-        if let Some(member) = self.by_path.get(&normalize(path)) {
-            return Place::Member(member);
-        }
-        // A member is known by where its links lead, so a target that is a
-        // link is followed too. A file system that ignores case also finds
-        // one written in another case, which is broken everywhere else.
-        match std::fs::canonicalize(path) {
-            Ok(resolved) if is_spelled_so(path) => self
-                .by_path
-                .get(&resolved)
-                .map_or(Place::Other, |member| Place::Member(member)),
-            _ => Place::Nothing,
+            roots: starts,
+            reach,
         }
     }
 
     /// The member `target`, declared by `from`, names, if it names one.
     ///
-    /// A `urn:` target is a member's id. A path is bundle-relative (MIF
-    /// specification, section 8), so it starts at a root ([`Roots`]). One
-    /// written without a leading `/` may also be meant from the folder of
-    /// the declaring document, as in any markdown link, and is looked for
-    /// there first; one with a `.` or `..` step is meant only from there. A
-    /// document reached by a link has a folder for each of its names. The
-    /// first file met is the one that is named, member or not. The declaring
-    /// document itself is never the answer: a relationship is to another.
+    /// A `urn:` target is a member's id. A path follows the rule of
+    /// [`mif_resolve::follow_path`]: with a `/` in front it starts at a root
+    /// ([`Roots`]), and any other at the folder of the declaring document, which
+    /// has one for each of its names if it was reached by a link. The first file
+    /// met is the one that is named, member or not. The declaring document itself
+    /// is never the answer: a relationship is to another.
     #[must_use]
     fn resolves(&self, target: &str, from: &Member) -> Option<&'a Member> {
-        if !is_path(target) {
+        if Identifier::parse(target).identifier != Ok(Identifier::NotAUrn) {
             let holders = self.by_id.get(&comparable(target))?;
             let mut others = holders.iter().copied();
             return others.find(|member| member.resolved != from.resolved);
         }
-        let path = Path::new(target);
-        // On Windows, `/a` is relative too: it names no drive.
-        if path.is_relative() && !target.starts_with('/') {
-            match self.among(&from.folders(), path, from) {
-                Place::Member(member) => return Some(member),
-                Place::Other => return None,
-                Place::Nothing => {},
-            }
-        }
-        // `Path::components` drops a `.` that is not the first step, which
-        // changes nothing about where the path leads.
-        let steps = |part| matches!(part, Component::ParentDir | Component::CurDir);
-        if path.components().any(steps) {
+        if !is_path(target) {
             return None;
         }
-        let wanted: PathBuf = path
-            .components()
-            .filter(|part| matches!(part, Component::Normal(_)))
-            .collect();
-        if wanted.as_os_str().is_empty() {
-            return None;
+        if !target.starts_with('/') {
+            let place = self.among(&from.folders(), target, from);
+            return place.member();
         }
         for roots in self.roots.get(&from.resolved)? {
-            match self.among(roots, &wanted, from) {
-                Place::Member(member) => return Some(member),
-                Place::Other => return None,
-                Place::Nothing => {},
+            let place = self.among(roots, target, from);
+            if !matches!(place, Place::Nothing) {
+                return place.member();
             }
         }
         None
     }
 
-    /// What is at `path` in `folders`, which are equals: a member in any of
-    /// them comes before a file that is no member. The declaring document
-    /// does not count: a document is no target of its own.
+    /// The member that a link of `from` leads to when its bundle was read and says
+    /// `answer`: a record that the bundle found, if one is a member. `first` is
+    /// the first member with the identifier, and holds where the bundle knows none.
+    /// An entity is looked for in the bundle itself alone, so one that it does not
+    /// hold is no member (sections 5.3.1 and 7.4).
     #[must_use]
-    fn among(&self, folders: &[PathBuf], path: &Path, from: &Member) -> Place<'a> {
+    fn in_bundle(
+        &self,
+        answer: &Resolution,
+        first: Option<&'a Member>,
+        from: &Member,
+    ) -> Option<&'a Member> {
+        let to_entity = matches!(answer.identifier, Some(Identifier::Entity { .. }));
+        let record = match &answer.outcome {
+            Outcome::Unresolved if to_entity => return None,
+            Outcome::Found(record) if answer.identifier.is_some() => record,
+            _ => return first,
+        };
+        // That bundle can hold the identifier more than once.
+        let same = answer
+            .also_in
+            .iter()
+            .filter(|one| one.source == record.source);
+        let places = std::iter::once(record).chain(same);
+        let places = places.filter_map(|one| one.place.as_deref()?.canonicalize().ok());
+        let mut others = places.filter(|place| *place != from.resolved).peekable();
+        if others.peek().is_none() {
+            return first;
+        }
+        others.find_map(|place| self.by_path.get(&place).copied())
+    }
+
+    /// Whether the path `target`, followed from `start`, may lead to `place`. As in
+    /// [`BundleRecords::follow_path`], it stays in the bundle and in those that this
+    /// one links to. Without a configuration, only one with a `/` in front does.
+    #[must_use]
+    fn stays_in(&self, target: &str, start: &Path, place: &Path) -> Allowed {
+        let stays = self.reach.get(start).map_or_else(
+            || !target.starts_with('/') || place.starts_with(start),
+            |folders| folders.iter().any(|folder| place.starts_with(folder)),
+        );
+        if stays {
+            Allowed::Yes
+        } else {
+            Allowed::NotInBundle
+        }
+    }
+
+    /// What the path `target` leads to from `starts`, which are equals: a member
+    /// from any of them comes before a file that is no member. The declaring
+    /// document does not count: a document is no target of its own.
+    #[must_use]
+    fn among(&self, starts: &[PathBuf], target: &str, from: &Member) -> Place<'a> {
         let mut found = Place::Nothing;
-        for folder in folders {
-            match self.at(&folder.join(path)) {
-                Place::Member(member) if member.resolved == from.resolved => {},
-                Place::Member(member) => return Place::Member(member),
-                Place::Other => found = Place::Other,
-                Place::Nothing => {},
+        for start in starts {
+            // What is no member is not told apart from what is not there, so a
+            // file outside the project folder needs no word.
+            let allowed = |place: &Path| self.stays_in(target, start, place);
+            let roots = std::slice::from_ref(start);
+            let PathTarget::Found(file) = follow_path(target, start, roots, &allowed) else {
+                continue;
+            };
+            match self.by_path.get(&file) {
+                Some(member) if member.resolved == from.resolved => {},
+                Some(member) => return Place::Member(member),
+                None => found = Place::Other,
             }
         }
         found
@@ -1143,6 +1224,24 @@ impl Roots {
             .max_by_key(|root| root.components().count())
     }
 
+    /// The folders that a path in a document in `folder` can lead to: its bundle and
+    /// those that this one links to. `None` if no configuration that can be used says
+    /// which these are.
+    #[must_use]
+    fn reach(&mut self, folder: &Path) -> Option<Vec<PathBuf>> {
+        let root = self.root_of(folder)?;
+        if !may_read_in(self.limit.as_deref(), &root) {
+            return None;
+        }
+        let declared = mif_core::linked_bundles(&root).ok()?;
+        // Not a location that no tool reads, such as a folder that holds the bundle.
+        let bundles = mif_core::BundleFolders::new(&root, declared, self.limit.as_deref());
+        let linked = bundles.linked().iter();
+        let mut folders: Vec<PathBuf> = linked.filter_map(|one| one.folder.clone().ok()).collect();
+        folders.push(root);
+        Some(folders)
+    }
+
     /// The folders of the linked bundles that the bundles of the set declare.
     fn linked(&mut self) -> &[PathBuf] {
         if self.linked.is_none() {
@@ -1179,20 +1278,6 @@ impl Roots {
             },
         }
     }
-}
-
-/// Whether each part of `path`, which is there, has the name it is written
-/// with. A folder that cannot be listed is given the benefit of the doubt.
-#[must_use]
-fn is_spelled_so(path: &Path) -> bool {
-    normalize(path).ancestors().all(|part| {
-        let (Some(folder), Some(name)) = (part.parent(), part.file_name()) else {
-            return true;
-        };
-        std::fs::read_dir(folder).map_or(true, |mut entries| {
-            entries.any(|entry| entry.is_ok_and(|entry| entry.file_name() == name))
-        })
-    })
 }
 
 /// Whether a bundle configuration in `folder` may be read, given the
@@ -1757,11 +1842,14 @@ mod tests {
         std::fs::create_dir(docs.join(".mif")).unwrap();
         std::fs::write(docs.join(mif_core::BUNDLE_CONFIG), "").unwrap();
         assert_eq!(report(&docs)["complete"], false);
-        write("guide/a.md", A, &up("index.md"));
-        std::fs::remove_file(docs.join("guide/index.md")).unwrap();
+        write("guide/a.md", A, &up("/index.md"));
         assert_eq!(report(&docs)["complete"], true);
-        write("guide/a.md", A, &up("./index.md"));
-        assert_eq!(report(&docs)["complete"], false);
+        // Without a `/` in front, a path starts at the document's folder.
+        std::fs::remove_file(docs.join("guide/index.md")).unwrap();
+        for target in ["index.md", "./index.md"] {
+            write("guide/a.md", A, &up(target));
+            assert_eq!(report(&docs)["complete"], false, "{target}");
+        }
     }
 
     #[test]
@@ -1805,6 +1893,26 @@ mod tests {
         ] {
             std::fs::write(dir.path().join("a.md"), document(A, &to(target))).unwrap();
             assert_eq!(report(dir.path())["complete"], complete, "{target}");
+        }
+    }
+
+    #[test]
+    fn a_path_out_of_a_configured_bundle_leads_to_no_member() {
+        let dir = tempfile::tempdir().unwrap();
+        let (story, universe) = (dir.path().join("story"), dir.path().join("universe"));
+        std::fs::create_dir_all(story.join(".mif")).unwrap();
+        std::fs::create_dir(&universe).unwrap();
+        let link = document(A, &to("../universe/b.md"));
+        std::fs::write(story.join("a.md"), link).unwrap();
+        std::fs::write(universe.join("b.md"), document(B, "")).unwrap();
+        // Without a configuration, the set is one bundle.
+        assert_eq!(report(dir.path())["complete"], true);
+        let linked = "linked_bundles:\n  - name: universe\n    location: ../universe\n";
+        // A folder that holds the bundle is no linked bundle.
+        let above = "linked_bundles:\n  - name: above\n    location: ..\n";
+        for (config, complete) in [("", false), (linked, true), (above, false)] {
+            std::fs::write(story.join(mif_core::BUNDLE_CONFIG), config).unwrap();
+            assert_eq!(report(dir.path())["complete"], complete, "{config}");
         }
     }
 
@@ -1908,7 +2016,7 @@ mod tests {
             assert_eq!(alone["complete"], false, "{target}: {alone}");
         }
         // The one of that name at the root is meant.
-        std::fs::write(guide.join("index.md"), document(A, &to("index.md"))).unwrap();
+        std::fs::write(guide.join("index.md"), document(A, &to("/index.md"))).unwrap();
         std::fs::write(dir.path().join("index.md"), document(B, "")).unwrap();
         assert_eq!(report(dir.path())["complete"], true);
     }
@@ -2234,6 +2342,56 @@ mod tests {
             let findings = report["ontology_findings"].as_array().unwrap();
             assert_eq!(findings.len(), 2, "{report}");
         }
+    }
+
+    #[test]
+    fn a_link_is_judged_by_the_record_of_its_own_bundle() {
+        let dir = tempfile::tempdir().unwrap();
+        let (one, two) = (dir.path().join("one"), dir.path().join("two"));
+        let sea = "ontology:\n  id: sea\n  version: 1.0.0\nentity_types:\n  - name: ship\n    \
+                   base: semantic\n  - name: port\n    base: semantic\nrelationships:\n  \
+                   sails-to:\n    from: [ship]\n    to: [port]\n";
+        for bundle in [&one, &two] {
+            std::fs::create_dir_all(bundle.join(".mif/ontologies")).unwrap();
+            std::fs::write(bundle.join(mif_core::BUNDLE_CONFIG), "").unwrap();
+            std::fs::write(bundle.join(".mif/ontologies/sea.yaml"), sea).unwrap();
+        }
+        let member = |kind: &str, more: &str| {
+            format!("ontology:\n  id: sea\nentity:\n  name: X\n  entity_type: {kind}\n{more}")
+        };
+        // Both bundles hold B, and only the port of the second one fits.
+        std::fs::write(one.join("b.md"), document(B, &member("ship", ""))).unwrap();
+        std::fs::write(two.join("b.md"), document(B, &member("port", ""))).unwrap();
+        let sails = format!("relationships:\n  - type: sails-to\n    target: urn:mif:{B}\n");
+        std::fs::write(two.join("a.md"), document(A, &member("ship", &sails))).unwrap();
+        let report = resolved(dir.path(), true);
+        assert!(report.get("ontology_findings").is_none(), "{report}");
+
+        // The bundle's own record holds also when it is not in the set.
+        let files = vec![one.join("b.md"), two.join("a.md")];
+        let params = CheckDocumentSetParams {
+            shape: None,
+            files,
+            dir: None,
+            links: false,
+            resolve_links: true,
+        };
+        let report = serde_json::to_value(check(&params).unwrap()).unwrap();
+        assert!(report.get("ontology_findings").is_none(), "{report}");
+        assert_eq!(report["complete"], false, "{report}");
+
+        // An entity is looked for in the bundle itself alone (section 7.4).
+        let quay = "  entity_id: urn:mif:entity:port:quay\n";
+        std::fs::write(one.join("b.md"), document(B, &member("port", quay))).unwrap();
+        std::fs::write(two.join("b.md"), document(C, "")).unwrap();
+        let link = links_to(&["urn:mif:entity:port:quay"]);
+        std::fs::write(two.join("a.md"), document(A, &link)).unwrap();
+        let report = resolved(dir.path(), true);
+        assert_eq!(report["complete"], false, "{report}");
+        assert_eq!(
+            report["unresolved"][0]["file"],
+            two.join("a.md").display().to_string()
+        );
     }
 
     #[test]

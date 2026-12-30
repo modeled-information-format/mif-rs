@@ -1,11 +1,10 @@
 //! Checks of an identifier and a relationship against an ontology.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::Path;
 
-use mif_ontology::{End, ResolvedOntology};
-use serde_json::Value;
+use mif_ontology::{End, LinkProblem, ResolvedOntology, type_token};
 
 use crate::{Identifier, Located, Record, Resolution};
 
@@ -30,15 +29,8 @@ pub enum Finding {
         /// The type of the record.
         record: String,
     },
-    /// The relationship does not admit the type at that end.
-    Endpoint {
-        /// The relationship.
-        relationship: String,
-        /// `from` or `to`.
-        end: &'static str,
-        /// The type at that end.
-        entity_type: String,
-    },
+    /// The ontology does not allow the relationship, or not at that end.
+    Link(LinkProblem),
 }
 
 impl fmt::Display for Finding {
@@ -55,22 +47,7 @@ impl fmt::Display for Finding {
                 f,
                 "the identifier says the entity type '{identifier}', and the record '{record}'"
             ),
-            Self::Endpoint {
-                relationship,
-                end: "from",
-                entity_type,
-            } => write!(
-                f,
-                "'{relationship}' cannot start from the entity type '{entity_type}'"
-            ),
-            Self::Endpoint {
-                relationship,
-                entity_type,
-                ..
-            } => write!(
-                f,
-                "'{relationship}' cannot lead to the entity type '{entity_type}'"
-            ),
+            Self::Link(problem) => write!(f, "{problem}"),
         }
     }
 }
@@ -80,6 +57,10 @@ impl fmt::Display for Finding {
 pub struct Vocabulary<'a> {
     ontology: Option<&'a ResolvedOntology>,
     bundle: BTreeSet<String>,
+    /// The relationship types that the bundle declares, if they are known.
+    relationships: Option<BTreeSet<String>>,
+    /// The ontologies that the record at the other end can name.
+    others: Option<&'a BTreeMap<String, ResolvedOntology>>,
 }
 
 impl<'a> Vocabulary<'a> {
@@ -90,7 +71,28 @@ impl<'a> Vocabulary<'a> {
         Self {
             ontology,
             bundle: BTreeSet::new(),
+            relationships: None,
+            others: None,
         }
+    }
+
+    /// With the relationship types that the bundle declares
+    /// ([`mif_core::declared_relationship_types`]). Without them, no type of a
+    /// relationship can be called undeclared.
+    #[must_use]
+    pub fn with_relationship_types(mut self, declared: BTreeSet<String>) -> Self {
+        self.relationships = Some(declared);
+        self
+    }
+
+    /// With all ontologies that are there ([`Ontologies::all`]), for a target that
+    /// names another ontology than the document does.
+    ///
+    /// [`Ontologies::all`]: crate::Ontologies::all
+    #[must_use]
+    pub const fn with_ontologies(mut self, all: &'a BTreeMap<String, ResolvedOntology>) -> Self {
+        self.others = Some(all);
+        self
     }
 
     /// With the entity types that the bundle at `root` declares in its
@@ -134,9 +136,9 @@ impl<'a> Vocabulary<'a> {
         findings
     }
 
-    /// The ends of `relationship` that do not admit the type there. An end is
-    /// not judged when its type is unknown or undeclared, and nor is a
-    /// relationship that the ontology does not define.
+    /// What the ontology does not allow of `relationship` between records of the
+    /// types `from` and `to`, where these are known
+    /// ([`ResolvedOntology::check_relationship`]).
     #[must_use]
     pub fn check_ends(
         &self,
@@ -144,30 +146,33 @@ impl<'a> Vocabulary<'a> {
         from: Option<&str>,
         to: Option<&str>,
     ) -> Vec<Finding> {
-        let Some(rule) = self.ontology.and_then(|o| o.relationship(relationship)) else {
+        let to = to.map(|to| End::new(Some(to.to_owned()), None));
+        self.check_relationship(relationship, from, to.as_ref())
+    }
+
+    /// [`Self::check_ends`], with the end that the target is: its type counts by
+    /// the ontology that it names as well.
+    #[must_use]
+    pub fn check_relationship(
+        &self,
+        relationship: &str,
+        from: Option<&str>,
+        to: Option<&End>,
+    ) -> Vec<Finding> {
+        let Some(ontology) = self.ontology else {
             return Vec::new();
         };
-        let ends = [("from", from), ("to", to)];
-        let refused = |rule_from: &str, rule_to: &str| -> Vec<Finding> {
-            let rules = [rule_from, rule_to];
-            ends.iter()
-                .zip(rules)
-                .filter_map(|((end, entity_type), key)| {
-                    let entity_type = type_token((*entity_type)?);
-                    (!self.admits(rule.get(key), &entity_type)).then(|| Finding::Endpoint {
-                        relationship: relationship.to_owned(),
-                        end,
-                        entity_type,
-                    })
-                })
-                .collect()
+        let kind = mif_core::relationship_token(relationship);
+        let from = End::new(from.map(str::to_owned), None);
+        let named = |id: &str| {
+            if id == ontology.id() {
+                return Some(ontology);
+            }
+            self.others?.get(id)
         };
-        let findings = refused("from", "to");
-        let symmetric = rule.get("symmetric").and_then(Value::as_bool) == Some(true);
-        if symmetric && refused("to", "from").is_empty() {
-            return Vec::new();
-        }
-        findings
+        let declared = self.relationships.as_ref();
+        let problems = ontology.check_relationship(&kind, declared, &from, to, &named);
+        problems.into_iter().map(Finding::Link).collect()
     }
 
     /// The faults of a relationship of the type `relationship` from a record of
@@ -182,8 +187,11 @@ impl<'a> Vocabulary<'a> {
     ) -> Vec<Finding> {
         let found = answer.found();
         let mut findings = self.check_identifier(answer);
-        let to = found.and_then(|record| record.entity_type.as_deref());
-        findings.extend(self.check_ends(relationship, from, to));
+        findings.extend(self.check_relationship(
+            relationship,
+            from,
+            found.map(Located::end).as_ref(),
+        ));
         findings
     }
 
@@ -202,33 +210,7 @@ impl<'a> Vocabulary<'a> {
             || self.bundle.contains(entity_type)
             || self
                 .ontology
-                .is_some_and(|o| o.entity_type(entity_type).is_some())
-    }
-
-    /// Whether an end with the types `allowed` admits `entity_type`, itself
-    /// or as a subtype (§7.3.1). An end with none listed admits all.
-    fn admits(&self, allowed: Option<&Value>, entity_type: &str) -> bool {
-        let allowed: Vec<&str> = allowed
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .collect();
-        if allowed.is_empty() || !self.declares(entity_type) {
-            return true;
-        }
-        let mut waiting = vec![entity_type];
-        let mut seen = BTreeSet::new();
-        while let Some(name) = waiting.pop() {
-            if allowed.contains(&name) {
-                return true;
-            }
-            let declared = self.ontology.and_then(|o| o.entity_type(name));
-            if let Some(declared) = declared.filter(|_| seen.insert(name)) {
-                waiting.extend(declared.subtype_of.iter().map(String::as_str));
-            }
-        }
-        false
+                .is_some_and(|o| o.entity_type(entity_type).is_some() || !o.missing().is_empty())
     }
 }
 
@@ -244,32 +226,4 @@ impl Located {
             end
         }
     }
-}
-
-/// The form in which entity types are compared: `LearningPolicy`, the display
-/// name of an entity record, is `learning-policy` in an ontology and in an
-/// identifier (§7.1).
-#[must_use]
-pub fn type_token(name: &str) -> String {
-    let chars: Vec<char> = name.chars().collect();
-    let mut token = String::with_capacity(name.len() + 2);
-    for (at, &ch) in chars.iter().enumerate() {
-        if matches!(ch, '_' | ' ' | '-') {
-            token.push('-');
-            continue;
-        }
-        let before = at.checked_sub(1).map(|before| chars[before]);
-        let after = chars.get(at + 1);
-        let starts_word = ch.is_uppercase()
-            && before.is_some_and(|before| {
-                before.is_lowercase()
-                    || before.is_ascii_digit()
-                    || (before.is_uppercase() && after.is_some_and(|after| after.is_lowercase()))
-            });
-        if starts_word {
-            token.push('-');
-        }
-        token.extend(ch.to_lowercase());
-    }
-    token
 }
