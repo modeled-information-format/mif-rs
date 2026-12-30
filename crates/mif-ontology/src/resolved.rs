@@ -1,30 +1,98 @@
 //! One ontology as its `extends` chain defines it.
 //!
 //! [`crate::resolve_chain`] orders the chain; [`ResolvedOntology`] also
-//! collects what the chain defines (entity types and relationships) and
-//! checks an entity block against one of those types.
+//! collects what the chain defines (namespaces, entity types, traits, and
+//! relationships) by the rules of the MIF specification, sections 10.8.6 to
+//! 10.8.8, and checks an entity block against one of those types.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::BuildHasher;
 
-use serde_json::Value;
+use serde_json::{Map, Value};
 
-use crate::{EntityType, EntityViolation, OntologyDefinition, OntologyError, resolve_chain_of};
+use crate::definition::collect_paths;
+use crate::{
+    EntityType, EntityViolation, OntologyDefinition, OntologyError, TraitDefinition,
+    comparable_namespace, resolve_chain_of, resolve_known_chain_of,
+};
+
+/// What two definitions of a chain disagree on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
+pub enum ConflictKind {
+    /// The traits of an entity type define one field differently, and the
+    /// entity type does not define it itself.
+    Trait,
+    /// Ontologies that do not extend each other state one field of a
+    /// relationship differently, and no nearer one states it.
+    Relationship,
+    /// Ontologies that do not extend each other state another `type_hint` for
+    /// one namespace, and no nearer one states it.
+    Namespace,
+}
+
+/// A field that a chain defines in two ways, with nothing to choose between
+/// them.
+///
+/// It displays as its place in the ontology, such as
+/// `entity_types.ferry.side`, `relationships.moors-at.to`, or
+/// `namespaces._semantic/harbors.type_hint`.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Conflict {
+    /// What the definitions are of.
+    pub kind: ConflictKind,
+    /// The name of the entity type or of the relationship, or the whole path of
+    /// the namespace.
+    pub name: String,
+    /// The field that is defined in two ways.
+    pub field: String,
+    /// Who defines it, a trait or an ontology, and each definition as JSON
+    /// text. Those that a nearer one replaces are not among them.
+    pub definitions: Vec<(String, String)>,
+}
+
+impl std::fmt::Display for Conflict {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let section = match self.kind {
+            ConflictKind::Trait => "entity_types",
+            ConflictKind::Relationship => "relationships",
+            ConflictKind::Namespace => "namespaces",
+        };
+        write!(f, "{section}.{}.{}", self.name, self.field)
+    }
+}
+
+/// What the traits of an entity type add to it. See
+/// [`ResolvedOntology::trait_fields`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TraitFields {
+    /// Each attribute with its JSON Schema.
+    pub definitions: BTreeMap<String, Value>,
+    /// The attributes that the traits define differently, each with the traits
+    /// and their definitions, as in [`Conflict::definitions`]. They are not in
+    /// [`Self::definitions`].
+    pub conflicts: BTreeMap<String, Vec<(String, String)>>,
+}
 
 /// One ontology resolved against a set of loaded definitions: its `extends`
-/// chain, and the entity types and relationships that chain defines.
+/// chain, and what that chain defines.
 ///
-/// The chain is walked base first, so where two definitions in it declare an
-/// entity type or a relationship of the same name, the one later in the
-/// chain (nearer the resolved ontology) replaces the earlier one whole;
-/// nothing is merged.
+/// The chain is walked base first. Where two definitions in it declare an
+/// entity type or a trait of the same name, the one later in the chain (nearer
+/// the resolved ontology) replaces the earlier one whole. A relationship is
+/// combined field by field: each field is the one of the nearest ontology that
+/// states it. A namespace is declared when any definition declares it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedOntology {
     id: String,
     version: String,
     chain: Vec<(String, String)>,
+    missing: Vec<String>,
+    namespaces: BTreeSet<String>,
     entity_types: BTreeMap<String, EntityType>,
+    traits: BTreeMap<String, TraitDefinition>,
     relationships: BTreeMap<String, Value>,
+    conflicts: Vec<Conflict>,
 }
 
 impl ResolvedOntology {
@@ -73,23 +141,49 @@ impl ResolvedOntology {
         definitions: &HashMap<String, OntologyDefinition, S>,
     ) -> Result<Self, OntologyError> {
         let chain = resolve_chain_of(id, definitions, |definition| &definition.metadata)?;
-        let version = chain
-            .last()
-            .map(|definition| definition.metadata.version.clone())
-            .ok_or_else(|| OntologyError::NotFound(id.to_string()))?;
+        Ok(Self::of_chain(id, &chain, Vec::new()))
+    }
+
+    /// Resolves the ontology `id` from what there is: a parent that is not in
+    /// `definitions` is left out of the chain, and [`Self::missing`] names it.
+    /// What only that parent defines is then unknown.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OntologyError::NotFound`] if `id` itself is missing from
+    /// `definitions`, or [`OntologyError::Cycle`] if the `extends` graph is
+    /// cyclic.
+    pub fn resolve_known<S: BuildHasher>(
+        id: &str,
+        definitions: &HashMap<String, OntologyDefinition, S>,
+    ) -> Result<Self, OntologyError> {
+        let (chain, missing) =
+            resolve_known_chain_of(id, definitions, |definition| &definition.metadata)?;
+        Ok(Self::of_chain(id, &chain, missing))
+    }
+
+    /// Collects what `chain`, which ends with the ontology `id`, defines.
+    fn of_chain(id: &str, chain: &[&OntologyDefinition], missing: Vec<String>) -> Self {
         let mut entity_types = BTreeMap::new();
-        let mut relationships = BTreeMap::new();
-        for definition in &chain {
+        let mut traits = BTreeMap::new();
+        for definition in chain {
             for entity_type in &definition.entity_types {
                 entity_types.insert(entity_type.name.clone(), entity_type.clone());
             }
-            for (name, relationship) in &definition.relationships {
-                relationships.insert(name.clone(), relationship.clone());
+            for (name, defined) in &definition.traits {
+                traits.insert(name.clone(), defined.clone());
             }
         }
-        Ok(Self {
+        let above = extended(chain);
+        let (relationships, mut in_conflict) = combine_relationships(chain, &above);
+        let (namespaces, hints_in_conflict) = combine_namespaces(chain, &above);
+        in_conflict.extend(hints_in_conflict);
+        let mut resolved = Self {
             id: id.to_string(),
-            version,
+            version: chain
+                .last()
+                .map(|definition| definition.metadata.version.clone())
+                .unwrap_or_default(),
             chain: chain
                 .iter()
                 .map(|definition| {
@@ -99,9 +193,26 @@ impl ResolvedOntology {
                     )
                 })
                 .collect(),
+            missing,
+            namespaces,
             entity_types,
+            traits,
             relationships,
-        })
+            conflicts: Vec::new(),
+        };
+        let of_traits = resolved.entity_types.keys().flat_map(|name| {
+            let fields = resolved.trait_fields(name).conflicts.into_iter();
+            fields.map(|(field, definitions)| Conflict {
+                kind: ConflictKind::Trait,
+                name: name.clone(),
+                field,
+                definitions,
+            })
+        });
+        let mut conflicts: Vec<Conflict> = of_traits.chain(in_conflict).collect();
+        conflicts.sort();
+        resolved.conflicts = conflicts;
+        resolved
     }
 
     /// The resolved ontology's ID.
@@ -129,6 +240,137 @@ impl ResolvedOntology {
         self.chain.as_slice()
     }
 
+    /// The ids that an ontology of the chain extends and that were not there.
+    /// Always empty after [`Self::resolve`], which refuses such a chain; see
+    /// [`Self::resolve_known`].
+    #[must_use]
+    pub const fn missing(&self) -> &[String] {
+        self.missing.as_slice()
+    }
+
+    /// The fields that the chain defines in two ways, sorted. An ontology has
+    /// the conflicts of the ontologies it extends too, unless it settles them.
+    #[must_use]
+    pub const fn conflicts(&self) -> &[Conflict] {
+        self.conflicts.as_slice()
+    }
+
+    /// The path of every namespace the chain declares, such as
+    /// `_semantic/harbors`, in the spelling of [`comparable_namespace`].
+    #[must_use]
+    pub const fn namespaces(&self) -> &BTreeSet<String> {
+        &self.namespaces
+    }
+
+    /// Whether the chain declares the namespace `path`. A path beneath a
+    /// declared one is not declared by it.
+    #[must_use]
+    pub fn declares_namespace(&self, path: &str) -> bool {
+        self.namespaces
+            .contains(comparable_namespace(path).as_ref())
+    }
+
+    /// Every trait the chain defines, by name.
+    #[must_use]
+    pub const fn traits(&self) -> &BTreeMap<String, TraitDefinition> {
+        &self.traits
+    }
+
+    /// The traits that extend themselves, directly or through another, sorted.
+    #[must_use]
+    pub fn trait_cycles(&self) -> Vec<&str> {
+        let names = self.traits.keys().map(String::as_str);
+        names
+            .filter(|name| self.traits_above(name).contains(name))
+            .collect()
+    }
+
+    /// The traits that the trait `name` extends, directly or through another.
+    fn traits_above(&self, name: &str) -> BTreeSet<&str> {
+        let parents = |name: &str| -> &[String] {
+            let defined = self.traits.get(name);
+            defined.map_or(&[], |defined| defined.extends.as_slice())
+        };
+        let mut above = BTreeSet::new();
+        let mut open: Vec<&String> = parents(name).iter().collect();
+        while let Some(name) = open.pop() {
+            if above.insert(name.as_str()) {
+                open.extend(parents(name));
+            }
+        }
+        above
+    }
+
+    /// The traits that `entity_type` names, and all that those extend.
+    fn traits_of<'a>(&'a self, entity_type: &'a EntityType) -> BTreeSet<&'a str> {
+        let named = entity_type.traits.iter();
+        named
+            .flat_map(|name| std::iter::once(name.as_str()).chain(self.traits_above(name)))
+            .collect()
+    }
+
+    /// The MIF fields, such as `citations`, that a concept of the entity type
+    /// `entity_type` must have, because one of its traits requires them. A
+    /// trait takes over what the traits that it extends require. Empty when the
+    /// chain defines no such entity type.
+    #[must_use]
+    pub fn required_fields(&self, entity_type: &str) -> BTreeSet<&str> {
+        let entity_type = self.entity_types.get(entity_type).into_iter();
+        entity_type
+            .flat_map(|one| self.traits_of(one))
+            .filter_map(|name| self.traits.get(name))
+            .flat_map(|used| used.requires.iter().map(String::as_str))
+            .collect()
+    }
+
+    /// The attributes that the traits of the entity type `entity_type` add to
+    /// it (MIF specification, section 10.8.6). An attribute that the entity
+    /// type defines itself ([`EntityType::properties`]) is not among them.
+    /// Empty when the chain defines no such entity type.
+    ///
+    /// Of two definitions of one field, that of a trait comes before that of a
+    /// trait it extends. Definitions that are left and differ are a conflict.
+    #[must_use]
+    pub fn trait_fields(&self, entity_type: &str) -> TraitFields {
+        let Some(entity_type) = self.entity_types.get(entity_type) else {
+            return TraitFields::default();
+        };
+        let used: BTreeMap<&str, BTreeSet<&str>> = self
+            .traits_of(entity_type)
+            .into_iter()
+            .map(|name| (name, self.traits_above(name)))
+            .collect();
+        let mut stated: BTreeMap<&String, Vec<(&str, &Value)>> = BTreeMap::new();
+        for (name, defined) in used
+            .keys()
+            .filter_map(|name| self.traits.get_key_value(*name))
+        {
+            for (field, schema) in &defined.fields {
+                stated.entry(field).or_default().push((name, schema));
+            }
+        }
+        let mut fields = TraitFields::default();
+        for (field, statements) in stated {
+            if entity_type
+                .properties()
+                .is_some_and(|own| own.contains_key(field))
+            {
+                continue;
+            }
+            match agreed(&nearest(&statements, &used), same_value) {
+                // Traits that extend each other: see `trait_cycles`.
+                Agreed::Nothing => {},
+                Agreed::On(schema) => {
+                    fields.definitions.insert(field.clone(), schema.clone());
+                },
+                Agreed::Not(definitions) => {
+                    fields.conflicts.insert(field.clone(), definitions);
+                },
+            }
+        }
+        fields
+    }
+
     /// The entity type the chain defines under `name`, if any.
     #[must_use]
     pub fn entity_type(&self, name: &str) -> Option<&EntityType> {
@@ -141,8 +383,9 @@ impl ResolvedOntology {
         &self.entity_types
     }
 
-    /// The relationship the chain defines under `name`, if any, as its
-    /// definition holds it.
+    /// The relationship the chain defines under `name`, if any: an object
+    /// with each field that is stated, as the nearest definition states it. A
+    /// field in conflict is not in it (see [`Self::conflicts`]).
     #[must_use]
     pub fn relationship(&self, name: &str) -> Option<&Value> {
         self.relationships.get(name)
@@ -182,7 +425,8 @@ impl ResolvedOntology {
     /// Checks an entity block against the schema of the entity type the
     /// chain defines under `entity_type`, returning every violation. An
     /// empty list means the block conforms. See
-    /// [`EntityType::check_entity`] for the schema applied.
+    /// [`EntityType::check_entity`] for the schema applied. What the traits of
+    /// the type add is not checked here.
     ///
     /// # Errors
     ///
@@ -202,6 +446,183 @@ impl ResolvedOntology {
             })?
             .check_entity(entity)
     }
+}
+
+/// The statements of `stated`, each with the name of who makes it, that no
+/// nearer one comes before. `above` has, for each name, those it extends.
+#[must_use]
+fn nearest<'a>(
+    stated: &[(&'a str, &'a Value)],
+    above: &BTreeMap<&str, BTreeSet<&str>>,
+) -> Vec<(&'a str, &'a Value)> {
+    let is_behind = |name: &str| {
+        let mut others = stated.iter().filter(|(other, _)| *other != name);
+        others.any(|(other, _)| above.get(other).is_some_and(|above| above.contains(name)))
+    };
+    let left = stated.iter().filter(|(name, _)| !is_behind(name));
+    left.copied().collect()
+}
+
+/// What some statements come to.
+#[derive(Debug)]
+enum Agreed<'a> {
+    /// There is no statement.
+    Nothing,
+    /// They all say the same.
+    On(&'a Value),
+    /// They differ. Each is given with who makes it, as JSON text.
+    Not(Vec<(String, String)>),
+}
+
+#[must_use]
+fn agreed<'a>(statements: &[(&str, &'a Value)], same: fn(&Value, &Value) -> bool) -> Agreed<'a> {
+    match statements {
+        [] => Agreed::Nothing,
+        [(_, first), others @ ..] if others.iter().all(|(_, other)| same(first, other)) => {
+            Agreed::On(first)
+        },
+        _ => {
+            let each = statements.iter();
+            let mut each: Vec<(String, String)> = each
+                .map(|(name, value)| ((*name).to_owned(), value.to_string()))
+                .collect();
+            each.sort();
+            Agreed::Not(each)
+        },
+    }
+}
+
+/// Whether two JSON values are the same. A whole number is the same as the
+/// decimal with its value, as in JSON Schema.
+#[must_use]
+fn same_value(one: &Value, other: &Value) -> bool {
+    match (one, other) {
+        (Value::Number(one), Value::Number(other)) if one.is_f64() || other.is_f64() => {
+            one.as_f64() == other.as_f64()
+        },
+        (Value::Array(one), Value::Array(other)) => {
+            one.len() == other.len() && one.iter().zip(other).all(|(a, b)| same_value(a, b))
+        },
+        (Value::Object(one), Value::Object(other)) => {
+            let same = |(key, value)| other.get(key).is_some_and(|other| same_value(value, other));
+            one.len() == other.len() && one.iter().all(same)
+        },
+        _ => one == other,
+    }
+}
+
+/// Whether two values of `from` or `to` name the same entity types: their
+/// order has no meaning.
+#[must_use]
+fn same_ends(one: &Value, other: &Value) -> bool {
+    let names = |value: &Value| -> Option<BTreeSet<String>> {
+        let names = value.as_array()?.iter();
+        Some(names.map(ToString::to_string).collect())
+    };
+    names(one) == names(other)
+}
+
+/// For each ontology of `chain`, those that it extends, directly or through
+/// another.
+#[must_use]
+fn extended<'a>(chain: &[&'a OntologyDefinition]) -> BTreeMap<&'a str, BTreeSet<&'a str>> {
+    let mut above: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for definition in chain {
+        let metadata = &definition.metadata;
+        // Base first, so what each parent extends is known already.
+        let mut behind = BTreeSet::new();
+        for parent in &metadata.extends {
+            behind.insert(parent.as_str());
+            behind.extend(above.get(parent.as_str()).into_iter().flatten());
+        }
+        above.insert(&metadata.id, behind);
+    }
+    above
+}
+
+/// The paths of the namespaces that `chain` declares, and those whose
+/// `type_hint` is in conflict (MIF specification, section 10.8.7).
+fn combine_namespaces(
+    chain: &[&OntologyDefinition],
+    above: &BTreeMap<&str, BTreeSet<&str>>,
+) -> (BTreeSet<String>, Vec<Conflict>) {
+    let mut declared = BTreeSet::new();
+    let mut stated: BTreeMap<String, Vec<(&str, Value)>> = BTreeMap::new();
+    for definition in chain {
+        let mut paths = BTreeMap::new();
+        collect_paths(&definition.namespaces, "", &mut paths);
+        for (path, type_hint) in paths {
+            if let Some(type_hint) = type_hint {
+                let statement = (definition.metadata.id.as_str(), Value::from(type_hint));
+                stated.entry(path.clone()).or_default().push(statement);
+            }
+            declared.insert(path);
+        }
+    }
+    let mut conflicts = Vec::new();
+    for (path, statements) in stated {
+        let statements: Vec<(&str, &Value)> =
+            statements.iter().map(|(id, hint)| (*id, hint)).collect();
+        if let Agreed::Not(definitions) =
+            agreed(&nearest(&statements, above), |one, other| one == other)
+        {
+            conflicts.push(Conflict {
+                kind: ConflictKind::Namespace,
+                name: path,
+                field: "type_hint".to_owned(),
+                definitions,
+            });
+        }
+    }
+    (declared, conflicts)
+}
+
+/// The relationships that `chain` defines, each combined field by field, and
+/// the fields in conflict (MIF specification, section 10.8.7).
+fn combine_relationships(
+    chain: &[&OntologyDefinition],
+    above: &BTreeMap<&str, BTreeSet<&str>>,
+) -> (BTreeMap<String, Value>, Vec<Conflict>) {
+    let mut stated: BTreeMap<&String, Vec<(&str, &Value)>> = BTreeMap::new();
+    for definition in chain {
+        for (name, relationship) in &definition.relationships {
+            let statement = (definition.metadata.id.as_str(), relationship);
+            stated.entry(name).or_default().push(statement);
+        }
+    }
+    let mut relationships = BTreeMap::new();
+    let mut conflicts = Vec::new();
+    for (name, statements) in stated {
+        let objects = statements.iter().filter_map(|(_, value)| value.as_object());
+        let fields: BTreeSet<&String> = objects.flat_map(Map::keys).collect();
+        let mut combined = Map::new();
+        for field in fields {
+            let of_field: Vec<(&str, &Value)> = statements
+                .iter()
+                .filter_map(|(id, value)| Some((*id, value.get(field)?)))
+                .collect();
+            let same: fn(&Value, &Value) -> bool = match field.as_str() {
+                "from" | "to" => same_ends,
+                // It is for people, so two that differ are no conflict.
+                "description" => |_, _| true,
+                _ => same_value,
+            };
+            match agreed(&nearest(&of_field, above), same) {
+                Agreed::Nothing => {},
+                Agreed::On(value) => {
+                    combined.insert(field.clone(), value.clone());
+                },
+                Agreed::Not(definitions) => conflicts.push(Conflict {
+                    kind: ConflictKind::Relationship,
+                    name: name.clone(),
+                    field: field.clone(),
+                    definitions,
+                }),
+            }
+        }
+        relationships.insert(name.clone(), Value::Object(combined));
+    }
+    (relationships, conflicts)
 }
 
 #[cfg(test)]
@@ -257,7 +678,6 @@ entity_types:
 relationships:
   shades:
     description: A tree shades a bed
-    from: [plant]
     to: [bed]
   yields:
     from: [plant]
@@ -317,7 +737,7 @@ ontology:
     }
 
     #[test]
-    fn a_later_definition_replaces_a_relationship_of_the_same_name() {
+    fn a_later_definition_states_only_some_fields_of_a_relationship() {
         let orchard = ResolvedOntology::resolve("orchard", &definitions()).unwrap();
         let names: Vec<&str> = orchard.relationships().keys().map(String::as_str).collect();
         assert_eq!(names, ["grows_in", "shades", "yields"]);

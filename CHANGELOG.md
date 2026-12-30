@@ -32,6 +32,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   out of the bundle is followed.
 - **`mif-ontology`**: `load_definitions_from_files` loads the definitions in the
   files that it is given.
+- **`mif-ontology`**: `OntologyDefinition` holds the namespaces and the traits of a
+  definition, and `ResolvedOntology` those of the whole `extends` chain. `trait_fields`
+  gives the attributes that traits add to an entity type, `declares_namespace` says whether
+  a namespace is declared, and `conflicts` lists what the chain defines in two ways.
+  `resolve_known` resolves a chain with a parent that is not there. Code that builds an
+  `OntologyDefinition` field by field has to give the two new fields.
 
 ### Changed
 
@@ -48,6 +54,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Identifiers are read alike everywhere.** The letter case of `urn:mif:` does not
   count, and a `#fragment` or a `?=query` after a concept's identifier is left out.
   `urn:mif:entity:` without a type and a name is malformed.
+- **`mif-ontology`**: `ResolvedOntology` combines the definitions of one relationship in a
+  chain field by field, as the MIF specification now says in section 10.8.7. Before, the
+  later definition replaced the whole earlier one, so that an ontology that stated only
+  `to` lost the inherited `from`. `mif-cli validate --resolve` and
+  `check_document_set` now judge the ends of such a relationship by the combined fields.
+- **`mif-ontology`**: an ontology definition with one key twice in a mapping, which YAML
+  does not allow, is refused with `invalid-yaml`. Before, the last one replaced
+  the others without a word.
 
 ### Removed
 

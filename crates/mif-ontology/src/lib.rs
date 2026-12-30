@@ -24,12 +24,12 @@
 //! # What an ontology defines, and checking an entity against it
 //!
 //! [`parse_full_definition`] and [`load_definitions_from_dir`] return each
-//! definition as an [`OntologyDefinition`]: its metadata, its entity types,
-//! and its relationships. [`ResolvedOntology::resolve`] walks one ontology's
-//! `extends` chain and collects the entity types and relationships the chain
-//! defines, a later definition replacing an earlier one of the same name.
-//! That replacement is the only one: a single definition that declares two
-//! entity types of the same name is refused
+//! definition as an [`OntologyDefinition`]: its metadata, its namespaces, its
+//! entity types, its traits, and its relationships. [`ResolvedOntology::resolve`]
+//! walks one ontology's `extends` chain and collects what the chain defines. A
+//! later entity type or trait replaces an earlier one of the same name, and the
+//! fields of a relationship are combined one by one. A single definition that
+//! declares two entity types of the same name is refused
 //! ([`OntologyError::DuplicateEntityType`]), and so is a directory in which
 //! two files declare the same ontology id
 //! ([`OntologyError::DuplicateOntologyId`]).
@@ -70,6 +70,7 @@
 //! ```
 
 pub mod confidence;
+mod definition;
 pub mod entity_type;
 pub mod resolved;
 
@@ -89,8 +90,9 @@ pub use confidence::{
     CalibrationConfig, ConfidenceTier, ExpansionConfig, SimilarityBand, assign_tier,
     assign_tier_with_negatives, band_by_score, cluster_by_mutual_similarity, negative_demotes,
 };
+pub use definition::{NamespaceDefinition, TraitDefinition, comparable_namespace};
 pub use entity_type::{EntityType, EntityViolation};
-pub use resolved::ResolvedOntology;
+pub use resolved::{Conflict, ConflictKind, ResolvedOntology, TraitFields};
 
 /// Metadata for one ontology definition: identifier, version, and the
 /// `extends` list used for chain resolution.
@@ -98,10 +100,10 @@ pub use resolved::ResolvedOntology;
 /// This deliberately covers only `ontology.schema.json`'s `ontology` block
 /// (id/version/description/extends) — not the richer namespace/trait/
 /// relationship/discovery content an ontology definition may also carry,
-/// which is out of scope for resolution. [`OntologyDefinition`] is the
-/// fuller parse: this metadata plus the definition's entity types
+/// which the order of a chain does not need. [`OntologyDefinition`] is the
+/// fuller parse: this metadata plus the definition's namespaces, entity types
 /// ([`EntityType`] models `$defs/entityType` in full, including the v1.1
-/// classification fields) and its relationships.
+/// classification fields), traits, and relationships.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct OntologyMetadata {
     /// Unique identifier for the ontology (`^[a-z][a-z0-9-]*$`).
@@ -111,8 +113,8 @@ pub struct OntologyMetadata {
     /// Human-readable description.
     #[serde(default)]
     pub description: Option<String>,
-    /// List of ontology IDs this ontology extends (inherits traits and
-    /// relationships from). Empty for a base ontology.
+    /// List of ontology IDs this ontology extends (inherits namespaces, entity
+    /// types, traits, and relationships from). Empty for a base ontology.
     #[serde(default)]
     pub extends: Vec<String>,
 }
@@ -122,22 +124,30 @@ struct OntologyDefinitionFile {
     ontology: OntologyMetadata,
 }
 
-/// One ontology definition document: its metadata, the entity types it
-/// declares, and the relationships it declares.
+/// One ontology definition document: its metadata, and the namespaces, entity
+/// types, traits, and relationships it declares.
 ///
-/// Covers `ontology.schema.json`'s `ontology`, `entity_types`, and
-/// `relationships` sections. The `namespaces`, `traits`, and `discovery`
-/// sections are not modeled. This is what one definition declares by itself;
+/// Covers every section of `ontology.schema.json` but `discovery`, which is
+/// not modeled. This is what one definition declares by itself;
 /// [`ResolvedOntology`] is the view across its `extends` chain.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct OntologyDefinition {
     /// The definition's `ontology` block.
     #[serde(rename = "ontology")]
     pub metadata: OntologyMetadata,
+    /// The top-level namespaces the definition declares, by name, each with
+    /// the ones beneath it. Empty when the document has no `namespaces`
+    /// section.
+    #[serde(default)]
+    pub namespaces: BTreeMap<String, NamespaceDefinition>,
     /// The entity types the definition declares, in document order. Empty
     /// when the document has no `entity_types` section.
     #[serde(default)]
     pub entity_types: Vec<EntityType>,
+    /// The traits the definition declares, by name. Empty when the document
+    /// has no `traits` section.
+    #[serde(default)]
+    pub traits: BTreeMap<String, TraitDefinition>,
     /// The relationships the definition declares, by name, each as the
     /// document holds it (`$defs/relationship`). Ordered by name. Empty when
     /// the document has no `relationships` section.
@@ -443,10 +453,14 @@ fn maybe_incorrect(fix: &str, action: &str) -> (SuggestedFix, CodeAction) {
 /// deserializes it as `T`. The one implementation behind
 /// [`parse_definition`] and [`parse_full_definition`].
 fn parse_validated<T: DeserializeOwned>(yaml: &str, path: &str) -> Result<T, OntologyError> {
-    let value: Value = serde_norway::from_str(yaml).map_err(|source| OntologyError::Yaml {
+    let refused = |source| OntologyError::Yaml {
         path: path.to_string(),
         source,
-    })?;
+    };
+    // YAML allows a key once in a mapping. `serde_json` keeps the last of two,
+    // and this type refuses the second.
+    let _: serde_norway::Value = serde_norway::from_str(yaml).map_err(refused)?;
+    let value: Value = serde_norway::from_str(yaml).map_err(refused)?;
     mif_schema::validate_ontology_definition(&value).map_err(|source| OntologyError::Invalid {
         path: path.to_string(),
         source,
@@ -476,8 +490,8 @@ pub fn parse_definition(yaml: &str, path: &str) -> Result<OntologyMetadata, Onto
 }
 
 /// Parses and validates one ontology definition document (already-loaded
-/// YAML text) against `ontology.schema.json`, returning its metadata, entity
-/// types, and relationships.
+/// YAML text) against `ontology.schema.json`, returning its metadata,
+/// namespaces, entity types, traits, and relationships.
 ///
 /// Applies the same schema validation as [`parse_definition`], and also
 /// refuses a definition that declares two entity types of the same name
@@ -680,10 +694,38 @@ pub(crate) fn resolve_chain_of<'a, T, S: BuildHasher>(
     corpus: &'a HashMap<String, T, S>,
     metadata: fn(&T) -> &OntologyMetadata,
 ) -> Result<Vec<&'a T>, OntologyError> {
+    let (chain, missing) = resolve_known_chain_of(id, corpus, metadata)?;
+    let first = missing.into_iter().next();
+    first.map_or(Ok(chain), |parent| Err(OntologyError::NotFound(parent)))
+}
+
+/// [`resolve_chain_of`] with each parent that is not in `corpus` left out, and
+/// their ids, in the order they were come to.
+///
+/// # Errors
+///
+/// Returns [`OntologyError::NotFound`] if `id` itself is not in `corpus`, or
+/// [`OntologyError::Cycle`].
+pub(crate) fn resolve_known_chain_of<'a, T, S: BuildHasher>(
+    id: &str,
+    corpus: &'a HashMap<String, T, S>,
+    metadata: fn(&T) -> &OntologyMetadata,
+) -> Result<(Vec<&'a T>, Vec<String>), OntologyError> {
+    if !corpus.contains_key(id) {
+        return Err(OntologyError::NotFound(id.to_string()));
+    }
     let mut chain = Vec::new();
+    let mut missing = Vec::new();
     let mut visiting = HashSet::new();
-    resolve_into(id, corpus, metadata, &mut visiting, &mut chain)?;
-    Ok(chain)
+    resolve_into(
+        id,
+        corpus,
+        metadata,
+        &mut visiting,
+        &mut chain,
+        &mut missing,
+    )?;
+    Ok((chain, missing))
 }
 
 fn resolve_into<'a, T, S: BuildHasher>(
@@ -692,6 +734,7 @@ fn resolve_into<'a, T, S: BuildHasher>(
     metadata: fn(&T) -> &OntologyMetadata,
     visiting: &mut HashSet<String>,
     chain: &mut Vec<&'a T>,
+    missing: &mut Vec<String>,
 ) -> Result<(), OntologyError> {
     if chain.iter().any(|resolved| metadata(resolved).id == id) {
         return Ok(());
@@ -699,14 +742,15 @@ fn resolve_into<'a, T, S: BuildHasher>(
     if !visiting.insert(id.to_string()) {
         return Err(OntologyError::Cycle(id.to_string()));
     }
-    let item = corpus
-        .get(id)
-        .ok_or_else(|| OntologyError::NotFound(id.to_string()))?;
-    for parent in &metadata(item).extends {
-        resolve_into(parent, corpus, metadata, visiting, chain)?;
+    if let Some(item) = corpus.get(id) {
+        for parent in &metadata(item).extends {
+            resolve_into(parent, corpus, metadata, visiting, chain, missing)?;
+        }
+        chain.push(item);
+    } else if !missing.iter().any(|known| known == id) {
+        missing.push(id.to_string());
     }
     visiting.remove(id);
-    chain.push(item);
     Ok(())
 }
 
