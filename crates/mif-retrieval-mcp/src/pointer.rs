@@ -44,6 +44,12 @@ fn whole(text: &str, at: usize, name: &str) -> bool {
     edge(text[..at].chars().next_back()) && edge(text[at + name.len()..].chars().next())
 }
 
+/// Whether `text` has `name` anywhere as whole words, in the same case.
+pub fn has_word(text: &str, name: &str) -> bool {
+    text.match_indices(name)
+        .any(|(at, name)| whole(text, at, name))
+}
+
 /// The documents whose whole title the question has, in the order of their
 /// place in it, each once. A title of several words is found whatever its
 /// case; a title of one word, of [`WORD`] characters or more, as it is

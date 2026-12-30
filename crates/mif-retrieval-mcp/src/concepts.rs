@@ -8,7 +8,7 @@ use serde_json::{Map, Value};
 
 use crate::answer::{Answer, Body, DocRef};
 use crate::concept::{doc_replacing, text_of};
-use crate::engine::{Engine, Work, resolve};
+use crate::engine::{Engine, Work};
 use crate::envelope::Text;
 use crate::pages::{self, Wanted};
 use crate::relations::{OnPath, on_path};
@@ -75,11 +75,12 @@ impl Engine {
         args::within("concepts", asked.concepts.len(), 1, MOST)?;
         let wanted = Wanted::of(asked.max_chars, asked.offset)?;
         let graph = self.graph(work, asked.as_of.unwrap_or(now))?;
-        let about = asked.about.as_deref().map(|name| resolve(&graph, name));
+        let about = asked.about.as_deref();
+        let about = about.map(|name| work.resolve(&graph, name));
         let about = about.transpose()?;
         let mut documents = Vec::new();
         for name in &asked.concepts {
-            let id = resolve(&graph, name)?;
+            let id = work.resolve(&graph, name)?;
             let rows = self.rows(work, &id)?;
             let rows = rows.ok_or_else(|| ToolError::NoConcept(name.clone()))?;
             documents.push((id, rows.meta, text_of(&rows.sections)));

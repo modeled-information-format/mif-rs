@@ -8,7 +8,7 @@ use serde_json::{Map, Value};
 
 use crate::answer::{Answer, Body, DocRef};
 use crate::args::Part;
-use crate::engine::{Engine, Work, resolve};
+use crate::engine::{Engine, Work};
 use crate::entity::EntityRead;
 use crate::envelope::{Name, Text};
 use crate::pages::{self, Wanted};
@@ -139,7 +139,7 @@ impl Engine {
         if let Some((entity, record)) = EntityRead::of(&graph, asked.concept.trim(), work)? {
             return entity_answer(entity, &record, &asked, wanted, at);
         }
-        let id = resolve(&graph, &asked.concept)?;
+        let id = work.resolve(&graph, &asked.concept)?;
         let gone = || ToolError::NoConcept(asked.concept.clone());
         let (doc, rows) = DocRef::of(&graph, &id)
             .zip(self.rows(work, &id)?)

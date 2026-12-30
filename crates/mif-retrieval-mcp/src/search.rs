@@ -14,10 +14,10 @@ use serde_json::{Map, Value};
 
 use crate::answer::{Answer, Body, DocRef, Listed};
 use crate::concept::Source;
-use crate::engine::{Engine, Work, resolve};
+use crate::engine::{Engine, Work};
 use crate::envelope::{Name, Text};
 use crate::pointer::{Pointer, dated, pointers};
-use crate::question::{Matched, Question, all_named, question};
+use crate::question::{Question, all_named, question, with_namesakes};
 use crate::{ToolError, args};
 
 /// The longest question.
@@ -157,7 +157,7 @@ impl Engine {
             },
             Some(name) => {
                 let graph = self.graph(work, asked.as_of.unwrap_or(now))?;
-                let anchor = resolve(&graph, name)?;
+                let anchor = work.resolve(&graph, name)?;
                 let found = self.nearest(&query, &anchor, now, work)?;
                 (found, graph, Some(anchor))
             },
@@ -204,14 +204,12 @@ impl Engine {
         let dated = read.or_else(|| dated(&query.text));
         let temporal = found.route == Some(Route::Temporal);
         let first = asked.similar_to.is_none() && asked.offset == 0;
-        let names = if first {
+        let mut names = if first {
             all_named(&graph, &query.text, &found.links)
         } else {
             Vec::new()
         };
-        // What is only like the question is no name to send a reader after.
-        let sure = names.iter().filter(|(_, how)| *how != Matched::Alike);
-        let sure: Vec<DocId> = sure.map(|(id, _)| id.clone()).collect();
+        let sure = with_namesakes(&graph, &mut names);
         let better_asked = pointers(&sure, first && temporal, dated.filter(|_| first));
         let question = question(&graph, &names);
         let says = Says {
