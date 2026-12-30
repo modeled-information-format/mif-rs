@@ -14,7 +14,7 @@ Format)](https://mif-spec.dev) specification in Rust (edition 2024, MSRV
 | `mif-problem` | library | Shared RFC 9457 Problem Details envelope (`ProblemDetails`, `ToProblem` trait, `OutputFormat`) every other crate's error enum maps into |
 | `mif-core` | library | Shared types: `OntologyReference`, `EntityReference`, `EntityData`, `ConceptType` |
 | `mif-schema` | library | JSON Schema validation of MIF documents/citations/ontology definitions |
-| `mif-ontology` | library | Ontology `extends` chain resolution, of any depth (MIF 1.6.0, section 10.8.7); each definition's entity types and relationships (`OntologyDefinition`), the view of one ontology across its chain (`ResolvedOntology`), and the check of an entity block against its entity type's schema (`check_entity`, returning `EntityViolation`s); plus the MIF-level classification model (MIF ADR-020): the full `EntityType` shape with `embedding_doc()`, and the `confidence` module (tiers, recalibratable `CalibrationConfig`, `assign_tier` floor+margin gate, mutual-similarity clustering) |
+| `mif-ontology` | library | Ontology `extends` chain resolution, of any depth (MIF 1.6.0, section 10.8.7); each definition's entity types and relationships (`OntologyDefinition`), the view of one ontology across its chain (`ResolvedOntology`), and the check of an entity block against its entity type's schema (`check_entity`, returning `EntityViolation`s); the check of records against the ontology that they name (`OntologyCheck`), with the rule for the two ends of a relationship; plus the MIF-level classification model (MIF ADR-020): the full `EntityType` shape with `embedding_doc()`, and the `confidence` module (tiers, recalibratable `CalibrationConfig`, `assign_tier` floor+margin gate, mutual-similarity clustering) |
 | `mif-frontmatter` | library | Markdown-frontmatter <-> JSON-LD projection and lossless round-trip proof, ported from the `MIF` repo's `mif_convert.py`, generalized beyond it (see "Why Generic Frontmatter Pass-Through" below) |
 | `mif-resolve` | library | Resolution of `urn:mif:` identifiers to their records (ADR-030): `Identifier` (the one parser of every form), the `Source` trait that a bundle, a store, or an index implements for one caller, `Resolver` with its trail, `BundleRecords` (the source over a bundle's files and its linked bundles), and `Vocabulary` (checks of entity types and relationship ends against a `ResolvedOntology`). `mif-cli`, `mif-mcp`, and the `mif-retrieval-*` crates resolve through it; do not write another parser or lookup |
 | `mif-embed` | library | Local (offline-after-first-fetch) sentence embeddings via `candle`, `sentence-transformers/all-MiniLM-L6-v2`, and the split of a document into the passages embedded for it |
@@ -135,7 +135,7 @@ lists each CI job with its local command.
    be `const`, even via `mut self`.
 4. Write a doc comment: brief summary, `# Errors` (if fallible), `# Examples`
    where practical.
-5. Add a unit test in the `#[cfg(test)] mod tests` block within the same file.
+5. Add a unit test in the `#[cfg(test)] mod tests` block within the same file, or, for behavior that spans files, in the crate's `tests/` folder.
 6. Run `just check` before committing.
 
 ### Move to a New MIF Specification Release
@@ -166,7 +166,7 @@ lists each CI job with its local command.
 | Path | Purpose |
 |---|---|
 | `crates/mif-core/src/{concept,entity,ontology}.rs` | `ConceptType`; `EntityReference`/`EntityId`/`EntityType`/`KnownEntityType`; `OntologyReference` |
-| `crates/mif-core/src/bundle.rs` | Links between bundles (MIF 1.6.0, section 5.3.1): `linked_bundles` (the declaration in `.mif/config.yaml`), `bundle_root`, `config_root`, `config_root_of_folder`, `bundle_of_folder`, `bundle_of` (`BundlePlace`), `BundleFiles` (the one walk of a bundle's files, with its entity records), `BundleFolders` (a bundle and those it links to, each with its folder), `LinkedBundleNote`/`LinkedBundleProblem`, `BundleError` |
+| `crates/mif-core/src/bundle.rs` | Links between bundles (MIF 1.6.0, section 5.3.1): `linked_bundles` (the declaration in `.mif/config.yaml`), `bundle_root`, `config_root`, `config_root_of_folder`, `bundle_of_folder`, `bundle_of` (`BundlePlace`), `BundleFiles` (the one walk of a bundle's files, with its entity records), `BundleFolders` (a bundle and those it links to, each with its folder), `declared_relationship_types`, `relationship_token`, `LinkedBundleNote`/`LinkedBundleProblem`, `BundleError` |
 | `crates/mif-core/src/folders.rs` | `Folders`: where the tools keep a user's vector stores and models (XDG defaults, then `config.toml`, then the command line); `distinct_files` (paths without those that lead to the same file) |
 | `crates/mif-schema/src/lib.rs` | Vendored-schema validators (`validate_document`, `validate_citation`, `validate_ontology_definition`) |
 | `crates/mif-schema/src/schemas/` | Vendored copies of `mif.schema.json`, `citation.schema.json`, `ontology.schema.json`, `definitions/entity-reference.schema.json`, taken from one MIF release's `https://mif-spec.dev/schema/<version>/` mirror; `VENDOR.json` pins the version (`mif_schema::MIF_SPEC_VERSION`) and each file's sha256 |
@@ -174,7 +174,10 @@ lists each CI job with its local command.
 | `crates/mif-core/src/files.rs` | `replace_file` (writes into a file, and restores it if that fails), `can_create` |
 | `crates/mif-resolve/src/{identifier,resolver,files,entity,vocabulary,ontologies,report}.rs` | `Identifier`/`Reserved`/`Reason`/`Note`; `Source`/`Resolver`/`Resolution`/`Outcome`; `BundleRecords`/`FolderSource`; `EntityRecord`; `Vocabulary`/`Finding`; `Ontologies` (a bundle's `.mif/ontologies`); the JSON form. `tests/spellings.rs` lists every form whose reading changed after 0.21.0 |
 | `crates/mif-ontology/src/lib.rs` | `OntologyMetadata`, `parse_definition`, `load_corpus_from_dir`, `resolve_chain`; `OntologyDefinition`, `parse_full_definition`, `load_definitions_from_dir`; `OntologyError` |
-| `crates/mif-ontology/src/resolved.rs` | `ResolvedOntology` (`resolve`, `id`, `version`, `chain`, `entity_type`, `entity_types`, `relationship`, `relationships`, `is_self_or_extended_by`, `check_entity`) |
+| `crates/mif-ontology/src/resolved.rs` | `ResolvedOntology` (`resolve`, `resolve_known`, `id`, `version`, `chain`, `missing`, `conflicts`, `namespaces`, `declares_namespace`, `traits`, `trait_cycles`, `trait_fields`, `required_fields`, `entity_type`, `entity_types`, `self_and_supertypes`, `relationship`, `relationships`, `check_relationship` (in `relationships.rs`), `is_self_or_extended_by`, `check_entity`), `Conflict`, `ConflictKind`, `TraitFields` |
+| `crates/mif-ontology/src/definition.rs` | The parts of a definition: `TraitDefinition`, `NamespaceDefinition`, `comparable_namespace` |
+| `crates/mif-ontology/src/check.rs` | The check of one record: `OntologyCheck`, `ProblemCode`, `Severity`, `CheckProblem`, `ontology_id`, `record_id` |
+| `crates/mif-ontology/src/relationships.rs` | The rule for a relationship and its two ends, the only one in the workspace: `ResolvedOntology::check_relationship`, `LinkProblem`, `OntologyCheck::record_and_relationships`, `End`, `Target` |
 | `crates/mif-problem/src/lib.rs` | `ProblemDetails`, `Applicability`, `SuggestedFix`, `CodeAction`, `ProblemMeta`, `OutputFormat`, the `ToProblem` trait |
 | `crates/mif-frontmatter/src/lib.rs` | `normalize_text` (a document's text without a byte order mark, `\r\n` as `\n`), `parse_markdown`, `serialize_markdown`, `md_to_jsonld`, `jsonld_to_md`, `roundtrip_lossless`, `jsonld_roundtrip_lossless`; `opens_with_frontmatter` with `opening_of`/`OPENING_BYTES` (whether a file is meant as a document) |
 | `crates/mif-embed/src/lib.rs` | `Embedder` (`load`, `embed`, `embed_document`, `embed_passages`, `passages`, `token_count`), `EmbeddedPassage`, `EMBEDDING_DIM` |
@@ -339,7 +342,7 @@ All public items require doc comments (`missing_docs = "warn"` workspace-wide). 
 | Search-model tests | `#[ignore]`d tests in `mif-retrieval-models`, `mif-retrieval-commands`, `mif-retrieval-eval`, and `mif-cli` (feature `retrieval`); `just test-models` runs them |
 | Unit tests | `#[cfg(test)] mod tests` inside each crate's source files |
 | Doc tests | `///` examples on public items |
-| Integration tests | `crates/{mif-cli,mif-mcp,mif-retrieval-*}/tests/` — binary-level and cross-module behavior; prefer these over in-file `#[cfg(test)]` blocks for binary behavior. `mif-cli`'s `retrieval.rs` is the search-ranking regression test: documents that share a long boilerplate opening must each be found by text past the model's input window. Its `hybrid.rs` covers hybrid ranking, the JSON match payload, the type filters, `get-passage`, and `--ignore`. Its `output.rs` covers a reader of the output that ends early |
+| Integration tests | `crates/{mif-ontology,mif-resolve,mif-cli,mif-mcp,mif-retrieval-*}/tests/` — binary-level and cross-module behavior; prefer these over in-file `#[cfg(test)]` blocks for binary behavior. `mif-cli`'s `retrieval.rs` is the search-ranking regression test: documents that share a long boilerplate opening must each be found by text past the model's input window. Its `hybrid.rs` covers hybrid ranking, the JSON match payload, the type filters, `get-passage`, and `--ignore`. Its `output.rs` covers a reader of the output that ends early |
 
 **Property test pattern** (if adding `proptest` to a crate that needs it — not currently a workspace dependency):
 

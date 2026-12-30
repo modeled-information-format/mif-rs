@@ -383,6 +383,22 @@ impl ResolvedOntology {
         &self.entity_types
     }
 
+    /// The entity type `name` and all that it is a subtype of, directly or
+    /// through another (MIF specification, section 7.3.1). `name` itself is in
+    /// it also when the chain does not define that type.
+    #[must_use]
+    pub fn self_and_supertypes<'a>(&'a self, name: &'a str) -> BTreeSet<&'a str> {
+        let mut found = BTreeSet::new();
+        let mut open = vec![name];
+        while let Some(name) = open.pop() {
+            if found.insert(name) {
+                let entity_type = self.entity_types.get(name).into_iter();
+                open.extend(entity_type.flat_map(|one| one.subtype_of.iter().map(String::as_str)));
+            }
+        }
+        found
+    }
+
     /// The relationship the chain defines under `name`, if any: an object
     /// with each field that is stated, as the nearest definition states it. A
     /// field in conflict is not in it (see [`Self::conflicts`]).
