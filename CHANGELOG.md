@@ -38,6 +38,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a namespace is declared, and `conflicts` lists what the chain defines in two ways.
   `resolve_known` resolves a chain with a parent that is not there. Code that builds an
   `OntologyDefinition` field by field has to give the two new fields.
+- **`mif-ontology`**: `OntologyCheck` checks a record against the ontology that it names:
+  its type, its namespace, the version of the ontology, each value of its entity, and the
+  fields that the traits of its entity type define or require. A trait that extends itself
+  is the new error `OntologyError::TraitCycle`
+  ([trait-extends-cycle](docs/references/errors/trait-extends-cycle/v1.md)).
+- **`mif-schema`**: `is_date_time`, the meaning that `date-time` has to its validators, is
+  public.
 
 ### Changed
 

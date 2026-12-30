@@ -65,6 +65,18 @@ for violation in ontology.check_entity("plant", &json!({"name": 7}))? {
 }
 ```
 
+`OntologyCheck` checks a whole record, given as JSON-LD, against the ontology
+that it names (MIF specification, section 4.3). `load(dir)` or
+`new(definitions)` prepares it, `record(&jsonld)` gives the problems of one
+record, and `ontology(id)` those of an ontology itself. Each `CheckProblem` has
+a code such as `wrong-value`, a place such as `entity.depth`, and a message;
+`code.severity(strict)` says whether it is an error or a warning. The codes are
+those of the shared cases in
+[`fixtures/ontology-check/`](https://github.com/modeled-information-format/mif-rs/tree/main/fixtures/ontology-check),
+and every value is checked with its own definition, a `format` included. A field
+that a trait requires is looked for in the JSON-LD, where a `summary` also gives
+`description`, and `modified` or `created` gives `timestamp`.
+
 Also carries the MIF-level model for embedding-based entity-type
 classification (MIF ADR-020): `EntityType` models the full
 `ontology.schema.json` entity-type shape including the v1.1 classification
@@ -78,9 +90,9 @@ top-1/top-2 margin gate on the top tier), the recalibratable
 for expansion candidates. All pure model code — consumers supply the
 embedding inference and persistence.
 
-`OntologyError` implements `mif_problem::ToProblem`, mapping its eleven
+`OntologyError` implements `mif_problem::ToProblem`, mapping its twelve
 variants — `Io`, `Yaml`, `Invalid`, `Deserialize`, `NotFound`, `Cycle`,
-`CalibrationInvalid`, `UnknownEntityType`, `EntityTypeSchemaUnusable`,
+`TraitCycle`, `CalibrationInvalid`, `UnknownEntityType`, `EntityTypeSchemaUnusable`,
 `DuplicateEntityType`, and `DuplicateOntologyId` — each to its own distinct RFC 9457
 `application/problem+json` representation.
 

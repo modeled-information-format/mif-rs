@@ -37,6 +37,11 @@
 //! type already in hand) checks an entity block against its type's schema
 //! and returns every [`EntityViolation`].
 //!
+//! [`OntologyCheck`] checks a whole record against the ontology that it names:
+//! its type, namespace, and ontology version, the values of its entity, and what
+//! the traits of its entity type ask for. It gives each problem a code, a place,
+//! and a severity.
+//!
 //! ```
 //! use std::collections::HashMap;
 //!
@@ -69,6 +74,7 @@
 //! # Ok::<(), mif_ontology::OntologyError>(())
 //! ```
 
+mod check;
 pub mod confidence;
 mod definition;
 pub mod entity_type;
@@ -86,6 +92,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
+pub use check::{CheckProblem, OntologyCheck, ProblemCode, Severity, ontology_id, record_id};
 pub use confidence::{
     CalibrationConfig, ConfidenceTier, ExpansionConfig, SimilarityBand, assign_tier,
     assign_tier_with_negatives, band_by_score, cluster_by_mutual_similarity, negative_demotes,
@@ -202,6 +209,15 @@ pub enum OntologyError {
     /// The `extends` graph contains a cycle.
     #[error("ontology '{0}' is part of an extends cycle")]
     Cycle(String),
+    /// A trait extends itself, directly or through another trait. See
+    /// [`OntologyCheck::new`].
+    #[error("trait '{name}' of ontology '{ontology}' is part of an extends cycle")]
+    TraitCycle {
+        /// The ontology whose chain defines the trait.
+        ontology: String,
+        /// The name of the trait.
+        name: String,
+    },
     /// A confidence-calibration artifact exists but is unusable: unreadable,
     /// malformed JSON, or carrying non-finite/mis-ordered threshold values.
     /// A *missing* artifact is not an error — see
@@ -299,6 +315,13 @@ impl OntologyError {
                 slug: "ontology-extends-cycle",
                 version: "v1",
                 title: "Ontology extends graph contains a cycle",
+                status: 422,
+                exit_code: 4,
+            },
+            Self::TraitCycle { .. } => ProblemMeta {
+                slug: "trait-extends-cycle",
+                version: "v1",
+                title: "A trait extends itself",
                 status: 422,
                 exit_code: 4,
             },
@@ -409,6 +432,11 @@ impl ToProblem for OntologyError {
                     "quickfix",
                     Applicability::MaybeIncorrect,
                 ),
+            ),
+            Self::TraitCycle { .. } => maybe_incorrect(
+                "Remove one of the `extends` entries that lead from the trait back to itself, \
+                 then retry.",
+                "Remove the cyclic extends entry of the trait",
             ),
             Self::CalibrationInvalid { .. } => maybe_incorrect(
                 "Delete the corrupt calibration artifact and re-run the consumer's \

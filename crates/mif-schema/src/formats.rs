@@ -13,7 +13,19 @@
 //! A value that is no date at all (`yesterday`) is refused.
 
 /// Whether `value` is a date-time, or a date alone.
-pub(crate) fn is_date_time(value: &str) -> bool {
+///
+/// This is what `date-time` means to the validators of this crate. Another
+/// check gives its own validator this function, so that both accept the same.
+///
+/// # Examples
+///
+/// ```
+/// assert!(mif_schema::is_date_time("2026-07-03T10:30:00Z"));
+/// assert!(mif_schema::is_date_time("2026-07-03"));
+/// assert!(!mif_schema::is_date_time("yesterday"));
+/// ```
+#[must_use]
+pub fn is_date_time(value: &str) -> bool {
     let bytes = value.as_bytes();
     let Some(date) = bytes.get(..10) else {
         return false;
