@@ -1453,8 +1453,8 @@ documents.
   conflict, are left out. The words for a symmetric type count both ways. They
   are in `index_meta.phrases`; an index without it behaves as before.
 - A phrase counts where it stands right before a name, or before the one noun in
-  front of the name ("is looked after by the gardener A"). A small word is no
-  such noun: "is looked after by A" is not "looks after".
+  front of the name ("is looked after by the gardener A"). A small word or a
+  preposition is no such noun: "is looked after by A" is not "looks after".
 - The words are compared without the endings of a verb. "Is" and its other forms
   are one word, and "a", "an", and "the" say nothing. "Is" at the start of a
   phrase may be missing ("looked after by A"), unless the rest is then a phrase
@@ -1462,9 +1462,11 @@ documents.
 - A `forward` phrase asks for a relationship that leads to the named document,
   a `backward` one for one that starts there. Where the words are in both, or are
   only those of the type, either way counts.
-- The phrase with the most words holds. Between a phrase and a type's name it is
+- The phrase with the most words holds; an "is" at its start does not count. Between a phrase and a type's name it is
   the one with more words that say something; if they have as many, both count.
-  For the same type the phrase then counts and not the name.
+  For the same type and its inverse the phrase then counts and not the name. The
+  four types by which one thing is the source of another still count as one, each
+  the way that the phrase says.
 
 With a reranker, `abstain_threshold` in `routing.toml` adds a second rule: the
 best score must reach it. None is set. On the tuning questions of
