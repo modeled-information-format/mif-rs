@@ -371,3 +371,23 @@ fn a_relationship_to_an_entity_with_a_record_is_not_a_missing_one() {
     assert_eq!(found["total"], 1, "{found}");
     assert_eq!(found["untrusted"]["gaps"][0]["doc"]["id"], id(1), "{found}");
 }
+
+#[test]
+fn a_short_entity_id_names_the_entity_with_its_type_and_can_have_a_colon() {
+    let links = [
+        "urn:mif:entity:tree:oak-1",
+        "urn:mif:entity:tree:tag:001",
+        "urn:mif:entity:tree:https://trees.example/2",
+    ];
+    let bundle = Bundle::new("short", &links);
+    bundle.defining("oak.md", 10, "oak-1");
+    bundle.defining("tag.md", 11, "tag:001");
+    bundle.defining("page.md", 12, "https://trees.example/2");
+    let engine = as_one(&bundle.index(), &[OPEN]);
+    for (n, document) in [(0, 10), (1, 11)] {
+        let link = first_link(&engine, n);
+        assert_eq!(link["to"]["id"], id(document), "{link}");
+    }
+    let link = first_link(&engine, 2);
+    assert_ne!(link["to"]["id"], id(12), "{link}");
+}

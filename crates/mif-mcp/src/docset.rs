@@ -907,7 +907,7 @@ fn read(
         defines: jsonld
             .pointer("/entity/entity_id")
             .and_then(serde_json::Value::as_str)
-            .and_then(|id| Identifier::of_entity_id(id)?.urn()),
+            .and_then(|id| Identifier::of_described(id, stated_entity_type(&jsonld))?.urn()),
         entity_type: stated_entity_type(&jsonld).map(str::to_owned),
         ontology: named_ontology(&jsonld).map(str::to_owned),
         relationships,
@@ -2183,6 +2183,22 @@ mod tests {
         let entity = format!("entity:\n  name: Ada\n  entity_type: person\n  entity_id: {ada}\n");
         std::fs::write(dir.path().join("b.md"), document(B, &entity)).unwrap();
         assert_eq!(report(dir.path())["complete"], true);
+    }
+
+    #[test]
+    fn a_short_entity_id_of_a_member_names_the_entity_with_its_type() {
+        let dir = tempfile::tempdir().unwrap();
+        for (id, kind, complete) in [
+            ("tag:001", "ferry", true),
+            ("tag:001", "berth", false),
+            ("https://harbor.example/1", "ferry", false),
+        ] {
+            let link = links_to(&[&format!("urn:mif:entity:ferry:{id}")]);
+            std::fs::write(dir.path().join("a.md"), document(A, &link)).unwrap();
+            let entity = format!("entity:\n  name: X\n  entity_type: {kind}\n  entity_id: {id}\n");
+            std::fs::write(dir.path().join("b.md"), document(B, &entity)).unwrap();
+            assert_eq!(report(dir.path())["complete"], complete, "{id} {kind}");
+        }
     }
 
     #[test]

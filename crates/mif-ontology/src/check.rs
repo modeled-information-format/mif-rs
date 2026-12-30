@@ -81,6 +81,8 @@ pub enum ProblemCode {
     RelationshipConflict,
     /// Unrelated ontologies state another `type_hint` for one namespace.
     NamespaceConflict,
+    /// More than one record or concept of a bundle claims to be one entity.
+    RepeatedEntity,
     /// There is no record to check.
     NoRecords,
     /// There is no ontology to check against.
@@ -107,6 +109,7 @@ impl ProblemCode {
             Self::ForbiddenSource => "forbidden-source",
             Self::ForbiddenTarget => "forbidden-target",
             Self::MissingTarget => "missing-target",
+            Self::RepeatedEntity => "repeated-entity",
             Self::NoRecords => "no-records",
             Self::NoOntologies => "no-ontologies",
         }
@@ -116,8 +119,8 @@ impl ProblemCode {
     #[must_use]
     pub const fn severity(self, strict: bool) -> Severity {
         match self {
-            // The record stays valid (MIF specification, section 5.3.1).
-            Self::MissingTarget => Severity::Warning,
+            // The record stays valid (MIF specification, sections 5.3.1 and 7.4).
+            Self::MissingTarget | Self::RepeatedEntity => Severity::Warning,
             Self::UndeclaredAttribute | Self::UndeclaredNamespace if !strict => Severity::Warning,
             _ => Severity::Error,
         }

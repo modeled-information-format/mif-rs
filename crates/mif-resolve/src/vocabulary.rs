@@ -4,10 +4,10 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::path::Path;
 
-use mif_ontology::ResolvedOntology;
+use mif_ontology::{End, ResolvedOntology};
 use serde_json::Value;
 
-use crate::{Identifier, Resolution};
+use crate::{Identifier, Located, Record, Resolution};
 
 /// The core entity types (§7.2), which need no ontology.
 const CORE: [&str; 5] = ["person", "organization", "technology", "concept", "file"];
@@ -229,6 +229,20 @@ impl<'a> Vocabulary<'a> {
             }
         }
         false
+    }
+}
+
+impl Located {
+    /// The record as the end of a relationship. The record of an entity writes its
+    /// type as a display name, and a concept as its ontology does.
+    #[must_use]
+    pub fn end(&self) -> End {
+        let end = End::new(self.entity_type.clone(), self.ontology.clone());
+        if self.record == Record::Entity {
+            end.map_type(|name| type_token(&name))
+        } else {
+            end
+        }
     }
 }
 

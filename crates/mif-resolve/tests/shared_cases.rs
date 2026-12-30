@@ -10,7 +10,8 @@ mod shared_cases {
     use std::fmt::Write as _;
     use std::path::{Path, PathBuf};
 
-    use mif_ontology::{CheckProblem, OntologyCheck};
+    use mif_ontology::OntologyCheck;
+    use mif_resolve::RecordSetCheck;
     use serde_json::{Map, Value};
     use sha2::{Digest as _, Sha256};
 
@@ -92,45 +93,32 @@ mod shared_cases {
         Value::Object(record)
     }
 
-    /// What the check reports, or `None` for a case that it cannot do yet: one with
-    /// relationships, or with an empty folder.
-    fn reported(case: &Path, strict: bool) -> Option<Vec<Problem>> {
-        let mut check = OntologyCheck::load(&case.join("ontologies")).unwrap();
-        let records: Vec<Value> = files(&case.join("records"))
-            .iter()
-            .filter(|file| file.extension().is_some_and(|ext| ext == "md"))
-            .map(|file| record(file))
+    /// What the check reports.
+    fn reported(case: &Path, strict: bool) -> Vec<Problem> {
+        let check = OntologyCheck::load(&case.join("ontologies")).unwrap();
+        let mut set = RecordSetCheck::new(check, strict, |file| Ok(Some(record(file))));
+        let folder = case.join("records");
+        set.give(std::slice::from_ref(&folder));
+        for file in files(&folder) {
+            if file.extension().is_some_and(|ext| ext == "md") {
+                set.record(&file, &record(&file)).unwrap();
+            }
+        }
+        let mut problems: Vec<Problem> = set
+            .finish()
+            .problems
+            .into_iter()
+            .map(|found| {
+                (
+                    found.code.to_string(),
+                    found.record.or(found.ontology).unwrap_or_default(),
+                    found.place,
+                    found.severity.to_string(),
+                )
+            })
             .collect();
-        let related = records
-            .iter()
-            .any(|record| record.get("relationships").is_some());
-        if related || records.is_empty() || check.is_empty() {
-            return None;
-        }
-        let as_stated = |found: &CheckProblem, whose: &str| {
-            let severity = found.code.severity(strict).to_string();
-            (
-                found.code.to_string(),
-                whose.to_owned(),
-                found.place.clone(),
-                severity,
-            )
-        };
-        let mut problems = Vec::new();
-        let mut used = BTreeSet::new();
-        for record in &records {
-            let id = record["id"].as_str().unwrap();
-            let found = check.record(record);
-            problems.extend(found.iter().map(|found| as_stated(found, id)));
-            let named = record["ontology"]["id"].as_str().unwrap_or_default();
-            used.extend(check.chain(named));
-        }
-        for id in &used {
-            let found = check.ontology(id);
-            problems.extend(found.iter().map(|found| as_stated(found, id)));
-        }
         problems.sort();
-        Some(problems)
+        problems
     }
 
     /// Why a case does not pass, or `None` if it does.
@@ -139,7 +127,7 @@ mod shared_cases {
         for strict in [false, true] {
             let expected = expected(&case, strict);
             let reported = reported(&case, strict);
-            if reported.as_ref() != Some(&expected) {
+            if reported != expected {
                 return Some(format!(
                     "{name} (strict: {strict}):\n  expected {expected:?}\n  reported {reported:?}"
                 ));

@@ -72,8 +72,13 @@ fn canonical(id: &str) -> Option<String> {
 /// The entity that the document defines in its `entity` block.
 fn defined(meta: &DocMeta, projection: &Value, block: &Value) -> Option<Entity> {
     let name = text(block, "name")?;
+    let kind = text(block, "entity_type").or_else(|| meta.entity_type.clone());
     let urn = text(block, "entity_id")
-        .and_then(|id| canonical(&id))
+        .and_then(|id| {
+            let described = Identifier::of_described(&id, kind.as_deref());
+            let described = described.and_then(|entity| entity.urn());
+            described.or_else(|| canonical(&id))
+        })
         .unwrap_or_else(|| meta.id.to_string());
     let definition = ["definition", "intent", "summary"]
         .into_iter()
@@ -101,15 +106,20 @@ fn named(reference: &Value) -> Option<(Entity, Mention)> {
         .or_else(|| node.get("id").and_then(Value::as_str))
         .filter(|urn| !urn.is_empty())?;
     let urn = canonical(urn).unwrap_or_else(|| urn.to_string());
-    // `urn:mif:entity:<type>:<name>` says both, if nothing else does.
-    let mut parts = urn.rsplit(':');
-    let last = parts.next().unwrap_or_default().replace('-', " ");
-    let name = text(reference, "name").unwrap_or(last);
+    // `urn:mif:entity:<type>:<name>` says both, if nothing else does. The name can
+    // have a colon.
+    let known = Identifier::parse(&urn).identifier;
+    let (typed, last) = if let Ok(Identifier::Entity { kind, slug }) = known {
+        (Some(kind), slug)
+    } else {
+        let mut parts = urn.rsplit(':');
+        let last = parts.next().unwrap_or_default().to_string();
+        let typed = parts.next().filter(|_| urn.starts_with(ENTITY_URN));
+        (typed.map(str::to_string), last)
+    };
+    let name = text(reference, "name").unwrap_or_else(|| last.replace('-', " "));
     let entity = Entity {
-        entity_type: text(reference, "entityType").or_else(|| {
-            let typed = parts.next().filter(|_| urn.starts_with(ENTITY_URN));
-            typed.map(str::to_string)
-        }),
+        entity_type: text(reference, "entityType").or(typed),
         defined: false,
         text: name.clone(),
         name,

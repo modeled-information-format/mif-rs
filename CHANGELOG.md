@@ -53,6 +53,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`mif-core`**: `declared_relationship_types` reads the relationship types that a bundle
   declares, and `relationship_token` writes one as documents do. The suggested fix of
   `bundle-config-invalid` names `relationship_types` too.
+- **`mif-resolve`**: `RecordSetCheck` checks a set of records against their ontologies. It
+  finds what each relationship leads to, by identifier with `Resolver` and by path, and
+  reports an entity that is claimed more than once. The report is the same for the same
+  records in any order ([ADR-029](docs/adr/ADR-029-check-records-against-their-ontology-in-the-libraries.md)).
+- **`mif-resolve`**: `follow_path` says what a relationship target that is a path leads to
+  (MIF specification, section 5.3).
+- **A short `entity_id`** names the entity with its `entity_type`, in `mif-cli`, `mif-mcp`,
+  and `mif-retrieval`: `ram-001` with the type `ram` is `urn:mif:entity:ram:ram-001`. Before,
+  only the whole identifier did. `mif-retrieval` finds it after the next `index`.
+- **A document whose frontmatter is not valid YAML** is named by `mif-cli validate --resolve`,
+  `mif-cli resolve`, and `check_document_set`. Before, it was left out without a word.
 
 ### Changed
 

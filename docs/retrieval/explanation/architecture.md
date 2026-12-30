@@ -91,7 +91,8 @@ sources ([ADR-030](../../adr/ADR-030-resolve-identifiers-in-one-crate.md)):
 
 - A concept, `urn:mif:<uuid>`, leads to its document.
 - An entity, `urn:mif:entity:<type>:<name>`, leads to the document that defines it in
-  `entity.entity_id`. If no document does, it leads to its record in `.mif/entities/`,
+  `entity.entity_id`, as the whole identifier or in short beside its `entity_type`:
+  `ram-001` with the type `ram` is `urn:mif:entity:ram:ram-001`. If no document does, it leads to its record in `.mif/entities/`,
   and an answer then holds what the record says.
 - If several documents or records describe one entity, the link leads to none of them:
   nothing says which one is meant. A tool that is asked for that entity lists them all.

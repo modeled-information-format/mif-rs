@@ -15,6 +15,9 @@ mod entity;
 mod files;
 mod identifier;
 mod ontologies;
+mod paths;
+mod places;
+mod record_set;
 mod report;
 mod resolver;
 mod vocabulary;
@@ -23,6 +26,8 @@ pub use entity::EntityRecord;
 pub use files::{BundleRecords, FolderSource, OWN_BUNDLE};
 pub use identifier::{Identifier, Note, Parsed, Reason, Reserved};
 pub use ontologies::{Ontologies, named_ontology, ontology_of, stated_entity_type};
+pub use paths::{Allowed, PathTarget, folder_of, follow_path, is_path, roots_around};
+pub use record_set::{CheckFinding, CheckReport, ReadRecord, RecordSetCheck, refuse_errors};
 pub use resolver::{
     Kind, Located, Outcome, Record, Resolution, Resolver, Role, Source, SourceError, Step, Told,
 };

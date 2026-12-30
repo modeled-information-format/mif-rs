@@ -352,7 +352,7 @@ pub fn bundle_of_folder(folder: &Path) -> BundlePlace {
 /// Whether `location` is a URI and not a path. A scheme has at least two
 /// characters, so `C:\bundles` stays a path.
 #[must_use]
-fn is_uri(location: &str) -> bool {
+pub fn is_uri(location: &str) -> bool {
     let Some((scheme, _)) = location.split_once(':') else {
         return false;
     };
@@ -407,8 +407,32 @@ impl BundleFiles {
     /// theirs.
     #[must_use]
     fn find(root: &Path, apart: &[PathBuf]) -> Self {
+        let entities = root.join(BUNDLE_ENTITIES);
+        Self::sorted(root, &|file| file.starts_with(&entities), apart)
+    }
+
+    /// The files beneath `root`, a folder of a set of documents that no
+    /// configuration describes. Nothing says where the root of the bundle is, so
+    /// the entity records of every `.mif/entities` beneath it are taken. A folder
+    /// beneath it with a configuration is another bundle, and is not entered.
+    ///
+    /// ```
+    /// let none = mif_core::BundleFiles::of_set(std::path::Path::new("no-such-folder"));
+    /// assert!(none.documents.is_empty());
+    /// ```
+    #[must_use]
+    pub fn of_set(root: &Path) -> Self {
+        let is_record = |file: &Path| {
+            let mut above = file.ancestors();
+            above.any(|folder| folder.ends_with(BUNDLE_ENTITIES))
+        };
+        Self::sorted(root, &is_record, &[])
+    }
+
+    #[must_use]
+    fn sorted(root: &Path, is_record: &dyn Fn(&Path) -> bool, apart: &[PathBuf]) -> Self {
         let mut found = Self::default();
-        found.walk(root, &root.join(BUNDLE_ENTITIES), apart);
+        found.walk(root, is_record, apart);
         // In path order, so that no answer depends on the order that a folder
         // is listed in.
         found.documents.sort();
@@ -430,7 +454,7 @@ impl BundleFiles {
         // `.mif` and `entities` may themselves be links, which lead outside.
         let is_real = |path: &Path| std::fs::symlink_metadata(path).is_ok_and(|at| at.is_dir());
         if is_real(&root.join(".mif")) && is_real(&folder) {
-            found.walk(&folder, &folder, &[]);
+            found.walk(&folder, &|_| true, &[]);
             found.documents.clear();
             found.entities.sort();
         }
@@ -443,7 +467,7 @@ impl BundleFiles {
     /// definitions. No link is followed, to a folder or to a file: a link can
     /// lead outside the bundle, or to a file of another bundle inside it, and
     /// the file it leads to is read where it really is.
-    fn walk(&mut self, folder: &Path, entities: &Path, apart: &[PathBuf]) {
+    fn walk(&mut self, folder: &Path, is_record: &dyn Fn(&Path) -> bool, apart: &[PathBuf]) {
         let Ok(entries) = std::fs::read_dir(folder) else {
             self.refused += 1;
             return;
@@ -462,10 +486,10 @@ impl BundleFiles {
                 && !apart.iter().any(|other| same_folder(other, &path))
                 && !path.join(BUNDLE_CONFIG).is_file();
             if entered {
-                self.walk(&path, entities, apart);
+                self.walk(&path, is_record, apart);
             } else if kind.is_file() && is_concept_file(&path, &name) {
                 self.documents.push(path);
-            } else if kind.is_file() && path.starts_with(entities) && is_yaml(&path) {
+            } else if kind.is_file() && is_yaml(&path) && is_record(&path) {
                 self.entities.push(path);
             }
         }
@@ -483,6 +507,21 @@ fn is_yaml(path: &Path) -> bool {
 #[must_use]
 fn is_concept_file(path: &Path, name: &str) -> bool {
     path.extension().is_some_and(|ext| ext == "md") && !RESERVED_FILES.contains(&name)
+}
+
+/// Whether `file` has one of the names that no concept has, in any folder of a
+/// bundle: `index.md` and `log.md` (MIF specification, section 3.3).
+///
+/// ```
+/// use std::path::Path;
+///
+/// assert!(mif_core::is_reserved_file(Path::new("semantic/index.md")));
+/// assert!(!mif_core::is_reserved_file(Path::new("semantic/harbor.md")));
+/// ```
+#[must_use]
+pub fn is_reserved_file(file: &Path) -> bool {
+    file.file_name()
+        .is_some_and(|name| RESERVED_FILES.iter().any(|reserved| name == *reserved))
 }
 
 /// Why a declared bundle was not read, or not read in full.

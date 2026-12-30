@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use crate::type_token;
 use mif_core::{CONCEPT_URN_PREFIX, is_concept_urn};
 
 /// A sub-namespace of `urn:mif:` that the specification reserves and gives no
@@ -182,6 +183,32 @@ impl Identifier {
     pub fn of_entity_id(id: &str) -> Option<Self> {
         let id = Self::parse(id).identifier.ok();
         id.filter(|id| matches!(id, Self::Entity { .. }))
+    }
+
+    /// The entity that a concept describes: its `entity.entity_id` is the whole
+    /// identifier, or a short form that has a meaning only with its
+    /// `entity.entity_type` (section 7.4). Any value is short but one that starts
+    /// with `urn:` or has `://` in it, so a name can have a colon.
+    ///
+    /// ```
+    /// use mif_resolve::Identifier;
+    ///
+    /// let tag = Identifier::parse("urn:mif:entity:ferry:tag:001").identifier.ok();
+    /// assert_eq!(Identifier::of_described("tag:001", Some("ferry")), tag);
+    /// let whole = "urn:mif:entity:ferry:tag:001";
+    /// assert_eq!(Identifier::of_described(whole, None), tag);
+    /// assert_eq!(Identifier::of_described("tag:001", None), None);
+    /// ```
+    #[must_use]
+    pub fn of_described(entity_id: &str, entity_type: Option<&str>) -> Option<Self> {
+        if has_prefix(entity_id, "urn:") {
+            return Self::of_entity_id(entity_id);
+        }
+        if entity_id.is_empty() || entity_id.contains("://") {
+            return None;
+        }
+        let kind = type_token(entity_type?);
+        (!kind.is_empty()).then(|| Self::entity(&kind, entity_id))
     }
 
     /// The entity identifier of a type and a slug.
