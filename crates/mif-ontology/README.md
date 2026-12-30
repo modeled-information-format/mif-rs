@@ -15,11 +15,22 @@ directory are read, and each must be an ontology definition.
 
 `load_definitions_from_dir` (or `parse_full_definition` for one document)
 returns each definition in full as an `OntologyDefinition`: its metadata,
-its entity types, and its relationships. `ResolvedOntology::resolve` walks
-one ontology's `extends` chain over those definitions and collects the
-entity types and relationships the chain defines; where two definitions in
-the chain declare the same name, the later one replaces the earlier one.
-That is the only replacement. One definition that declares two entity types
+its namespaces, its entity types, its traits, and its relationships.
+`ResolvedOntology::resolve` walks one ontology's `extends` chain over those
+definitions and collects what the chain defines:
+
+| Defined twice in a chain | What holds |
+|---|---|
+| An entity type or a trait | The later one, as a whole |
+| A relationship | For each field, the one of the nearest ontology that states it |
+| A namespace | It is declared when any ontology of the chain declares it |
+
+Unrelated ontologies that state a field of a relationship, or the `type_hint` of
+a namespace, differently are a conflict, and so are traits of one entity type
+that define a field differently: `conflicts()` lists all of them. `resolve_known` resolves a chain with a parent that
+is not there, and `missing()` names it.
+
+One definition that declares two entity types
 of the same name is refused by `parse_full_definition` and
 `load_definitions_from_dir` (`OntologyError::DuplicateEntityType`);
 `parse_definition` and `load_corpus_from_dir` read a definition's metadata
@@ -28,9 +39,11 @@ same ontology id are refused by both `load_corpus_from_dir` and
 `load_definitions_from_dir` (`OntologyError::DuplicateOntologyId`, which
 names the id and both files). Both loaders read a directory's files in path
 order.
-It answers `id()`, `version()`, `chain()` (`(id, version)` pairs, base
-first), `entity_type(name)`, `entity_types()`, `relationship(name)`,
-`relationships()`, and `is_self_or_extended_by(id, &definitions)`.
+A `ResolvedOntology` answers `id()`, `version()`, `chain()` (`(id, version)` pairs, base
+first), `entity_type(name)`, `entity_types()`, `traits()`,
+`trait_fields(entity_type)`, `trait_cycles()`, `namespaces()`,
+`declares_namespace(path)`, `relationship(name)`, `relationships()`, and
+`is_self_or_extended_by(id, &definitions)`.
 
 `ResolvedOntology::check_entity(entity_type, &entity)` checks an entity
 block against the schema of its entity type and returns every
