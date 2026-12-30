@@ -10,6 +10,7 @@
 | `cache/all-MiniLM-L6-v2-1110a243fdf4.bin` | The fixture's passages and vectors for arms 1 to 3, so that `just check` needs no model |
 | `cache/all-MiniLM-L6-v2-1110a243fdf4.recorded` | What the models say about the passages of the pipeline: token counts, vectors, and reranking scores |
 | `parity/compare.mjs` | Compares the plugin's answers with mif-retrieval's; see `docs/retrieval/reference/plugin-parity.md` |
+| `parity/known-differences.json` | The questions that the two answer differently on purpose, each with the decision |
 | `plugin.lock` | The Obsidian plugin commit that graph parity is measured against |
 | `reports/` | Reports of runs; only those of phase gates and acceptance are committed |
 

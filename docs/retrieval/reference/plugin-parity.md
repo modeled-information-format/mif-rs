@@ -23,19 +23,34 @@ not listed here is a defect.
 its neighborhood to depth 1 and 2, its shortest paths to three others, the three
 set operations with one other, and what changed. It compares the sets of nodes,
 relationships, and paths, the totals, the standings, and the orders that the
-design makes normative, and it fails on any difference. At the pinned commits,
-over 197 documents:
+design makes normative. At the pinned commits, over 197 documents:
 
-| Answers | Asked | The same | Cut short by the plugin |
-|---|---|---|---|
-| Relationships | 1,773 | 1,773 | 0 |
-| Neighborhoods | 1,182 | 910 | 272 |
-| Shortest paths | 1,182 | 1,182 | 0 |
-| Changes | 2 | 2 | 0 |
+| Answers | Asked | The same | Different by a decision | Cut short by the plugin |
+|---|---|---|---|---|
+| Relationships | 1,773 | 1,773 | 0 | 0 |
+| Neighborhoods | 1,182 | 910 | 0 | 272 |
+| Shortest paths | 1,182 | 938 | 244 (D61) | 0 |
+| Changes | 2 | 0 | 2 (D60) | 0 |
 
 The plugin cuts an answer at 25,000 characters, so 272 neighborhoods of up to 60
 documents cannot be compared. The same neighborhoods of up to 15 documents are
 among the 910.
+
+`eval/parity/known-differences.json` lists each of the 246 questions whose answer
+differs, with the decision. It names a question by a fingerprint, because the
+identifiers of the corpus are not public. For each one, `compare.mjs` works out from the
+plugin's own answers about the documents what the decision must change:
+
+- **D61**: from the plugin's relationships it finds the shortest paths itself. In
+  the plugin's order they must be the plugin's answer, and in the order of D61
+  they must be that of `mif-retrieval`.
+- **D60**: without the documents that were created or modified, the answer must be
+  the plugin's.
+
+It fails when an answer differs and is not listed, when a listed answer differs in
+any other way, and when a listed answer does not differ any more. After a new
+commit in `eval/plugin.lock` or `eval/gold.lock`, `--record` writes the list
+again. It refuses a difference that neither decision explains.
 
 ## Differences in reading
 
@@ -70,6 +85,8 @@ it has, whatever the filters and the instant: they show what else is there. And
 | The order of a listing | By declaration | By hop, type, direction, and target, with incoming relationships by the path of the source | It does not change when a document is edited |
 | The relationship shown for each document of a set operation | The first declared | The first in the order above | As above |
 | A start that does not hold | Counted among those left out once a relationship leads back to it | Not counted, as the answer shows it | The count says what is missing |
+| The order of shortest paths, and so which of them `limit` shows | By title | Through documents that are not episodic first, then through those with fewer relationships, then by title | What happened once, or a document that is related to very many, joins two documents less (D61) |
+| What `list_changes` lists | Superseded and ended | Also created and modified; `kinds` narrows it | A vault that is edited in place has little else to say of a period (D60) |
 | A search that only expired documents match | Counts them | Counts them, and does not list them | The same rule for every mode |
 | A dated or numbered sentence that is marked "(computed)" | Not checked | Checked | Requirement 10.3 has no exemption |
 
