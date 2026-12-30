@@ -5,6 +5,7 @@
 //! relationships) by the rules of the MIF specification, sections 10.8.6 to
 //! 10.8.8, and checks an entity block against one of those types.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::BuildHasher;
 
@@ -329,7 +330,9 @@ impl ResolvedOntology {
     /// Empty when the chain defines no such entity type.
     ///
     /// Of two definitions of one field, that of a trait comes before that of a
-    /// trait it extends. Definitions that are left and differ are a conflict.
+    /// trait it extends. Definitions that are left and differ are a conflict,
+    /// unless only their `mappings` differ. One of them is then given, with its own
+    /// `mappings` only: [`Self::traits`] has those of each trait.
     #[must_use]
     pub fn trait_fields(&self, entity_type: &str) -> TraitFields {
         let Some(entity_type) = self.entity_types.get(entity_type) else {
@@ -357,13 +360,19 @@ impl ResolvedOntology {
             {
                 continue;
             }
-            match agreed(&nearest(&statements, &used), same_value) {
+            match agreed(&nearest(&statements, &used), same_attribute) {
                 // Traits that extend each other: see `trait_cycles`.
                 Agreed::Nothing => {},
                 Agreed::On(schema) => {
                     fields.definitions.insert(field.clone(), schema.clone());
                 },
-                Agreed::Not(definitions) => {
+                Agreed::Not(_) => {
+                    // Without the `mappings`, which are not what differs.
+                    let left = nearest(&statements, &used).into_iter();
+                    let mut definitions: Vec<(String, String)> = left
+                        .map(|(name, schema)| (name.to_owned(), asked(schema).to_string()))
+                        .collect();
+                    definitions.sort();
                     fields.conflicts.insert(field.clone(), definitions);
                 },
             }
@@ -401,7 +410,9 @@ impl ResolvedOntology {
 
     /// The relationship the chain defines under `name`, if any: an object
     /// with each field that is stated, as the nearest definition states it. A
-    /// field in conflict is not in it (see [`Self::conflicts`]).
+    /// field in conflict is not in it (see [`Self::conflicts`]). Where ontologies
+    /// that do not extend each other give another `description` or other
+    /// `mappings`, one of them is given.
     #[must_use]
     pub fn relationship(&self, name: &str) -> Option<&Value> {
         self.relationships.get(name)
@@ -527,6 +538,27 @@ fn same_value(one: &Value, other: &Value) -> bool {
     }
 }
 
+/// What the definition of an attribute asks of a value. Its matches to terms of
+/// other vocabularies, `mappings`, ask nothing (MIF specification, section
+/// 10.8.9).
+#[must_use]
+fn asked(definition: &Value) -> Cow<'_, Value> {
+    if definition.get("mappings").is_none() {
+        return Cow::Borrowed(definition);
+    }
+    let mut definition = definition.clone();
+    if let Some(fields) = definition.as_object_mut() {
+        fields.remove("mappings");
+    }
+    Cow::Owned(definition)
+}
+
+/// Whether two definitions of an attribute ask the same of a value.
+#[must_use]
+fn same_attribute(one: &Value, other: &Value) -> bool {
+    same_value(&asked(one), &asked(other))
+}
+
 /// Whether two values of `from` or `to` name the same entity types: their
 /// order has no meaning.
 #[must_use]
@@ -619,8 +651,9 @@ fn combine_relationships(
                 .collect();
             let same: fn(&Value, &Value) -> bool = match field.as_str() {
                 "from" | "to" => same_ends,
-                // It is for people, so two that differ are no conflict.
-                "description" => |_, _| true,
+                // They change nothing for a record, so two that differ are no
+                // conflict (sections 10.8.7 and 10.8.9).
+                "description" | "mappings" => |_, _| true,
                 _ => same_value,
             };
             match agreed(&nearest(&of_field, above), same) {

@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ontology declares `metadata` for the relationship. A value that does not fit is a
   `wrong-value`, an error. A key that is not declared is `undeclared-metadata`, a new code: a
   warning, or an error with `--strict`. This follows MIF ADR-032, which is proposed.
+- **The ontology check** does not read `mappings` to outside vocabularies, which MIF 1.7.0
+  allows. Traits or ontologies that differ only in them are not in conflict.
 - **`mif-retrieval`**: every answer says when the index was built and how old it is, in
   `index` (`built_at`, `age_seconds`): those of the eleven tools, and those of `search`,
   `impact`, `connect`, `changes`, and `gaps`, as text and as JSON. `list_changes` gives

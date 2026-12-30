@@ -324,6 +324,39 @@ relationships:
     }
 
     #[test]
+    fn mappings_change_nothing_for_a_record() {
+        let yaml = "
+ontology: {id: harbor, version: 1.0.0}
+traits:
+  sided: {fields: {side: {type: string, mappings: {exactMatch: ['https://example.org/side']}}}}
+entity_types:
+  - name: berth
+    base: semantic
+    mappings: {closeMatch: ['https://example.org/berth']}
+    traits: [sided]
+    schema:
+      properties:
+        depth: {type: number, mappings: {broadMatch: ['https://example.org/size']}}
+relationships:
+  moors-at: {to: [berth], mappings: {relatedMatch: ['https://example.org/mooring']}}
+";
+        let mut check = check(&[yaml]).unwrap();
+        assert!(check.ontology("harbor").is_empty());
+        let mut good = record(&json!({"entity_type": "berth", "depth": 4, "side": "port"}));
+        good["relationships"] = json!([{"type": "moors-at", "target": "/a.md"}]);
+        let problems =
+            check.record_and_relationships(&good, None, &mut |_| mif_ontology::Target::Other);
+        assert!(problems.is_empty(), "{problems:?}");
+        let bad = record(&json!({"entity_type": "berth", "depth": "deep", "side": 1}));
+        assert_eq!(
+            found(&mut check, &bad),
+            ["wrong-value entity.depth", "wrong-value entity.side"]
+        );
+        assert_eq!(check.ignored("harbor").count(), 0);
+        assert_eq!(check.unusable("harbor").count(), 0);
+    }
+
+    #[test]
     fn a_second_conflict_at_one_place_appears_once_the_first_is_settled() {
         let one = |id: &str, extends: &str, fields: &str| {
             format!("ontology: {{id: {id}, version: 1.0.0, extends: [{extends}]}}\n{fields}\n")
