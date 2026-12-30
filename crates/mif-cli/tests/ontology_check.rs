@@ -385,4 +385,124 @@ entity_types:
         let lines = text(&output.stdout);
         assert!(lines.contains("wrong-value at entity.depth"), "{lines}");
     }
+
+    fn ingest(folder: &TempDir, arguments: &[&str]) -> Output {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_mif-cli"));
+        command.arg("ingest").arg(folder.path().join("records"));
+        command
+            .arg("--db-path")
+            .arg(folder.path().join("vectors.db"));
+        command.args(arguments).output().unwrap()
+    }
+
+    #[test]
+    fn ingest_stores_no_document_that_does_not_fit_and_warns_of_the_rest() {
+        let (folder, bad) = harbor("depth: deep");
+        let good = write(folder.path(), "records/south.md", &quay(2, "colour: red"));
+        let ontologies = folder.path().join("ontologies");
+        let ontologies = ontologies.to_str().unwrap();
+        let output = ingest(&folder, &["--ontologies-dir", ontologies]);
+        assert_eq!(output.status.code(), Some(2));
+        let errors = text(&output.stderr);
+        assert!(errors.contains(&format!("{}: error: the check against", bad.display())));
+        assert!(errors.contains(&format!(
+            "{}: warning: undeclared-attribute",
+            good.display()
+        )));
+        let stored = text(&output.stdout);
+        assert!(
+            stored.contains(&format!("{}: lint=ok", good.display())),
+            "{stored}"
+        );
+        assert!(!stored.contains("quay.md"), "{stored}");
+
+        let output = ingest(&folder, &["--ontologies-dir", ontologies, "--strict"]);
+        assert!(text(&output.stderr).contains("2 of 2 documents were not ingested"));
+    }
+
+    #[test]
+    fn ingest_names_the_warnings_of_a_refused_document_and_counts_what_names_no_ontology() {
+        let (folder, _) = harbor("depth: deep, colour: red");
+        let plain = quay(2, "depth: 9").replace("ontology: {id: harbor}\n", "");
+        write(folder.path(), "records/south.md", &plain);
+        let ontologies = folder.path().join("ontologies");
+        let output = ingest(&folder, &["--ontologies-dir", ontologies.to_str().unwrap()]);
+        let errors = text(&output.stderr);
+        assert!(errors.contains("wrong-value at entity.depth"), "{errors}");
+        assert!(
+            errors.contains("warning: undeclared-attribute at entity.colour"),
+            "{errors}"
+        );
+        assert!(errors.contains("document(s) name no ontology"), "{errors}");
+    }
+
+    #[test]
+    fn ingest_and_the_check_name_an_entity_that_two_documents_claim() {
+        let (folder, _) = harbor("depth: 9, entity_id: north");
+        let again = quay(2, "depth: 9, entity_id: 'urn:mif:entity:berth:north'");
+        write(folder.path(), "records/south.md", &again);
+        let ontologies = folder.path().join("ontologies");
+        let line = "warning: repeated-entity at urn:mif:entity:berth:north";
+        let output = ingest(&folder, &["--ontologies-dir", ontologies.to_str().unwrap()]);
+        let errors = text(&output.stderr);
+        assert_eq!(errors.matches(line).count(), 1, "{errors}");
+        let records = folder.path().join("records");
+        let output = run(false, true, &ontologies, &[&records]);
+        assert_eq!(output.status.code(), Some(0));
+        let lines = text(&output.stdout);
+        assert_eq!(lines.matches(line).count(), 1, "{lines}");
+    }
+
+    #[test]
+    fn ingest_refuses_a_forbidden_link_in_any_order_of_the_folders() {
+        let folder = linked();
+        let records = folder.path().join("records");
+        let inner = records.join("sub");
+        let mut command = Command::new(env!("CARGO_BIN_EXE_mif-cli"));
+        command.arg("ingest").args([&inner, &records]);
+        command
+            .arg("--db-path")
+            .arg(folder.path().join("vectors.db"));
+        let ontologies = folder.path().join("ontologies");
+        let output = command.arg("--ontologies-dir").arg(ontologies).output();
+        let errors = text(&output.unwrap().stderr);
+        assert!(errors.contains("forbidden-target"), "{errors}");
+    }
+
+    #[test]
+    fn ingest_refuses_a_check_with_nothing_to_check_or_nothing_to_check_against() {
+        let (folder, record) = harbor("depth: 9");
+        let empty = folder.path().join("empty");
+        std::fs::create_dir(&empty).unwrap();
+        let output = ingest(&folder, &["--ontologies-dir", empty.to_str().unwrap()]);
+        assert_eq!(output.status.code(), Some(2));
+        assert!(text(&output.stderr).contains("no-ontologies at ontologies"));
+
+        std::fs::remove_file(record).unwrap();
+        let ontologies = folder.path().join("ontologies");
+        let output = ingest(&folder, &["--ontologies-dir", ontologies.to_str().unwrap()]);
+        assert_eq!(output.status.code(), Some(2));
+        assert!(text(&output.stderr).contains("no-records at records"));
+        assert_eq!(ingest(&folder, &["--strict"]).status.code(), Some(2));
+        assert!(!folder.path().join("vectors.db").exists());
+    }
+
+    #[test]
+    fn ingest_does_not_call_a_set_empty_that_it_could_not_check() {
+        let (folder, _) = harbor("depth: 9");
+        write(
+            folder.path(),
+            "records/.mif/config.yaml",
+            "linked_bundles: 5",
+        );
+        let ontologies = folder.path().join("ontologies");
+        let output = ingest(&folder, &["--ontologies-dir", ontologies.to_str().unwrap()]);
+        let errors = text(&output.stderr);
+        assert_ne!(output.status.code(), Some(0), "{errors}");
+        assert!(
+            errors.contains("cannot use the bundle configuration"),
+            "{errors}"
+        );
+        assert!(!errors.contains("no-records"), "{errors}");
+    }
 }

@@ -37,16 +37,21 @@ function follow(context: McpUiHostContext | undefined): void {
 
 /**
  * Validates one file again. It passes only on the tool's own verdict,
- * "<file>: valid": a refusal, an error, or an answer that cannot be read is
+ * "<file>: valid", which is the first line, before any warnings: a refusal, an error, or an answer that cannot be read is
  * reported as not checked, never as a pass.
  */
 const recheck: Recheck = async (file) => {
-  const level = typeof input["level"] === "number" ? { level: input["level"] } : {};
-  const result = await app.callServerTool({ name: "validate_mif_document", arguments: { file, ...level } });
+  const asked: Record<string, unknown> = { file };
+  for (const key of ["level", "ontologies_dir", "strict"]) {
+    if (input[key] !== undefined && input[key] !== null) asked[key] = input[key];
+  }
+  // Where the targets of relationships are looked for, as in the batch.
+  if (asked["ontologies_dir"] !== undefined && typeof input["dir"] === "string") asked["dir"] = input["dir"];
+  const result = await app.callServerTool({ name: "validate_mif_document", arguments: asked });
   const said = textOf(result);
   const answer = parse(said);
   if (isProblem(answer)) return answer.detail ?? answer.title ?? answer.type;
-  if (!result.isError && said !== null && said.trimEnd().endsWith(": valid")) return null;
+  if (!result.isError && said !== null && said.split("\n", 1)[0]?.trimEnd().endsWith(": valid")) return null;
   return `Could not check: ${said ?? "the tool gave no answer"}`;
 };
 

@@ -187,7 +187,8 @@ lists each CI job with its local command.
 | `crates/mif-store/src/lib.rs` | `VectorStore` (`open`, which creates a store; `open_existing` to read and `open_existing_to_write` to remove, which do not; `require_writable`, `listing`/`remove_listed` with `ListedDocument`, `replaces`, `upsert`, `upsert_document`, `get`, `count`, `stats`, `passage_stats`, `ids`, `is_current`, `top_k_similar`, `search`, `remove`, `prune`), `StoredVector`, `DocumentVectors`/`PassageVector`, `SearchFilter`/`SearchMatch`, `document_source`, and the `multi_root_top_k_similar`/`multi_root_search`/`multi_root_get`/`multi_root_stats` cross-corpus functions |
 | `crates/mif-store/src/hybrid.rs` | `VectorStore::query` (`SearchQuery`, `SearchMode`: semantic, or hybrid by reciprocal rank fusion with FTS5 `bm25`), `VectorStore::sections` (`StoredSection`), `multi_root_query`, `multi_root_sections` |
 | `crates/mif-ontology/src/{confidence,entity_type}.rs` | The MIF-level classification model (ADR-020): `EntityType` with `embedding_doc()`, confidence tiers, `CalibrationConfig`, `assign_tier`. `entity_type.rs` also holds `EntityType::entity_schema`/`check_entity`/`properties` and `EntityViolation` |
-| `crates/mif-cli/src/check.rs` | The command `ontology check` |
+| `crates/mif-cli/src/check.rs` | The command `ontology check`, and the same check for `ingest` |
+| `crates/mif-mcp/src/ontology.rs` | The same check in the tools that validate and ingest (`ontologies_dir`, `strict`) |
 | `crates/mif-cli/src/links.rs`, `crates/mif-mcp/src/{docset,identifier}.rs` | The callers of `mif-resolve`: `resolve` and `validate --resolve`; `check_document_set` and `resolve_identifier` |
 | `crates/mif-retrieval-store/src/identifiers.rs` | `Identifiers`: the index as a `mif_resolve::Source` for one principal |
 | `crates/mif-cli/src/main.rs`, `crates/mif-mcp/src/main.rs` | Thin binaries calling straight into the library crates' public functions |

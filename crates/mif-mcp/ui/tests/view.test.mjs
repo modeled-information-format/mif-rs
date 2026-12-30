@@ -86,10 +86,10 @@ test("the filter narrows the failures", async () => {
 
 test("checking a file again calls the read-only tool with the level, and shows the answer", async () => {
   const { page, view } = await open(`{
-    input: { dir: "docs", level: 2 },
+    input: { dir: "docs", level: 2, ontologies_dir: "ontologies", strict: true },
     result: ${JSON.stringify(text(REPORT))},
     answer: (params) => params.arguments.file === "docs/a.md"
-      ? ({ content: [{ type: "text", text: "docs/a.md: valid" }] })
+      ? ({ content: [{ type: "text", text: "docs/a.md: valid\\ndocs/a.md: warning: missing-target" }] })
       : (${JSON.stringify(text({ type: "https://mif-spec.dev/problems/schema-invalid", title: "Invalid", detail: "still missing" }))}),
   }`);
   await view.getByRole("button", { name: "Check again" }).first().click();
@@ -99,8 +99,43 @@ test("checking a file again calls the read-only tool with the level, and shows t
 
   const calls = (await page.evaluate(() => window.calls)).filter((call) => call.name !== "get_job_progress");
   assert.deepEqual(calls.map((call) => call.name), ["validate_mif_document", "validate_mif_document"]);
-  assert.deepEqual(calls[0].arguments, { file: "docs/a.md", level: 2 });
+  assert.deepEqual(calls[0].arguments, {
+    file: "docs/a.md",
+    level: 2,
+    ontologies_dir: "ontologies",
+    strict: true,
+    dir: "docs",
+  });
   await page.close();
+});
+
+test("the documents with warnings are listed, also when nothing failed", async () => {
+  const report = {
+    action: "validate",
+    dir: "docs",
+    total: 3,
+    succeeded: 3,
+    failed: 0,
+    warned: [{ file: "docs/c.md", detail: "undeclared-attribute at entity.colour" }],
+    warned_omitted: 1,
+  };
+  const { page, view } = await open(
+    `{ input: {}, result: ${JSON.stringify(text(report))}, answer: () => ({ content: [] }) }`,
+  );
+  await view.getByRole("heading", { name: "Warnings" }).waitFor();
+  const shown = await view.locator("#view").innerText();
+  assert.match(shown, /Nothing failed/);
+  assert.match(shown, /docs\/c\.md\s+undeclared-attribute at entity\.colour/);
+  assert.match(shown, /Not listed: 1 more/);
+  await page.close();
+
+  const none = { ...report, warned: undefined, warned_omitted: 3 };
+  const other = await open(
+    `{ input: {}, result: ${JSON.stringify(text(none))}, answer: () => ({ content: [] }) }`,
+  );
+  await other.view.getByText("Not listed: 3 more").waitFor();
+  assert.equal(await other.view.locator("table").count(), 0);
+  await other.page.close();
 });
 
 test("an ingest report names the store, and a problem is shown as one", async () => {

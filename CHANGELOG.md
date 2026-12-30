@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`mif-mcp`**: `validate_mif_document`, `validate_mif_corpus`, `ingest_mif_document`, and
+  `ingest_mif_corpus` take `ontologies_dir` and `strict`, and then also check each document
+  against the ontology that it names. A document with an error is not stored. The report of
+  a batch lists the documents with warnings in `warned`, and its view shows them and checks
+  a file again with the same ontologies. The two tools for one document also take `dir`, the
+  folder to look for the targets of relationships in when the document is in no bundle.
+- **`mif-cli`**: `ingest` takes `--ontologies-dir` and `--strict`, for the same check.
 - **`mif-cli`**: `ontology check <path>... --ontologies-dir <dir>` checks records against the
   ontologies that they name. It prints one line for each problem, or a report with
   `--format json`, and ends with exit code 2 if there is an error. `--strict` makes an
