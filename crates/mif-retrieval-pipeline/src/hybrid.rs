@@ -444,26 +444,24 @@ impl<'a> Searcher<'a> {
             Mode::Auto | Mode::Graph => {},
         }
         let (links, places) = links(self.index, text, vector, who, &self.calibration)?;
-        let used = self.index.edge_types(who)?;
-        let mut types: Vec<&str> = TypeWeights::core_types().collect();
-        types.extend(used.iter().map(String::as_str));
+        let types = self.index.edge_types(who)?;
+        let in_use: Vec<&str> = types.iter().map(String::as_str).collect();
         if query.mode == Mode::Graph {
             understood.plan.graph = Some(self.walk);
         } else {
-            let route = route(
-                text,
-                instant.is_some(),
-                links.len(),
-                &places,
-                types.iter().copied(),
-            );
+            let mut known: Vec<&str> = TypeWeights::core_types().collect();
+            known.extend(&in_use);
+            let route = route(text, instant.is_some(), links.len(), &places, known);
             understood.plan = self.routing.plan(route);
             understood.route = Some(route);
             if self.routing.linked_first && !places.is_empty() {
                 understood.asked = Asked::read(text, &links, &places, self.index.kinds(who)?);
             }
         }
-        understood.stated = stated(text, &links, &places, &types);
+        // A core type that nothing uses says nothing here. "Used by" is the core
+        // type `used-by`, but where no document has that type, the words may
+        // stand for one that they do not name, such as `executed-by`.
+        understood.stated = stated(text, &links, &places, &in_use);
         understood.links = links;
         Ok(understood)
     }
