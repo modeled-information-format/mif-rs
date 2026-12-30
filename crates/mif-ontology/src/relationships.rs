@@ -25,7 +25,7 @@ const CORE: [&str; 9] = [
 ];
 
 /// The core types that hold in both directions, whatever an ontology says.
-const SYMMETRIC_CORE: [&str; 2] = ["relates-to", "conflicts-with"];
+pub(crate) const SYMMETRIC_CORE: [&str; 2] = ["relates-to", "conflicts-with"];
 
 /// What the check needs to know of the record at one end of a relationship.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -371,9 +371,7 @@ impl ResolvedOntology {
         };
         let fits =
             |end: Option<&End>, field| end.is_none_or(|end| self.fits(stated, end, field, named));
-        let is_symmetric = SYMMETRIC_CORE.contains(&kind)
-            || stated.get("symmetric").and_then(Value::as_bool) == Some(true);
-        if is_symmetric && fits(Some(from), "to") && fits(to, "from") {
+        if self.is_symmetric(kind) && fits(Some(from), "to") && fits(to, "from") {
             return Vec::new();
         }
         let entity_type = |end: Option<&End>| {
