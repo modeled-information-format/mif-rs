@@ -71,7 +71,7 @@ Determine scope:
 
 - [ ] Is the vulnerability in this workspace's own code (`mif-core`,
       `mif-schema`, `mif-ontology`, `mif-problem`, `mif-frontmatter`,
-      `mif-embed`, `mif-store`, `mif-cli`, `mif-mcp`, `mif-retrieval-*`), or in a
+      `mif-resolve`, `mif-embed`, `mif-store`, `mif-cli`, `mif-mcp`, `mif-retrieval-*`), or in a
       dependency?
 - [ ] Which published versions are affected?
 - [ ] What's the attack vector — network, local, physical?

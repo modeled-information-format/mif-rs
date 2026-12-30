@@ -7,6 +7,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`mif-resolve`**: a new library that finds the record that a `urn:mif:`
+  identifier names, a concept or an entity, and checks its type against an
+  ontology ([ADR-030](docs/adr/ADR-030-resolve-identifiers-in-one-crate.md)).
+  `mif-cli`, `mif-mcp`, and `mif-retrieval` all resolve through it.
+- **`mif-cli resolve ID`** says what one identifier leads to, and where it was
+  looked for. The exit code is 1 when it does not lead to one record.
+- **`mif-cli validate --resolve`** also resolves links to entities, and checks
+  links against the ontology that the document names. `--bundle` names the root of
+  a bundle that has no `.mif/config.yaml`, and `--ontologies-dir` the definitions.
+- **`mif-mcp`**: a tool, `resolve_identifier`, which answers as `mif-cli resolve`
+  does. With `resolve_links`, `check_document_set` finds entities (`entity_links`)
+  and lists what the ontology does not allow (`ontology_findings`).
+- **`mif-retrieval`** reads the records of entities in `.mif/entities/`. A
+  relationship to an entity leads to the document that defines it, or says what
+  the entity is by its record. The tools `get_concept` and `list_relationships`
+  take the identifier of an entity: they answer with its record, and with the
+  documents that lead to it.
+
+### Changed
+
+- **The index of `mif-retrieval` has a new version, 3.** `mif-retrieval index`
+  upgrades an index by itself, and reads the records of entities then. Until it
+  has run, an index of 0.21.0 answers as before. An index that this release has
+  written cannot be read by 0.21.0: to go back, build it again.
+- **`mif-retrieval index`** no longer lists a link to an entity that has a record
+  as one that leads nowhere. It lists a file in `.mif/entities/` that it cannot use
+  under "Not indexed as they are". The scope rules and `pii.check` hold for those
+  files too.
+- **`check_document_set`** no longer lists a target that MIF gives no rule to look
+  up, such as `urn:mif:agent:`, as unresolved. `not_looked_up` counts those.
+- **Identifiers are read alike everywhere.** The letter case of `urn:mif:` does not
+  count, and a `#fragment` or a `?=query` after a concept's identifier is left out.
+  `urn:mif:entity:` without a type and a name is malformed.
+
+### Removed
+
+- **`mif-core`**: `BundleLinks` and `Resolution`. **This breaks a program that uses
+  them.** Use `BundleRecords` and `Resolution` of `mif-resolve`.
+
 ## [0.21.0] - 2026-12-29
 
 ### Added

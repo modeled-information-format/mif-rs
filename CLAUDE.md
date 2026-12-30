@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 `mif-rs` is a Cargo **workspace** implementing the [MIF (Modeled Information
 Format)](https://mif-spec.dev) specification in Rust (edition 2024, MSRV
-1.95). Nineteen members: the nine below, in dependency order, and the ten
+1.95). Twenty members: the ten below, in dependency order, and the ten
 `mif-retrieval-*` crates after them.
 
 | Crate | Kind | Purpose |
@@ -16,10 +16,11 @@ Format)](https://mif-spec.dev) specification in Rust (edition 2024, MSRV
 | `mif-schema` | library | JSON Schema validation of MIF documents/citations/ontology definitions |
 | `mif-ontology` | library | Ontology `extends` chain resolution, of any depth (MIF 1.6.0, section 10.8.7); each definition's entity types and relationships (`OntologyDefinition`), the view of one ontology across its chain (`ResolvedOntology`), and the check of an entity block against its entity type's schema (`check_entity`, returning `EntityViolation`s); plus the MIF-level classification model (MIF ADR-020): the full `EntityType` shape with `embedding_doc()`, and the `confidence` module (tiers, recalibratable `CalibrationConfig`, `assign_tier` floor+margin gate, mutual-similarity clustering) |
 | `mif-frontmatter` | library | Markdown-frontmatter <-> JSON-LD projection and lossless round-trip proof, ported from the `MIF` repo's `mif_convert.py`, generalized beyond it (see "Why Generic Frontmatter Pass-Through" below) |
+| `mif-resolve` | library | Resolution of `urn:mif:` identifiers to their records (ADR-030): `Identifier` (the one parser of every form), the `Source` trait that a bundle, a store, or an index implements for one caller, `Resolver` with its trail, `BundleRecords` (the source over a bundle's files and its linked bundles), and `Vocabulary` (checks of entity types and relationship ends against a `ResolvedOntology`). `mif-cli`, `mif-mcp`, and the `mif-retrieval-*` crates resolve through it; do not write another parser or lookup |
 | `mif-embed` | library | Local (offline-after-first-fetch) sentence embeddings via `candle`, `sentence-transformers/all-MiniLM-L6-v2`, and the split of a document into the passages embedded for it |
 | `mif-store` | library | `SQLite`-backed vector store for document and passage embeddings, passage text, and section markdown (`rusqlite`, bundled): `query` ranks by reciprocal rank fusion of brute-force cosine similarity and FTS5 `bm25` (or cosine alone, as `search` does), `top_k_similar` by document vector |
-| `mif-cli` | binary | CLI, twelve subcommands: `validate`, `ontology resolve`, `ingest`, `search`, `get-passage`, `find-similar`, `corpus-stats`, `remove`, `prune`, `roundtrip`, `emit-jsonld`, `emit-markdown` (the last three mirror the equivalent `mif-mcp` tools). Its Cargo feature `retrieval`, off by default and in no release, adds the commands of `mif-retrieval-commands` as `mif-cli retrieval <command>` |
-| `mif-mcp` | binary | MCP server exposing fourteen tools: `validate_mif_document`, `resolve_ontology_reference`, `ingest_mif_document`, `search_documents`, `get_passage`, `find_similar_documents`, `corpus_stats`, `remove_document`, `roundtrip_mif_document`, `emit_jsonld_document`, `emit_markdown_document`, and the batch tools `validate_mif_corpus`, `ingest_mif_corpus` (each a task for a client that supports MCP tasks) and `check_document_set`. It also serves the mif-docs skills over the MCP skills extension, vendored under `crates/mif-mcp/skills/` from one `mif-docs-plugin` release (`VENDOR.json` pins it; `just vendor-skills <tag>` moves the pin; never edit the vendored files by hand). See ADR-024 |
+| `mif-cli` | binary | CLI, thirteen subcommands: `validate`, `resolve`, `ontology resolve`, `ingest`, `search`, `get-passage`, `find-similar`, `corpus-stats`, `remove`, `prune`, `roundtrip`, `emit-jsonld`, `emit-markdown` (the last three mirror the equivalent `mif-mcp` tools). Its Cargo feature `retrieval`, off by default and in no release, adds the commands of `mif-retrieval-commands` as `mif-cli retrieval <command>` |
+| `mif-mcp` | binary | MCP server exposing fifteen tools: `validate_mif_document`, `resolve_identifier`, `resolve_ontology_reference`, `ingest_mif_document`, `search_documents`, `get_passage`, `find_similar_documents`, `corpus_stats`, `remove_document`, `roundtrip_mif_document`, `emit_jsonld_document`, `emit_markdown_document`, and the batch tools `validate_mif_corpus`, `ingest_mif_corpus` (each a task for a client that supports MCP tasks) and `check_document_set`. It also serves the mif-docs skills over the MCP skills extension, vendored under `crates/mif-mcp/skills/` from one `mif-docs-plugin` release (`VENDOR.json` pins it; `just vendor-skills <tag>` moves the pin; never edit the vendored files by hand). See ADR-024 |
 
 The `mif-retrieval-*` crates search MIF documents and answer questions from the graph they form. They came from the `mif-retrieval` repository (ADR-027), and a release publishes them all (ADR-028). In dependency order:
 
@@ -120,11 +121,13 @@ lists each CI job with its local command.
 ### Add a New Public Type or Function
 
 1. Add it in the appropriate crate under `crates/<name>/src/`. Respect the
-   dependency chain — every crate but `mif-problem` depends on `mif-problem`;
+   dependency chain — every crate but `mif-problem` and `mif-resolve` depends on
+   `mif-problem`;
    `mif-schema`, `mif-embed`, and `mif-store` also depend on `mif-core`;
    `mif-frontmatter` on `mif-schema` for its tests only; `mif-ontology` on `mif-core` and
-   `mif-schema`; `mif-cli`/`mif-mcp` on all seven libraries. The
-   `mif-retrieval-*` crates may depend on the seven, and none of the seven on them.
+   `mif-schema`; `mif-resolve` on `mif-core`, `mif-frontmatter`, and `mif-ontology`;
+   `mif-cli`/`mif-mcp` on all eight libraries. The
+   `mif-retrieval-*` crates may depend on the eight, and none of the eight on them.
 2. Annotate with `#[must_use]` if it returns a value without side effects.
 3. Use `const fn` only where the compiler actually allows it — see "Why Not
    All Builders Are `const fn`" below; a struct-field reassignment that
@@ -163,12 +166,13 @@ lists each CI job with its local command.
 | Path | Purpose |
 |---|---|
 | `crates/mif-core/src/{concept,entity,ontology}.rs` | `ConceptType`; `EntityReference`/`EntityId`/`EntityType`/`KnownEntityType`; `OntologyReference` |
-| `crates/mif-core/src/bundle.rs` | Links between bundles (MIF 1.6.0, section 5.3.1): `linked_bundles` (the declaration in `.mif/config.yaml`), `bundle_root`, `config_root`, `config_root_of_folder`, `bundle_of_folder`, `bundle_of` (`BundlePlace`), `BundleLinks` (`read`, `with_declared`, `resolve`, `notes`, `unread`, `declared`), `Resolution`, `LinkedBundleNote`/`LinkedBundleProblem`, `BundleError` |
+| `crates/mif-core/src/bundle.rs` | Links between bundles (MIF 1.6.0, section 5.3.1): `linked_bundles` (the declaration in `.mif/config.yaml`), `bundle_root`, `config_root`, `config_root_of_folder`, `bundle_of_folder`, `bundle_of` (`BundlePlace`), `BundleFiles` (the one walk of a bundle's files, with its entity records), `BundleFolders` (a bundle and those it links to, each with its folder), `LinkedBundleNote`/`LinkedBundleProblem`, `BundleError` |
 | `crates/mif-core/src/folders.rs` | `Folders`: where the tools keep a user's vector stores and models (XDG defaults, then `config.toml`, then the command line); `distinct_files` (paths without those that lead to the same file) |
 | `crates/mif-schema/src/lib.rs` | Vendored-schema validators (`validate_document`, `validate_citation`, `validate_ontology_definition`) |
 | `crates/mif-schema/src/schemas/` | Vendored copies of `mif.schema.json`, `citation.schema.json`, `ontology.schema.json`, `definitions/entity-reference.schema.json`, taken from one MIF release's `https://mif-spec.dev/schema/<version>/` mirror; `VENDOR.json` pins the version (`mif_schema::MIF_SPEC_VERSION`) and each file's sha256 |
 | `crates/mif-core/src/urn.rs` | Concept URNs: `concept_urn`/`concept_uuid` (deterministic UUIDv5 in the MIF namespace, matching the MIF repo's `scripts/migrate_0_1_to_1_0.py`) and `is_concept_urn`; `comparable_id`/`id_spellings` (one id in upper and lower case) |
 | `crates/mif-core/src/files.rs` | `replace_file` (writes into a file, and restores it if that fails), `can_create` |
+| `crates/mif-resolve/src/{identifier,resolver,files,entity,vocabulary,ontologies,report}.rs` | `Identifier`/`Reserved`/`Reason`/`Note`; `Source`/`Resolver`/`Resolution`/`Outcome`; `BundleRecords`/`FolderSource`; `EntityRecord`; `Vocabulary`/`Finding`; `Ontologies` (a bundle's `.mif/ontologies`); the JSON form. `tests/spellings.rs` lists every form whose reading changed after 0.21.0 |
 | `crates/mif-ontology/src/lib.rs` | `OntologyMetadata`, `parse_definition`, `load_corpus_from_dir`, `resolve_chain`; `OntologyDefinition`, `parse_full_definition`, `load_definitions_from_dir`; `OntologyError` |
 | `crates/mif-ontology/src/resolved.rs` | `ResolvedOntology` (`resolve`, `id`, `version`, `chain`, `entity_type`, `entity_types`, `relationship`, `relationships`, `is_self_or_extended_by`, `check_entity`) |
 | `crates/mif-problem/src/lib.rs` | `ProblemDetails`, `Applicability`, `SuggestedFix`, `CodeAction`, `ProblemMeta`, `OutputFormat`, the `ToProblem` trait |
@@ -178,6 +182,8 @@ lists each CI job with its local command.
 | `crates/mif-store/src/lib.rs` | `VectorStore` (`open`, which creates a store; `open_existing` to read and `open_existing_to_write` to remove, which do not; `require_writable`, `listing`/`remove_listed` with `ListedDocument`, `replaces`, `upsert`, `upsert_document`, `get`, `count`, `stats`, `passage_stats`, `ids`, `is_current`, `top_k_similar`, `search`, `remove`, `prune`), `StoredVector`, `DocumentVectors`/`PassageVector`, `SearchFilter`/`SearchMatch`, `document_source`, and the `multi_root_top_k_similar`/`multi_root_search`/`multi_root_get`/`multi_root_stats` cross-corpus functions |
 | `crates/mif-store/src/hybrid.rs` | `VectorStore::query` (`SearchQuery`, `SearchMode`: semantic, or hybrid by reciprocal rank fusion with FTS5 `bm25`), `VectorStore::sections` (`StoredSection`), `multi_root_query`, `multi_root_sections` |
 | `crates/mif-ontology/src/{confidence,entity_type}.rs` | The MIF-level classification model (ADR-020): `EntityType` with `embedding_doc()`, confidence tiers, `CalibrationConfig`, `assign_tier`. `entity_type.rs` also holds `EntityType::entity_schema`/`check_entity`/`properties` and `EntityViolation` |
+| `crates/mif-cli/src/links.rs`, `crates/mif-mcp/src/{docset,identifier}.rs` | The callers of `mif-resolve`: `resolve` and `validate --resolve`; `check_document_set` and `resolve_identifier` |
+| `crates/mif-retrieval-store/src/identifiers.rs` | `Identifiers`: the index as a `mif_resolve::Source` for one principal |
 | `crates/mif-cli/src/main.rs`, `crates/mif-mcp/src/main.rs` | Thin binaries calling straight into the library crates' public functions |
 | `crates/mif-retrieval-*/src/` | The retrieval crates. `docs/retrieval/explanation/architecture.md` says what each does |
 | `crates/mif-retrieval-mcp/src/view/`, `crates/mif-retrieval-mcp/src/skill/` | The graph view and the skill that the retrieval server serves |
@@ -192,7 +198,7 @@ lists each CI job with its local command.
 ### Error Handling
 
 - Each library crate owns its own error enum, derived with `thiserror::Error` (`FoldersError`, `BundleError`, `MifSchemaError`, `OntologyError`, `FrontmatterError`, `EmbedError`, `StoreError`). No shared top-level error type across the workspace — each crate's errors are scoped to what it actually does.
-- **Propagation**: use `?`. Never `unwrap()`, `expect()`, or `panic!()` in library code (`crates/mif-core`, `mif-schema`, `mif-ontology`, `mif-problem`, `mif-frontmatter`, `mif-embed`, `mif-store`) — all are `deny`d workspace-wide via `[workspace.lints.clippy]`.
+- **Propagation**: use `?`. Never `unwrap()`, `expect()`, or `panic!()` in library code (`crates/mif-core`, `mif-schema`, `mif-ontology`, `mif-problem`, `mif-frontmatter`, `mif-resolve`, `mif-embed`, `mif-store`) — all are `deny`d workspace-wide via `[workspace.lints.clippy]`.
 - **RFC 9457 Problem Details**: every library error enum implements `mif_problem::ToProblem` (`to_problem(&self) -> ProblemDetails`), mapping each variant to a stable, versioned problem-type URI via a per-variant `ProblemMeta` (see `mif-problem`'s doc comments for the pattern). `mif-cli`'s and `mif-mcp`'s own error enums (`CliError`, `McpError`) delegate to the wrapped library error's `to_problem()` for variants that wrap one, and define their own `ProblemMeta` only for binary-local variants, such as `Io`, `Json`, `Write` and `DuplicateId`.
 - **`mif-cli`**: `main()` returns `ExitCode`, selects `mif_problem::OutputFormat` via an explicit `--format pretty|json` flag (falling back to stderr TTY detection), and renders errors with `error.render(format)` — pretty text or a compact `application/problem+json` envelope. All output goes through `say` and `complain`, which survive a reader that has gone; `println!` does not, and stays denied.
 - **`mif-mcp`**: `main()` returns `anyhow::Result<()>`, but its `#[tool]` methods return `String` values through the MCP protocol rather than printing. An MCP client is inherently a machine consumer, so every tool failure always renders as `error.to_problem().to_json()` (no pretty/JSON format choice).
@@ -379,11 +385,11 @@ Set once at the workspace root (`[profile.*]` — not member-level; profiles are
 
 ### Why a Virtual Workspace, Not a Root Package
 
-The crates share a dependency chain rooted at `mif-problem`, then `mif-core`, and fanning out through `mif-schema`, `mif-ontology`, `mif-frontmatter`, `mif-embed`, and `mif-store` to the binaries `mif-cli` and `mif-mcp` and to the `mif-retrieval-*` crates, and are versioned/released together. A workspace gives real path dependencies during development, one shared `Cargo.lock`, and CI that catches a breaking `mif-core` change in the same PR that introduces it. The root manifest has no `[package]` section (a *virtual* workspace) since no code lives at the workspace root itself — every crate is a real member under `crates/`.
+The crates share a dependency chain rooted at `mif-problem`, then `mif-core`, and fanning out through `mif-schema`, `mif-ontology`, `mif-frontmatter`, `mif-resolve`, `mif-embed`, and `mif-store` to the binaries `mif-cli` and `mif-mcp` and to the `mif-retrieval-*` crates, and are versioned/released together. A workspace gives real path dependencies during development, one shared `Cargo.lock`, and CI that catches a breaking `mif-core` change in the same PR that introduces it. The root manifest has no `[package]` section (a *virtual* workspace) since no code lives at the workspace root itself — every crate is a real member under `crates/`.
 
 ### Why the Libraries Don't Depend on the Binaries
 
-The binaries `mif-cli` and `mif-mcp` are thin consumers of the seven library crates' (`mif-core`, `mif-schema`, `mif-ontology`, `mif-problem`, `mif-frontmatter`, `mif-embed`, `mif-store`) public APIs, not the other way around. The libraries are published independently and meant to be genuinely reusable by third parties who have no interest in a CLI or an MCP server — CLI/MCP-specific concerns (argument parsing, tool-schema derivation) stay out of the library layer entirely.
+The binaries `mif-cli` and `mif-mcp` are thin consumers of the eight library crates' (`mif-core`, `mif-schema`, `mif-ontology`, `mif-problem`, `mif-frontmatter`, `mif-resolve`, `mif-embed`, `mif-store`) public APIs, not the other way around. The libraries are published independently and meant to be genuinely reusable by third parties who have no interest in a CLI or an MCP server — CLI/MCP-specific concerns (argument parsing, tool-schema derivation) stay out of the library layer entirely.
 
 ADR-027 allows two exceptions. `mif-retrieval-commands` depends on `clap`, and only binary crates may depend on it. `mif-retrieval-mcp` depends on `rmcp`, and only `mif-retrieval-commands` and binary crates may depend on it. `mif-retrieval-eval` uses `rmcp` as a client, and only `mif-retrieval-cli` may depend on it. The test `crates/mif-retrieval-commands/tests/dependencies.rs` checks these rules with `cargo metadata`.
 

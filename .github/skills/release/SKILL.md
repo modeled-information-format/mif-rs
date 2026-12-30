@@ -26,7 +26,7 @@ current `[workspace.package].version`. Every phase below ends with a
 verification; do not proceed past a failure — fix it or stop and report.
 
 This workspace publishes **every crate** — the libraries `mif-core`, `mif-problem`,
-`mif-schema`, `mif-frontmatter`, `mif-ontology`, `mif-embed`, `mif-store`, and
+`mif-schema`, `mif-frontmatter`, `mif-ontology`, `mif-resolve`, `mif-embed`, `mif-store`, and
 `mif-retrieval-core`, `-models`, `-store`, `-graph`, `-ingest`, `-pipeline`, `-mcp`,
 `-commands`, `-eval`, and the crates of the binaries, `mif-cli`, `mif-mcp`, and
 `mif-retrieval-cli`, which gives `mif-retrieval` — with **one shared version** (`version.workspace = true` on every member).

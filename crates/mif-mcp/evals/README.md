@@ -73,13 +73,13 @@ question added, removed or moved needs the same change in the test.
 
 ## What is not covered
 
-Seven of the fourteen tools are exercised: `validate_mif_document`,
+Seven of the fifteen tools are exercised: `validate_mif_document`,
 `validate_mif_corpus`, `check_document_set`, `emit_jsonld_document`,
 `emit_markdown_document`, `roundtrip_mif_document` and
 `resolve_ontology_reference`. The questions use the two `emit_` tools only
 without `out`, so nothing is written.
 
-The other seven are left out:
+The other eight are left out:
 
 - `search_documents`, `find_similar_documents`, `get_passage` and
   `corpus_stats` read a vector store, which exists only after an ingest.
@@ -87,6 +87,8 @@ The other seven are left out:
   an answer would depend on the network and on a model's floating-point
   output, and could not be checked in CI. An evaluation question must also
   not rely on an earlier write.
+- `resolve_identifier` has its tests in `../src/identifier.rs`. No question
+  asks for it yet.
 - `ingest_mif_document`, `ingest_mif_corpus` and `remove_document` write the
   store, and the guide allows only questions that read.
 

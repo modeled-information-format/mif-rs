@@ -79,7 +79,7 @@ The structured answer has these fields at the top:
 
 ### `mif_retrieval_get_concept`
 
-Read a document. Read one document whole, or one section of it: its text, how fresh it is, what replaces it, and how many relationships it has of each type; with include, also its citations, provenance, and entities. Text is never cut: a long one goes on at next_offset.
+Read a document. Read one document whole, or one section of it: its text, how fresh it is, what replaces it, and how many relationships it has of each type; with include, also its citations, provenance, and entities. The identifier of an entity (urn:mif:entity:...) gives the document that defines it, or else its record. Text is never cut: a long one goes on at next_offset.
 
 | Argument | Type | Required | Meaning |
 | --- | --- | --- | --- |
@@ -126,7 +126,7 @@ The structured answer has these fields at the top:
 
 ### `mif_retrieval_list_relationships`
 
-List relationships. List the typed relationships of one document or several, those they declare and those declared to them. Compare several with combine, follow more hops with depth or one type per hop with path, or find the chain to a second document with path_to.
+List relationships. List the typed relationships of one document or several, those they declare and those declared to them. Compare several with combine, follow more hops with depth or one type per hop with path, or find the chain to a second document with path_to. The identifier of an entity lists the documents that lead to it.
 
 | Argument | Type | Required | Meaning |
 | --- | --- | --- | --- |

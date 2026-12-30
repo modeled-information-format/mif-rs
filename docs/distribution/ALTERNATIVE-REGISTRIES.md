@@ -28,7 +28,8 @@ entity:
 # How to Publish an mif-rs Crate to an Alternative Cargo Registry
 
 Publish one of the workspace's library crates (`mif-core`, `mif-schema`,
-`mif-ontology`, `mif-problem`, `mif-frontmatter`, `mif-embed`, or `mif-store`)
+`mif-ontology`, `mif-resolve`, `mif-problem`, `mif-frontmatter`, `mif-embed`, or
+`mif-store`)
 to a private or internal sparse-index registry instead of, or in addition to,
 crates.io — for example, when running an internal fork. This guide uses `mif-core` and a registry named
 `internal` as the concrete example; substitute your own crate and registry
@@ -116,6 +117,7 @@ cargo publish -p mif-problem -p mif-core --registry internal
 | `mif-core` | `mif-problem` |
 | `mif-schema`, `mif-embed`, `mif-store` | `mif-problem`, `mif-core` |
 | `mif-ontology`, `mif-frontmatter` | `mif-problem`, `mif-core`, `mif-schema` |
+| `mif-resolve` | `mif-problem`, `mif-core`, `mif-schema`, `mif-ontology`, `mif-frontmatter` |
 
 Cargo checks that each package builds by itself before it uploads it.
 

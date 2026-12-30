@@ -43,7 +43,7 @@ Create, monitor, and — if needed — roll back a release of the `mif-rs`
 workspace: every crate published independently to crates.io, plus attested
 binaries for `mif-cli`, `mif-mcp`, and `mif-retrieval`, and one container image
 per binary. The crates are `mif-core`, `mif-problem`, `mif-schema`,
-`mif-frontmatter`, `mif-ontology`, `mif-embed`, `mif-store`, `mif-cli`, `mif-mcp`,
+`mif-frontmatter`, `mif-ontology`, `mif-resolve`, `mif-embed`, `mif-store`, `mif-cli`, `mif-mcp`,
 `mif-retrieval-core`, `mif-retrieval-models`, `mif-retrieval-store`,
 `mif-retrieval-graph`, `mif-retrieval-ingest`, `mif-retrieval-pipeline`,
 `mif-retrieval-mcp`, `mif-retrieval-commands`, `mif-retrieval-eval`, and
@@ -722,7 +722,7 @@ Use the section that matches the kind of change:
 ### crates.io
 
 - **Packages:** `mif-core`, `mif-problem`, `mif-schema`, `mif-frontmatter`,
-  `mif-ontology`, `mif-embed`, `mif-store`, `mif-cli`, `mif-mcp`, and
+  `mif-ontology`, `mif-resolve`, `mif-embed`, `mif-store`, `mif-cli`, `mif-mcp`, and
   `mif-retrieval-core`, `-models`, `-store`, `-graph`, `-ingest`, `-pipeline`, `-mcp`,
   `-commands`, `-eval`, and `-cli` — each published independently, each via its own
   Trusted Publishing (OIDC) config on crates.io (see Prerequisites above). A
