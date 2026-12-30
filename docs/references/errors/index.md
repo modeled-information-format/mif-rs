@@ -106,6 +106,7 @@ library crate's own problem type. One adds to the detail: an error that ends
 - [mif-cli-invalid-json/v1](/mif-rs/references/errors/mif-cli-invalid-json/v1/)
 - [mif-mcp-invalid-json/v1](/mif-rs/references/errors/mif-mcp-invalid-json/v1/)
 - [mif-cli-document-not-found/v1](/mif-rs/references/errors/mif-cli-document-not-found/v1/)
+- [mif-cli-documents-not-checked/v1](/mif-rs/references/errors/mif-cli-documents-not-checked/v1/)
 - [mif-mcp-document-not-found/v1](/mif-rs/references/errors/mif-mcp-document-not-found/v1/)
 - [mif-cli-no-bundle/v1](/mif-rs/references/errors/mif-cli-no-bundle/v1/)
 - [mif-mcp-no-bundle/v1](/mif-rs/references/errors/mif-mcp-no-bundle/v1/)

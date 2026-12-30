@@ -20,6 +20,7 @@ New to MIF? The [quick start](https://github.com/modeled-information-format/mif-
 mif-cli validate document.md
 mif-cli validate document.json
 mif-cli ontology resolve grazing-plan --ontologies-dir ./ontologies
+mif-cli ontology check records/ --ontologies-dir ./ontologies
 mif-cli ingest document.md
 mif-cli search "a furry pet cat" --limit 5
 mif-cli find-similar urn:mif:9f2c4e1a-7b3d-4c8e-a1f0-5d6b7c8e9a0b --limit 5
@@ -78,6 +79,31 @@ The entity type is checked against the ontology that the record names, or `--ont
 ### `ontology resolve`
 
 `ontology resolve ID --ontologies-dir DIR` prints the `extends` chain of an ontology. `DIR` holds the ontology definitions as YAML files, such as those of the [ontology corpus](https://github.com/modeled-information-format/ontologies).
+
+### `ontology check`
+
+`ontology check PATH... --ontologies-dir DIR` checks records against the ontology that each one names in `ontology.id`: its type, namespace, and ontology version, the attributes of its entity, and its relationships with their targets (MIF specification, sections 4.3 and 10.8). A directory stands for every `.md` file with frontmatter beneath it, except `index.md` and `log.md`. `DIR` is read as `ontology resolve` reads it, without the folders inside it.
+
+```text
+records/quay.md: warning: undeclared-attribute at entity.colour: neither the entity type 'berth' nor one of its traits defines 'colour'
+records/quay.md: error: wrong-value at entity.depth: "deep" is not of type "number"
+checked 1 record: 1 error, 1 warning
+```
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | No errors. There can be warnings |
+| 1 | An ontology file cannot be read |
+| 2 | The check found an error, or there is no record or no ontology. Or a file cannot be used: an ontology that is not valid, a document that is no valid MIF document, or a `.mif/config.yaml` that is not valid |
+| 4 | An ontology or a trait extends itself |
+
+To tell the cases of exit code 2 apart, use `--format json`. The report on stdout gives the `code` of each problem, such as `no-records`, and `unchecked` lists what could not be checked. Without a report, an ontology is not valid, and the problem on stderr names it.
+
+[`ontology-check-failed`](https://modeled-information-format.github.io/mif-rs/references/errors/ontology-check-failed/v1) says what each code means. `--strict` turns an undeclared attribute or namespace into an error. A target that cannot be found is always a warning. A record that names no ontology has nothing to compare, and the last line counts it.
+
+The target of a relationship is looked for in the bundle of the record and in the bundles that it links to, by the rules of `validate --resolve`; an entity in the bundle of the record only. The bundle is the nearest folder above the record that has a `.mif/config.yaml`, if there is one. For a record in no bundle, an identifier is looked for in everything that was given. A path with a `/` in front starts at the root of the bundle. Without a bundle, it starts at the folder that holds everything that was given, or else at the nearest one above it where the file is. Any other path starts at the folder of the record. A document that a symbolic link leads to as well is checked at both places, and counts as one record. An entity that is claimed more than once is reported, and a link to it is not judged. The configuration can also declare relationship types, under `relationship_types`.
+
+With `--format json`, the command prints one report instead: `records`, `without_ontology`, `errors`, `warnings`, `notes`, `unchecked` (each with `file` and `message`), and `problems`, each with `code`, `severity`, `place`, and `message`. A problem of a record also has `file`, and `record` if the record has an id. A problem of an ontology has `ontology`. The problems `no-records` and `no-ontologies` have none of these.
 
 ## Store and search documents
 
