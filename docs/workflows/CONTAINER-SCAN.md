@@ -66,8 +66,6 @@ The `quality-gates.yml` filesystem scan inherits that workflow's top-level trigg
 
 | Event | Condition |
 | --- | --- |
-| `push` | Branch `main` |
-| `pull_request` | Target branch `main` |
 | `schedule` | `0 6 * * 1` (Monday 06:00 UTC) |
 | `workflow_dispatch` | Manual |
 

@@ -7,10 +7,10 @@ use mif_retrieval_core::{DocId, cmp_utf16, kebab};
 use petgraph::graph::NodeIndex;
 use serde::{Deserialize, Serialize};
 
-use crate::GraphError;
 use crate::graph::{Direction, Follow, Graph, Link, Page};
 use crate::paths::MAX_HOPS;
 use crate::walk::{Row, walk};
+use crate::{EntityRecorded, GraphError};
 
 /// The most hops that a listing follows.
 pub const MAX_DEPTH: usize = 3;
@@ -104,6 +104,10 @@ pub struct Related {
     /// The target as written, when it leads to no document.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub target: Option<String>,
+    /// The entity that the target names, when no document defines it and a
+    /// record describes it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub entity: Option<EntityRecorded>,
     /// Its strength, from 0 to 1.
     pub strength: f64,
     /// The relationships of the document at the other end, when asked for.
@@ -357,6 +361,7 @@ impl Graph {
             direction: link.direction,
             to: far.map(|doc| doc.id.clone()),
             target: far.is_none().then(|| relation.target.clone()),
+            entity: self.far_entity(&link),
             strength: decimal(relation.strength),
             counts: counted.map(|far| self.counts(far)),
         })
@@ -365,7 +370,7 @@ impl Graph {
 
 /// The number that `strength` was written as: 0.9, not the nearest to it that
 /// the index can hold.
-fn decimal(strength: f32) -> f64 {
+pub fn decimal(strength: f32) -> f64 {
     strength
         .to_string()
         .parse()

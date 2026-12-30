@@ -8,7 +8,7 @@ use rusqlite::{Row, named_params};
 
 use crate::entities::{alias, vector};
 use crate::meta::{parsed, scopes, stored};
-use crate::{GraphDoc, Index, PassageKey, StoreError};
+use crate::{GraphDoc, GraphRows, Index, PassageKey, StoreError};
 
 /// All that a ranking over the graph walks: what a principal may see of it.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -46,7 +46,7 @@ pub fn kept<'a>(merged: &'a BTreeMap<String, String>, urn: &'a str) -> &'a str {
 impl Index {
     /// What a ranking over the graph walks for `who`.
     pub fn rank_source(&self, who: &Principal) -> Result<RankSource, StoreError> {
-        let (docs, edges) = self.graph(who)?;
+        let GraphRows { docs, edges, .. } = self.graph(who)?;
         Ok(RankSource {
             docs,
             edges,
@@ -144,11 +144,16 @@ impl Index {
     /// The types of the edges that the documents `who` may see author, and
     /// their inverses.
     pub fn edge_types(&self, who: &Principal) -> Result<Vec<String>, StoreError> {
-        self.seen(
+        let mut types: Vec<String> = self.seen(
             "SELECT DISTINCT e.type FROM edges e JOIN seen d ON d.id = e.origin_doc ORDER BY 1",
             who,
             |row| Ok(row.get(0)?),
-        )
+        )?;
+        let tied = self.to_entities(None, who)?;
+        types.extend(tied.into_iter().map(|edge| edge.edge_type));
+        types.sort_unstable();
+        types.dedup();
+        Ok(types)
     }
 
     /// The entity type of each document that `who` may see and that has one.
@@ -172,7 +177,7 @@ impl Index {
         at: Option<Instant>,
         who: &Principal,
     ) -> Result<BTreeMap<(String, bool), BTreeSet<DocId>>, StoreError> {
-        let docs: Vec<&str> = docs.iter().map(DocId::as_str).collect();
+        let named: Vec<&str> = docs.iter().map(DocId::as_str).collect();
         let mut query = self.conn.prepare_cached(
             "WITH seen AS (SELECT id FROM doc_meta \
                WHERE acl_scope IN (SELECT value FROM json_each(:scopes))), \
@@ -191,7 +196,7 @@ impl Index {
         )?;
         let mut rows = query.query(named_params! {
             ":scopes": scopes(who),
-            ":docs": serde_json::json!(docs).to_string(),
+            ":docs": serde_json::json!(named).to_string(),
             ":at": at.map(stored),
         })?;
         let mut found: BTreeMap<(String, bool), BTreeSet<DocId>> = BTreeMap::new();
@@ -199,12 +204,25 @@ impl Index {
             let way = (row.get("type")?, row.get("out")?);
             found.entry(way).or_default().insert(parsed(row, "id")?);
         }
+        for edge in self.to_entities(at, who)? {
+            let ends = edge.dst.map(|dst| {
+                [
+                    (edge.src.clone(), true, dst.clone()),
+                    (dst, false, edge.src),
+                ]
+            });
+            let ends = ends.into_iter().flatten();
+            for (_, out, to) in ends.filter(|(from, ..)| docs.contains(from)) {
+                let way = (edge.edge_type.clone(), out);
+                found.entry(way).or_default().insert(to);
+            }
+        }
         Ok(found)
     }
 
     /// What `read` makes of each row that `sql` finds, in which `seen` has the
     /// documents that `who` may see.
-    fn seen<T>(
+    pub(crate) fn seen<T>(
         &self,
         sql: &str,
         who: &Principal,

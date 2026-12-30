@@ -76,7 +76,7 @@ pub mod resolved;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::hash::BuildHasher;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use mif_problem::{
     Applicability, CodeAction, ProblemDetails, ProblemMeta, SuggestedFix, ToProblem,
@@ -561,6 +561,16 @@ fn load_dir<T>(
             paths.push(path);
         }
     }
+    load_files(paths, parse, id)
+}
+
+/// The definitions in the files at `paths`, for [`load_dir`] and
+/// [`load_definitions_from_files`].
+fn load_files<T>(
+    mut paths: Vec<PathBuf>,
+    parse: fn(&str, &str) -> Result<T, OntologyError>,
+    id: fn(&T) -> &str,
+) -> Result<HashMap<String, T>, OntologyError> {
     paths.sort();
 
     let mut loaded = HashMap::new();
@@ -624,6 +634,22 @@ pub fn load_definitions_from_dir(
     dir: &Path,
 ) -> Result<HashMap<String, OntologyDefinition>, OntologyError> {
     load_dir(dir, parse_full_definition, |definition| {
+        definition.metadata.id.as_str()
+    })
+}
+
+/// Loads the ontology definition files at `paths`, for a caller that finds
+/// them by rules of its own, as [`load_definitions_from_dir`] loads those of
+/// one folder.
+///
+/// # Errors
+///
+/// Returns what [`load_definitions_from_dir`] returns for a file that it
+/// cannot use.
+pub fn load_definitions_from_files(
+    paths: Vec<PathBuf>,
+) -> Result<HashMap<String, OntologyDefinition>, OntologyError> {
+    load_files(paths, parse_full_definition, |definition| {
         definition.metadata.id.as_str()
     })
 }

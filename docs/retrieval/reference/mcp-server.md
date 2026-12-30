@@ -79,13 +79,13 @@ The structured answer has these fields at the top:
 
 ### `mif_retrieval_get_concept`
 
-Read a document. Read one document whole, or one section of it: its text, how fresh it is, what replaces it, and how many relationships it has of each type; with include, also its citations, provenance, and entities. Text is never cut: a long one goes on at next_offset.
+Read a document. Read one document whole, or one section of it: its text, how fresh it is, what replaces it, and how many relationships it has of each type; with include, also its citations, provenance, and entities. The identifier of an entity (urn:mif:entity:...) gives the document that defines it, or else its record. Text is never cut: a long one goes on at next_offset.
 
 | Argument | Type | Required | Meaning |
 | --- | --- | --- | --- |
 | `concept` | string | yes | The document, by identifier, path, or title. |
 | `section` | string | no | Return only the section with this heading, and those below it. |
-| `include` | array of (`"citations"`, `"provenance"`, `"entities"`) | no | What else to return. |
+| `include` | array of (`"citations"`, `"provenance"`, `"entities"`) | no | What else to return of a document. Not for the record of an entity. |
 | `max_chars` | integer | no | The most characters of a page, from 200 to 50,000 [default: 20,000]. |
 | `offset` | integer | no | Where the page starts: the `next_offset` of the page before it. Default: `0`. |
 | `revision` | string | no | The revision of the page before it, so that a document that changed in between is not read as one. |
@@ -126,7 +126,7 @@ The structured answer has these fields at the top:
 
 ### `mif_retrieval_list_relationships`
 
-List relationships. List the typed relationships of one document or several, those they declare and those declared to them. Compare several with combine, follow more hops with depth or one type per hop with path, or find the chain to a second document with path_to.
+List relationships. List the typed relationships of one document or several, those they declare and those declared to them. Compare several with combine, follow more hops with depth or one type per hop with path, or find the chain to a second document with path_to. The identifier of an entity lists the documents that lead to it.
 
 | Argument | Type | Required | Meaning |
 | --- | --- | --- | --- |

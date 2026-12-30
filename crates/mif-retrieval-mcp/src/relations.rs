@@ -4,8 +4,9 @@ use std::collections::BTreeMap;
 
 use mif_retrieval_core::{DocId, Instant, Stage};
 use mif_retrieval_graph::{
-    ChangeKind, Counts, Direction, EndReason, Graph, MAX_DEPTH, MAX_HOPS, MAX_NEIGHBORHOOD_DEPTH,
-    MAX_PATH_STEPS, Omitted, Page, PathStep, Related, RelationshipQuery, Texts, Via,
+    ChangeKind, Counts, DeclaredTo, Declares, Direction, EndReason, Graph, MAX_DEPTH, MAX_HOPS,
+    MAX_NEIGHBORHOOD_DEPTH, MAX_PATH_STEPS, Omitted, Page, PathStep, Related, RelationshipQuery,
+    Texts, Via,
 };
 use mif_retrieval_store::Filter;
 use schemars::JsonSchema;
@@ -14,6 +15,7 @@ use serde_json::{Map, Value, json};
 
 use crate::answer::{Answer, Body, DocRef, Listed};
 use crate::engine::{Engine, Work, known_types, resolve};
+use crate::entity::EntityOf;
 use crate::envelope::{Name, Text};
 use crate::{ToolError, args};
 
@@ -48,8 +50,10 @@ impl From<Counts> for NamedCounts {
 #[derive(Serialize, JsonSchema)]
 struct Row {
     hop: usize,
-    #[schemars(with = "String")]
-    from: DocId,
+    /// The document that it was read from; none when an entity was asked about.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<String>")]
+    from: Option<DocId>,
     #[serde(rename = "type")]
     edge_type: Name,
     #[schemars(with = "String")]
@@ -59,6 +63,9 @@ struct Row {
     /// The target as written, when it leads to no document.
     #[serde(skip_serializing_if = "Option::is_none")]
     target: Option<Name>,
+    /// The entity that the target names, when only a record describes it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    entity: Option<EntityOf>,
     strength: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
     counts: Option<NamedCounts>,
@@ -68,13 +75,29 @@ impl Row {
     fn of(graph: &Graph, related: Related) -> Self {
         Self {
             hop: related.hop,
-            from: related.from,
+            from: Some(related.from),
             edge_type: Name(related.edge_type),
             direction: related.direction,
             to: related.to.and_then(|id| DocRef::of(graph, &id)),
             target: related.target.map(Name),
+            entity: related.entity.map(Into::into),
             strength: related.strength,
             counts: related.counts.map(Into::into),
+        }
+    }
+
+    /// A relationship that a document declares to the entity asked about.
+    fn to_entity(graph: &Graph, declared: Declares) -> Self {
+        Self {
+            hop: 1,
+            from: None,
+            edge_type: Name(declared.edge_type),
+            direction: Direction::Incoming,
+            to: DocRef::of(graph, &declared.from),
+            target: None,
+            entity: None,
+            strength: declared.strength,
+            counts: None,
         }
     }
 }
@@ -237,6 +260,9 @@ pub type Changes = Body<ChangesSay, Changed>;
 #[derive(Serialize, JsonSchema)]
 pub struct Rows {
     concepts: Vec<OfConcept>,
+    /// The entity asked about, when only a record describes it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    entity: Option<EntityOf>,
     /// The relationship types in use.
     types: Vec<Name>,
     relationships: Vec<Row>,
@@ -297,6 +323,61 @@ struct Change {
     replaced_by: Vec<DocRef>,
 }
 
+/// What documents declare to the entity that `names` is, when it is one that
+/// only a record describes.
+fn of_entity(
+    graph: &Graph,
+    asked: &args::ListRelationships,
+    names: &[String],
+    work: &mut Work<'_>,
+) -> Result<Option<Answer>, ToolError> {
+    let [name] = names else {
+        return Ok(None);
+    };
+    let Some((entity, _)) = graph.entity(name.trim()) else {
+        return Ok(None);
+    };
+    let alone = matches!(asked.combine, args::Combined::Each)
+        && asked.depth.unwrap_or(1) == 1
+        && asked.path.is_empty()
+        && asked.path_to.is_none();
+    if !alone {
+        return Err(ToolError::OnlyRecord(name.trim().to_string()));
+    }
+    let follow = args::follow(asked.types.clone(), asked.direction, asked.include_expired);
+    let page = args::page(asked.limit, 50, asked.offset);
+    let mut found = if follow.direction == Some(Direction::Outgoing) {
+        // Those that the record of an entity holds are not in the graph.
+        DeclaredTo::default()
+    } else {
+        work.step(Stage::Graph, |_| {
+            Ok::<_, ToolError>(graph.declared_to(&entity.path, &follow, page))
+        })?
+    };
+    if asked.counts_only {
+        found.relationships.clear();
+        found.next_offset = None;
+    }
+    let says = RelationshipsSay {
+        listed: Listed {
+            as_of: graph.at(),
+            total: found.total,
+            excluded_expired: found.excluded_expired,
+            next_offset: found.next_offset,
+        },
+        hops: None,
+    };
+    let rows = found.relationships.into_iter();
+    let untrusted = Rows {
+        concepts: Vec::new(),
+        entity: Some(entity.into()),
+        types: found.types.into_keys().map(Name).collect(),
+        relationships: rows.map(|row| Row::to_entity(graph, row)).collect(),
+    };
+    let count = untrusted.relationships.len();
+    Answer::of(count, &Relationships { says, untrusted }).map(Some)
+}
+
 impl Engine {
     pub(crate) fn relationships(
         &self,
@@ -304,14 +385,17 @@ impl Engine {
         now: Instant,
         work: &mut Work<'_>,
     ) -> Result<Answer, ToolError> {
-        let asked: args::ListRelationships = args::read(arguments)?;
-        let names = asked.concept.list();
+        let mut asked: args::ListRelationships = args::read(arguments)?;
+        let names = std::mem::take(&mut asked.concept).list();
         args::within("the number of concept", names.len(), 1, MAX_CONCEPTS)?;
         args::within("the length of path", asked.path.len(), 0, MAX_PATH_STEPS)?;
         let depth = args::within("depth", asked.depth.unwrap_or(1), 1, MAX_DEPTH)?;
         let graph = self.graph(work, asked.as_of.unwrap_or(now))?;
         known_types(&graph, &asked.types)?;
         known_types(&graph, asked.path.iter().map(|hop| &hop.edge_type))?;
+        if let Some(answer) = of_entity(&graph, &asked, &names, work)? {
+            return Ok(answer);
+        }
         let concepts: Result<Vec<DocId>, _> =
             names.iter().map(|name| resolve(&graph, name)).collect();
         let path_to = asked.path_to.as_deref().map(|name| resolve(&graph, name));
@@ -352,6 +436,7 @@ impl Engine {
         let rows = found.relationships.into_iter();
         let untrusted = Rows {
             concepts,
+            entity: None,
             types,
             relationships: rows.map(|row| Row::of(&graph, row)).collect(),
         };

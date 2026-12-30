@@ -15,11 +15,13 @@ Create a new Rust module for this project.
 ## Steps
 
 1. Pick the crate the module belongs to, respecting the workspace's dependency
-   chain: every crate but `mif-problem` depends on `mif-problem`; `mif-schema`,
+   chain: every crate but `mif-problem` and `mif-resolve` depends on
+   `mif-problem`; `mif-schema`,
    `mif-embed`, and `mif-store` also depend on `mif-core`; `mif-frontmatter` on
    `mif-schema` for its tests only; `mif-ontology` on `mif-core` and `mif-schema`;
-   `mif-cli`/`mif-mcp` on all seven libraries. The `mif-retrieval-*` crates may
-   depend on the seven, and none of the seven on them.
+   `mif-resolve` on `mif-core`, `mif-frontmatter`, and `mif-ontology`;
+   `mif-cli`/`mif-mcp` on all eight libraries. The `mif-retrieval-*` crates may
+   depend on the eight, and none of the eight on them.
 2. Create `crates/{crate_name}/src/{module_name}.rs` with:
    - Module-level doc comment explaining purpose
    - Public types and functions with full documentation

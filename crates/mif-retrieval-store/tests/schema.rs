@@ -6,7 +6,9 @@ mod schema {
     use std::path::{Path, PathBuf};
 
     use mif_problem::ToProblem;
-    use mif_retrieval_store::{Index, MIGRATE_V1_SQL, MIGRATE_V2_SQL, SCHEMA_VERSION, StoreError};
+    use mif_retrieval_store::{
+        Index, MIGRATE_V1_SQL, MIGRATE_V2_SQL, MIGRATE_V3_SQL, SCHEMA_VERSION, StoreError,
+    };
     use rusqlite::{Connection, params};
 
     /// A fresh folder for one test.
@@ -71,6 +73,9 @@ mod schema {
         )));
         assert!(design.contains(&format!(
             "```sql\n{MIGRATE_V2_SQL}PRAGMA user_version = 2;\n```"
+        )));
+        assert!(design.contains(&format!(
+            "```sql\n{MIGRATE_V3_SQL}PRAGMA user_version = 3;\n```"
         )));
     }
 
@@ -227,7 +232,7 @@ mod schema {
                 "{text}"
             );
             assert!(
-                text.contains("version 7") && text.contains("version 2"),
+                text.contains("version 7") && text.contains("version 3"),
                 "{text}"
             );
         }
@@ -236,7 +241,7 @@ mod schema {
     #[test]
     fn another_programs_file_is_refused_and_left_alone() {
         let dir = folder("foreign");
-        for version in [0, 1, 2] {
+        for version in [0, 1, 2, 3] {
             let path = dir.join(format!("{version}.db"));
             let db = Connection::open(&path).unwrap();
             db.execute_batch("CREATE TABLE vectors (id TEXT)").unwrap();

@@ -9,6 +9,7 @@ use serde_json::{Map, Value};
 use crate::answer::{Answer, Body, DocRef};
 use crate::args::Part;
 use crate::engine::{Engine, Work, resolve};
+use crate::entity::EntityRead;
 use crate::envelope::{Name, Text};
 use crate::pages::{self, Wanted};
 use crate::relations::NamedCounts;
@@ -113,10 +114,15 @@ struct EntityRef {
 /// The answer of the tool.
 pub type Output = Body<Says, One>;
 
-/// The document.
+/// The document, or an entity that no document defines.
 #[derive(Serialize, JsonSchema)]
 pub struct One {
-    concept: Concept,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    concept: Option<Concept>,
+    /// What the identifier of an entity leads to, when only a record in
+    /// `.mif/entities/` describes it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    entity: Option<EntityRead>,
 }
 
 impl Engine {
@@ -130,6 +136,9 @@ impl Engine {
         let wanted = Wanted::of(asked.max_chars, asked.offset)?;
         let at = asked.as_of.unwrap_or(now);
         let graph = self.graph(work, at)?;
+        if let Some((entity, record)) = EntityRead::of(&graph, asked.concept.trim(), work)? {
+            return entity_answer(entity, &record, &asked, wanted, at);
+        }
         let id = resolve(&graph, &asked.concept)?;
         let gone = || ToolError::NoConcept(asked.concept.clone());
         let (doc, rows) = DocRef::of(&graph, &id)
@@ -176,9 +185,48 @@ impl Engine {
             next_offset: page.next,
             revision,
         };
-        let untrusted = One { concept };
+        let untrusted = One {
+            concept: Some(concept),
+            entity: None,
+        };
         Answer::of(1, &Output { says, untrusted })
     }
+}
+
+/// The answer about `entity`, whose record says `record`.
+fn entity_answer(
+    entity: EntityRead,
+    record: &str,
+    asked: &args::GetConcept,
+    wanted: Wanted,
+    at: Instant,
+) -> Result<Answer, ToolError> {
+    if !asked.include.is_empty() {
+        let reason = "`include` is about a document, and this identifier leads to the record of an \
+                      entity: ask again without it, and read the record's text";
+        return Err(ToolError::Argument(reason.to_string()));
+    }
+    if let Some(section) = &asked.section {
+        return Err(ToolError::NoSection {
+            section: section.clone(),
+            headings: Vec::new(),
+        });
+    }
+    let revision = pages::revision_of([entity.urn(), record]);
+    pages::same(asked.revision.as_deref(), &revision)?;
+    let page = wanted.page(&[record])?;
+    let text = page.parts.first().map_or("", |part| part.shown);
+    let says = Says {
+        as_of: at,
+        total_chars: page.total,
+        next_offset: page.next,
+        revision,
+    };
+    let untrusted = One {
+        concept: None,
+        entity: Some(entity.with_text(text)),
+    };
+    Answer::of(1, &Output { says, untrusted })
 }
 
 /// The text of `sections`.

@@ -16,7 +16,7 @@ mod dependencies {
     ];
 
     /// The crates that a release publishes: all of them, today (ADR-028).
-    const PUBLISHED: [&str; 19] = [
+    const PUBLISHED: [&str; 20] = [
         "mif-cli",
         "mif-core",
         "mif-embed",
@@ -24,6 +24,7 @@ mod dependencies {
         "mif-mcp",
         "mif-ontology",
         "mif-problem",
+        "mif-resolve",
         "mif-retrieval-cli",
         "mif-retrieval-commands",
         "mif-retrieval-core",

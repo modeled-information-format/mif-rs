@@ -71,7 +71,7 @@ Determine scope:
 
 - [ ] Is the vulnerability in this workspace's own code (`mif-core`,
       `mif-schema`, `mif-ontology`, `mif-problem`, `mif-frontmatter`,
-      `mif-embed`, `mif-store`, `mif-cli`, `mif-mcp`, `mif-retrieval-*`), or in a
+      `mif-resolve`, `mif-embed`, `mif-store`, `mif-cli`, `mif-mcp`, `mif-retrieval-*`), or in a
       dependency?
 - [ ] Which published versions are affected?
 - [ ] What's the attack vector — network, local, physical?
@@ -185,15 +185,18 @@ assessing "why didn't this get caught earlier."
 
 | Tool | Workflow | Trigger | What it checks |
 |---|---|---|---|
-| cargo-deny | `ci-checks.yml` (`deny` job) | Every push/PR | Advisories, licenses, banned crates (`openssl`, `atty`), sources |
+| cargo-deny | `ci-checks.yml` (`deny` job) | Every PR | Advisories, licenses, banned crates (`openssl`, `atty`), sources |
 | cargo-audit | `security-audit.yml` | Daily 00:00 UTC; push touching `Cargo.toml`/`Cargo.lock`; manual | RustSec advisory database |
-| Gitleaks + TruffleHog | `secrets-scan.yml` (calls the org's `reusable-secrets.yml`) | Every push/PR; manual | Committed secrets, API keys, tokens |
-| CodeQL (SAST) | `quality-gates.yml` (`sast` job, calls `reusable-sast-codeql.yml`) | Push to `main`, every PR, weekly Monday 06:00 UTC | Static analysis, Rust code patterns |
-| OSV-Scanner (SCA) | `quality-gates.yml` (`sca` job, calls `reusable-sca-osv.yml`) | Push to `main`, every PR, weekly | Known vulnerabilities against `Cargo.lock`, `fail-on-severity: high` |
-| Trivy (IaC + license) | `quality-gates.yml` (`trivy` job, `scan-iac: true`) | Push to `main`, every PR, weekly | Dockerfile/manifest misconfig, license issues |
-| Trivy (container image) | `pipeline.yml` (`gate-image` job) | Push to `main`/tags | Vulnerabilities in the `mif-cli` image, which shares its base and lock file with the other images, bound to the image digest via attestation |
-| OpenSSF Scorecard | `quality-gates.yml` (`posture` job, calls `reusable-scorecard.yml`) | Push to `main`; weekly | Supply-chain posture score |
-| pin-check | `pipeline.yml` (`pin-check` job) | Every push/PR | Every `uses:` is pinned to a full commit SHA |
+| Gitleaks + TruffleHog | `secrets-scan.yml` (calls the org's `reusable-secrets.yml`) | Every PR; push to `main`; manual | Committed secrets, API keys, tokens |
+| CodeQL (SAST) | `quality-gates.yml` (`sast` job, calls `reusable-sast-codeql.yml`) | Weekly, Monday 06:00 UTC; manual; every release (`release.yml`) | Static analysis, Rust code patterns |
+| OSV-Scanner (SCA) | `quality-gates.yml` (`sca` job, calls `reusable-sca-osv.yml`) | Weekly; manual; every release (`release.yml`) | Known vulnerabilities against `Cargo.lock`, `fail-on-severity: high` |
+| Trivy (IaC + license) | `quality-gates.yml` (`trivy` job, `scan-iac: true`) | Weekly; manual; every release (`release.yml`) | Dockerfile/manifest misconfig, license issues |
+| Trivy (container image) | `pipeline.yml` (`gate-image` job) | Version tags; manual | Vulnerabilities in the `mif-cli` image, which shares its base and lock file with the other images, bound to the image digest via attestation |
+| OpenSSF Scorecard | `quality-gates.yml` (`posture` job, calls `reusable-scorecard.yml`) | Weekly | Supply-chain posture score |
+| pin-check | `pipeline.yml` (`pin-check` job) | Every PR; version tags | Every `uses:` is pinned to a full commit SHA |
+
+A pull request is merged without the CodeQL, OSV-Scanner, and Trivy scans. To scan a
+merged change at once, run `gh workflow run quality-gates.yml`.
 
 All SAST/SCA/IaC-license/container-scan verdicts land in the repo's code
 scanning tab and are additionally signed as attestations bound to the release

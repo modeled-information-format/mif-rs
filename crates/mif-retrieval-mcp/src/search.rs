@@ -288,13 +288,12 @@ fn hit(graph: &Graph, row: FoldRow<Candidate>, piece: Piece) -> Option<Hit> {
     let score = row.hit.as_ref().map(|hit| hit.score);
     let score = score.or_else(|| row.superseded.first().map(|(_, hit)| hit.score));
     let lines = piece.relationships.into_iter().map(|related| {
-        let title = related.to.as_ref().and_then(|to| graph.doc(to));
-        let title = title.map(|doc| doc.name().to_string()).or(related.target);
+        let title = graph.far_name(&related);
         Line {
             edge_type: Name(related.edge_type),
             direction: related.direction,
             id: related.to,
-            title: Name(title.unwrap_or_default()),
+            title: Name(title),
         }
     });
     Some(Hit {

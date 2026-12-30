@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use mif_ontology::OntologyDefinition;
+use mif_resolve::Identifier;
 use mif_retrieval_core::{Alias, AliasKind, Citation, DocMeta, Entity, Mention, Names, TypeText};
 use serde_json::Value;
 
@@ -53,11 +54,26 @@ pub fn names(meta: &DocMeta, projection: &Value) -> Names {
     }
 }
 
+/// The entity that the document with `meta` and `projection` defines, when it
+/// is another than the document.
+pub fn defines(meta: &DocMeta, projection: &Value) -> Option<String> {
+    let entity = defined(meta, projection, projection.get("entity")?)?;
+    Some(entity.urn).filter(|urn| *urn != meta.id.to_string())
+}
+
+/// `id` in the one spelling that identifiers are compared in. One that MIF has no
+/// rule for is kept as it is; `None` for what is no identifier of MIF.
+fn canonical(id: &str) -> Option<String> {
+    let known = Identifier::parse(id).identifier.ok();
+    let known = known.and_then(|id| id.urn());
+    known.or_else(|| id.starts_with(ENTITY_URN).then(|| id.to_string()))
+}
+
 /// The entity that the document defines in its `entity` block.
 fn defined(meta: &DocMeta, projection: &Value, block: &Value) -> Option<Entity> {
     let name = text(block, "name")?;
     let urn = text(block, "entity_id")
-        .filter(|id| id.starts_with(ENTITY_URN))
+        .and_then(|id| canonical(&id))
         .unwrap_or_else(|| meta.id.to_string());
     let definition = ["definition", "intent", "summary"]
         .into_iter()
@@ -83,8 +99,8 @@ fn named(reference: &Value) -> Option<(Entity, Mention)> {
         .as_str()
         .or_else(|| node.get("@id").and_then(Value::as_str))
         .or_else(|| node.get("id").and_then(Value::as_str))
-        .filter(|urn| !urn.is_empty())?
-        .to_string();
+        .filter(|urn| !urn.is_empty())?;
+    let urn = canonical(urn).unwrap_or_else(|| urn.to_string());
     // `urn:mif:entity:<type>:<name>` says both, if nothing else does.
     let mut parts = urn.rsplit(':');
     let last = parts.next().unwrap_or_default().replace('-', " ");

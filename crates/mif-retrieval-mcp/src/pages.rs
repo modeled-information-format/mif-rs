@@ -116,12 +116,19 @@ fn start(text: &str, room: usize) -> &str {
 /// What stands for the content of documents whose content hashes are `hashes`,
 /// each by its document.
 pub fn revision<'h>(hashes: impl IntoIterator<Item = (&'h DocId, &'h str)>) -> String {
+    revision_of(
+        hashes
+            .into_iter()
+            .flat_map(|(doc, hash)| [doc.as_str(), hash]),
+    )
+}
+
+/// What stands for the content that `parts` say.
+pub fn revision_of<'p>(parts: impl IntoIterator<Item = &'p str>) -> String {
     let mut sum = Sha256::new();
-    for (doc, hash) in hashes {
-        for part in [doc.as_str(), hash] {
-            sum.update(part.as_bytes());
-            sum.update(b"\n");
-        }
+    for part in parts {
+        sum.update(part.as_bytes());
+        sum.update(b"\n");
     }
     let sum = sum.finalize();
     let start = sum.iter().take(8);

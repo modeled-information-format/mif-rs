@@ -6,6 +6,7 @@ members = [
     "crates/mif-ontology",
     "crates/mif-problem",
     "crates/mif-frontmatter",
+    "crates/mif-resolve",
     "crates/mif-embed",
     "crates/mif-store",
     "crates/mif-cli",
@@ -96,6 +97,10 @@ version = "0.21.0"
 
 [workspace.dependencies.mif-frontmatter]
 path = "crates/mif-frontmatter"
+version = "0.21.0"
+
+[workspace.dependencies.mif-resolve]
+path = "crates/mif-resolve"
 version = "0.21.0"
 
 [workspace.dependencies.mif-embed]

@@ -26,11 +26,12 @@ Rust implementation of the [MIF (Modeled Information Format)](https://mif-spec.d
 | [`mif-core`](crates/mif-core) | library | Shared types: `OntologyReference`, `EntityReference`, `EntityData`, `ConceptType` |
 | [`mif-schema`](crates/mif-schema) | library | JSON Schema validation of MIF documents, citations, and ontology definitions |
 | [`mif-ontology`](crates/mif-ontology) | library | Ontology `extends` chain resolution, of any depth, the entity types and relationships a chain defines, and a check of an entity block against its type |
+| [`mif-resolve`](crates/mif-resolve) | library | Resolution of `urn:mif:` identifiers, of concepts and of entities, to their records, with checks against an ontology |
 | [`mif-problem`](crates/mif-problem) | library | RFC 9457 Problem Details error envelopes |
 | [`mif-frontmatter`](crates/mif-frontmatter) | library | Markdown frontmatter <-> JSON-LD lossless round-trip |
 | [`mif-embed`](crates/mif-embed) | library | Local sentence-embedding inference |
 | [`mif-store`](crates/mif-store) | library | `SQLite` vector store for document embeddings |
-| [`mif-cli`](crates/mif-cli) | binary | Command-line interface (`validate`, `ontology resolve`, `ingest`, `search`, `get-passage`, `find-similar`, `corpus-stats`, `remove`, `prune`, `roundtrip`, `emit-jsonld`, `emit-markdown`) |
+| [`mif-cli`](crates/mif-cli) | binary | Command-line interface (`validate`, `resolve`, `ontology resolve`, `ingest`, `search`, `get-passage`, `find-similar`, `corpus-stats`, `remove`, `prune`, `roundtrip`, `emit-jsonld`, `emit-markdown`) |
 | [`mif-mcp`](crates/mif-mcp) | binary | MCP server exposing most of the same operations as tools (not `prune`), whole-directory validation and ingestion as tasks, and the mif-docs skills |
 | [`mif-retrieval-cli`](crates/mif-retrieval-cli) | binary | The program `mif-retrieval`: searches a folder of MIF documents by words and by meaning, answers questions from the graph of their relationships, and serves both to an agent over MCP |
 
@@ -88,7 +89,7 @@ run a [container image](docs/distribution/DOCKER-REGISTRIES.md).
 The libraries, in a Rust project:
 
 ```bash
-cargo add mif-core mif-schema mif-ontology mif-problem mif-frontmatter mif-embed mif-store
+cargo add mif-core mif-schema mif-ontology mif-resolve mif-problem mif-frontmatter mif-embed mif-store
 ```
 
 ## Quick start
@@ -188,9 +189,10 @@ cargo deny check
 
 ## CI/CD and releases
 
-CI (`pipeline.yml`, `quality-gates.yml`) runs formatting, lint, tests, docs,
-supply-chain checks, and the org's SAST/SCA/Trivy scans on every push to
-`main` and every PR. Scorecard runs on a push and on a schedule, not on a PR.
+A pull request runs formatting, lint, the tests on Linux, and the supply-chain
+checks (`pipeline.yml`). The pull request of a release runs the full checks and
+builds the images. The org's SAST/SCA/Trivy scans and Scorecard run every week
+(`quality-gates.yml`), and a release runs its own scans.
 Releases are tag-triggered (`release.yml`, `publish.yml`) and produce SLSA-attested, multi-platform binaries
 for `mif-cli`, `mif-mcp`, and `mif-retrieval`, plus crates.io publication via Trusted
 Publishing. See [`docs/runbooks/RELEASING.md`](docs/runbooks/RELEASING.md)

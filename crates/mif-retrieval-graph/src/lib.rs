@@ -15,6 +15,7 @@ mod checks;
 mod citations;
 mod claims;
 mod dependents;
+mod entities;
 mod error;
 mod facts;
 mod fold;
@@ -39,6 +40,7 @@ pub use checks::{
 pub use citations::citation_mismatches;
 pub use claims::{Figures, ProseLine, content_stems, figures, prose_lines, removed_lines};
 pub use dependents::{Dependent, Dependents, Stated, Texts, Via};
+pub use entities::{DeclaredTo, Declares, EntityRecorded};
 pub use error::GraphError;
 pub use facts::{Between, Declared};
 pub use fold::{FoldOptions, FoldRow, Folded, MAX_SUPERSEDED_NOTES};

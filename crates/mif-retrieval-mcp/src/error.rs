@@ -25,6 +25,21 @@ pub enum ToolError {
         /// The documents.
         ids: Vec<DocId>,
     },
+    /// Several places describe the entity.
+    #[error("several files describe the entity '{urn}'; `untrusted` lists them")]
+    SeveralRecords {
+        /// The entity's identifier, as asked.
+        urn: String,
+        /// The files.
+        paths: Vec<String>,
+    },
+    /// No document defines the entity, and the tool is about documents.
+    #[error(
+        "'{0}' is an entity that has a record and that no document defines; read the record with \
+         mif_retrieval_get_concept, and name it alone, one hop deep, in \
+         mif_retrieval_list_relationships to list the documents that lead to it"
+    )]
+    OnlyRecord(String),
     /// No document uses the relationship type.
     #[error("no document uses the relationship type '{edge_type}'; `untrusted` lists those in use")]
     UnknownType {
@@ -83,6 +98,8 @@ impl ToProblem for ToolError {
             Self::Store(error) => return error.to_problem(),
             Self::Argument(_)
             | Self::Ambiguous { .. }
+            | Self::SeveralRecords { .. }
+            | Self::OnlyRecord(_)
             | Self::UnknownType { .. }
             | Self::NoSection { .. } => (
                 "mif-retrieval-mcp-invalid-argument",
