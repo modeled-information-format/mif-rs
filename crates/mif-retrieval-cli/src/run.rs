@@ -29,6 +29,10 @@ pub struct RunArgs {
     /// The corpus's name in the allow-list and the lock.
     #[arg(long)]
     name: String,
+    /// Index the documents of arms 4 to 7 with the ontologies in this folder.
+    /// Those of the corpus itself are never read.
+    #[arg(long, value_name = "FOLDER")]
+    ontologies: Option<PathBuf>,
     /// A clone of the Obsidian plugin, which must be at the commit in
     /// `plugin.lock`.
     #[arg(long)]
@@ -134,6 +138,32 @@ const PAIRS: [(&str, &str); 8] = [
     ("auto", "pipeline"),
 ];
 
+/// Copies the definitions in the folder `from` to the folder `to`.
+fn copy_ontologies(from: &Path, to: &Path) -> Result<(), EvalError> {
+    let failed = |source| EvalError::Io {
+        path: from.display().to_string(),
+        source,
+    };
+    let mut copied = 0;
+    for entry in std::fs::read_dir(from).map_err(failed)? {
+        let path = entry.map_err(failed)?.path();
+        let is_yaml = |ending| ending == "yaml" || ending == "yml";
+        let Some(name) = path
+            .file_name()
+            .filter(|_| path.extension().is_some_and(is_yaml))
+        else {
+            continue;
+        };
+        write_file(&to.join(name), &std::fs::read(&path).map_err(failed)?)?;
+        copied += 1;
+    }
+    if copied == 0 {
+        let reason = "there is no .yaml or .yml file in it";
+        return Err(failed(std::io::Error::new(ErrorKind::NotFound, reason)));
+    }
+    Ok(())
+}
+
 /// The built-in models with `name` as the embedder.
 pub fn models(name: &str) -> Result<Models, ModelError> {
     Models::built_in()?.with_embedder(name)
@@ -161,6 +191,9 @@ impl RunArgs {
         let start = Instant::now();
         let file = scratch.0.join(PIPELINE);
         let folder = scratch.0.join("corpus");
+        if let Some(ontologies) = &self.ontologies {
+            copy_ontologies(ontologies, &folder.join(".mif/ontologies"))?;
+        }
         let index = PipelineIndex::build(&file, &folder, &corpus, rules, &recorded, locked.now)?;
         let building = millis(start);
         let (reranker, reranking) = self.reranking(&mut recorded)?.unzip();
@@ -570,4 +603,22 @@ impl Drop for Scratch {
 
 fn millis(start: Instant) -> f64 {
     start.elapsed().as_secs_f64() * 1_000.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_ontologies_of_a_folder_are_copied_and_nothing_else() {
+        let scratch = Scratch::new().unwrap();
+        let (from, to) = (scratch.0.join("from"), scratch.0.join("to"));
+        write_file(&from.join("README.md"), b"no").unwrap();
+        let error = copy_ontologies(&from, &to).unwrap_err().to_string();
+        assert!(error.contains(&from.display().to_string()), "{error}");
+        write_file(&from.join("a.ontology.yaml"), b"yes").unwrap();
+        copy_ontologies(&from, &to).unwrap();
+        assert_eq!(std::fs::read(to.join("a.ontology.yaml")).unwrap(), b"yes");
+        assert!(!to.join("README.md").exists());
+    }
 }

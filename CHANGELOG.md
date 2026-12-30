@@ -119,6 +119,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the relationship leads. Where that relationship is not there, the log has the outcome
   `abstained`. Without `phrases` nothing changes. An index takes them up at the next
   `mif-retrieval index`.
+- **`mif-retrieval eval run`** takes `--ontologies FOLDER`, and indexes the documents with the
+  ontologies in that folder. It still does not read those of the corpus itself.
 - **`mif-ontology`**: `ResolvedOntology::phrases` gives the words of a relationship by the
   inheritance of MIF 1.8.0, and `is_symmetric` says whether it reads the same both ways. The
   ontology check has the new warning `unusable-phrase`, and reports different phrases of
