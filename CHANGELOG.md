@@ -116,6 +116,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`just eval-full`**: the comparison with the Obsidian plugin allows the differences that
   decisions D60 and D61 make on purpose, and works out each of those answers. It fails on any
   other. `just parity-record` writes the list of these differences again.
+- **`mif-retrieval`**: a search that uses the relationships no longer loses a document that
+  only relationships lead to, such as the end of a path, behind 50 documents that hold the
+  words of the question. The list of the relationships now counts as much as the two lists
+  of the text together, and the first ten of each list stay. The order of the
+  answers changes in the mode `graph`, and in `auto` for questions about relationships and
+  about time.
 - **Release workflows**: a run that is started by hand publishes nothing, on any ref.
   Until now `release.yml` and `publish.yml` published when they were started by hand on
   a version tag, and `pipeline.yml` (stages `all` and `docker`) and `release-docker.yml`

@@ -157,6 +157,25 @@ mod graph {
         assert!(nothing.documents.is_empty());
     }
 
+    /// The question's words are in every document but the one that answers it, which only the
+    /// relationships lead to.
+    #[test]
+    fn the_end_of_a_path_is_found_among_many_documents_with_the_words_of_the_question() {
+        let index = index("path-end", &EDGES);
+        let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("graph-path-end.db");
+        let db = Connection::open(path).unwrap();
+        let sql = "UPDATE passages SET body = 'other' WHERE doc_id = ?1";
+        db.execute(sql, [id(58).as_str()]).unwrap();
+
+        let text = "Which text uses the text that uses Document 60?";
+        let found = search(&index, text, Mode::Graph, Walk::Rank);
+        assert_eq!(found.documents.len(), 50);
+        for n in 58..=60 {
+            assert!(place(&found, n).is_some(), "Document {n}");
+        }
+        assert_eq!(found.graph.unwrap().ties.len(), 2);
+    }
+
     #[test]
     fn neighbors_of_the_best_are_found() {
         let index = index("neighbors", &[(2, "uses", 60), (40, "uses", 59)]);

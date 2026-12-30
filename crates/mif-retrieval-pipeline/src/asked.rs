@@ -222,7 +222,7 @@ fn meant<'t>(
 /// many in any way if it is of the kind asked for; the most for one that is named
 /// itself.
 #[derive(Default)]
-pub struct Order(BTreeMap<DocId, (usize, usize)>);
+pub struct Order(pub BTreeMap<DocId, (usize, usize)>);
 
 impl Order {
     /// Puts the documents that are named first, and then those that are related
@@ -231,6 +231,11 @@ impl Order {
     /// their order.
     pub fn apply(&self, documents: &mut [Candidate]) {
         documents.sort_by_key(|found| Reverse(self.0.get(&found.doc).copied().unwrap_or_default()));
+    }
+
+    /// Whether it puts `doc` before those that it says nothing about.
+    pub fn prefers(&self, doc: &DocId) -> bool {
+        self.0.get(doc).is_some_and(|names| *names > (0, 0))
     }
 }
 
