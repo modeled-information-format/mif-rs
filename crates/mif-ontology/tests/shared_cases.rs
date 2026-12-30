@@ -10,7 +10,8 @@ mod shared_cases {
     use std::fmt::Write as _;
     use std::path::{Path, PathBuf};
 
-    use serde_json::Value;
+    use mif_ontology::{CheckProblem, OntologyCheck};
+    use serde_json::{Map, Value};
     use sha2::{Digest as _, Sha256};
 
     /// The cases that the check does not pass yet, one name on each line.
@@ -76,9 +77,60 @@ mod shared_cases {
         problems
     }
 
-    /// What the check reports, or `None` while there is no check.
-    const fn reported(_case: &Path, _strict: bool) -> Option<Vec<Problem>> {
-        None
+    /// The record in a file, as the JSON-LD that the check reads. This crate reads no
+    /// markdown, and the records of the cases need no more than this.
+    fn record(path: &Path) -> Value {
+        let text = std::fs::read_to_string(path).unwrap();
+        let (frontmatter, body) = text[4..].split_once("\n---\n").unwrap();
+        let mut record: Map<String, Value> = serde_norway::from_str(frontmatter).unwrap();
+        let id = format!("urn:mif:{}", record["id"].as_str().unwrap());
+        record.insert("@id".to_owned(), id.into());
+        for (name, in_jsonld) in [("type", "conceptType"), ("content", "content")] {
+            let value = record.remove(name).unwrap_or_else(|| body.into());
+            record.insert(in_jsonld.to_owned(), value);
+        }
+        Value::Object(record)
+    }
+
+    /// What the check reports, or `None` for a case that it cannot do yet: one with
+    /// relationships, or with an empty folder.
+    fn reported(case: &Path, strict: bool) -> Option<Vec<Problem>> {
+        let mut check = OntologyCheck::load(&case.join("ontologies")).unwrap();
+        let records: Vec<Value> = files(&case.join("records"))
+            .iter()
+            .filter(|file| file.extension().is_some_and(|ext| ext == "md"))
+            .map(|file| record(file))
+            .collect();
+        let related = records
+            .iter()
+            .any(|record| record.get("relationships").is_some());
+        if related || records.is_empty() || check.is_empty() {
+            return None;
+        }
+        let as_stated = |found: &CheckProblem, whose: &str| {
+            let severity = found.code.severity(strict).to_string();
+            (
+                found.code.to_string(),
+                whose.to_owned(),
+                found.place.clone(),
+                severity,
+            )
+        };
+        let mut problems = Vec::new();
+        let mut used = BTreeSet::new();
+        for record in &records {
+            let id = record["id"].as_str().unwrap();
+            let found = check.record(record);
+            problems.extend(found.iter().map(|found| as_stated(found, id)));
+            let named = record["ontology"]["id"].as_str().unwrap_or_default();
+            used.extend(check.chain(named));
+        }
+        for id in &used {
+            let found = check.ontology(id);
+            problems.extend(found.iter().map(|found| as_stated(found, id)));
+        }
+        problems.sort();
+        Some(problems)
     }
 
     /// Why a case does not pass, or `None` if it does.
