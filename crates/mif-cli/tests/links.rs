@@ -328,4 +328,23 @@ mod links {
         assert!(told.contains("is the id of more than one file"), "{told}");
         assert!(told.contains("is also held by 'near'"), "{told}");
     }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_document_reached_by_a_link_is_in_the_bundle_of_the_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let ship = document(SHIP, "ship", &[("sails-to", "harbor.md")]);
+        write(root, "shared/ship.md", &ship);
+        write(root, "shared/.mif/config.yaml", "{}");
+        write(root, "bundle/harbor.md", &document(HARBOR, "harbor", &[]));
+        write(root, "bundle/.mif/config.yaml", "{}");
+        let link = root.join("bundle/ship.md");
+        std::os::unix::fs::symlink(root.join("shared/ship.md"), link).unwrap();
+        let there = text(&run(root, &["validate", "bundle/ship.md", "--resolve"]));
+        assert!(!there.contains("names no"), "{there}");
+        assert!(!there.contains("warning"), "{there}");
+        let own = text(&run(root, &["validate", "shared/ship.md", "--resolve"]));
+        assert!(own.contains("warning"), "{own}");
+    }
 }

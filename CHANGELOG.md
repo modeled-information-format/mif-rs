@@ -50,6 +50,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   target that cannot be found is a warning. Subtypes count. The rule is
   `ResolvedOntology::check_relationship`. `OntologyError` has the new variants `Bundle` and
   `CheckFailed` ([ontology-check-failed](docs/references/errors/ontology-check-failed/v1.md)).
+  **Breaking** for code that matches `OntologyError` exhaustively: `TraitCycle`, `Bundle`, and
+  `CheckFailed` need arms.
 - **`mif-core`**: `declared_relationship_types` reads the relationship types that a bundle
   declares, and `relationship_token` writes one as documents do. The suggested fix of
   `bundle-config-invalid` names `relationship_types` too.
@@ -57,6 +59,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   finds what each relationship leads to, by identifier with `Resolver` and by path, and
   reports an entity that is claimed more than once. The report is the same for the same
   records in any order ([ADR-029](docs/adr/ADR-029-check-records-against-their-ontology-in-the-libraries.md)).
+- **`mif-core`**: `BundleFiles::of_set` finds the files of a folder that no configuration
+  describes, and `is_reserved_file` says whether a file is an `index.md` or a `log.md`.
 - **`mif-resolve`**: `follow_path` says what a relationship target that is a path leads to
   (MIF specification, section 5.3).
 - **A short `entity_id`** names the entity with its `entity_type`, in `mif-cli`, `mif-mcp`,
@@ -83,11 +87,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`mif-ontology`**: `ResolvedOntology` combines the definitions of one relationship in a
   chain field by field, as the MIF specification now says in section 10.8.7. Before, the
   later definition replaced the whole earlier one, so that an ontology that stated only
-  `to` lost the inherited `from`. `mif-cli validate --resolve` and
-  `check_document_set` now judge the ends of such a relationship by the combined fields.
+  `to` lost the inherited `from`.
 - **`mif-ontology`**: an ontology definition with one key twice in a mapping, which YAML
   does not allow, is refused with `invalid-yaml`. Before, the last one replaced
   the others without a word.
+- **`mif-cli validate --resolve`**, and **`check_document_set`** with `resolve_links`, now judge
+  the links of a document whose ontology is there, by the rule of the MIF specification
+  (section 10.8.8). 0.21.0 compared no link with an ontology, so each of these findings is
+  new. They only warn, and the exit code stays 0:
+  - A relationship type that neither the ontology, nor `relationship_types` in
+    `.mif/config.yaml`, nor MIF itself declares.
+  - An end that the relationship does not allow. `relates-to`, `conflicts-with`, and a
+    symmetric relationship hold in both directions. A `from` or `to` that unrelated
+    ontologies state differently is not judged.
+  - An ontology that extends one that is not there. It is used as far as it is known.
+  - A link to an entity whose type the ontology does not declare, or whose record states
+    another type than the identifier.
+  - An ontology that the document names and that is not there. Nothing is compared with it.
+  - An entity of the bundle that is claimed more than once, also if the document names no
+    ontology or does not link to it. Its type is not judged.
+- **`mif-cli validate --resolve`** also follows a target that is a path, reports one that leads
+  nowhere, and counts them in a line of their own.
+- **`check_document_set`**: a path target without a `/` in front starts only at the folder of
+  the document, as the MIF specification says (section 5.3). Before, it was also looked for
+  from the root of the bundle: write such a target with a `/` in front. A `%20` in a path now
+  stands for a space, and a `#fragment` is left out. In a bundle with a `.mif/config.yaml`, a
+  path that leads out of it and of the bundles that it links to is unresolved. With
+  `resolve_links`, a path can lead to a linked bundle.
+- **`check_document_set`** with `resolve_links`: if two bundles in the set hold the same
+  identifier, the record of the document's own bundle is the target. A link to an entity that
+  only another bundle holds is unresolved (MIF specification, sections 5.3.1 and 7.4). Before,
+  the first member of the set with the identifier was the target.
+- **`mif-cli validate --resolve`** takes a document that is named by a symbolic link as part of
+  the bundle that the link is in. Before, it was part of the bundle of the file behind the link.
 
 ### Removed
 

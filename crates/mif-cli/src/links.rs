@@ -1,12 +1,13 @@
 //! `resolve`, and the link report of `validate --resolve`.
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use mif_core::BundlePlace;
 use mif_resolve::{
     BundleRecords, Finding, Identifier, Located, OWN_BUNDLE, Ontologies, Outcome, Reason,
-    Resolution, Vocabulary, named_ontology, ontology_of, stated_entity_type,
+    Resolution, Vocabulary, folder_of, is_path, named_ontology, ontology_of, stated_entity_type,
 };
 use serde_json::Value;
 
@@ -58,14 +59,9 @@ fn readable(root: &Path) -> Result<PathBuf, CliError> {
     })
 }
 
-/// What `found` has, and what to say if it has none.
-fn told<T>(found: Result<Option<T>, String>) -> (Option<T>, Option<String>) {
-    found.map_or_else(|why| (None, Some(why)), |found| (found, None))
-}
-
-/// Resolves the `urn:mif:` relationship targets of the document at `file`,
-/// whose JSON-LD is `jsonld`, and returns the lines of the report: each linked
-/// bundle that was not read, each target that names no record, each fault that
+/// Resolves the relationship targets of the document at `file`, whose JSON-LD is
+/// `jsonld`: identifiers, and paths to files. Returns the lines of the report: each
+/// linked bundle that was not read, each target that names no record, each fault that
 /// the ontology shows, and a summary.
 ///
 /// # Errors
@@ -77,7 +73,10 @@ pub fn report(file: &Path, jsonld: &Value, places: Places<'_>) -> Result<Vec<Str
     // A document in no bundle has nothing to resolve against. Reading the
     // folder it happens to be in could read a whole home folder.
     let place = places.bundle.map(readable).transpose()?;
-    let place = place.map_or_else(|| mif_core::bundle_of(file), BundlePlace::Root);
+    let place = place.map_or_else(
+        || mif_core::bundle_of_folder(&folder_of(file)),
+        BundlePlace::Root,
+    );
     let root = match place {
         BundlePlace::Root(root) => root,
         BundlePlace::InLinkedBundle {
@@ -101,12 +100,25 @@ pub fn report(file: &Path, jsonld: &Value, places: Places<'_>) -> Result<Vec<Str
     };
     let records = BundleRecords::read(&root)?;
     let (definitions, unusable) = places.definitions(&root, false)?;
-    let (ontology, unknown) = told(ontology_of(definitions.as_ref(), named_ontology(jsonld)));
-    let vocabulary = Vocabulary::new(ontology.as_ref()).with_bundle_types(&root);
+    let (ontology, unknown) = ontology_of(definitions.as_ref(), named_ontology(jsonld));
+    let all = definitions.map(|definitions| definitions.all());
+    let all = all.unwrap_or_default();
+    let mut vocabulary = Vocabulary::new(ontology.as_ref())
+        .with_bundle_types(&root)
+        .with_ontologies(&all);
+    let undeclared = match mif_core::declared_relationship_types(&root) {
+        Ok(declared) => {
+            vocabulary = vocabulary.with_relationship_types(declared);
+            None
+        },
+        Err(error) => Some(format!(
+            "whether the type of a relationship is declared is not checked: {error}"
+        )),
+    };
 
     let mut warnings = records.warnings();
-    warnings.extend(unusable.into_iter().chain(unknown));
-    let mut links = Links::new(&records);
+    warnings.extend(unusable.into_iter().chain(unknown).chain(undeclared));
+    let mut links = Links::new(&records, folder_of(file));
     let entries = jsonld.get("relationships").and_then(Value::as_array);
     for entry in entries.into_iter().flatten() {
         let text = |key: &str| entry.get(key).and_then(Value::as_str);
@@ -122,6 +134,10 @@ pub fn report(file: &Path, jsonld: &Value, places: Places<'_>) -> Result<Vec<Str
         links.warnings.extend(findings);
     }
     warnings.append(&mut links.warnings);
+    // One that a link leads to is told there.
+    let repeated = records.own().repeated_entities();
+    let repeated = repeated.filter(|(id, _)| !links.named.contains(*id));
+    warnings.extend(repeated.map(|(_, sentence)| sentence));
     let warnings = warnings.into_iter();
     let mut report: Vec<String> = warnings
         .map(|warning| format!("{name}: warning: {warning}"))
@@ -135,26 +151,51 @@ pub fn report(file: &Path, jsonld: &Value, places: Places<'_>) -> Result<Vec<Str
 #[derive(Debug)]
 struct Links<'a> {
     records: &'a BundleRecords,
+    /// The folder of the document.
+    folder: PathBuf,
     warnings: Vec<String>,
     /// Links to concepts: in the bundle, in linked bundles, and unresolved.
     concepts: [usize; 3],
     /// Links to entities: resolved, and unresolved.
     entities: [usize; 2],
+    /// Links by path: to a document, and to nothing that is there.
+    paths: [usize; 2],
+    /// The identifiers that links lead to.
+    named: BTreeSet<Identifier>,
 }
 
 impl<'a> Links<'a> {
-    const fn new(records: &'a BundleRecords) -> Self {
+    const fn new(records: &'a BundleRecords, folder: PathBuf) -> Self {
         Self {
             records,
+            folder,
             warnings: Vec::new(),
             concepts: [0; 3],
             entities: [0; 2],
+            paths: [0; 2],
+            named: BTreeSet::new(),
         }
     }
 
     /// Resolves `target`, counts it, and notes what is wrong with it.
     fn follow(&mut self, target: &str) -> Resolution {
-        let answer = self.records.resolve(target);
+        // Whoever runs the command may read what they can name.
+        let answer = self.records.resolve_link(target, &self.folder, &|_| true);
+        self.named.extend(answer.identifier.clone());
+        if is_path(target) {
+            match answer.outcome {
+                Outcome::Found(_) => self.paths[0] += 1,
+                Outcome::Unresolved => {
+                    self.paths[1] += 1;
+                    self.warnings.push(format!(
+                        "unresolved link -> {target} leads to no file in this bundle or its \
+                         linked bundles"
+                    ));
+                },
+                _ => {},
+            }
+            return answer;
+        }
         let malformed = Outcome::Malformed(Reason::IncompleteEntity);
         let to_entity = matches!(answer.identifier, Some(Identifier::Entity { .. }))
             || answer.outcome == malformed;
@@ -219,6 +260,12 @@ impl<'a> Links<'a> {
         if found + missing > 0 {
             lines.push(format!(
                 "links to an entity by identifier: {found} in this bundle, {missing} unresolved"
+            ));
+        }
+        let [found, missing] = self.paths;
+        if found + missing > 0 {
+            lines.push(format!(
+                "links to a document by path: {found} found, {missing} unresolved"
             ));
         }
         lines
@@ -314,7 +361,7 @@ pub fn resolve(asked: &ResolveArguments, json: bool) -> Result<Answer, CliError>
         // An ontology that was asked for has to be there.
         (Some(definitions), Some(id)) => (Some(definitions.resolve(id)?), None),
         (None, Some(id)) => (Some(Ontologies::default().resolve(id)?), None),
-        (definitions, None) => told(ontology_of(definitions.as_ref(), named)),
+        (definitions, None) => ontology_of(definitions.as_ref(), named),
     };
     let vocabulary = Vocabulary::new(resolved.as_ref()).with_bundle_types(&root);
     let findings = vocabulary.check_identifier(&answer);

@@ -282,7 +282,7 @@ mod bundles {
             narrow.check_ends("amends", Some("contract"), Some("contract")),
             []
         );
-        // Symmetric, open, unknown, or undeclared: no fault.
+        // Symmetric, open, or unknown: no fault.
         assert_eq!(faults("signals", Some("quay"), Some("ship")), 0);
         assert_eq!(faults("signals", Some("quay"), Some("quay")), 1);
         assert_eq!(faults("near", Some("quay"), Some("ship")), 0);
@@ -290,7 +290,8 @@ mod bundles {
             faults("no-such-relationship", Some("quay"), Some("ship")),
             0
         );
-        assert_eq!(faults("moored-at", None, Some("submarine")), 0);
+        // The whole chain is there, so a type that it lacks is none of those listed.
+        assert_eq!(faults("moored-at", None, Some("submarine")), 1);
     }
 
     #[test]
@@ -353,5 +354,38 @@ mod bundles {
         assert_eq!(agent["outcome"], "not-dereferenceable");
         assert!(agent["reason"].as_str().unwrap().contains("urn:mif:agent:"));
         assert_eq!(json("urn:mif:my-note")["outcome"], "malformed");
+    }
+
+    #[test]
+    fn a_path_leads_to_each_record_that_the_check_of_a_set_finds_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let berth = format!("---\nid: {NEAR}\nentity: {{entity_type: berth}}\n---\n\nText.\n");
+        for file in ["b.md", "inner/b.md", "index.md"] {
+            write(&root, file, &berth);
+        }
+        // Another bundle, which the walk of this one leaves out.
+        write(&root, "inner/.mif/config.yaml", "{}");
+        let without_id = "---\nentity: {entity_type: berth}\n---\n\nText.\n";
+        write(&root, "c.md", without_id);
+        let json =
+            format!("{{\"@id\": \"urn:mif:{NEAR}\", \"entity\": {{\"entity_type\": \"berth\"}}}}");
+        write(&root, "d.json", &json);
+        write(&root, "package.json", "{\"name\": \"berth\"}");
+        let records = BundleRecords::read(&root).unwrap();
+        for (target, is_record) in [
+            ("b.md", true),
+            ("inner/b.md", true),
+            ("c.md", true),
+            ("d.json", true),
+            // They are there, and are no concepts.
+            ("index.md", false),
+            ("package.json", false),
+        ] {
+            let answer = records.resolve_link(target, &root, &|_| true);
+            let kind = answer.found().and_then(|one| one.entity_type.as_deref());
+            assert_eq!(kind, is_record.then_some("berth"), "{target}");
+            assert_ne!(answer.outcome, Outcome::Unresolved, "{target}");
+        }
     }
 }

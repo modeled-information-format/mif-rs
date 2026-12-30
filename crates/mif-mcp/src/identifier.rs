@@ -74,12 +74,12 @@ fn resolve_within(
         read => read?,
     };
     let named = answer.found().and_then(|record| record.ontology.as_deref());
-    let ontology = match params.ontology.as_deref() {
-        Some(asked) => Some(definitions.unwrap_or_default().resolve(asked)?),
-        None => ontology_of(definitions.as_ref(), named).unwrap_or_else(|why| {
-            warnings.push(why);
-            None
-        }),
+    let ontology = if let Some(asked) = params.ontology.as_deref() {
+        Some(definitions.unwrap_or_default().resolve(asked)?)
+    } else {
+        let (known, said) = ontology_of(definitions.as_ref(), named);
+        warnings.extend(said);
+        known
     };
     let vocabulary = Vocabulary::new(ontology.as_ref()).with_bundle_types(root);
     let mut value = answer.to_json(&vocabulary.check_identifier(&answer));

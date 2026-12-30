@@ -39,4 +39,5 @@ globset.workspace = true
 mif-retrieval-commands = { workspace = true, optional = true }
 
 [dev-dependencies]
+serde_norway.workspace = true
 tempfile.workspace = true

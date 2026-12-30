@@ -1,4 +1,7 @@
 ---
+id: ed307dbf-9974-4bf9-8879-10454e2f93dc
+type: semantic
+created: 2026-12-29T14:26:37Z
 diataxis_type: explanation
 title: Architecture
 description: Why mif-retrieval derives one index from the documents, what each crate of the workspace does, and how a question becomes an answer.
