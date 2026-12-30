@@ -10,6 +10,7 @@
 //! files each of them holds. The crate `mif-resolve` finds what a target names
 //! in them. This crate reads no frontmatter.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use mif_problem::{Applicability, ProblemDetails, ProblemMeta, SuggestedFix, ToProblem};
@@ -54,8 +55,9 @@ impl ToProblem for BundleError {
         }
         .into_details(env!("CARGO_PKG_NAME"), self.to_string())
         .with_suggested_fix(SuggestedFix::new(
-            "Correct `linked_bundles` in the file as the reason says: a list of entries, each \
-             with a `name` (lower-case letters, digits and hyphens, used once) and a `location`.",
+            "Correct the file as the reason says. `linked_bundles` is a list of entries, each \
+             with a `name` (lower-case letters, digits and hyphens, used once) and a `location`; \
+             `relationship_types` is a list of entries that each have a `name`.",
             Applicability::MaybeIncorrect,
         ))
     }
@@ -99,8 +101,8 @@ impl Entry {
     }
 }
 
-/// The part of `.mif/config.yaml` this module reads. The file holds other
-/// keys (`relationship_types`, `namespaces`), which are not its concern.
+/// The part of `.mif/config.yaml` that says which bundles are linked. The file
+/// holds other keys, which are not the concern of whoever reads this one.
 #[derive(Debug, Default, Deserialize)]
 struct Config {
     #[serde(default)]
@@ -116,18 +118,8 @@ struct Config {
 /// is not valid YAML, has a malformed `linked_bundles`, or uses a name
 /// twice.
 pub fn linked_bundles(root: &Path) -> Result<Vec<LinkedBundle>, BundleError> {
-    let path = root.join(BUNDLE_CONFIG);
-    let invalid = |reason: String| BundleError::Config {
-        path: path.display().to_string(),
-        reason,
-    };
-    let text = match std::fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(error) => return Err(invalid(error.to_string())),
-    };
-    let config: Option<Config> =
-        serde_norway::from_str(&text).map_err(|error| invalid(error.to_string()))?;
+    let config: Option<Config> = read_config(root)?;
+    let invalid = |reason: String| invalid_config(root, reason);
     let declared = config
         .and_then(|config| config.linked_bundles)
         .unwrap_or_default()
@@ -158,6 +150,95 @@ pub fn linked_bundles(root: &Path) -> Result<Vec<LinkedBundle>, BundleError> {
         seen.push(bundle.name.as_str());
     }
     Ok(declared)
+}
+
+/// The configuration of the bundle at `root`, or `None` if there is none.
+fn read_config<T: serde::de::DeserializeOwned>(root: &Path) -> Result<Option<T>, BundleError> {
+    let text = match std::fs::read_to_string(root.join(BUNDLE_CONFIG)) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(invalid_config(root, error.to_string())),
+    };
+    serde_norway::from_str(&text).map_err(|error| invalid_config(root, error.to_string()))
+}
+
+fn invalid_config(root: &Path, reason: String) -> BundleError {
+    BundleError::Config {
+        path: root.join(BUNDLE_CONFIG).display().to_string(),
+        reason,
+    }
+}
+
+/// The part of `.mif/config.yaml` that declares relationship types.
+#[derive(Debug, Default, Deserialize)]
+struct RelationshipConfig {
+    #[serde(default)]
+    relationship_types: Option<Vec<DeclaredType>>,
+}
+
+/// A relationship type that a bundle declares. Other keys of the entry are not
+/// read here.
+#[derive(Debug, Deserialize)]
+struct DeclaredType {
+    name: String,
+    namespace: Option<String>,
+    inverse: Option<String>,
+}
+
+/// The relationship types that the bundle at `root` declares, and the inverse
+/// of each, as a document writes them.
+///
+/// They are under `relationship_types` in its configuration (MIF
+/// specification, section 8.3): `BreedsWith` in the namespace `farm` is
+/// `farm:breeds-with`. A name that has a prefix already keeps it.
+/// A bundle with no configuration file, or none of these, declares none.
+///
+/// # Errors
+///
+/// Returns [`BundleError::Config`] if the file is there and cannot be read, is
+/// not valid YAML, or has a malformed `relationship_types`.
+pub fn declared_relationship_types(root: &Path) -> Result<BTreeSet<String>, BundleError> {
+    let config: Option<RelationshipConfig> = read_config(root)?;
+    let declared = config.and_then(|config| config.relationship_types);
+    let mut types = BTreeSet::new();
+    for entry in declared.into_iter().flatten() {
+        for name in std::iter::once(&entry.name).chain(&entry.inverse) {
+            let token = relationship_token(name);
+            types.insert(match &entry.namespace {
+                Some(namespace) if !token.contains(':') => {
+                    format!("{}:{token}", relationship_token(namespace))
+                },
+                _ => token,
+            });
+        }
+    }
+    Ok(types)
+}
+
+/// `name`, a relationship type in any spelling, as a document writes it (MIF
+/// specification, section 8.1.1).
+///
+/// # Examples
+///
+/// ```
+/// assert_eq!(mif_core::relationship_token("DerivedFrom"), "derived-from");
+/// assert_eq!(mif_core::relationship_token("farm:BreedsWith"), "farm:breeds-with");
+/// assert_eq!(mif_core::relationship_token("moors_at"), "moors-at");
+/// ```
+#[must_use]
+pub fn relationship_token(name: &str) -> String {
+    let mut token = String::with_capacity(name.len() + 4);
+    for ch in name.chars() {
+        let is_gap = ch.is_whitespace() || ch == '_';
+        let starts_word = ch.is_ascii_uppercase() && !token.is_empty() && !token.ends_with(':');
+        if (is_gap || starts_word) && !token.ends_with('-') {
+            token.push('-');
+        }
+        if !is_gap {
+            token.extend(ch.to_lowercase());
+        }
+    }
+    token
 }
 
 /// Whether `name` has the form the configuration schema asks for:
@@ -774,5 +855,35 @@ mod tests {
         assert!(!is_uri("C:\\bundles\\a"));
         assert!(!is_uri("../universe"));
         assert!(!is_uri("a folder: with a colon"));
+    }
+
+    #[test]
+    fn declared_relationship_types_are_read_as_documents_write_them() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(declared_relationship_types(dir.path()).unwrap().is_empty());
+        config(
+            dir.path(),
+            "namespaces: {}\nrelationship_types:\n  - {name: MoorsAt, inverse: berth_of, \
+             weight: 2}\n  - {name: Breeds, namespace: farm, inverse: 'farm:BredBy'}\n",
+        );
+        let types = declared_relationship_types(dir.path()).unwrap();
+        assert_eq!(
+            types.into_iter().collect::<Vec<_>>(),
+            ["berth-of", "farm:bred-by", "farm:breeds", "moors-at"]
+        );
+    }
+
+    #[test]
+    fn a_malformed_declaration_of_types_is_an_error_and_not_an_empty_list() {
+        let dir = tempfile::tempdir().unwrap();
+        for text in [
+            "relationship_types: 5",
+            "relationship_types: [{inverse: x}]",
+            "a: [",
+        ] {
+            config(dir.path(), text);
+            let error = declared_relationship_types(dir.path()).unwrap_err();
+            assert!(matches!(error, BundleError::Config { .. }), "{text}");
+        }
     }
 }

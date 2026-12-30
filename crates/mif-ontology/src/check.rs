@@ -64,6 +64,14 @@ pub enum ProblemCode {
     UndeclaredNamespace,
     /// The record names another version of the ontology than the loaded one.
     VersionMismatch,
+    /// Nothing declares the type of a relationship.
+    UndeclaredRelationship,
+    /// A relationship cannot start from the entity type of the record.
+    ForbiddenSource,
+    /// A relationship cannot lead to the entity type of its target.
+    ForbiddenTarget,
+    /// The target of a relationship cannot be found.
+    MissingTarget,
     /// An ontology that a record names, or that another one extends, is not
     /// there.
     OntologyNotFound,
@@ -73,6 +81,10 @@ pub enum ProblemCode {
     RelationshipConflict,
     /// Unrelated ontologies state another `type_hint` for one namespace.
     NamespaceConflict,
+    /// There is no record to check.
+    NoRecords,
+    /// There is no ontology to check against.
+    NoOntologies,
 }
 
 impl ProblemCode {
@@ -91,6 +103,12 @@ impl ProblemCode {
             Self::TraitConflict => "trait-conflict",
             Self::RelationshipConflict => "relationship-conflict",
             Self::NamespaceConflict => "namespace-conflict",
+            Self::UndeclaredRelationship => "undeclared-relationship",
+            Self::ForbiddenSource => "forbidden-source",
+            Self::ForbiddenTarget => "forbidden-target",
+            Self::MissingTarget => "missing-target",
+            Self::NoRecords => "no-records",
+            Self::NoOntologies => "no-ontologies",
         }
     }
 
@@ -98,6 +116,8 @@ impl ProblemCode {
     #[must_use]
     pub const fn severity(self, strict: bool) -> Severity {
         match self {
+            // The record stays valid (MIF specification, section 5.3.1).
+            Self::MissingTarget => Severity::Warning,
             Self::UndeclaredAttribute | Self::UndeclaredNamespace if !strict => Severity::Warning,
             _ => Severity::Error,
         }
@@ -132,7 +152,7 @@ pub struct CheckProblem {
 }
 
 impl CheckProblem {
-    fn new(code: ProblemCode, place: impl Into<String>, message: String) -> Self {
+    pub(crate) fn new(code: ProblemCode, place: impl Into<String>, message: String) -> Self {
         Self {
             code,
             place: place.into(),
@@ -195,8 +215,57 @@ pub struct OntologyCheck {
     ontologies: BTreeMap<String, ResolvedOntology>,
     /// What each ontology itself extends.
     parents: BTreeMap<String, Vec<String>>,
+    /// The traits that each ontology itself names.
+    named_traits: BTreeMap<String, BTreeSet<String>>,
+    /// The parts of each ontology that this check does not look at.
+    ignored: BTreeMap<String, BTreeSet<String>>,
     /// By ontology and entity type, worked out on first use.
     requirements: HashMap<(String, String), Requirements>,
+}
+
+/// The keywords in the schema of an entity type that limit no value, or that
+/// this check uses.
+const KNOWN_KEYWORDS: [&str; 17] = [
+    "$anchor",
+    "$comment",
+    "$defs",
+    "$dynamicAnchor",
+    "$id",
+    "$schema",
+    "default",
+    "definitions",
+    "deprecated",
+    "description",
+    "examples",
+    "properties",
+    "readOnly",
+    "required",
+    "title",
+    "type",
+    "writeOnly",
+];
+
+/// What the schema of `entity_type` says beside its attributes, which this check
+/// does not look at.
+#[must_use]
+fn ignored_keywords(entity_type: &crate::EntityType) -> Vec<String> {
+    let schema = entity_type.schema.as_object().into_iter().flatten();
+    let ignored = schema.filter(|(key, value)| {
+        let allows_all = *value == &Value::Bool(true) || *value == &serde_json::json!({});
+        let is_open = matches!(
+            key.as_str(),
+            "additionalProperties" | "unevaluatedProperties"
+        ) && allows_all;
+        !KNOWN_KEYWORDS.contains(&key.as_str()) && !key.starts_with("x-") && !is_open
+    });
+    ignored
+        .map(|(key, _)| {
+            format!(
+                "the keyword '{key}' in the schema of the entity type '{}' is not checked",
+                entity_type.name
+            )
+        })
+        .collect()
 }
 
 impl OntologyCheck {
@@ -220,12 +289,22 @@ impl OntologyCheck {
         if let Some(cycle) = trait_cycle(&ontologies, &definitions) {
             return Err(cycle);
         }
-        let parents = definitions.into_iter();
+        let mut parents = BTreeMap::new();
+        let mut named_traits = BTreeMap::new();
+        let mut ignored = BTreeMap::new();
+        for (id, definition) in definitions {
+            let types = definition.entity_types.iter();
+            ignored.insert(id.clone(), types.flat_map(ignored_keywords).collect());
+            let of_types = definition.entity_types.into_iter().map(|one| one.traits);
+            let of_traits = definition.traits.into_values().map(|one| one.extends);
+            named_traits.insert(id.clone(), of_types.chain(of_traits).flatten().collect());
+            parents.insert(id, definition.metadata.extends);
+        }
         Ok(Self {
             ontologies,
-            parents: parents
-                .map(|(id, definition)| (id, definition.metadata.extends))
-                .collect(),
+            parents,
+            named_traits,
+            ignored,
             requirements: HashMap::new(),
         })
     }
@@ -244,6 +323,34 @@ impl OntologyCheck {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.ontologies.is_empty()
+    }
+
+    pub(crate) const fn ontologies(&self) -> &BTreeMap<String, ResolvedOntology> {
+        &self.ontologies
+    }
+
+    /// The parts of the ontology `id` itself that this check does not look at,
+    /// each as a sentence without its end.
+    pub fn ignored(&self, id: &str) -> impl Iterator<Item = &String> {
+        self.ignored.get(id).into_iter().flatten()
+    }
+
+    /// The traits that the ontology `id` itself names and that its chain does
+    /// not define, sorted. Empty if an ontology of the chain is not there: it
+    /// may define them.
+    pub fn undefined_traits(&self, id: &str) -> Vec<String> {
+        let whole = self
+            .ontologies
+            .get(id)
+            .filter(|one| one.missing().is_empty());
+        let (Some(ontology), Some(named)) = (whole, self.named_traits.get(id)) else {
+            return Vec::new();
+        };
+        let named = named.iter();
+        named
+            .filter(|name| !ontology.traits().contains_key(*name))
+            .cloned()
+            .collect()
     }
 
     /// The ids of the ontology `id` and of all it extends, base first. Empty

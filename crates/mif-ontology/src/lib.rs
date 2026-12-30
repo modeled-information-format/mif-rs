@@ -78,6 +78,7 @@ mod check;
 pub mod confidence;
 mod definition;
 pub mod entity_type;
+mod relationships;
 pub mod resolved;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -99,6 +100,7 @@ pub use confidence::{
 };
 pub use definition::{NamespaceDefinition, TraitDefinition, comparable_namespace};
 pub use entity_type::{EntityType, EntityViolation};
+pub use relationships::{End, LinkProblem, Target, type_token};
 pub use resolved::{Conflict, ConflictKind, ResolvedOntology, TraitFields};
 
 /// Metadata for one ontology definition: identifier, version, and the
@@ -218,6 +220,18 @@ pub enum OntologyError {
         /// The name of the trait.
         name: String,
     },
+    /// The configuration of the bundle that a record is in cannot be used.
+    #[error(transparent)]
+    Bundle(#[from] mif_core::BundleError),
+    /// Records, or the ontologies that they use, have problems that are errors.
+    #[error("{}", check_failed(*errors, problems))]
+    CheckFailed {
+        /// How many errors there are.
+        errors: usize,
+        /// Each of them, and then each warning. Empty where they were
+        /// reported before.
+        problems: Vec<String>,
+    },
     /// A confidence-calibration artifact exists but is unusable: unreadable,
     /// malformed JSON, or carrying non-finite/mis-ordered threshold values.
     /// A *missing* artifact is not an error — see
@@ -273,6 +287,20 @@ pub enum OntologyError {
     },
 }
 
+/// What [`OntologyError::CheckFailed`] says.
+fn check_failed(errors: usize, problems: &[String]) -> String {
+    let count = match errors {
+        1 => "1 error".to_owned(),
+        _ => format!("{errors} errors"),
+    };
+    let found = format!("the check against the ontology found {count}");
+    if problems.is_empty() {
+        found
+    } else {
+        format!("{found}: {}", problems.join("; "))
+    }
+}
+
 impl OntologyError {
     const fn meta(&self) -> ProblemMeta {
         match self {
@@ -325,6 +353,21 @@ impl OntologyError {
                 status: 422,
                 exit_code: 4,
             },
+            Self::CheckFailed { .. } => ProblemMeta {
+                slug: "ontology-check-failed",
+                version: "v1",
+                title: "Records do not fit their ontology",
+                status: 422,
+                exit_code: 2,
+            },
+            // `to_problem` hands this one to the wrapped error.
+            Self::Bundle(_) => ProblemMeta {
+                slug: "delegated",
+                version: "v1",
+                title: "Delegated error",
+                status: 400,
+                exit_code: 2,
+            },
             Self::CalibrationInvalid { .. } => ProblemMeta {
                 slug: "calibration-invalid",
                 version: "v1",
@@ -366,6 +409,9 @@ impl OntologyError {
 
 impl ToProblem for OntologyError {
     fn to_problem(&self) -> ProblemDetails {
+        if let Self::Bundle(inner) = self {
+            return inner.to_problem();
+        }
         let mut problem = self
             .meta()
             .into_details(env!("CARGO_PKG_NAME"), self.to_string());
@@ -375,27 +421,13 @@ impl ToProblem for OntologyError {
                 problem.status = status;
                 (fix, action)
             },
-            Self::Yaml { .. } => (
-                SuggestedFix::new(
-                    "Fix the YAML syntax error in the ontology definition file, then retry.",
-                    Applicability::MaybeIncorrect,
-                ),
-                CodeAction::new(
-                    "Fix the malformed YAML",
-                    "quickfix",
-                    Applicability::MaybeIncorrect,
-                ),
+            Self::Yaml { .. } => maybe_incorrect(
+                "Fix the YAML syntax error in the ontology definition file, then retry.",
+                "Fix the malformed YAML",
             ),
-            Self::Invalid { .. } => (
-                SuggestedFix::new(
-                    "Correct the ontology definition so it conforms to ontology.schema.json, then retry.",
-                    Applicability::MaybeIncorrect,
-                ),
-                CodeAction::new(
-                    "Fix the reported schema violations",
-                    "quickfix",
-                    Applicability::MaybeIncorrect,
-                ),
+            Self::Invalid { .. } => maybe_incorrect(
+                "Correct the ontology definition so it conforms to ontology.schema.json, then retry.",
+                "Fix the reported schema violations",
             ),
             Self::Deserialize { .. } => (
                 SuggestedFix::new(
@@ -409,34 +441,29 @@ impl ToProblem for OntologyError {
                     Applicability::Unspecified,
                 ),
             ),
-            Self::NotFound(_) => (
-                SuggestedFix::new(
-                    "Add the missing ontology definition to the supplied corpus directory, or \
+            Self::NotFound(_) => maybe_incorrect(
+                "Add the missing ontology definition to the supplied corpus directory, or \
                      correct the requested ontology ID, then retry.",
-                    Applicability::MaybeIncorrect,
-                ),
-                CodeAction::new(
-                    "Supply the missing ontology definition",
-                    "quickfix",
-                    Applicability::MaybeIncorrect,
-                ),
+                "Supply the missing ontology definition",
             ),
-            Self::Cycle(_) => (
-                SuggestedFix::new(
-                    "Break the extends cycle by removing or redirecting one of the offending \
+            Self::Cycle(_) => maybe_incorrect(
+                "Break the extends cycle by removing or redirecting one of the offending \
                      ontology definitions' extends entries.",
-                    Applicability::MaybeIncorrect,
-                ),
-                CodeAction::new(
-                    "Remove the cyclic extends reference",
-                    "quickfix",
-                    Applicability::MaybeIncorrect,
-                ),
+                "Remove the cyclic extends reference",
             ),
             Self::TraitCycle { .. } => maybe_incorrect(
                 "Remove one of the `extends` entries that lead from the trait back to itself, \
                  then retry.",
                 "Remove the cyclic extends entry of the trait",
+            ),
+            Self::CheckFailed { .. } => maybe_incorrect(
+                "Correct each record or ontology at the place that its problem names. The page of \
+                 this error says what each code means.",
+                "Correct the reported problems",
+            ),
+            Self::Bundle(_) => maybe_incorrect(
+                "Correct the configuration of the bundle, then retry.",
+                "Correct the bundle configuration",
             ),
             Self::CalibrationInvalid { .. } => maybe_incorrect(
                 "Delete the corrupt calibration artifact and re-run the consumer's \

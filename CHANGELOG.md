@@ -45,6 +45,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ([trait-extends-cycle](docs/references/errors/trait-extends-cycle/v1.md)).
 - **`mif-schema`**: `is_date_time`, the meaning that `date-time` has to its validators, is
   public.
+- **`mif-ontology`**: `OntologyCheck::record_and_relationships` checks a record with its
+  relationships: the type of each has to be declared, both ends have to be allowed, and a
+  target that cannot be found is a warning. Subtypes count. The rule is
+  `ResolvedOntology::check_relationship`. `OntologyError` has the new variants `Bundle` and
+  `CheckFailed` ([ontology-check-failed](docs/references/errors/ontology-check-failed/v1.md)).
+- **`mif-core`**: `declared_relationship_types` reads the relationship types that a bundle
+  declares, and `relationship_token` writes one as documents do. The suggested fix of
+  `bundle-config-invalid` names `relationship_types` too.
 
 ### Changed
 

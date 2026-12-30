@@ -27,8 +27,9 @@ definitions and collects what the chain defines:
 
 Unrelated ontologies that state a field of a relationship, or the `type_hint` of
 a namespace, differently are a conflict, and so are traits of one entity type
-that define a field differently: `conflicts()` lists all of them. `resolve_known` resolves a chain with a parent that
-is not there, and `missing()` names it.
+that define a field differently: `conflicts()` lists all of them.
+`resolve_known` resolves a chain with a parent that is not there, and
+`missing()` names it.
 
 One definition that declares two entity types
 of the same name is refused by `parse_full_definition` and
@@ -66,7 +67,9 @@ for violation in ontology.check_entity("plant", &json!({"name": 7}))? {
 ```
 
 `OntologyCheck` checks a whole record, given as JSON-LD, against the ontology
-that it names (MIF specification, section 4.3). `load(dir)` or
+that it names (MIF specification, section 4.3). `parse_markdown` and
+`md_to_jsonld` of [`mif-frontmatter`](https://docs.rs/mif-frontmatter) make the
+JSON-LD from Markdown. `load(dir)` or
 `new(definitions)` prepares it, `record(&jsonld)` gives the problems of one
 record, and `ontology(id)` those of an ontology itself. Each `CheckProblem` has
 a code such as `wrong-value`, a place such as `entity.depth`, and a message;
@@ -76,6 +79,12 @@ those of the shared cases in
 and every value is checked with its own definition, a `format` included. A field
 that a trait requires is looked for in the JSON-LD, where a `summary` also gives
 `description`, and `modified` or `created` gives `timestamp`.
+
+`record_and_relationships` also checks the relationships of the record. The
+caller says what each target leads to, so this crate finds no records and parses
+no Markdown. The rule for a relationship and its two ends (section 10.8.8) is
+`ResolvedOntology::check_relationship`: its type has to be declared, and both ends
+have to be allowed, subtypes included.
 
 Also carries the MIF-level model for embedding-based entity-type
 classification (MIF ADR-020): `EntityType` models the full
@@ -90,11 +99,12 @@ top-1/top-2 margin gate on the top tier), the recalibratable
 for expansion candidates. All pure model code — consumers supply the
 embedding inference and persistence.
 
-`OntologyError` implements `mif_problem::ToProblem`, mapping its twelve
+`OntologyError` implements `mif_problem::ToProblem`, mapping its fourteen
 variants — `Io`, `Yaml`, `Invalid`, `Deserialize`, `NotFound`, `Cycle`,
-`TraitCycle`, `CalibrationInvalid`, `UnknownEntityType`, `EntityTypeSchemaUnusable`,
-`DuplicateEntityType`, and `DuplicateOntologyId` — each to its own distinct RFC 9457
-`application/problem+json` representation.
+`TraitCycle`, `Bundle`, `CheckFailed`, `CalibrationInvalid`, `UnknownEntityType`,
+`EntityTypeSchemaUnusable`, `DuplicateEntityType`, and `DuplicateOntologyId` — each to its
+own distinct RFC 9457 `application/problem+json` representation. `Bundle` gives the problem
+of the `mif-core` error in it.
 
 ## License
 

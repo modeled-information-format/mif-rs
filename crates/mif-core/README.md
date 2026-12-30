@@ -6,7 +6,7 @@ Shared foundational types for the [MIF (Modeled Information Format)](https://mif
 | --- | --- |
 | Parts of a document | `OntologyReference`, `EntityReference`, `EntityId`, `EntityType`, `KnownEntityType`, `EntityData`, `ConceptType` |
 | Concept ids (`urn:mif:<uuid>`) | `concept_urn`, `concept_uuid`, `is_concept_urn`, `comparable_id`, `id_spellings` |
-| The files of a bundle, and the bundles it links to | `BundleFiles`, `BundleFolders`, `linked_bundles`, `bundle_of`, `bundle_root`. [`mif-resolve`](https://docs.rs/mif-resolve) resolves identifiers in them |
+| The files of a bundle, and the bundles it links to | `BundleFiles`, `BundleFolders`, `linked_bundles`, `bundle_of`, `bundle_root`, `declared_relationship_types`, `relationship_token`. [`mif-resolve`](https://docs.rs/mif-resolve) resolves identifiers in them |
 | Where the tools keep a user's stores and models | `Folders`, `FolderSettings`, `set_folder_arguments` |
 | Writing files | `replace_file`, which restores the old file if writing fails, and `can_create` |
 
