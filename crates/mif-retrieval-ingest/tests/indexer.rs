@@ -987,6 +987,16 @@ mod indexer {
         assert_eq!(bench.recorded(), ["crew"]);
     }
 
+    #[test]
+    fn a_record_whose_file_is_broken_gives_way_to_a_valid_one_of_the_same_entity() {
+        let bench = Bench::with_records("records-moved");
+        bench.run();
+        bench.record("person/ada.yaml", "id: [\n");
+        bench.record("people/ada.yaml", &ADA.replace("name: Ada", "name: Ada L."));
+        bench.run();
+        assert_eq!(bench.recorded(), ["Ada L.", "crew"]);
+    }
+
     #[cfg(unix)]
     #[test]
     fn the_records_in_a_folder_that_cannot_be_read_stay_and_the_report_says_so() {

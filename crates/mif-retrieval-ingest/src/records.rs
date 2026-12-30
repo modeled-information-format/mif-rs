@@ -16,7 +16,7 @@ impl Indexer<'_> {
     /// The records of entities in the bundle at `root`, by path. The rules for
     /// documents hold for them too: what to leave out, who may see them, what to
     /// do about personal data, and that the one in `held`, which the index has,
-    /// stays while its file cannot be used.
+    /// stays while its file cannot be used and no other file describes the entity.
     pub(crate) fn records(
         &self,
         root: &Path,
@@ -26,6 +26,7 @@ impl Indexer<'_> {
         let found = BundleFiles::entities_of(root);
         let mut records = Vec::new();
         let mut listed = BTreeSet::new();
+        let mut earlier: Vec<&EntityFile> = Vec::new();
         for file in found.entities {
             let parts = file.strip_prefix(root).unwrap_or(&file).components();
             let parts = parts.map(|part| part.as_os_str().to_string_lossy());
@@ -37,13 +38,11 @@ impl Indexer<'_> {
                 Ok(record) => records.push(record),
                 Err(error) => {
                     report.skip(&path, &error);
-                    let earlier = held.iter().find(|held| held.path == path);
                     let stays = !matches!(
                         error,
                         IngestError::PersonalData { .. } | IngestError::NoScope { .. }
                     );
-                    let earlier = earlier.filter(|_| stays);
-                    records.extend(earlier.and_then(|held| self.keep_record(held, report)));
+                    earlier.extend(held.iter().filter(|held| stays && held.path == path));
                 },
             }
             listed.insert(path);
@@ -56,9 +55,12 @@ impl Indexer<'_> {
             report.skip(&path.clone(), &IngestError::Io { path, source });
             // Which records are in there, only the index can tell.
             let unseen = held.iter().filter(|held| !listed.contains(&held.path));
-            for held in unseen.filter(|held| !self.ignore.is_match(&held.path)) {
-                records.extend(self.keep_record(held, report));
-            }
+            earlier.extend(unseen.filter(|held| !self.ignore.is_match(&held.path)));
+        }
+        let read: BTreeSet<String> = records.iter().map(|record| record.urn.clone()).collect();
+        earlier.retain(|held| !read.contains(&held.urn));
+        for held in earlier {
+            records.extend(self.keep_record(held, report));
         }
         // In the order of the index, so that the same records compare as equal.
         records.sort_by(|a, b| a.path.cmp(&b.path));

@@ -35,8 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   written cannot be read by 0.21.0: to go back, build it again.
 - **`mif-retrieval index`** no longer lists a link to an entity that has a record
   as one that leads nowhere. It lists a file in `.mif/entities/` that it cannot use
-  under "Not indexed as they are". The scope rules and `pii.check` hold for those
-  files too.
+  under "Not indexed as they are", and keeps the record that the index has of it, as
+  it does for a document. The scope rules and `pii.check` hold for those files too.
 - **`check_document_set`** no longer lists a target that MIF gives no rule to look
   up, such as `urn:mif:agent:`, as unresolved. `not_looked_up` counts those.
 - **Identifiers are read alike everywhere.** The letter case of `urn:mif:` does not

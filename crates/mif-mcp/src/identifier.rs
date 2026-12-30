@@ -83,13 +83,13 @@ fn resolve_within(
     Ok(value)
 }
 
-/// Leaves warnings and records out of an answer that is longer than a tool may
-/// give, and says how many of each.
+/// Leaves records out of an answer that is longer than a tool may give, and
+/// warnings only when that is not enough. Says how many of each.
 fn fit(answer: &mut Value) {
     for (list, count) in [
-        ("warnings", "warnings_omitted"),
         ("also_in", "also_in_omitted"),
         ("records", "records_omitted"),
+        ("warnings", "warnings_omitted"),
     ] {
         let mut omitted = 0_usize;
         while answer.to_string().len() > crate::batch::REPORT_LIMIT {
@@ -218,9 +218,11 @@ mod tests {
                 &format!("---\nid: {id}\n---\n"),
             );
         }
+        write(dir.path(), ".mif/entities/person/bo.yaml", "name: Bo\n");
         let answer = ask(&format!("urn:mif:{id}"), Some(dir.path()), None, None).unwrap();
         assert!(answer.to_string().len() <= crate::batch::REPORT_LIMIT);
         assert_eq!(answer["outcome"], "found");
+        assert_eq!(answer["warnings"].as_array().unwrap().len(), 1);
         let listed = answer["also_in"].as_array().unwrap().len();
         let omitted = answer["also_in_omitted"].as_u64().unwrap();
         assert_eq!(u64::try_from(listed).unwrap() + omitted, 399);

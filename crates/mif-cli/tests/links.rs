@@ -307,4 +307,25 @@ mod links {
         let error = String::from_utf8_lossy(&output.stderr);
         assert!(error.contains("bad.yaml"), "{error}");
     }
+
+    #[test]
+    fn a_linked_bundle_with_an_id_twice_does_not_hide_another_that_has_it() {
+        let target = format!("urn:mif:{HARBOR}");
+        let dir = tempfile::tempdir().unwrap();
+        let story = dir.path().join("story");
+        let config = "linked_bundles:\n  - name: far\n    location: ../far\n  - name: near\n    \
+                      location: ../near\n";
+        write(&story, ".mif/config.yaml", config);
+        write(
+            &story,
+            "ship.md",
+            &document(SHIP, "ship", &[("sails-to", &target)]),
+        );
+        for file in ["far/a.md", "far/b.md", "near/a.md"] {
+            write(dir.path(), file, &document(HARBOR, "harbor", &[]));
+        }
+        let told = text(&run(&story, &["validate", "ship.md", "--resolve"]));
+        assert!(told.contains("is the id of more than one file"), "{told}");
+        assert!(told.contains("is also held by 'near'"), "{told}");
+    }
 }

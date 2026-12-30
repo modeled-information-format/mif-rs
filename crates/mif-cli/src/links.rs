@@ -231,23 +231,22 @@ fn also_held(target: &str, found: &Located, also_in: &[Located]) -> Option<Strin
     let (same, others): (Vec<&Located>, Vec<&Located>) = also_in
         .iter()
         .partition(|other| other.source == found.source);
-    if !same.is_empty() {
+    let twice = (!same.is_empty()).then(|| {
         let files = same.into_iter().map(place_of).collect::<Vec<_>>();
-        return Some(format!(
+        format!(
             "{target} is the id of more than one file: {} is taken, and not {}",
             place_of(found),
             files.join(", ")
-        ));
-    }
-    if others.is_empty() || found.source == OWN_BUNDLE {
-        return None;
-    }
-    let others = others.iter().map(|other| other.source.as_str());
-    let others = others.collect::<Vec<_>>().join("', '");
-    let bundle = &found.source;
-    Some(format!(
-        "{target} resolves to linked bundle '{bundle}', and is also held by '{others}'"
-    ))
+        )
+    });
+    let linked = (!others.is_empty() && found.source != OWN_BUNDLE).then(|| {
+        let others = others.iter().map(|other| other.source.as_str());
+        let others = others.collect::<Vec<_>>().join("', '");
+        let bundle = &found.source;
+        format!("{target} resolves to linked bundle '{bundle}', and is also held by '{others}'")
+    });
+    let told: Vec<String> = twice.into_iter().chain(linked).collect();
+    (!told.is_empty()).then(|| told.join("; "))
 }
 
 fn place_of(record: &Located) -> String {
