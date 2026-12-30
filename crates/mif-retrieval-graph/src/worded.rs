@@ -55,6 +55,8 @@ static SECOND: LazyLock<Pattern> =
     LazyLock::new(|| Pattern::new(r"(?i)[\s\-\x{2010}\x{2011}]+second$"));
 static ONE_OF: LazyLock<Pattern> = LazyLock::new(|| Pattern::new(r"(?i)\b(?:an?|each|every)\s+$"));
 static FILE: LazyLock<Pattern> = LazyLock::new(|| Pattern::new(FILE_NAME));
+/// What makes a compound of the word before it, as in "one-page".
+static COMPOUND: LazyLock<Pattern> = LazyLock::new(|| Pattern::new(r"^[\-\x{2010}\x{2011}]\p{L}"));
 /// What joins the numbers after a locator, as in "pages ten and twelve".
 static JOINED: LazyLock<Pattern> =
     LazyLock::new(|| Pattern::new(r"(?i)^\s*(?:to|and|or|,|[\-–/])\s*$"));
@@ -62,7 +64,8 @@ static JOINED: LazyLock<Pattern> =
 /// in "step three and twelve boats".
 static OF: LazyLock<Pattern> =
     LazyLock::new(|| Pattern::new(r"(?i)^\s+(?!(?:of|in|on|and|or|to)\b)\p{L}"));
-static UNIT: LazyLock<Pattern> = LazyLock::new(|| Pattern::new(r"(?i)^\s*(?:%|per\s?cent\b)"));
+static UNIT: LazyLock<Pattern> =
+    LazyLock::new(|| Pattern::new(r"(?i)^[\s\-\x{2010}\x{2011}]*(?:%|per\s?cent\b)"));
 static CLOCK: LazyLock<Pattern> = LazyLock::new(|| Pattern::new(r"(?i)^\s+o['’]clock\b"));
 /// What a number after it only points to, as "page" does.
 static LOCATOR: LazyLock<Pattern> = LazyLock::new(|| {
@@ -91,20 +94,22 @@ pub fn worded(text: &str) -> Vec<Worded> {
     // The end of the last number that says where something is.
     let mut located: Option<usize> = None;
     let mut numbers = Vec::new();
-    for run in RUN.all(text).filter_map(|found| found.get(0)) {
-        let before = text.get(..run.start()).unwrap_or_default();
-        let after = text.get(run.end()..).unwrap_or_default();
-        let between = located.and_then(|end| text.get(end..run.start()));
+    let runs = RUN.all(text).filter_map(|found| found.get(0));
+    for run in runs.flat_map(|run| apart(text, run.range())) {
+        let before = text.get(..run.start).unwrap_or_default();
+        let after = text.get(run.end..).unwrap_or_default();
+        let between = located.and_then(|end| text.get(end..run.start));
         let goes_on = between.is_some_and(|between| JOINED.is_match(between));
         if LOCATOR.is_match(before) || (goes_on && !OF.is_match(after)) {
-            located = Some(run.end());
+            located = Some(run.end);
             continue;
         }
-        let in_file = files.iter().any(|file| file.contains(&run.start()));
+        let in_file = files.iter().any(|file| file.contains(&run.start));
         if in_file || CLOCK.is_match(after) {
             continue;
         }
-        let place = number_in(run.range(), run.as_str(), before);
+        let words = text.get(run.clone()).unwrap_or_default();
+        let place = number_in(run, words, before);
         let words = text.get(place.clone()).unwrap_or_default();
         numbers.extend(value(words).map(|value| Worded {
             value,
@@ -113,6 +118,23 @@ pub fn worded(text: &str) -> Vec<Worded> {
         }));
     }
     numbers
+}
+
+/// The places of the numbers in the words at `run`. The last of them belongs to
+/// the compound that it begins, so that "twenty one-page reports" are twenty.
+fn apart(text: &str, run: Range<usize>) -> Vec<Range<usize>> {
+    let after = text.get(run.end..).unwrap_or_default();
+    let words = text.get(run.clone()).unwrap_or_default();
+    let last = words.rfind(char::is_whitespace);
+    match last.filter(|_| COMPOUND.is_match(after) && !UNIT.is_match(after)) {
+        Some(at) => {
+            let first = words.get(..at).unwrap_or_default().trim_end().len();
+            let space = words.get(at..).unwrap_or_default();
+            let next = at + space.len() - space.trim_start().len();
+            vec![run.start..run.start + first, run.start + next..run.end]
+        },
+        None => vec![run],
+    }
 }
 
 /// Where the number is in the words `run` at `place`, which can have an ordinal
@@ -176,7 +198,8 @@ mod tests {
     #[test]
     fn every_pattern_can_be_read() {
         let all = [
-            &RUN, &UNIT, &CLOCK, &LOCATOR, &ORDINAL, &SECOND, &ONE_OF, &FILE, &JOINED, &OF,
+            &RUN, &UNIT, &CLOCK, &LOCATOR, &ORDINAL, &SECOND, &ONE_OF, &FILE, &COMPOUND, &JOINED,
+            &OF,
         ];
         assert!(all.iter().all(|pattern| pattern.is_readable()));
     }
@@ -201,6 +224,11 @@ mod tests {
             [30, 40]
         );
         assert_eq!(values("After step three and twelve boats"), [12]);
+        // The last word belongs to the compound that it begins.
+        assert_eq!(values("twenty one-page reports"), [20, 1]);
+        assert_eq!(values("thirty two-person teams"), [30, 2]);
+        assert_eq!(values("ten first-place medals"), [10]);
+        assert_eq!(values("a thirty-four-year lease"), [34]);
     }
 
     #[test]
@@ -229,9 +257,9 @@ mod tests {
 
     #[test]
     fn a_number_below_ten_is_asserted_with_a_unit() {
-        let found = asserted("Nine percent of two teams, and twelve others.");
+        let found = asserted("Nine percent of two teams, and twelve others, a five-percent rise.");
         let found: Vec<u32> = found.iter().map(|number| number.value).collect();
-        assert_eq!(found, [9, 12]);
+        assert_eq!(found, [9, 12, 5]);
         let text = "It has thirty-four lamps and ten boats";
         assert_eq!(without(text, &worded(text)), "It has   lamps and   boats");
     }

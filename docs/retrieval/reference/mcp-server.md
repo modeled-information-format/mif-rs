@@ -249,7 +249,7 @@ The structured answer has these fields at the top:
 
 ### `mif_retrieval_check_claims`
 
-Check an answer's figures and dates. Check a draft answer before giving it: whether the documents it cites state the figures and dates in each sentence. Withhold the sentences that are not supported. A number is read in digits, and in words from ten to ninety-nine. A sentence without a figure or date is not checked: its `supported` is null, and `without_verdict` counts such sentences.
+Check an answer's figures and dates. Check a draft answer before giving it: whether the documents it cites state the figures and dates in each sentence. Withhold the sentences that are not supported. A number is read in digits, and in words from ten to ninety-nine, or below ten as a percentage. A sentence without a figure or date is not checked: its `supported` is null, and `without_verdict` counts such sentences.
 
 | Argument | Type | Required | Meaning |
 | --- | --- | --- | --- |

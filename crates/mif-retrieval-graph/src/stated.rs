@@ -2,7 +2,8 @@
 //! of the plugin's `ClaimChecker.line`, on sentences and the documents that the
 //! answer cites.
 
-use std::sync::LazyLock;
+use std::collections::BTreeSet;
+use std::sync::{LazyLock, OnceLock};
 
 use mif_retrieval_core::Instant;
 use serde::Serialize;
@@ -46,12 +47,24 @@ static DATES: LazyLock<Vec<Pattern>> = LazyLock::new(|| {
 static SENTENCE_END: LazyLock<Pattern> =
     LazyLock::new(|| Pattern::new(r#"[.!?]["')\]]*\s+(?!\p{Ll})"#));
 
+/// The numbers that a passage has in words.
+#[derive(Debug, Clone)]
+struct InWords {
+    values: Vec<u32>,
+    /// The words of the passage but for all its numbers, which do not say what
+    /// they are of.
+    about: BTreeSet<String>,
+}
+
 /// What a document states.
 #[derive(Debug, Clone, Default)]
 pub struct Evidence {
     /// Its passages: each line, and each field of its metadata. A figure in one
     /// is not read against the words of another.
     passages: Vec<String>,
+    /// The numbers in words of each passage that has some. They are read when a
+    /// figure is first looked for in words.
+    in_words: OnceLock<Vec<InWords>>,
     /// The date it is about.
     when: Option<Instant>,
 }
@@ -64,17 +77,14 @@ impl Evidence {
             passages: lines
                 .map(|line| THOUSANDS.replace(line, "$1").into_owned())
                 .collect(),
+            in_words: OnceLock::new(),
             when,
         }
     }
 
     /// Whether a passage that shares a word with the claim's `words` states
     /// the number `figure`. A date states its year, and no other figure.
-    pub(crate) fn states_figure(
-        &self,
-        figure: &str,
-        words: &std::collections::BTreeSet<String>,
-    ) -> bool {
+    pub(crate) fn states_figure(&self, figure: &str, words: &BTreeSet<String>) -> bool {
         let number = Pattern::new(&format!(
             r"(?:^|[^\d.:]){}(?![\d:]|\.\d)",
             figure.replace('.', r"\.")
@@ -90,21 +100,33 @@ impl Evidence {
         })
     }
 
-    /// Whether a passage states the number `figure`, in digits or in words, by
-    /// the rule of [`Self::states_figure`]. One below ten in words needs a unit:
+    /// The passages that state numbers in words. One below ten needs a unit:
     /// "one of them" states no number.
-    fn states_number(&self, figure: &str, words: &std::collections::BTreeSet<String>) -> bool {
-        if self.states_figure(figure, words) {
+    fn in_words(&self) -> &[InWords] {
+        self.in_words.get_or_init(|| {
+            let read = |passage: &String| {
+                let numbers = asserted(passage).into_iter();
+                let values: Vec<u32> = numbers.map(|number| number.value).collect();
+                (!values.is_empty()).then(|| InWords {
+                    values,
+                    about: content_stems(&without(passage, &worded(passage))),
+                })
+            };
+            self.passages.iter().filter_map(read).collect()
+        })
+    }
+
+    /// Whether a passage states the number `figure`, in digits or in words, by
+    /// the rule of [`Self::states_figure`].
+    fn states_number(&self, figure: &str, claim: &Words) -> bool {
+        if self.states_figure(figure, &claim.all) || self.states_figure(figure, &claim.about) {
             return true;
         }
         let value = figure.parse::<u32>().ok().filter(|value| *value < 100);
         value.is_some_and(|value| {
-            self.passages.iter().any(|passage| {
-                let numbers = worded(passage);
-                // The words of a number do not say what it is of.
-                let about = || content_stems(&without(passage, &numbers));
-                asserted(passage).iter().any(|number| number.value == value)
-                    && (words.is_empty() || !about().is_disjoint(words))
+            self.in_words().iter().any(|passage| {
+                passage.values.contains(&value)
+                    && (claim.about.is_empty() || !passage.about.is_disjoint(&claim.about))
             })
         })
     }
@@ -164,6 +186,13 @@ pub struct CheckedSentence {
     pub missing: Vec<String>,
 }
 
+/// The words of a claim.
+struct Words {
+    all: BTreeSet<String>,
+    /// Those that say what it is about: all but its numbers.
+    about: BTreeSet<String>,
+}
+
 /// Holds each sentence of `answer` to what the documents it cites state.
 pub fn check_answer(answer: &str, cited: &[Evidence]) -> Vec<CheckedSentence> {
     sentences(answer)
@@ -176,8 +205,11 @@ fn check(text: &str, cited: &[Evidence]) -> CheckedSentence {
     let found = figures(text);
     let own = prose(text);
     let in_words = asserted(&own);
-    let words = stems(&without(&own, &worded(&own)));
-    let mut stated_by = std::collections::BTreeSet::new();
+    let words = Words {
+        all: stems(&own),
+        about: stems(&without(&own, &worded(&own))),
+    };
+    let mut stated_by = BTreeSet::new();
     let mut missing = Vec::new();
     let mut hold = |claim: &String, states: &dyn Fn(&Evidence) -> bool| {
         let places = cited.iter().enumerate().filter(|(_, e)| states(e));
@@ -362,6 +394,17 @@ mod tests {
         // What is copied is stated, also where small numbers are all it is about.
         let same = "Nine of the twelve did.";
         assert_eq!(held(same, same), Some(true));
+        let same = "It has 45 one-pagers.";
+        assert_eq!(held(same, same), Some(true));
+        let page = "The team wrote twenty one-page reports.";
+        assert_eq!(held("The team wrote 20 reports.", page), Some(true));
+        assert_eq!(held("The team wrote 21 reports.", page), Some(false));
+        let page = "There was a five-percent rise in errors.";
+        assert_eq!(held("Errors rose 5%.", page), Some(true));
+        assert_eq!(
+            held("It was a nine-percent rise in errors.", page),
+            Some(false)
+        );
         let page = "Ada is thirty\u{2011}four years old.";
         assert_eq!(held("Ada is 30 years old.", page), Some(false));
         assert_eq!(held("Ada is 34 years old.", page), Some(true));

@@ -102,8 +102,9 @@ transcribed beside the code (`claims.rs` and `stated.rs` in
 `crates/mif-retrieval-graph/src/`) and in `tests/parity/dependents.rs`.
 
 It differs on purpose in two things. It also reads numbers in words, from ten to
-ninety-nine, in the answer and in the documents; the plugin reads digits only. And it
-gives no verdict on a sentence without a figure or date.
+ninety-nine, or below ten as a percentage, in the answer and in the documents;
+the plugin reads digits only. And it gives no verdict on a sentence without a
+figure or date.
 
 Three more groups of that file are about an author's bundle and not about an
 answer: lines that rest on an outside source named by tag, citations that the
