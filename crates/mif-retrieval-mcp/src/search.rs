@@ -209,7 +209,7 @@ impl Engine {
         } else {
             Vec::new()
         };
-        let meant = with_namesakes(&graph, &query.text, &mut names);
+        let meant = with_namesakes(&graph, &query.text, &found.links, &mut names);
         let better_asked = pointers(&meant.sure, first && temporal, dated.filter(|_| first));
         let question = question(&graph, &names, &meant);
         let says = Says {

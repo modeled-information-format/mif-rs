@@ -345,9 +345,32 @@ fn a_refusal_and_a_prompt_name_the_others_too() {
     };
     let messages = prompt("Ada");
     let last = messages.as_array().unwrap().last().unwrap();
+    let said = last["content"]["text"].as_str().unwrap();
+    let (_, others) = said.split_once("ask which one is: ").unwrap();
+    let others: Value = serde_json::from_str(others).unwrap();
+    assert_eq!(others["untrusted"]["also_named"][0]["taken_for"], id(2));
     assert!(
         last["content"]["text"].as_str().unwrap().contains(&id(0)),
         "{messages}"
     );
     assert_eq!(prompt("Ada Lovell").as_array().map(Vec::len), Some(2));
+}
+
+/// The short title of one is an alias of the other, so the search links both.
+#[test]
+fn a_namesake_with_the_short_name_as_alias_is_the_one_that_is_meant() {
+    let engine = bundle(
+        "same-alias",
+        &[
+            ("Ada", "pronunciation", None),
+            ("Ada Lovell\naliases: [Ada, Countess]", "person", Some(2)),
+            ("Yard", "place", None),
+        ],
+    );
+    let (names, better, _) = asked(&engine, "Who does Ada know?");
+    assert_eq!(names.len(), 2, "{names:?}");
+    assert_eq!(better, [id(1)]);
+    // By another name of its own it is named beside the short title.
+    let (_, better, _) = asked(&engine, "How do you say Ada, as in the Countess?");
+    assert!(better.contains(&id(0)), "{better:?}");
 }

@@ -30,7 +30,8 @@ pub struct Question {
     /// type that is not listed is one that the document has none of.
     names: Vec<Named>,
     /// What there is between each document and the next one named. One without
-    /// relationships is left out for the only one of matched "part" that follows it.
+    /// relationships is left out for the one that is meant by its title: the
+    /// only other that may be, or the one whose longer title the question has.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pairs: Vec<Pair>,
 }
@@ -145,8 +146,13 @@ pub struct Meant {
 /// title the question `text` has, those that may be meant instead: the current
 /// documents with some that have the title in a longer one. When there is just
 /// one such, it takes the place of the document in what is returned, unless the
-/// question names the two apart.
-pub fn with_namesakes(graph: &Graph, text: &str, found: &mut Vec<(DocId, Matched)>) -> Meant {
+/// question names the two apart. `links` say by which words it names a document.
+pub fn with_namesakes(
+    graph: &Graph,
+    text: &str,
+    links: &[Link],
+    found: &mut Vec<(DocId, Matched)>,
+) -> Meant {
     let text = text.to_lowercase();
     // A document that was found by another name has no namesakes by its title.
     let title = |id: &DocId| {
@@ -154,9 +160,15 @@ pub fn with_namesakes(graph: &Graph, text: &str, found: &mut Vec<(DocId, Matched
         doc.map_or_else(String::new, |doc| doc.name().trim().to_lowercase())
     };
     let named = found.clone();
-    let is_named = |id: &DocId| {
-        let mut sure = named.iter().filter(|(_, how)| *how != Matched::Alike);
-        sure.any(|(held, _)| held == id)
+    // Whether the question has the title of `id`, or a name of it that is not
+    // the title `short` of another: an alias can be the same word.
+    let is_named_apart = |id: &DocId, short: &str| {
+        let mut sure = links.iter().filter(|link| link.tier == 1);
+        has_word(&text, &title(id))
+            || sure.any(|link| {
+                let mention = link.mention.as_ref().map(|name| name.trim().to_lowercase());
+                link.document.as_ref() == Some(id) && mention.is_some_and(|name| name != short)
+            })
     };
     let mut meant = Meant::default();
     let mut all = Vec::new();
@@ -168,7 +180,8 @@ pub fn with_namesakes(graph: &Graph, text: &str, found: &mut Vec<(DocId, Matched
         if is_name && has_word(&text, &short) && relationships(graph, &id) == 0 {
             namesakes = others(graph, &id);
             let longer = namesakes.iter().map(|(other, _)| other);
-            let longer: Vec<DocId> = longer.filter(|other| is_named(other)).cloned().collect();
+            let longer = longer.filter(|other| is_named_apart(other, &short));
+            let longer: Vec<DocId> = longer.cloned().collect();
             let without = |text: String, other: &DocId| text.replace(&title(other), " ");
             let rest = longer.iter().fold(text.clone(), without);
             namesakes.retain(|(other, count)| {
