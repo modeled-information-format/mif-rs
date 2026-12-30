@@ -392,7 +392,8 @@ impl Indexer<'_> {
         let Origin::Folder(root, _) = origin else {
             return Ok((held, false));
         };
-        let files = self.records(root, report);
+        let kept: &[EntityFile] = if self.trusts(writer)? { &held } else { &[] };
+        let files = self.records(root, kept, report);
         let differ = files != held;
         if differ && !trial {
             writer.put_entity_files(&files)?;
@@ -488,6 +489,15 @@ impl Indexer<'_> {
         Ok(paths)
     }
 
+    /// Whether what the index holds may stay when its file cannot be used. What
+    /// was let in before the check for personal data was on may be what it keeps
+    /// out.
+    fn trusts(&self, writer: &Writer<'_>) -> Result<bool, IngestError> {
+        let checked = writer.index_meta()?.pii_check;
+        let blocked = PersonalDataCheck::Block;
+        Ok(self.reader.personal_data != blocked || checked.as_deref() == Some(blocked.as_str()))
+    }
+
     /// The documents that are to be in the index, each identifier once.
     fn drafts(
         &self,
@@ -498,11 +508,7 @@ impl Indexer<'_> {
     ) -> Result<Vec<Draft>, IngestError> {
         let by_path: BTreeMap<&str, &DocId> =
             recorded.iter().map(|(p, id)| (p.as_str(), id)).collect();
-        let checked = writer.index_meta()?.pii_check;
-        let blocked = PersonalDataCheck::Block;
-        // What was let in before the check was on may be what it keeps out.
-        let trusted =
-            self.reader.personal_data != blocked || checked.as_deref() == Some(blocked.as_str());
+        let trusted = self.trusts(writer)?;
         let mut drafts = Vec::new();
         let paths: Vec<&str> = match origin {
             Origin::Folder(_, paths) => paths.iter().map(String::as_str).collect(),

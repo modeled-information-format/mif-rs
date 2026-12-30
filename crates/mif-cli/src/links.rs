@@ -29,13 +29,18 @@ impl<'a> Places<'a> {
 
     /// The definitions of the folder that was given, or else of the bundle at
     /// `root`, and why those of the bundle cannot be used. Those that were
-    /// asked for must be usable.
-    fn definitions(&self, root: &Path) -> Result<(Option<Ontologies>, Option<String>), CliError> {
+    /// asked for must be usable, and so must all when one is `needed`.
+    fn definitions(
+        &self,
+        root: &Path,
+        needed: bool,
+    ) -> Result<(Option<Ontologies>, Option<String>), CliError> {
         if let Some(folder) = self.ontologies {
             return Ok((Some(Ontologies::read(folder)?), None));
         }
         Ok(match Ontologies::of_bundle(root) {
             Ok(found) => (found, None),
+            Err(error) if needed => return Err(error.into()),
             Err(error) => (
                 None,
                 Some(format!("the bundle's ontologies are not used: {error}")),
@@ -95,18 +100,11 @@ pub fn report(file: &Path, jsonld: &Value, places: Places<'_>) -> Result<Vec<Str
         },
     };
     let records = BundleRecords::read(&root)?;
-    let (definitions, unusable) = places.definitions(&root)?;
+    let (definitions, unusable) = places.definitions(&root, false)?;
     let (ontology, unknown) = told(ontology_of(definitions.as_ref(), named_ontology(jsonld)));
     let vocabulary = Vocabulary::new(ontology.as_ref()).with_bundle_types(&root);
 
-    let mut warnings: Vec<String> = records.notes().iter().map(ToString::to_string).collect();
-    let unread = records.own().unread();
-    if unread > 0 {
-        warnings.push(format!(
-            "{unread} file(s) or folder(s) of this bundle could not be read; a link to a record \
-             in one of them is reported as unresolved"
-        ));
-    }
+    let mut warnings = records.warnings();
     warnings.extend(unusable.into_iter().chain(unknown));
     let mut links = Links::new(&records);
     let entries = jsonld.get("relationships").and_then(Value::as_array);
@@ -188,14 +186,7 @@ impl<'a> Links<'a> {
             "this bundle or its linked bundles"
         };
         match &answer.outcome {
-            Outcome::Found(found) if !answer.also_in.is_empty() => {
-                let others = answer.also_in.iter().map(|other| other.source.as_str());
-                let others = others.collect::<Vec<_>>().join("', '");
-                let bundle = &found.source;
-                Some(format!(
-                    "{target} resolves to linked bundle '{bundle}', and is also held by '{others}'"
-                ))
-            },
+            Outcome::Found(found) => also_held(target, found, &answer.also_in),
             Outcome::Ambiguous(records) => Some(format!(
                 "{target} names more than one record: {}",
                 records.iter().map(place_of).collect::<Vec<_>>().join(", ")
@@ -211,7 +202,7 @@ impl<'a> Links<'a> {
             Outcome::Unresolved => Some(format!(
                 "unresolved link -> {target} names no concept in {none}"
             )),
-            Outcome::Found(_) | Outcome::NotDereferenceable(_) => None,
+            Outcome::NotDereferenceable(_) => None,
         }
     }
 
@@ -232,6 +223,31 @@ impl<'a> Links<'a> {
         }
         lines
     }
+}
+
+/// Who else has the identifier `target`, which leads to `found`. A record of the
+/// bundle itself comes before one of a linked bundle, and that needs no word.
+fn also_held(target: &str, found: &Located, also_in: &[Located]) -> Option<String> {
+    let (same, others): (Vec<&Located>, Vec<&Located>) = also_in
+        .iter()
+        .partition(|other| other.source == found.source);
+    if !same.is_empty() {
+        let files = same.into_iter().map(place_of).collect::<Vec<_>>();
+        return Some(format!(
+            "{target} is the id of more than one file: {} is taken, and not {}",
+            place_of(found),
+            files.join(", ")
+        ));
+    }
+    if others.is_empty() || found.source == OWN_BUNDLE {
+        return None;
+    }
+    let others = others.iter().map(|other| other.source.as_str());
+    let others = others.collect::<Vec<_>>().join("', '");
+    let bundle = &found.source;
+    Some(format!(
+        "{target} resolves to linked bundle '{bundle}', and is also held by '{others}'"
+    ))
 }
 
 fn place_of(record: &Located) -> String {
@@ -293,7 +309,7 @@ pub fn resolve(asked: &ResolveArguments, json: bool) -> Result<Answer, CliError>
     };
     let records = BundleRecords::read(&root)?;
     let answer = records.resolve(&asked.id);
-    let (definitions, unusable) = places.definitions(&root)?;
+    let (definitions, unusable) = places.definitions(&root, asked.ontology.is_some())?;
     let named = answer.found().and_then(|record| record.ontology.as_deref());
     let (resolved, unknown) = match (&definitions, asked.ontology.as_deref()) {
         // An ontology that was asked for has to be there.
@@ -303,8 +319,8 @@ pub fn resolve(asked: &ResolveArguments, json: bool) -> Result<Answer, CliError>
     };
     let vocabulary = Vocabulary::new(resolved.as_ref()).with_bundle_types(&root);
     let findings = vocabulary.check_identifier(&answer);
-    let notes = records.notes().iter().map(ToString::to_string);
-    let warnings: Vec<String> = notes.chain(unusable).chain(unknown).collect();
+    let warnings = records.warnings().into_iter();
+    let warnings: Vec<String> = warnings.chain(unusable).chain(unknown).collect();
     let text = if json {
         let mut value = answer.to_json(&findings);
         value["bundle"] = records.root().display().to_string().into();

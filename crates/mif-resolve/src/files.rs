@@ -79,6 +79,25 @@ impl FolderSource {
         &self.unusable
     }
 
+    /// What a caller should be told of these files, in words: how many could not
+    /// be read, and each file in `.mif/entities/` that cannot be used.
+    fn warnings(&self) -> impl Iterator<Item = String> + '_ {
+        let unread = (self.unread > 0).then(|| {
+            format!(
+                "{} file(s) or folder(s) of this bundle could not be read; a record in one of \
+                 them is reported as unresolved",
+                self.unread
+            )
+        });
+        let unusable = self.unusable.iter().map(|file| {
+            format!(
+                "{} is not used: the record of an entity is YAML with an `id` and a `type`",
+                file.display()
+            )
+        });
+        unread.into_iter().chain(unusable)
+    }
+
     fn text(&mut self, file: &Path) -> Option<String> {
         match std::fs::read_to_string(file) {
             Ok(text) => Some(text),
@@ -281,6 +300,14 @@ impl BundleRecords {
     #[must_use]
     pub fn notes(&self) -> &[LinkedBundleNote] {
         &self.notes
+    }
+
+    /// What a caller should be told beside an answer, in words: the notes, and
+    /// what of the bundle itself could not be read or used.
+    #[must_use]
+    pub fn warnings(&self) -> Vec<String> {
+        let notes = self.notes.iter().map(ToString::to_string);
+        notes.chain(self.own.warnings()).collect()
     }
 
     /// A resolver that asks the bundle, then each linked bundle in the order

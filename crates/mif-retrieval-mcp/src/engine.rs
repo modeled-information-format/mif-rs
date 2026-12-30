@@ -312,6 +312,7 @@ fn refusal(error: &ToolError, report: &Report) -> Refusal {
     let untrusted = match error {
         ToolError::UnknownType { known, .. } => Some(json!({"types": names(known)})),
         ToolError::NoSection { headings, .. } => Some(json!({"headings": names(headings)})),
+        ToolError::SeveralRecords { paths, .. } => Some(json!({"paths": names(paths)})),
         _ => None,
     };
     let stage = match error {

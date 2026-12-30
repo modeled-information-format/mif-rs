@@ -4,7 +4,7 @@
 use mif_retrieval_core::{DocId, Edge, Instant, Principal, Section, Window};
 use rusqlite::{Row, ToSql, named_params};
 
-use crate::meta::{instant, parsed, scopes};
+use crate::meta::{instant, parsed, scopes, stored};
 use crate::rows::edge;
 use crate::{Filter, Identifiers, Index, StoreError};
 
@@ -110,18 +110,9 @@ impl Index {
     pub fn graph(&self, who: &Principal) -> Result<GraphRows, StoreError> {
         // One transaction, so that both are of the same build.
         let tx = self.conn.unchecked_transaction()?;
+        let docs = self.graph_docs(who)?;
         let scopes = scopes(who);
         let values: &[(&str, &dyn ToSql)] = named_params! { ":scopes": scopes };
-        let mut docs = Vec::new();
-        let mut query = tx.prepare_cached(
-            "SELECT id, source, title, namespace, concept_type, entity_type, created, modified, \
-             recorded_at, valid_from, valid_until, lapses_at FROM doc_meta \
-             WHERE acl_scope IN (SELECT value FROM json_each(:scopes))",
-        )?;
-        let mut rows = query.query(values)?;
-        while let Some(row) = rows.next()? {
-            docs.push(GraphDoc::read(row)?);
-        }
         let mut edges = Vec::new();
         let mut query = tx.prepare_cached(
             "WITH seen AS (SELECT id FROM doc_meta \
@@ -143,6 +134,55 @@ impl Index {
             edges,
             identifiers,
         })
+    }
+
+    /// The documents that `who` may see, in no particular order.
+    fn graph_docs(&self, who: &Principal) -> Result<Vec<GraphDoc>, StoreError> {
+        let mut query = self.conn.prepare_cached(
+            "SELECT id, source, title, namespace, concept_type, entity_type, created, modified, \
+             recorded_at, valid_from, valid_until, lapses_at FROM doc_meta \
+             WHERE acl_scope IN (SELECT value FROM json_each(:scopes))",
+        )?;
+        let mut rows = query.query(named_params! { ":scopes": scopes(who) })?;
+        let mut docs = Vec::new();
+        while let Some(row) = rows.next()? {
+            docs.push(GraphDoc::read(row)?);
+        }
+        Ok(docs)
+    }
+
+    /// The relationships that hold at `at` and lead to the document that defines
+    /// an entity, of what `who` may see. The index names no document for them
+    /// ([`Self::graph`]).
+    pub(crate) fn to_entities(
+        &self,
+        at: Option<Instant>,
+        who: &Principal,
+    ) -> Result<Vec<Edge>, StoreError> {
+        let mut query = self.conn.prepare_cached(
+            "SELECT e.origin_doc, e.origin, e.ord, e.derived, e.src_id, e.dst_id, e.dst_raw, \
+               e.type, e.strength, e.role, e.valid_from, e.valid_until, e.metadata \
+             FROM edges e JOIN doc_meta o ON o.id = e.origin_doc \
+             WHERE o.acl_scope IN (SELECT value FROM json_each(:scopes)) \
+             AND e.origin = 'relationship' AND e.dst_id IS NULL \
+             AND e.dst_raw LIKE '%urn:mif:entity:%' \
+             AND (:at IS NULL OR ((e.valid_from IS NULL OR e.valid_from <= :at) \
+               AND (e.valid_until IS NULL OR e.valid_until > :at)))",
+        )?;
+        let mut rows = query.query(named_params! {
+            ":scopes": scopes(who),
+            ":at": at.map(stored),
+        })?;
+        let mut edges = Vec::new();
+        while let Some(row) = rows.next()? {
+            edges.push(edge(row)?);
+        }
+        if !edges.is_empty() {
+            self.identifiers(&self.graph_docs(who)?, who)?
+                .tie(&mut edges);
+        }
+        edges.retain(|edge| edge.dst.is_some());
+        Ok(edges)
     }
 
     /// The sections of every document that `who` may see, in order, by

@@ -201,9 +201,12 @@ fn an_entity_that_two_files_describe_is_not_chosen_between() {
     let both = as_one(&file, &[OPEN, BOARD]);
     assert!(first_link(&both, 0).get("entity").is_none());
     let problem = call(&both, "get_concept", json!({"concept": ada}));
-    let problem = problem.unwrap_err().problem;
-    assert_eq!(problem.status, 400);
-    assert!(problem.detail.contains(".mif/entities/board/ada.yaml"));
+    let refusal = problem.unwrap_err();
+    assert_eq!(refusal.problem.status, 400);
+    // An author chose the names of the files, so the server's own words have none.
+    assert!(!refusal.problem.detail.contains("board"));
+    let paths = [".mif/entities/ada.yaml", ".mif/entities/board/ada.yaml"];
+    assert_eq!(refusal.untrusted.unwrap()["paths"], json!(paths));
     // Who sees one of them has no choice to make, and is told of no other.
     assert_eq!(
         first_link(&as_one(&file, &[OPEN]), 0)["entity"]["name"],
@@ -278,4 +281,27 @@ fn an_index_of_0_21_0_answers_as_it_did_and_the_next_build_adds_the_records() {
     };
     let index = Index::open_read_only(&file).unwrap();
     assert!(index.entity_files(&who).unwrap().is_empty());
+}
+
+#[test]
+fn a_relationship_to_a_defined_entity_counts_for_a_question_too() {
+    let oak = "urn:mif:entity:tree:oak";
+    let bundle = Bundle::new("counted", &[oak]);
+    bundle.defining("board/oak.md", 7, oak);
+    let index = Index::open_read_only(&bundle.index()).unwrap();
+    let seen = |docs: usize, scopes: &[&str]| {
+        let who = Principal {
+            subject: "test".to_string(),
+            scopes: scopes.iter().map(|scope| scope.parse().unwrap()).collect(),
+        };
+        let docs = [id(docs).parse().unwrap()].into();
+        index.linked(&docs, None, &who).unwrap()
+    };
+    let (user, defines) = (id(0).parse().unwrap(), id(7).parse().unwrap());
+    let both = seen(7, &[OPEN, BOARD]);
+    assert_eq!(both[&("uses".to_string(), false)], [user].into());
+    let back = seen(0, &[OPEN, BOARD]);
+    assert_eq!(back[&("uses".to_string(), true)], [defines].into());
+    // Who may not see the document that defines it is told nothing of it.
+    assert!(seen(0, &[OPEN]).is_empty());
 }

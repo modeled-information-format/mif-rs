@@ -232,10 +232,11 @@ impl Identifiers {
         &self.files
     }
 
-    /// Whether `asked` leads to one document or record.
+    /// Whether a document or a record describes `asked`, or several do.
     #[must_use]
     pub fn has(&self, asked: &str) -> bool {
-        self.followed(asked).found().is_some()
+        let outcome = self.followed(asked).outcome;
+        matches!(outcome, Outcome::Found(_) | Outcome::Ambiguous(_))
     }
 
     /// Ties the relationships among `edges` that lead to an entity to the

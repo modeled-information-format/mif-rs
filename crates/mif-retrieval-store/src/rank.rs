@@ -172,7 +172,7 @@ impl Index {
         at: Option<Instant>,
         who: &Principal,
     ) -> Result<BTreeMap<(String, bool), BTreeSet<DocId>>, StoreError> {
-        let docs: Vec<&str> = docs.iter().map(DocId::as_str).collect();
+        let named: Vec<&str> = docs.iter().map(DocId::as_str).collect();
         let mut query = self.conn.prepare_cached(
             "WITH seen AS (SELECT id FROM doc_meta \
                WHERE acl_scope IN (SELECT value FROM json_each(:scopes))), \
@@ -191,13 +191,26 @@ impl Index {
         )?;
         let mut rows = query.query(named_params! {
             ":scopes": scopes(who),
-            ":docs": serde_json::json!(docs).to_string(),
+            ":docs": serde_json::json!(named).to_string(),
             ":at": at.map(stored),
         })?;
         let mut found: BTreeMap<(String, bool), BTreeSet<DocId>> = BTreeMap::new();
         while let Some(row) = rows.next()? {
             let way = (row.get("type")?, row.get("out")?);
             found.entry(way).or_default().insert(parsed(row, "id")?);
+        }
+        for edge in self.to_entities(at, who)? {
+            let ends = edge.dst.map(|dst| {
+                [
+                    (edge.src.clone(), true, dst.clone()),
+                    (dst, false, edge.src),
+                ]
+            });
+            let ends = ends.into_iter().flatten();
+            for (_, out, to) in ends.filter(|(from, ..)| docs.contains(from)) {
+                let way = (edge.edge_type.clone(), out);
+                found.entry(way).or_default().insert(to);
+            }
         }
         Ok(found)
     }

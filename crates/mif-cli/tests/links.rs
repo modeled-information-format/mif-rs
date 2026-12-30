@@ -249,4 +249,62 @@ mod links {
         assert_eq!(output.status.code(), Some(3));
         assert!(String::from_utf8_lossy(&output.stderr).contains("ontology-not-found"));
     }
+
+    #[test]
+    fn a_record_of_the_bundle_itself_is_not_called_one_of_a_linked_bundle() {
+        let target = format!("urn:mif:{HARBOR}");
+        let dir = harbor(&[("sails-to", &target)]);
+        let (root, bundle) = (dir.path(), dir.path().to_str().unwrap());
+        let config = "linked_bundles:\n  - name: far\n    location: ../far\n";
+        let story = root.join("story");
+        write(&story, ".mif/config.yaml", config);
+        write(
+            &story,
+            "ship.md",
+            &document(SHIP, "ship", &[("sails-to", &target)]),
+        );
+        write(&story, "harbor.md", &document(HARBOR, "harbor", &[]));
+        write(
+            &root.join("far"),
+            "harbor.md",
+            &document(HARBOR, "harbor", &[]),
+        );
+        let linked = text(&run(&story, &["validate", "ship.md", "--resolve"]));
+        assert!(!linked.contains("also held"), "{linked}");
+        assert!(linked.contains("1 in this bundle"), "{linked}");
+
+        // Two files of one bundle with one id are told, as what they are.
+        write(root, "z-copy.md", &document(HARBOR, "harbor", &[]));
+        let twice = text(&run(
+            root,
+            &["validate", "ship.md", "--resolve", "--bundle", bundle],
+        ));
+        assert!(twice.contains("is the id of more than one file"), "{twice}");
+        assert!(!twice.contains("linked bundle 'own bundle'"), "{twice}");
+    }
+
+    #[test]
+    fn a_record_that_cannot_be_used_is_told_beside_the_answer() {
+        let dir = harbor(&[]);
+        write(dir.path(), ".mif/entities/person/bo.yaml", "name: Bo\n");
+        let bundle = dir.path().to_str().unwrap();
+        let asked = ["resolve", "urn:mif:entity:person:bo", "--bundle", bundle];
+        let output = run(dir.path(), &[&asked[..], &["--format", "pretty"]].concat());
+        assert_eq!(output.status.code(), Some(1));
+        assert!(text(&output).contains("bo.yaml is not used"));
+    }
+
+    #[test]
+    fn a_broken_ontology_is_the_error_when_an_ontology_is_asked_for() {
+        let dir = harbor(&[]);
+        write(dir.path(), ".mif/ontologies/bad.yaml", "ontology: [\n");
+        let bundle = dir.path().to_str().unwrap();
+        let asked = ["resolve", ADA, "--bundle", bundle];
+        let plain = run(dir.path(), &asked);
+        assert_eq!(plain.status.code(), Some(0));
+        let output = run(dir.path(), &[&asked[..], &["--ontology", "sea"]].concat());
+        assert!(!output.status.success());
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(error.contains("bad.yaml"), "{error}");
+    }
 }

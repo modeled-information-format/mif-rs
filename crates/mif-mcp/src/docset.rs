@@ -852,13 +852,8 @@ impl Bundles {
         for (root, links) in &self.read {
             let Some(links) = links else { continue };
             let root = root.display();
-            notes.extend(links.notes().iter().map(|note| format!("{root}: {note}")));
-            let unread = links.own().unread();
-            if unread > 0 {
-                notes.push(format!(
-                    "{root}: {unread} file(s) or folder(s) of this bundle could not be read"
-                ));
-            }
+            let warnings = links.warnings().into_iter();
+            notes.extend(warnings.map(|warning| format!("{root}: {warning}")));
         }
         notes.extend(self.unused.iter().cloned());
         notes

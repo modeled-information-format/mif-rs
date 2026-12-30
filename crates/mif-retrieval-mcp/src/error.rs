@@ -26,7 +26,7 @@ pub enum ToolError {
         ids: Vec<DocId>,
     },
     /// Several places describe the entity.
-    #[error("several files describe the entity '{urn}': {}", paths.join(", "))]
+    #[error("several files describe the entity '{urn}'; `untrusted` lists them")]
     SeveralRecords {
         /// The entity's identifier, as asked.
         urn: String,

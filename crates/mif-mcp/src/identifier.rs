@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use mif_resolve::{BundleRecords, Ontologies, Outcome, Vocabulary, ontology_of};
+use mif_resolve::{BundleRecords, Ontologies, Vocabulary, ontology_of};
 use rmcp::schemars;
 use serde_json::Value;
 
@@ -57,7 +57,7 @@ fn resolve_within(
     let declared = mif_core::linked_bundles(root)?;
     let records = BundleRecords::with_declared(root, declared, project, &|| false);
     let answer = records.resolve(&params.id);
-    let mut warnings: Vec<String> = records.notes().iter().map(ToString::to_string).collect();
+    let mut warnings = records.warnings();
     let definitions = match Ontologies::of_bundle(root) {
         Err(error) if params.ontology.is_none() => {
             warnings.push(format!("the bundle's ontologies are not used: {error}"));
@@ -79,23 +79,27 @@ fn resolve_within(
     if !warnings.is_empty() {
         value["warnings"] = warnings.into();
     }
-    if matches!(answer.outcome, Outcome::Ambiguous(_)) {
-        fit(&mut value);
-    }
+    fit(&mut value);
     Ok(value)
 }
 
-/// Leaves records out of an answer that is longer than a tool may give, and
-/// says how many.
+/// Leaves warnings and records out of an answer that is longer than a tool may
+/// give, and says how many of each.
 fn fit(answer: &mut Value) {
-    let mut omitted = 0_usize;
-    while answer.to_string().len() > crate::batch::REPORT_LIMIT {
-        let records = answer.get_mut("records").and_then(Value::as_array_mut);
-        if records.and_then(Vec::pop).is_none() {
-            return;
+    for (list, count) in [
+        ("warnings", "warnings_omitted"),
+        ("also_in", "also_in_omitted"),
+        ("records", "records_omitted"),
+    ] {
+        let mut omitted = 0_usize;
+        while answer.to_string().len() > crate::batch::REPORT_LIMIT {
+            let items = answer.get_mut(list).and_then(Value::as_array_mut);
+            if items.and_then(Vec::pop).is_none() {
+                break;
+            }
+            omitted += 1;
+            answer[count] = omitted.into();
         }
-        omitted += 1;
-        answer["records_omitted"] = omitted.into();
     }
 }
 
@@ -191,6 +195,35 @@ mod tests {
         let answer = ask(&urn, None, Some(&project), None).unwrap();
         assert_eq!(answer["outcome"], "unresolved");
         assert_eq!(answer["warnings"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_record_that_cannot_be_used_is_told_beside_the_answer() {
+        let dir = harbor();
+        write(dir.path(), ".mif/entities/person/bo.yaml", "name: Bo\n");
+        let answer = ask("urn:mif:entity:person:bo", Some(dir.path()), None, None).unwrap();
+        assert_eq!(answer["outcome"], "unresolved");
+        let warning = answer["warnings"][0].as_str().unwrap();
+        assert!(warning.contains("bo.yaml is not used"), "{warning}");
+    }
+
+    #[test]
+    fn an_answer_with_many_other_files_stays_within_the_bound() {
+        let dir = harbor();
+        let id = "5c7a2d0f-3e4b-4f6a-9b8c-0d1e2f3a4b5c";
+        for n in 0..400 {
+            write(
+                dir.path(),
+                &format!("{n:0>60}.md"),
+                &format!("---\nid: {id}\n---\n"),
+            );
+        }
+        let answer = ask(&format!("urn:mif:{id}"), Some(dir.path()), None, None).unwrap();
+        assert!(answer.to_string().len() <= crate::batch::REPORT_LIMIT);
+        assert_eq!(answer["outcome"], "found");
+        let listed = answer["also_in"].as_array().unwrap().len();
+        let omitted = answer["also_in_omitted"].as_u64().unwrap();
+        assert_eq!(u64::try_from(listed).unwrap() + omitted, 399);
     }
 
     #[test]
