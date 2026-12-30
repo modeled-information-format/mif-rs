@@ -14,9 +14,9 @@ tags:
   - architecture
   - ontology
   - validation
-status: proposed
+status: accepted
 created: 2026-12-29
-updated: 2026-12-29
+updated: 2026-12-30
 author: zircote
 project: mif-rs
 audience:
@@ -31,7 +31,12 @@ related:
 
 ## Status
 
-Proposed
+Accepted
+
+On 2026-12-30, the owner decided that all commands follow one set of rules for links:
+`validate --resolve`, and `check_document_set` with `resolve_links: true`, use the same rules as
+`ontology check`. These two only warn, and use the ontologies of the document's bundle. This
+record says where the rules are and how a set of records is checked.
 
 ## Context
 
@@ -149,9 +154,8 @@ Met when:
 ## More Information
 
 - **Date**: 2026-12-29
-- The rules, codes, and severities were decided by the owner in the MIF repository. Where the
-  check lives and how it reads files was derived during the work, and the owner has not
-  confirmed it yet.
+- The owner decided the rules, codes, and severities in the MIF repository. Where the check
+  is and how it reads files was derived during the work.
 
 ## Audit
 
@@ -170,3 +174,18 @@ Met when:
 **Summary:** The libraries do what this record says.
 
 **Action Required:** The owner accepts or changes this record.
+
+### 2026-12-30
+
+**Status:** Compliant
+
+**Findings:**
+
+| Finding | Files | Lines | Assessment |
+| --- | --- | --- | --- |
+| `validate --resolve` judges the links of every shared case as each case expects | crates/mif-cli/tests/resolve_cases.rs | `every_link_of_a_shared_case_is_judged_as_the_case_expects` | compliant |
+| `check_document_set` judges a link by the record of the document's own bundle | crates/mif-mcp/src/docset.rs | `a_link_is_judged_by_the_record_of_its_own_bundle` | compliant |
+
+**Summary:** The commands follow one set of rules, as the owner decided.
+
+**Action Required:** None

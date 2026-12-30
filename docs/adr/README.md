@@ -134,5 +134,5 @@ A record without a note is accepted and in force.
 - [ADR-026](https://modeled-information-format.github.io/mif-rs/adr/adr-026-retire-the-mif-rh-crates/) — Retire the mif-rh Crates
 - [ADR-027](https://modeled-information-format.github.io/mif-rs/adr/adr-027-merge-mif-retrieval-into-mif-rs/) — Merge mif-retrieval into the mif-rs Workspace (amended by ADR-028)
 - [ADR-028](https://modeled-information-format.github.io/mif-rs/adr/adr-028-publish-the-mif-retrieval-program/) — Publish the mif-retrieval Program on crates.io
-- [ADR-029](https://modeled-information-format.github.io/mif-rs/adr/adr-029-check-records-against-their-ontology-in-the-libraries/) — Check Records Against Their Ontology in the Libraries (proposed)
+- [ADR-029](https://modeled-information-format.github.io/mif-rs/adr/adr-029-check-records-against-their-ontology-in-the-libraries/) — Check Records Against Their Ontology in the Libraries
 - [ADR-030](https://modeled-information-format.github.io/mif-rs/adr/adr-030-resolve-identifiers-in-one-crate/) — Resolve MIF Identifiers in One Crate
