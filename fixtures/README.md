@@ -14,6 +14,10 @@ records against their ontologies. They come from the MIF repository, and
 `ontology-check/SOURCE.json` names the commit. Do not edit them here: change them there, then
 run `.github/scripts/copy-ontology-cases.sh <MIF checkout> <commit>`.
 
+`resolution-demo/` holds the invented harbor of the tutorial
+[Resolve identifiers and check records](../docs/tutorials/resolve-and-check-a-bundle.md).
+`demo.sh` there runs its commands and compares the results.
+
 [`relationship-answers/`](relationship-answers/README.md) holds a small bundle and the exact answer of
 each retrieval tool about it.
 

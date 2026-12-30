@@ -1,0 +1,30 @@
+ontology:
+  id: harbor
+  version: "1.0.0"
+  extends: [coast]
+entity_types:
+  - name: berth
+    base: semantic
+    subtype_of: [place]
+  - name: ferry
+    base: semantic
+    subtype_of: [vessel]
+    traits: [cited]
+    schema:
+      required: [length]
+      properties:
+        length: { type: number }
+  - name: harbor-pilot
+    base: semantic
+  - name: senior-pilot
+    base: semantic
+    subtype_of: [harbor-pilot]
+relationships:
+  # Only `to` is stated here. `from: [vessel]` comes from the coast ontology.
+  moors-at:
+    to: [berth]
+    metadata:
+      season: { type: string, enum: [summer, winter] }
+  guided-by:
+    from: [vessel]
+    to: [harbor-pilot]

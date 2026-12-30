@@ -122,6 +122,10 @@ export default defineConfig({
           ],
         },
         {
+          label: "Tutorials",
+          items: [{ autogenerate: { directory: "tutorials" } }],
+        },
+        {
           label: "Retrieval",
           items: [
             { label: "Overview", link: "/retrieval/" },
