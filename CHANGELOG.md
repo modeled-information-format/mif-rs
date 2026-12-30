@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-30
+
+### Removed
+
+- **`mif-core`**: `BundleLinks` and `Resolution`. **This breaks a program that uses
+  them.** Use `BundleRecords` and `Resolution` of `mif-resolve`.
+
 ### Added
 
 - **The ontology check** reports the `metadata` of a relationship that the ontology does not
@@ -111,8 +118,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`mif-retrieval`**: a question that names what a document defines finds the document by its
   relationships, also when the document gives it an identifier in `entity.entity_id`. This
-  holds when exactly one document defines the entity. 0.22.0 did so for a short identifier,
-  such as `PAY-A1`, and not for `urn:mif:entity:…`.
+  holds when exactly one document defines the entity, for a short identifier, such as
+  `PAY-A1`, and for `urn:mif:entity:…`.
 - **`just eval-full`**: the comparison with the Obsidian plugin allows the differences that
   decisions D60 and D61 make on purpose, and works out each of those answers. It fails on any
   other. `just parity-record` writes the list of these differences again.
@@ -197,11 +204,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the first member of the set with the identifier was the target.
 - **`mif-cli validate --resolve`** takes a document that is named by a symbolic link as part of
   the bundle that the link is in. Before, it was part of the bundle of the file behind the link.
-
-### Removed
-
-- **`mif-core`**: `BundleLinks` and `Resolution`. **This breaks a program that uses
-  them.** Use `BundleRecords` and `Resolution` of `mif-resolve`.
 
 ## [0.21.0] - 2026-12-29
 

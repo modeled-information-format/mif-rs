@@ -1819,7 +1819,7 @@ checksum = "c2a86d3146ed3995b5913c414f6664344b9617457320782e64f0bb44afd49d74"
 
 [[package]]
 name = "mif-cli"
-version = "0.21.0"
+version = "0.22.0"
 dependencies = [
  "chrono",
  "clap",
@@ -1841,7 +1841,7 @@ dependencies = [
 
 [[package]]
 name = "mif-core"
-version = "0.21.0"
+version = "0.22.0"
 dependencies = [
  "mif-problem",
  "serde",
@@ -1855,7 +1855,7 @@ dependencies = [
 
 [[package]]
 name = "mif-embed"
-version = "0.21.0"
+version = "0.22.0"
 dependencies = [
  "candle-core",
  "candle-nn",
@@ -1870,7 +1870,7 @@ dependencies = [
 
 [[package]]
 name = "mif-frontmatter"
-version = "0.21.0"
+version = "0.22.0"
 dependencies = [
  "mif-problem",
  "mif-schema",
@@ -1882,7 +1882,7 @@ dependencies = [
 
 [[package]]
 name = "mif-mcp"
-version = "0.21.0"
+version = "0.22.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1908,7 +1908,7 @@ dependencies = [
 
 [[package]]
 name = "mif-ontology"
-version = "0.21.0"
+version = "0.22.0"
 dependencies = [
  "jsonschema",
  "mif-core",
@@ -1923,7 +1923,7 @@ dependencies = [
 
 [[package]]
 name = "mif-problem"
-version = "0.21.0"
+version = "0.22.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1932,7 +1932,7 @@ dependencies = [
 
 [[package]]
 name = "mif-resolve"
-version = "0.21.0"
+version = "0.22.0"
 dependencies = [
  "mif-core",
  "mif-frontmatter",
@@ -1949,7 +1949,7 @@ dependencies = [
 
 [[package]]
 name = "mif-retrieval-cli"
-version = "0.21.0"
+version = "0.22.0"
 dependencies = [
  "clap",
  "mif-retrieval-commands",
@@ -1964,7 +1964,7 @@ dependencies = [
 
 [[package]]
 name = "mif-retrieval-commands"
-version = "0.21.0"
+version = "0.22.0"
 dependencies = [
  "clap",
  "globset",
@@ -1985,7 +1985,7 @@ dependencies = [
 
 [[package]]
 name = "mif-retrieval-core"
-version = "0.21.0"
+version = "0.22.0"
 dependencies = [
  "chrono",
  "mif-core",
@@ -2002,7 +2002,7 @@ dependencies = [
 
 [[package]]
 name = "mif-retrieval-eval"
-version = "0.21.0"
+version = "0.22.0"
 dependencies = [
  "chrono",
  "globset",
@@ -2030,7 +2030,7 @@ dependencies = [
 
 [[package]]
 name = "mif-retrieval-graph"
-version = "0.21.0"
+version = "0.22.0"
 dependencies = [
  "fancy-regex 0.22.0",
  "mif-problem",
@@ -2044,7 +2044,7 @@ dependencies = [
 
 [[package]]
 name = "mif-retrieval-ingest"
-version = "0.21.0"
+version = "0.22.0"
 dependencies = [
  "globset",
  "mif-core",
@@ -2070,7 +2070,7 @@ dependencies = [
 
 [[package]]
 name = "mif-retrieval-mcp"
-version = "0.21.0"
+version = "0.22.0"
 dependencies = [
  "globset",
  "jsonschema",
@@ -2095,7 +2095,7 @@ dependencies = [
 
 [[package]]
 name = "mif-retrieval-models"
-version = "0.21.0"
+version = "0.22.0"
 dependencies = [
  "candle-core",
  "candle-nn",
@@ -2113,7 +2113,7 @@ dependencies = [
 
 [[package]]
 name = "mif-retrieval-pipeline"
-version = "0.21.0"
+version = "0.22.0"
 dependencies = [
  "chrono",
  "mif-ontology",
@@ -2131,7 +2131,7 @@ dependencies = [
 
 [[package]]
 name = "mif-retrieval-store"
-version = "0.21.0"
+version = "0.22.0"
 dependencies = [
  "chrono",
  "mif-problem",
@@ -2144,7 +2144,7 @@ dependencies = [
 
 [[package]]
 name = "mif-schema"
-version = "0.21.0"
+version = "0.22.0"
 dependencies = [
  "jsonschema",
  "mif-core",
@@ -2156,7 +2156,7 @@ dependencies = [
 
 [[package]]
 name = "mif-store"
-version = "0.21.0"
+version = "0.22.0"
 dependencies = [
  "mif-core",
  "mif-problem",
