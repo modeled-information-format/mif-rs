@@ -47,9 +47,10 @@ static DATES: LazyLock<Vec<Pattern>> = LazyLock::new(|| {
 static SENTENCE_END: LazyLock<Pattern> =
     LazyLock::new(|| Pattern::new(r#"[.!?]["')\]]*\s+(?!\p{Ll})"#));
 
-/// The numbers that a passage has in words.
+/// What a passage has in words.
 #[derive(Debug, Clone)]
 struct InWords {
+    /// The numbers that it states so.
     values: Vec<u32>,
     /// The words of the passage but for all its numbers, which do not say what
     /// they are of.
@@ -62,8 +63,7 @@ pub struct Evidence {
     /// Its passages: each line, and each field of its metadata. A figure in one
     /// is not read against the words of another.
     passages: Vec<String>,
-    /// The numbers in words of each passage that has some. They are read when a
-    /// figure is first looked for in words.
+    /// What each passage has in words, read when a figure is first looked for.
     in_words: OnceLock<Vec<InWords>>,
     /// The date it is about.
     when: Option<Instant>,
@@ -85,49 +85,56 @@ impl Evidence {
     /// Whether a passage that shares a word with the claim's `words` states
     /// the number `figure`. A date states its year, and no other figure.
     pub(crate) fn states_figure(&self, figure: &str, words: &BTreeSet<String>) -> bool {
+        self.in_digits(figure)
+            .any(|(_, passage)| shares(&content_stems(passage), words))
+    }
+
+    /// The passages that have the number `figure` in digits, with their places.
+    fn in_digits(&self, figure: &str) -> impl Iterator<Item = (usize, &String)> {
         let number = Pattern::new(&format!(
             r"(?:^|[^\d.:]){}(?![\d:]|\.\d)",
             figure.replace('.', r"\.")
         ));
         let year = YEAR.is_match(figure);
-        self.passages.iter().any(|passage| {
-            let mut text = passage.clone();
-            for dates in DATES.iter().filter(|_| !year) {
-                text = dates.replace(&text, " ").into_owned();
-            }
-            number.is_match(&text)
-                && (words.is_empty() || !content_stems(passage).is_disjoint(words))
-        })
+        self.passages
+            .iter()
+            .enumerate()
+            .filter(move |(_, passage)| {
+                let mut text = (*passage).clone();
+                for dates in DATES.iter().filter(|_| !year) {
+                    text = dates.replace(&text, " ").into_owned();
+                }
+                number.is_match(&text)
+            })
     }
 
-    /// The passages that state numbers in words. One below ten needs a unit:
-    /// "one of them" states no number.
+    /// What each passage has in words. One below ten needs a unit: "one of
+    /// them" states no number.
     fn in_words(&self) -> &[InWords] {
         self.in_words.get_or_init(|| {
-            let read = |passage: &String| {
-                let numbers = asserted(passage).into_iter();
-                let values: Vec<u32> = numbers.map(|number| number.value).collect();
-                (!values.is_empty()).then(|| InWords {
-                    values,
-                    about: content_stems(&without(passage, &worded(passage))),
-                })
+            let read = |passage: &String| InWords {
+                values: asserted(passage).iter().map(|n| n.value).collect(),
+                about: content_stems(&without(passage, &worded(passage))),
             };
-            self.passages.iter().filter_map(read).collect()
+            self.passages.iter().map(read).collect()
         })
     }
 
-    /// Whether a passage states the number `figure`, in digits or in words, by
-    /// the rule of [`Self::states_figure`].
-    fn states_number(&self, figure: &str, claim: &Words) -> bool {
-        if self.states_figure(figure, &claim.all) || self.states_figure(figure, &claim.about) {
+    /// Whether a passage states the number `figure`, in digits or in words, and
+    /// shares one of the words `about`. Numbers in words are left out of what a
+    /// claim and a passage are about, by one rule for both.
+    fn states_number(&self, figure: &str, about: &BTreeSet<String>) -> bool {
+        let read = self.in_words();
+        let mut digits = self.in_digits(figure);
+        if digits.any(|(at, _)| read.get(at).is_some_and(|p| shares(&p.about, about))) {
             return true;
         }
         let value = figure.parse::<u32>().ok().filter(|value| *value < 100);
         value.is_some_and(|value| {
-            self.in_words().iter().any(|passage| {
-                passage.values.contains(&value)
-                    && (claim.about.is_empty() || !passage.about.is_disjoint(&claim.about))
-            })
+            let mut stating = read
+                .iter()
+                .filter(|passage| passage.values.contains(&value));
+            stating.any(|passage| shares(&passage.about, about))
         })
     }
 
@@ -186,11 +193,10 @@ pub struct CheckedSentence {
     pub missing: Vec<String>,
 }
 
-/// The words of a claim.
-struct Words {
-    all: BTreeSet<String>,
-    /// Those that say what it is about: all but its numbers.
-    about: BTreeSet<String>,
+/// Whether a passage with the words `passage` speaks of a claim with the words
+/// `claim`; one without words can be of anything.
+fn shares(passage: &BTreeSet<String>, claim: &BTreeSet<String>) -> bool {
+    claim.is_empty() || !passage.is_disjoint(claim)
 }
 
 /// Holds each sentence of `answer` to what the documents it cites state.
@@ -205,10 +211,7 @@ fn check(text: &str, cited: &[Evidence]) -> CheckedSentence {
     let found = figures(text);
     let own = prose(text);
     let in_words = asserted(&own);
-    let words = Words {
-        all: stems(&own),
-        about: stems(&without(&own, &worded(&own))),
-    };
+    let words = stems(&without(&own, &worded(&own)));
     let mut stated_by = BTreeSet::new();
     let mut missing = Vec::new();
     let mut hold = |claim: &String, states: &dyn Fn(&Evidence) -> bool| {
@@ -396,6 +399,13 @@ mod tests {
         assert_eq!(held(same, same), Some(true));
         let same = "It has 45 one-pagers.";
         assert_eq!(held(same, same), Some(true));
+        // A number in words is not what a claim is about, also beside digits.
+        let page = "Thirteen servers handled 34 requests.";
+        assert_eq!(held("The room has thirty-four chairs.", page), Some(false));
+        let page = "The three teams sent 45 requests.";
+        assert_eq!(held("The three rooms have 45 chairs.", page), Some(false));
+        let page = "It is a one hundred and twenty-page report.";
+        assert_eq!(held("The report has 20 pages.", page), Some(false));
         let page = "The team wrote twenty one-page reports.";
         assert_eq!(held("The team wrote 20 reports.", page), Some(true));
         assert_eq!(held("The team wrote 21 reports.", page), Some(false));
