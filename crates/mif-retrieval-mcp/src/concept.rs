@@ -201,6 +201,11 @@ fn entity_answer(
     wanted: Wanted,
     at: Instant,
 ) -> Result<Answer, ToolError> {
+    if !asked.include.is_empty() {
+        let reason = "`include` is about a document, and this identifier leads to the record of an \
+                      entity: ask again without it, and read the record's text";
+        return Err(ToolError::Argument(reason.to_string()));
+    }
     if let Some(section) = &asked.section {
         return Err(ToolError::NoSection {
             section: section.clone(),

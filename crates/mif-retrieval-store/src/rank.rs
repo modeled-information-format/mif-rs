@@ -144,11 +144,16 @@ impl Index {
     /// The types of the edges that the documents `who` may see author, and
     /// their inverses.
     pub fn edge_types(&self, who: &Principal) -> Result<Vec<String>, StoreError> {
-        self.seen(
+        let mut types: Vec<String> = self.seen(
             "SELECT DISTINCT e.type FROM edges e JOIN seen d ON d.id = e.origin_doc ORDER BY 1",
             who,
             |row| Ok(row.get(0)?),
-        )
+        )?;
+        let tied = self.to_entities(None, who)?;
+        types.extend(tied.into_iter().map(|edge| edge.edge_type));
+        types.sort_unstable();
+        types.dedup();
+        Ok(types)
     }
 
     /// The entity type of each document that `who` may see and that has one.

@@ -233,6 +233,21 @@ impl Known {
         };
         edge.dst.is_none() && !entity
     }
+
+    /// The inverse of the type of each of `edges` that leads to an entity which a
+    /// document defines. The index does not store these inverses, and a question
+    /// can use their words all the same.
+    fn inverses_to_entities(&self, edges: &[Edge], types: &EdgeTypes) -> BTreeSet<String> {
+        let to_entity = |edge: &&Edge| match resolve_target(&edge.dst_raw, "") {
+            Target::Entity(urn) => self.identifiers.document(&urn).is_some(),
+            _ => false,
+        };
+        let stated = edges
+            .iter()
+            .filter(|edge| edge.origin == EdgeOrigin::Relationship && !edge.derived);
+        let inverse = |edge: &Edge| types.inverses().get(&edge.edge_type).cloned();
+        stated.filter(to_entity).filter_map(inverse).collect()
+    }
 }
 
 impl Indexer<'_> {
@@ -338,6 +353,7 @@ impl Indexer<'_> {
         // The relationship types that the index is to hold, which a trial
         // cannot ask the index for: it writes no document.
         let mut in_use: BTreeSet<String> = BTreeSet::new();
+        let mut unstored: BTreeSet<String> = BTreeSet::new();
         for draft in drafts {
             let rows = self.finish(draft, &known, &types);
             let to_document = |edge: &&Edge| edge.origin != EdgeOrigin::EntityReference;
@@ -353,6 +369,7 @@ impl Indexer<'_> {
                 .iter()
                 .filter(|e| e.origin == EdgeOrigin::Relationship);
             in_use.extend(stated.map(|edge| edge.edge_type.clone()));
+            unstored.extend(known.inverses_to_entities(&rows.edges, &types));
             update.put(rows, build)?;
         }
         build.documents = known.ids.len();
@@ -364,6 +381,7 @@ impl Indexer<'_> {
         build.index_changed = unchanged != before || other_files;
         build.index_changed |= update.types_differ(&ontologies)?;
         if trial {
+            in_use.append(&mut unstored);
             build.index_changed |= update.meanings_differ(&ontologies, &in_use)?;
             return Ok(());
         }
@@ -372,7 +390,7 @@ impl Indexer<'_> {
         update.entity_types(&ontologies)?;
         self.merges(writer, build)?;
         let held = writer.meanings()?;
-        let meanings = update.meanings(&ontologies, &held)?;
+        let meanings = update.meanings(&ontologies, &held, unstored)?;
         build.index_changed |= meanings != held;
         writer.put_index_meta(&meta)?;
         Ok(writer.put_meanings(&meanings)?)
@@ -450,6 +468,7 @@ impl Indexer<'_> {
             dims: Some(self.embedder.dims()),
             ontologies: self.extractor.ontologies.versions(),
             type_weights: types.weights().clone(),
+            inverse_types: types.inverses().clone(),
             source_commit,
             release_version: self.extractor.release.clone(),
             scope: only.flatten(),
@@ -826,15 +845,17 @@ impl Update<'_> {
     }
 
     /// The vectors of what each relationship type in use means: of the words of
-    /// its name, and of those with its description in `ontologies`. Those that
+    /// its name, and of those with its description in `ontologies`. `types` are in
+    /// use beside those of the stored relationships. Those that
     /// `before` has are not made again.
     fn meanings(
         &self,
         ontologies: &HashMap<String, OntologyDefinition>,
         before: &Meanings,
+        mut types: BTreeSet<String>,
     ) -> Result<Meanings, IngestError> {
         let described = described(ontologies);
-        let types = self.writer.edge_types()?;
+        types.extend(self.writer.edge_types()?);
         let texts = |name: &str| meaning_texts(&described, name);
         let all: BTreeSet<String> = types.iter().flat_map(|name| texts(name)).collect();
         let mut vectors: BTreeMap<&str, &Vec<f32>> = BTreeMap::new();

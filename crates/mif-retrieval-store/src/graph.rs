@@ -152,7 +152,8 @@ impl Index {
     }
 
     /// The relationships that hold at `at` and lead to the document that defines
-    /// an entity, of what `who` may see. The index names no document for them
+    /// an entity, of what `who` may see, and after them the inverse of each that
+    /// has one. The index names no document for them, and has no inverse
     /// ([`Self::graph`]).
     pub(crate) fn to_entities(
         &self,
@@ -177,11 +178,27 @@ impl Index {
         while let Some(row) = rows.next()? {
             edges.push(edge(row)?);
         }
-        if !edges.is_empty() {
-            self.identifiers(&self.graph_docs(who)?, who)?
-                .tie(&mut edges);
+        if edges.is_empty() {
+            return Ok(edges);
         }
+        self.identifiers(&self.graph_docs(who)?, who)?
+            .tie(&mut edges);
         edges.retain(|edge| edge.dst.is_some());
+        let types = self.index_meta()?.inverse_types;
+        let inverse = |edge: &Edge| {
+            let dst = edge.dst.as_ref().filter(|dst| **dst != edge.src)?;
+            Some(Edge {
+                src: dst.clone(),
+                dst: Some(edge.src.clone()),
+                dst_raw: edge.src.to_string(),
+                edge_type: types.get(&edge.edge_type)?.clone(),
+                derived: true,
+                ..edge.clone()
+            })
+        };
+        let authored = edges.iter().filter(|edge| !edge.derived);
+        let inverses: Vec<Edge> = authored.filter_map(inverse).collect();
+        edges.extend(inverses);
         Ok(edges)
     }
 

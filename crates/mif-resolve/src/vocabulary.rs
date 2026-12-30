@@ -7,7 +7,7 @@ use std::path::Path;
 use mif_ontology::ResolvedOntology;
 use serde_json::Value;
 
-use crate::{Identifier, Located, Resolution};
+use crate::{Identifier, Resolution};
 
 /// The core entity types (§7.2), which need no ontology.
 const CORE: [&str; 5] = ["person", "organization", "technology", "concept", "file"];
@@ -108,22 +108,24 @@ impl<'a> Vocabulary<'a> {
         self
     }
 
-    /// The faults in the type of the entity `id`, which `found` is the
-    /// record of, if there is one.
+    /// The faults in the type of the entity `id`, whose record states the type
+    /// `stated`, if there is a record and it states one.
     #[must_use]
-    pub fn check_type(&self, id: &Identifier, found: Option<&Located>) -> Vec<Finding> {
+    pub fn check_type(&self, id: &Identifier, stated: Option<&str>) -> Vec<Finding> {
         let Identifier::Entity { kind, .. } = id else {
             return Vec::new();
         };
+        // Another way to write the type is no other type.
+        let token = type_token(kind);
         let mut findings = Vec::new();
-        if let Some(ontology) = self.ontology.filter(|_| !self.declares(kind)) {
+        let declared = self.declares(kind) || self.declares(&token);
+        if let Some(ontology) = self.ontology.filter(|_| !declared) {
             findings.push(Finding::UndeclaredType {
                 entity_type: kind.clone(),
                 ontology: ontology.id().to_owned(),
             });
         }
-        let stated = found.and_then(|record| record.entity_type.as_deref());
-        if let Some(record) = stated.map(type_token).filter(|stated| stated != kind) {
+        if let Some(record) = stated.map(type_token).filter(|stated| *stated != token) {
             findings.push(Finding::TypeDisagrees {
                 identifier: kind.clone(),
                 record,
@@ -189,7 +191,10 @@ impl<'a> Vocabulary<'a> {
     #[must_use]
     pub fn check_identifier(&self, answer: &Resolution) -> Vec<Finding> {
         let id = answer.identifier.as_ref();
-        id.map_or_else(Vec::new, |id| self.check_type(id, answer.found()))
+        let stated = answer
+            .found()
+            .and_then(|record| record.entity_type.as_deref());
+        id.map_or_else(Vec::new, |id| self.check_type(id, stated))
     }
 
     fn declares(&self, entity_type: &str) -> bool {

@@ -176,6 +176,14 @@ impl Identifier {
         concept(bare)
     }
 
+    /// The identifier that the `entity.entity_id` of a concept gives, if it is
+    /// one of an entity (section 7.6).
+    #[must_use]
+    pub fn of_entity_id(id: &str) -> Option<Self> {
+        let id = Self::parse(id).identifier.ok();
+        id.filter(|id| matches!(id, Self::Entity { .. }))
+    }
+
     /// The entity identifier of a type and a slug.
     #[must_use]
     pub fn entity(kind: &str, slug: &str) -> Self {

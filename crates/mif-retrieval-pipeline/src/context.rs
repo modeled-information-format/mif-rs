@@ -83,15 +83,9 @@ pub fn assemble(
         // The index has lost it since the search.
         let Some(read) = read else { continue };
         let (relationships, relationships_total, conflicts_with) = related(graph, doc, &listed);
-        let name = |id: &DocId| {
-            graph
-                .doc(id)
-                .map_or_else(String::new, |d| d.name().to_string())
-        };
-        let lines = relationships.iter().map(|r| {
-            let to = r.to.as_ref().map(name).or_else(|| r.target.clone());
-            count(&format!("{} {}", r.edge_type, to.unwrap_or_default()))
-        });
+        let lines = relationships
+            .iter()
+            .map(|r| count(&format!("{} {}", r.edge_type, graph.far_name(r))));
         let lines: usize = lines.sum();
         let (text, shown) = block(&read.section, &read.passage);
         let longer = (shown != Shown::Section).then_some(read.place);

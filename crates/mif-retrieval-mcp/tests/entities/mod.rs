@@ -1,6 +1,7 @@
 //! Links to entities: to those that a document defines, and to those that have
 //! only a record in `.mif/entities/`.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use mif_retrieval_core::{Evidence, Merge, MergeStatus, Principal};
@@ -129,6 +130,12 @@ fn the_identifier_of_an_entity_reads_its_record_and_lists_what_links_to_it() {
     let out = json!({"concept": ada, "direction": "outgoing"});
     let out = call(&engine, "list_relationships", out).unwrap();
     assert_eq!(out["total"], 0);
+
+    // A record has none of the parts that a document has.
+    let parts = json!({"concept": ada, "include": ["citations"]});
+    let problem = call(&engine, "get_concept", parts).unwrap_err().problem;
+    assert_eq!(problem.status, 400);
+    assert!(problem.detail.contains("`include`"), "{}", problem.detail);
 
     // The other tools are about documents, and say what to do instead.
     for (tool, arguments) in [
@@ -299,9 +306,68 @@ fn a_relationship_to_a_defined_entity_counts_for_a_question_too() {
     };
     let (user, defines) = (id(0).parse().unwrap(), id(7).parse().unwrap());
     let both = seen(7, &[OPEN, BOARD]);
-    assert_eq!(both[&("uses".to_string(), false)], [user].into());
+    let user = BTreeSet::from([user]);
+    assert_eq!(both[&("uses".to_string(), false)], user);
+    assert_eq!(both[&("used-by".to_string(), true)], user);
     let back = seen(0, &[OPEN, BOARD]);
-    assert_eq!(back[&("uses".to_string(), true)], [defines].into());
+    let defines = BTreeSet::from([defines]);
+    assert_eq!(back[&("uses".to_string(), true)], defines);
+    assert_eq!(back[&("used-by".to_string(), false)], defines);
     // Who may not see the document that defines it is told nothing of it.
     assert!(seen(0, &[OPEN]).is_empty());
+
+    // The words of the inverse are words that a question can use.
+    let types = |scopes: &[&str]| {
+        let who = Principal {
+            subject: "test".to_string(),
+            scopes: scopes.iter().map(|scope| scope.parse().unwrap()).collect(),
+        };
+        index.edge_types(&who).unwrap()
+    };
+    assert_eq!(types(&[OPEN, BOARD]), ["used-by", "uses"]);
+    assert_eq!(types(&[OPEN]), ["uses"]);
+    assert!(index.meanings().unwrap().contains_key("used-by"));
+}
+
+#[test]
+fn the_letter_case_of_the_prefix_does_not_hide_what_a_document_defines() {
+    let bundle = Bundle::new("case", &["urn:mif:entity:tree:oak"]);
+    bundle.defining("oak.md", 7, "URN:MIF:entity:tree:oak");
+    let engine = as_one(&bundle.index(), &[OPEN]);
+    assert_eq!(first_link(&engine, 0)["to"]["id"], id(7));
+}
+
+#[test]
+fn a_search_shows_an_entity_by_its_name() {
+    let bundle = Bundle::new("shown", &["urn:mif:entity:person:ada"]);
+    bundle.file(".mif/entities/ada.yaml", ADA);
+    let engine = as_one(&bundle.index(), &[OPEN]);
+    let found = call(&engine, "search", json!({"query": "seeds"})).unwrap();
+    let line = &found["untrusted"]["results"][0]["relationships"][0];
+    assert_eq!(line["title"], "Ada", "{found}");
+}
+
+#[test]
+fn a_relationship_to_an_entity_with_a_record_is_not_a_missing_one() {
+    let bundle = Bundle::new("usual", &[]);
+    bundle.file(".mif/entities/ada.yaml", ADA);
+    for n in 0..12 {
+        let target = match n {
+            0 => "urn:mif:entity:person:ada".to_string(),
+            1 => "urn:mif:entity:person:bob".to_string(),
+            _ => id(20),
+        };
+        let more = format!(
+            "entity:\n  name: Pump {n}\n  entity_type: pump\n\
+             relationships:\n  - type: uses\n    target: {target}\n"
+        );
+        bundle.document(&format!("d{n}.md"), n, &more);
+    }
+    bundle.document("yard.md", 20, "");
+    let engine = as_one(&bundle.index(), &[OPEN]);
+    let asked = json!({"kinds": ["missing-usual"]});
+    let found = call(&engine, "find_gaps", asked).unwrap();
+    // Nothing describes the other person.
+    assert_eq!(found["total"], 1, "{found}");
+    assert_eq!(found["untrusted"]["gaps"][0]["doc"]["id"], id(1), "{found}");
 }

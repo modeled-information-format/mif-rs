@@ -1,10 +1,11 @@
 //! The ontology definitions that a document's `ontology` is looked up in.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use mif_ontology::{
     OntologyDefinition, OntologyError, ResolvedOntology, load_definitions_from_dir,
+    load_definitions_from_files,
 };
 use serde_json::Value;
 
@@ -17,7 +18,7 @@ const BUNDLE_ONTOLOGIES: &str = ".mif/ontologies";
 pub struct Ontologies(HashMap<String, OntologyDefinition>);
 
 impl Ontologies {
-    /// Reads the definitions in `folder`.
+    /// Reads the definitions directly in `folder`.
     ///
     /// # Errors
     ///
@@ -27,22 +28,28 @@ impl Ontologies {
     }
 
     /// Reads the definitions that the bundle at `root` keeps in
-    /// `.mif/ontologies`. `None` if it has no such folder, or if the folder is a
-    /// link that leads out of the bundle.
+    /// `.mif/ontologies` and the folders in it (section 10.8.1). `None` if it has
+    /// no such folder, or if the folder is a link that leads out of the bundle.
+    /// No link out of the bundle is followed further down either.
     ///
     /// # Errors
     ///
     /// Returns [`OntologyError`] if a definition cannot be used.
     pub fn of_bundle(root: &Path) -> Result<Option<Self>, OntologyError> {
         let folder = root.join(BUNDLE_ONTOLOGIES);
-        let within = |real: std::path::PathBuf| {
-            real.is_dir() && root.canonicalize().is_ok_and(|root| real.starts_with(root))
+        let Ok(root) = root.canonicalize() else {
+            return Ok(None);
         };
-        if folder.canonicalize().is_ok_and(within) {
-            Self::read(&folder).map(Some)
-        } else {
-            Ok(None)
+        let within = |path: &Path| {
+            path.canonicalize()
+                .is_ok_and(|real| real.starts_with(&root))
+        };
+        if !folder.is_dir() || !within(&folder) {
+            return Ok(None);
         }
+        let mut files = Vec::new();
+        definition_files(&folder, &within, &mut files)?;
+        load_definitions_from_files(files).map(|found| Some(Self(found)))
     }
 
     /// The ontology `id` with the chain that it extends.
@@ -64,6 +71,35 @@ impl Ontologies {
         self.resolve(id)
             .map_err(|error| format!("entity types are not checked against '{id}': {error}"))
     }
+}
+
+/// Adds the YAML files in `folder`, and in the folders beneath it that are not
+/// hidden, to `files`. A link to a folder is not followed, and one to a file only
+/// if `within` says that it leads to a place in the bundle.
+fn definition_files(
+    folder: &Path,
+    within: &dyn Fn(&Path) -> bool,
+    files: &mut Vec<PathBuf>,
+) -> Result<(), OntologyError> {
+    let refused = |source| OntologyError::Io {
+        path: folder.display().to_string(),
+        source,
+    };
+    for entry in std::fs::read_dir(folder).map_err(refused)? {
+        let entry = entry.map_err(refused)?;
+        let (path, kind) = (entry.path(), entry.file_type().map_err(refused)?);
+        if kind.is_dir() {
+            if !entry.file_name().to_string_lossy().starts_with('.') {
+                definition_files(&path, within, files)?;
+            }
+            continue;
+        }
+        let is_yaml = path.extension().is_some_and(|e| e == "yaml" || e == "yml");
+        if is_yaml && (kind.is_file() || (path.is_file() && within(&path))) {
+            files.push(path);
+        }
+    }
+    Ok(())
 }
 
 /// The ontology `id` among `definitions`, if both are there.

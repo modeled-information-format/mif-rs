@@ -135,6 +135,21 @@ mod context {
     }
 
     #[test]
+    fn an_entity_counts_by_the_name_it_is_shown_with() {
+        let index = index("entity", &[], &[(1, "uses", 2)]);
+        let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("context-entity.db");
+        let db = Connection::open(path).unwrap();
+        db.execute_batch(
+            "UPDATE edges SET dst_id = NULL, dst_raw = 'urn:mif:entity:person:ada'; \
+             INSERT INTO entity_records VALUES ('.mif/entities/ada.yaml', \
+             'urn:mif:entity:person:ada', 'person', 'Ada of the Sea', '[]', '', 'local/_local');",
+        )
+        .unwrap();
+        // The section, the type, and the four words of the name.
+        assert_eq!(context(&index, &[1])[0].tokens, 5 + 1 + 4);
+    }
+
+    #[test]
     fn what_may_not_be_read_is_not_in_it() {
         let index = index("hidden", &[], &[]);
         let pieces = context(&index, &[9, 1]);

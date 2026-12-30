@@ -26,6 +26,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the entity is by its record. The tools `get_concept` and `list_relationships`
   take the identifier of an entity: they answer with its record, and with the
   documents that lead to it.
+- **The ontologies of a bundle** may lie in folders beneath `.mif/ontologies`, as
+  the specification shows (section 10.8.1), for `mif-cli` and `mif-mcp`. No link
+  out of the bundle is followed.
+- **`mif-ontology`**: `load_definitions_from_files` loads the definitions in the
+  files that it is given.
 
 ### Changed
 

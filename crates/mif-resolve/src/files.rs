@@ -133,8 +133,7 @@ impl FolderSource {
             rank: 0,
         };
         let claimed = text_at(&frontmatter, &["entity", "entity_id"]);
-        let claimed = claimed.and_then(|urn| Identifier::parse(&urn).identifier.ok());
-        if let Some(entity @ Identifier::Entity { .. }) = claimed {
+        if let Some(entity) = claimed.and_then(|urn| Identifier::of_entity_id(&urn)) {
             let of_entity = record(Record::ConceptOfEntity);
             self.held.entry(entity).or_default().push(of_entity);
         }

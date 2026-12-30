@@ -1905,11 +1905,14 @@ impl Mif {
     fn resolve_identifier(
         &self,
         Parameters(params): Parameters<identifier::ResolveIdentifierParams>,
+        context: rmcp::service::RequestContext<rmcp::RoleServer>,
     ) -> String {
-        identifier::resolve(&params).map_or_else(
-            |error| error.to_problem().to_json(),
-            |answer| answer.to_string(),
-        )
+        match identifier::resolve(&params, &server::stopped(context)) {
+            // Nobody waits for this answer; it must not pass for one.
+            Ok(None) => r#"{"cancelled":true}"#.to_owned(),
+            Ok(Some(answer)) => answer.to_string(),
+            Err(error) => error.to_problem().to_json(),
+        }
     }
 
     #[tool(

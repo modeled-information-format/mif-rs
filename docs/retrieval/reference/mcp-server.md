@@ -85,7 +85,7 @@ Read a document. Read one document whole, or one section of it: its text, how fr
 | --- | --- | --- | --- |
 | `concept` | string | yes | The document, by identifier, path, or title. |
 | `section` | string | no | Return only the section with this heading, and those below it. |
-| `include` | array of (`"citations"`, `"provenance"`, `"entities"`) | no | What else to return. |
+| `include` | array of (`"citations"`, `"provenance"`, `"entities"`) | no | What else to return of a document. Not for the record of an entity. |
 | `max_chars` | integer | no | The most characters of a page, from 200 to 50,000 [default: 20,000]. |
 | `offset` | integer | no | Where the page starts: the `next_offset` of the page before it. Default: `0`. |
 | `revision` | string | no | The revision of the page before it, so that a document that changed in between is not read as one. |

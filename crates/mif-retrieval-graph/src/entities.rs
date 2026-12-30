@@ -4,11 +4,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use mif_retrieval_core::{DocId, Target, resolve_target};
-use mif_retrieval_store::EntityFile;
+use mif_retrieval_store::{EntityFile, GraphDoc};
 use serde::Serialize;
 
 use crate::graph::{Direction, Follow, Graph, Link, Page};
-use crate::relationships::{MAX_RELATIONSHIPS, decimal};
+use crate::relationships::{MAX_RELATIONSHIPS, Related, decimal};
 
 /// An entity that has a record and that no document defines.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -92,6 +92,25 @@ impl Graph {
             Target::Entity(urn) => Some(self.entity(&urn)?.0),
             _ => None,
         }
+    }
+
+    /// Whether `link` leads to an entity that something describes, be it one
+    /// record or several.
+    pub(crate) fn is_described(&self, link: &Link<'_>) -> bool {
+        match resolve_target(&link.relation.target, "") {
+            Target::Entity(urn) => self.identifiers.has(&urn),
+            _ => false,
+        }
+    }
+
+    /// What the other end of `related` is called: the document there, or else the
+    /// entity that a record describes, or else the target as written.
+    pub fn far_name(&self, related: &Related) -> String {
+        let doc = related.to.as_ref().and_then(|to| self.doc(to));
+        let entity = || related.entity.as_ref().map(|entity| entity.name.as_str());
+        let target = || related.target.as_deref();
+        let name = doc.map(GraphDoc::name).or_else(entity).or_else(target);
+        name.unwrap_or_default().to_string()
     }
 
     /// The relationships that documents declare to the entity whose record is

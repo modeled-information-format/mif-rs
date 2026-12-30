@@ -116,10 +116,7 @@ impl Identifiers {
         files: Vec<EntityFile>,
         merged: &BTreeMap<String, String>,
     ) -> Self {
-        let entity = |urn: &str| {
-            let id = Identifier::parse(urn).identifier.ok();
-            id.filter(|id| matches!(id, Identifier::Entity { .. }))
-        };
+        let entity = Identifier::of_entity_id;
         // A document that defines an entity and has no identifier for it stands
         // for the entity in the merges. It is a document all the same, and its
         // own identifier leads to it.

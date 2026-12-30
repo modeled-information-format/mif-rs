@@ -820,11 +820,14 @@ one principal, by `mif-resolve`: to the document whose `entity.entity_id` it is,
 or else to the record. Accepted merges are followed. When several files describe
 the entity, none is chosen. What a principal may not see is answered for like
 what is missing. A reader of a version 2 file finds no records, and says so by
-showing the target as written; the next build fills the table. Refusing a file whose `user_version` is newer than the
+showing the target as written; the next build fills the table. A relationship
+that names an entity has no stored inverse, so `inverse_types` holds the inverse
+of each type that has one, for the questions that a relationship's words answer
+("Linked documents first"). Refusing a file whose `user_version` is newer than the
 binary knows (Requirement 3.3) is new behavior here; `mif-store` does not do
 it. `index_meta` holds the keys `schema_version`, `embedder`,
 `embedder_revision`, `dims`, `reranker`, `reranker_revision`, `ontologies`
-(JSON), `type_weights` (JSON), `source_commit`, `release_version`, `scope`, `pii_check`, `meanings`
+(JSON), `type_weights` (JSON), `inverse_types` (JSON), `source_commit`, `release_version`, `scope`, `pii_check`, `meanings`
 (JSON, see "Linked documents first"), and `built_at`
 (Requirement 1.7).
 

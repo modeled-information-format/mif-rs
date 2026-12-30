@@ -267,7 +267,7 @@ impl Member {
     #[must_use]
     fn has_path_target(&self) -> bool {
         let mut targets = self.relationships.iter();
-        targets.any(|(_, target)| !target.starts_with("urn:"))
+        targets.any(|(_, target)| is_path(target))
     }
 }
 
@@ -284,6 +284,12 @@ pub(crate) fn check(
 ) -> Result<Option<DocumentSetReport>, crate::McpError> {
     let project = crate::project::current().map(|project| project.folder.as_path());
     check_within(params, project, stop)
+}
+
+/// Whether `target` is a path, and no identifier in any letter case.
+#[must_use]
+fn is_path(target: &str) -> bool {
+    Identifier::parse(target).identifier == Ok(Identifier::NotAUrn)
 }
 
 /// `id` in the one spelling to compare identifiers in. A text that is no
@@ -539,7 +545,7 @@ fn follow(
         }
     }
     let mut lost = found.unresolved.iter();
-    if roots.unread && lost.any(|link| !link.target.starts_with("urn:")) {
+    if roots.unread && lost.any(|link| is_path(&link.target)) {
         found.note = Some(
             "a .mif/config.yaml outside the project folder was not read, so a path may start at \
              the wrong folder: name the folder that holds the bundle with `--project`"
@@ -550,7 +556,8 @@ fn follow(
 }
 
 /// What is wrong with a relationship by `vocabulary`: `to` is the member that
-/// it leads to, and `answer` what its target is outside the set.
+/// it leads to, and `answer` what its target is outside the set. An entity's
+/// identifier has a type, which is checked wherever the entity is defined.
 fn faults(
     vocabulary: &Vocabulary<'_>,
     relationship: &str,
@@ -559,10 +566,14 @@ fn faults(
     answer: &Resolution,
 ) -> Vec<Finding> {
     let from = from.entity_type.as_deref();
-    to.map_or_else(
-        || vocabulary.check_link(relationship, from, answer),
-        |to| vocabulary.check_ends(relationship, from, to.entity_type.as_deref()),
-    )
+    let Some(to) = to else {
+        return vocabulary.check_link(relationship, from, answer);
+    };
+    let stated = to.entity_type.as_deref();
+    let id = answer.identifier.as_ref();
+    let mut findings = id.map_or_else(Vec::new, |id| vocabulary.check_type(id, stated));
+    findings.extend(vocabulary.check_ends(relationship, from, stated));
+    findings
 }
 
 impl Followed {
@@ -896,7 +907,7 @@ fn read(
         defines: jsonld
             .pointer("/entity/entity_id")
             .and_then(serde_json::Value::as_str)
-            .map(comparable),
+            .and_then(|id| Identifier::of_entity_id(id)?.urn()),
         entity_type: stated_entity_type(&jsonld).map(str::to_owned),
         ontology: named_ontology(&jsonld).map(str::to_owned),
         relationships,
@@ -989,7 +1000,7 @@ impl<'a> Index<'a> {
     /// document itself is never the answer: a relationship is to another.
     #[must_use]
     fn resolves(&self, target: &str, from: &Member) -> Option<&'a Member> {
-        if Identifier::parse(target).identifier != Ok(Identifier::NotAUrn) {
+        if !is_path(target) {
             let holders = self.by_id.get(&comparable(target))?;
             let mut others = holders.iter().copied();
             return others.find(|member| member.resolved != from.resolved);
@@ -1866,7 +1877,9 @@ mod tests {
         std::fs::create_dir(root.join(".mif")).unwrap();
         std::fs::write(root.join(mif_core::BUNDLE_CONFIG), "").unwrap();
         std::fs::write(inner.join("b.md"), document(B, "")).unwrap();
-        for (target, notes) in [("/b.md", 1), ("/inner/b.md", 0)] {
+        // An identifier is no path, in any letter case.
+        let missing = format!("URN:MIF:{C}");
+        for (target, notes) in [("/b.md", 1), ("/inner/b.md", 0), (&missing, 0)] {
             std::fs::write(inner.join("a.md"), document(A, &to(target))).unwrap();
             let params = CheckDocumentSetParams {
                 shape: None,
@@ -2170,6 +2183,41 @@ mod tests {
         let entity = format!("entity:\n  name: Ada\n  entity_type: person\n  entity_id: {ada}\n");
         std::fs::write(dir.path().join("b.md"), document(B, &entity)).unwrap();
         assert_eq!(report(dir.path())["complete"], true);
+    }
+
+    #[test]
+    fn a_member_does_not_stand_for_a_concept_that_its_entity_id_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = format!("urn:mif:{C}");
+        std::fs::write(dir.path().join("a.md"), document(A, &links_to(&[&missing]))).unwrap();
+        let entity = format!("entity:\n  name: X\n  entity_type: person\n  entity_id: {missing}\n");
+        std::fs::write(dir.path().join("b.md"), document(B, &entity)).unwrap();
+        let report = report(dir.path());
+        assert_eq!(report["complete"], false, "{report}");
+        assert_eq!(report["unresolved"][0]["target"], missing);
+    }
+
+    #[test]
+    fn the_type_of_an_entity_is_checked_when_a_member_defines_it_too() {
+        let dir = story();
+        let story = dir.path().join("story");
+        let set = story.join("set");
+        std::fs::create_dir(story.join(".mif/ontologies")).unwrap();
+        let sea = "ontology:\n  id: sea\n  version: 1.0.0\nentity_types:\n  - name: ship\n    \
+                   base: semantic\n";
+        std::fs::write(story.join(".mif/ontologies/sea.yaml"), sea).unwrap();
+        let north = "urn:mif:entity:tide:north";
+        let links = format!("ontology:\n  id: sea\n{}", links_to(&[north]));
+        std::fs::write(set.join("a.md"), document(A, &links)).unwrap();
+        let entity = format!("entity:\n  name: North\n  entity_type: ship\n  entity_id: {north}\n");
+        // Beside the set at first, and then in it.
+        for file in [story.join("b.md"), set.join("b.md")] {
+            std::fs::write(&file, document(B, &entity)).unwrap();
+            let report = resolved(&set, true);
+            std::fs::remove_file(&file).unwrap();
+            let findings = report["ontology_findings"].as_array().unwrap();
+            assert_eq!(findings.len(), 2, "{report}");
+        }
     }
 
     #[test]

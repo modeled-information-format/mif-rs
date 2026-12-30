@@ -7,8 +7,8 @@ mod bundles {
 
     use mif_ontology::{ResolvedOntology, load_definitions_from_dir};
     use mif_resolve::{
-        BundleRecords, Finding, Identifier, Located, Outcome, Record, Resolution, SourceError,
-        Told, Vocabulary, type_token,
+        BundleRecords, Finding, Identifier, Located, Ontologies, Outcome, Record, Resolution,
+        SourceError, Told, Vocabulary, type_token,
     };
 
     const OWN: &str = "aaaaaaaa-0000-4000-8000-000000000001";
@@ -177,6 +177,48 @@ mod bundles {
     }
 
     #[test]
+    fn the_ontologies_of_a_bundle_may_lie_in_folders() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("bundle");
+        assert!(Ontologies::of_bundle(&root).unwrap().is_none());
+        write(&root, ".mif/ontologies/sea.yaml", SEA);
+        write(&root, ".mif/ontologies/domain/harbor.ontology.yaml", HARBOR);
+        write(&root, ".mif/ontologies/.old/harbor.yaml", "ontology: [");
+        let found = Ontologies::of_bundle(&root).unwrap().unwrap();
+        assert!(
+            found
+                .resolve("harbor")
+                .unwrap()
+                .entity_type("vessel")
+                .is_some()
+        );
+        // Two files with one ontology are still an error, wherever they lie.
+        write(&root, ".mif/ontologies/domain/sea.yaml", SEA);
+        let twice = Ontologies::of_bundle(&root).unwrap_err().to_string();
+        assert!(twice.contains("sea.yaml"), "{twice}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn no_link_to_an_ontology_outside_the_bundle_is_followed() {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("bundle");
+        write(dir.path(), "outside/law.yaml", LAW);
+        write(&root, "shared/harbor.yaml", HARBOR);
+        write(&root, ".mif/ontologies/sea.yaml", SEA);
+        let folder = root.join(".mif/ontologies");
+        symlink(dir.path().join("outside"), folder.join("folder")).unwrap();
+        symlink(dir.path().join("outside/law.yaml"), folder.join("law.yaml")).unwrap();
+        symlink(root.join("shared/harbor.yaml"), folder.join("harbor.yaml")).unwrap();
+        symlink(&folder, folder.join("loop")).unwrap();
+        let found = Ontologies::of_bundle(&root).unwrap().unwrap();
+        assert!(found.resolve("harbor").is_ok());
+        assert!(found.resolve("law").is_err());
+    }
+
+    #[test]
     fn an_undeclared_type_is_told_and_the_record_is_found_all_the_same() {
         let dir = bundles();
         let harbor = ontology("harbor");
@@ -202,14 +244,24 @@ mod bundles {
         let words = Vocabulary::new(None);
         let ada = found(&answer);
         assert_eq!(
-            words.check_type(answer.identifier.as_ref().unwrap(), Some(ada)),
+            words.check_type(
+                answer.identifier.as_ref().unwrap(),
+                ada.entity_type.as_deref()
+            ),
             []
         );
         let other = Identifier::entity("ship", "ada");
         assert!(matches!(
-            &words.check_type(&other, Some(ada))[..],
+            &words.check_type(&other, ada.entity_type.as_deref())[..],
             [Finding::TypeDisagrees { .. }]
         ));
+        // Another way to write the same type is no other type, and is declared.
+        let person = Identifier::entity("Person", "ada");
+        let harbor = ontology("harbor");
+        let words = Vocabulary::new(Some(&harbor));
+        assert_eq!(words.check_type(&person, Some("person")), []);
+        let ship = Identifier::entity("TallShip", "tern");
+        assert_eq!(words.check_type(&ship, Some("tall_ship")), []);
     }
 
     #[test]

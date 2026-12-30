@@ -217,6 +217,7 @@ mod linked_bundles {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn another_spelling_of_a_holding_folder_is_not_read() {
         let dir = bundles();
@@ -237,6 +238,7 @@ mod linked_bundles {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_linked_bundle_that_cannot_be_read_in_full_is_noted() {
         use std::os::unix::fs::PermissionsExt;
@@ -325,6 +327,7 @@ mod linked_bundles {
         assert!(is_in_universe(&ask(&links, &urn(THERE))));
     }
 
+    #[cfg(unix)]
     #[test]
     fn what_the_bundle_itself_could_not_read_is_counted() {
         use std::os::unix::fs::PermissionsExt;
@@ -400,6 +403,7 @@ mod linked_bundles {
         assert!(matches!(ask(&links, &urn(HERE)), Resolution::Own(_)));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_link_to_a_file_is_not_followed() {
         let dir = bundles();

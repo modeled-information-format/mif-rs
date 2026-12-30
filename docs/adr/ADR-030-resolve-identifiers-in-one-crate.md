@@ -14,7 +14,7 @@ tags:
   - architecture
   - identifiers
   - ontology
-status: proposed
+status: accepted
 created: 2026-12-29
 updated: 2026-12-29
 author: zircote
@@ -31,10 +31,10 @@ related:
 
 ## Status
 
-Proposed
+Accepted
 
 The owner asked for one crate for the resolution of identifiers, aware of ontologies, on
-2026-12-28. This record describes how it was built, for the owner to accept.
+2026-12-28, and accepted this record on 2026-12-29. It describes how the crate was built.
 
 ## Context
 

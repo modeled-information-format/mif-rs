@@ -26,15 +26,19 @@ pub(crate) struct ResolveIdentifierParams {
     pub(crate) ontology: Option<String>,
 }
 
-/// Answers the tool.
+/// Answers the tool. `None` when `stop` ended the search, which is asked before
+/// each document.
 ///
 /// # Errors
 ///
 /// Returns [`McpError`] if there is no bundle to look in, if it cannot be read,
 /// or if the ontology that was asked for is not there.
-pub(crate) fn resolve(params: &ResolveIdentifierParams) -> Result<Value, McpError> {
+pub(crate) fn resolve(
+    params: &ResolveIdentifierParams,
+    stop: &dyn Fn() -> bool,
+) -> Result<Option<Value>, McpError> {
     let project = crate::project::current().map(|project| project.folder.as_path());
-    resolve_within(params, project)
+    resolve_within(params, project, stop)
 }
 
 /// [`resolve`] for the project folder `project`, where linked bundles may be
@@ -42,7 +46,8 @@ pub(crate) fn resolve(params: &ResolveIdentifierParams) -> Result<Value, McpErro
 fn resolve_within(
     params: &ResolveIdentifierParams,
     project: Option<&Path>,
-) -> Result<Value, McpError> {
+    stop: &dyn Fn() -> bool,
+) -> Result<Option<Value>, McpError> {
     let configured = |folder: &&Path| folder.join(mif_core::BUNDLE_CONFIG).is_file();
     let root = match &params.bundle {
         Some(bundle) => bundle.as_path(),
@@ -55,7 +60,10 @@ fn resolve_within(
         source,
     })?;
     let declared = mif_core::linked_bundles(root)?;
-    let records = BundleRecords::with_declared(root, declared, project, &|| false);
+    let records = BundleRecords::with_declared(root, declared, project, stop);
+    if stop() {
+        return Ok(None);
+    }
     let answer = records.resolve(&params.id);
     let mut warnings = records.warnings();
     let definitions = match Ontologies::of_bundle(root) {
@@ -80,24 +88,38 @@ fn resolve_within(
         value["warnings"] = warnings.into();
     }
     fit(&mut value);
-    Ok(value)
+    Ok(Some(value))
 }
+
+/// The room that the three counts of [`fit`] take, and more.
+const COUNTS: usize = 200;
 
 /// Leaves records out of an answer that is longer than a tool may give, and
 /// warnings only when that is not enough. Says how many of each.
 fn fit(answer: &mut Value) {
+    let mut length = answer.to_string().len();
+    if length <= crate::batch::REPORT_LIMIT {
+        return;
+    }
+    let limit = crate::batch::REPORT_LIMIT - COUNTS;
     for (list, count) in [
         ("also_in", "also_in_omitted"),
         ("records", "records_omitted"),
         ("warnings", "warnings_omitted"),
     ] {
-        let mut omitted = 0_usize;
-        while answer.to_string().len() > crate::batch::REPORT_LIMIT {
-            let items = answer.get_mut(list).and_then(Value::as_array_mut);
-            if items.and_then(Vec::pop).is_none() {
-                break;
-            }
-            omitted += 1;
+        let Some(items) = answer.get_mut(list).and_then(Value::as_array_mut) else {
+            continue;
+        };
+        let before = items.len();
+        // What an entry takes is counted off, since writing the whole answer
+        // again for each would take the square of their number.
+        while length > limit
+            && let Some(item) = items.pop()
+        {
+            length = length.saturating_sub(item.to_string().len() + 1);
+        }
+        let omitted = before - items.len();
+        if omitted > 0 {
             answer[count] = omitted.into();
         }
     }
@@ -140,7 +162,39 @@ mod tests {
             bundle: bundle.map(Path::to_path_buf),
             ontology: ontology.map(str::to_owned),
         };
-        resolve_within(&params, project)
+        resolve_within(&params, project, &|| false).map(Option::unwrap)
+    }
+
+    #[test]
+    fn a_search_that_is_stopped_has_no_answer() {
+        let dir = harbor();
+        let params = ResolveIdentifierParams {
+            id: ADA.to_owned(),
+            bundle: Some(dir.path().to_path_buf()),
+            ontology: None,
+        };
+        let asked = std::cell::Cell::new(0);
+        let stop = || {
+            asked.set(asked.get() + 1);
+            true
+        };
+        assert!(resolve_within(&params, None, &stop).unwrap().is_none());
+        assert_eq!(asked.get(), 2, "no file is read after the stop");
+    }
+
+    #[test]
+    fn a_very_long_answer_is_shortened_in_no_time() {
+        let warnings: Vec<String> = (0..10_000).map(|n| format!("{n:0>150}")).collect();
+        let mut answer = serde_json::json!({"outcome": "unresolved", "warnings": warnings});
+        let start = std::time::Instant::now();
+        super::fit(&mut answer);
+        assert!(start.elapsed() < std::time::Duration::from_secs(10));
+        let length = answer.to_string().len();
+        assert!(length <= crate::batch::REPORT_LIMIT);
+        assert!(length > crate::batch::REPORT_LIMIT - 1_000, "{length}");
+        let listed = answer["warnings"].as_array().unwrap().len();
+        let omitted = answer["warnings_omitted"].as_u64().unwrap();
+        assert_eq!(u64::try_from(listed).unwrap() + omitted, 10_000);
     }
 
     const ADA: &str = "urn:mif:entity:person:ada";
