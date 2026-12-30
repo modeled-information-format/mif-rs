@@ -434,12 +434,11 @@ relationships: {{moors-at: {{{relationship}}}}}
     #[test]
     fn traits_that_map_a_field_differently_are_not_in_conflict() {
         let field = |kind: &str, term| format!("depth: {{type: {kind}, {}}}", close_to(term));
+        let plain = || "depth: {type: integer}".to_owned();
         for (east, west) in [
             (field("integer", "depth"), field("integer", "draught")),
-            (
-                field("integer", "depth"),
-                "depth: {type: integer}".to_owned(),
-            ),
+            (field("integer", "depth"), plain()),
+            (plain(), field("integer", "depth")),
         ] {
             let harbor = diamond(&east, &west);
             assert!(harbor.conflicts().is_empty(), "{:?}", harbor.conflicts());
@@ -451,6 +450,10 @@ relationships: {{moors-at: {{{relationship}}}}}
             places(&harbor),
             ["entity_types.berth.depth", "entity_types.quay.depth"]
         );
+        // Only what differs is named.
+        let definitions = &harbor.conflicts()[0].definitions;
+        let texts: Vec<&str> = definitions.iter().map(|(_, text)| text.as_str()).collect();
+        assert_eq!(texts, [r#"{"type":"integer"}"#, r#"{"type":"string"}"#]);
     }
 
     #[test]
@@ -464,6 +467,7 @@ relationships: {{moors-at: {{{relationship}}}}}
         assert!(harbor.conflicts().is_empty(), "{:?}", harbor.conflicts());
         let moors_at = harbor.relationship("moors-at").unwrap();
         assert_eq!(moors_at["to"], json!(["buoy"]));
+        assert!(moors_at["mappings"]["closeMatch"].is_array());
         let harbor = between(
             &format!("{}, to: [buoy]", close_to("mooring")),
             &format!("{}, to: [quay]", close_to("berthing")),
