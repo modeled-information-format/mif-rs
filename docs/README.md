@@ -60,9 +60,18 @@ docs/
 ├── security/
 ├── spec/
 ├── testing/
+├── tutorials/
 ├── ux/
 └── workflows/
 ```
+
+## Tutorials
+
+Lessons under `docs/tutorials/`.
+
+| Document | Diátaxis mode | Description |
+| --- | --- | --- |
+| [Resolve identifiers and check records](tutorials/resolve-and-check-a-bundle.md) | tutorial | Following `urn:mif:` identifiers and checking documents against an ontology with `mif-cli`, on an invented bundle. |
 
 ## Runbooks
 

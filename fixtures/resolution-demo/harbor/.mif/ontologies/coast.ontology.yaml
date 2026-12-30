@@ -1,0 +1,25 @@
+ontology:
+  id: coast
+  version: "1.0.0"
+namespaces:
+  _semantic:
+    type_hint: semantic
+    children:
+      harbors: {}
+traits:
+  cited:
+    requires: [citations]
+entity_types:
+  - name: place
+    base: semantic
+  - name: vessel
+    base: semantic
+    traits: [cited]
+    schema:
+      required: [length]
+      properties:
+        length: { type: number }
+relationships:
+  moors-at:
+    from: [vessel]
+    to: [place]
