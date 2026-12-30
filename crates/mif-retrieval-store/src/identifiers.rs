@@ -293,24 +293,29 @@ impl Index {
         docs: &[GraphDoc],
         who: &Principal,
     ) -> Result<Identifiers, StoreError> {
-        let defined = if self.schema_version() < DEFINED_SINCE {
-            Vec::new()
-        } else {
-            self.seen(
-                "SELECT e.urn, e.source_doc FROM entities e JOIN seen d ON d.id = e.source_doc \
-                 WHERE e.defined = 1 AND e.urn <> e.source_doc ORDER BY e.urn, e.source_doc",
-                who,
-                |row| Ok((row.get("urn")?, parsed(row, "source_doc")?)),
-            )?
-        };
+        let defined = self.defined(who)?;
         let files = self.entity_files(who)?;
         let merged = if files.is_empty() && defined.is_empty() {
             BTreeMap::new()
         } else {
-            self.merged(who)?
+            self.merges_seen(who)?
         };
         let docs = docs.iter().map(Described::from);
         Ok(Identifiers::new(docs, &defined, files, &merged))
+    }
+
+    /// The entities that the documents `who` may see define under an identifier
+    /// of their own, each with the document.
+    pub(crate) fn defined(&self, who: &Principal) -> Result<Vec<(String, DocId)>, StoreError> {
+        if self.schema_version() < DEFINED_SINCE {
+            return Ok(Vec::new());
+        }
+        self.seen(
+            "SELECT e.urn, e.source_doc FROM entities e JOIN seen d ON d.id = e.source_doc \
+             WHERE e.defined = 1 AND e.urn <> e.source_doc ORDER BY e.urn, e.source_doc",
+            who,
+            |row| Ok((row.get("urn")?, parsed(row, "source_doc")?)),
+        )
     }
 
     /// The records of entities that `who` may see, by path.

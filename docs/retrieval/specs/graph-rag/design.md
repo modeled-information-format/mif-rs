@@ -1082,7 +1082,8 @@ impl RankGraph { pub fn ties(&self, documents) -> Vec<Tie>; }   // edges among t
 - A bundle's `.mif/config.yaml` may give a relationship type a `weight` from 0
   to 1 beside its `inverse`; `index_meta.type_weights` holds those that are
   declared. The table gives the others.
-- An entity whose URN is a document's identifier is that document. Any other is
+- An entity whose URN is a document's identifier is that document, and so is one
+  that exactly one document defines, for whoever may see it. Any other is
   a node joined to the documents that define or mention it. A merge that was
   accepted is followed: the entity it merged is the one it kept, and where both
   are documents, they are joined at the `entity-reference` weight.

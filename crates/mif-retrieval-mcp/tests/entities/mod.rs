@@ -98,6 +98,55 @@ fn a_link_to_an_entity_with_a_record_says_what_the_entity_is() {
     assert!(none.get("entity").is_none(), "{none}");
 }
 
+/// A question that names what a document defines means the document, whatever
+/// form its `entity_id` has.
+#[test]
+fn a_question_finds_a_document_by_the_name_of_what_it_defines() {
+    for (name, entity_id) in [
+        ("named-short", "OAK-1"),
+        ("named-whole", "urn:mif:entity:tree:OAK-1"),
+        ("named-other", "https://example.org/oak"),
+    ] {
+        let bundle = Bundle::new(name, &[&id(9), &id(9), "/d1.md"]);
+        bundle.defining("oak.md", 9, entity_id);
+        let engine = as_one(&bundle.index(), &[OPEN]);
+        let search = |text: &str| {
+            let asked = json!({"query": text, "limit": 3});
+            call(&engine, "search", asked).unwrap()
+        };
+        let found = search("What uses Oak?");
+        assert_eq!(found["mode"], "graph", "{name}: {found}");
+        let question = &found["untrusted"]["question"]["names"][0];
+        assert_eq!(question["id"], id(9), "{name}: {found}");
+        let results = found["untrusted"]["results"].as_array().unwrap();
+        let results: BTreeSet<&str> = results.iter().filter_map(|r| r["id"].as_str()).collect();
+        let expected = [id(0), id(1), id(9)];
+        assert_eq!(
+            results,
+            expected.iter().map(String::as_str).collect(),
+            "{name}"
+        );
+        // Two documents define it: none of them is it.
+        bundle.defining("oak-2.md", 8, entity_id);
+        let engine = as_one(&bundle.index(), &[OPEN]);
+        let found = call(&engine, "search", json!({"query": "What uses Oak?"})).unwrap();
+        // Unless it has no identifier of its own, and each stands for itself.
+        let names = found["untrusted"].get("question");
+        assert_eq!(names.is_some(), name == "named-other", "{name}: {found}");
+    }
+}
+
+#[test]
+fn a_document_keeps_its_name_when_another_has_its_identifier_for_its_entity() {
+    let bundle = Bundle::new("named-copy", &["/d1.md", "/d0.md"]);
+    bundle.defining("copy.md", 9, &id(1));
+    let engine = as_one(&bundle.index(), &[OPEN]);
+    let found = call(&engine, "search", json!({"query": "What uses Document 1?"})).unwrap();
+    let names = &found["untrusted"]["question"]["names"];
+    assert_eq!(names[0]["id"], id(1), "{found}");
+    assert_eq!(names.as_array().unwrap().len(), 1, "{found}");
+}
+
 #[test]
 fn the_identifier_of_an_entity_reads_its_record_and_lists_what_links_to_it() {
     let ada = "urn:mif:entity:person:ada";

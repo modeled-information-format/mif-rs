@@ -43,10 +43,38 @@ pub fn kept<'a>(merged: &'a BTreeMap<String, String>, urn: &'a str) -> &'a str {
     urn
 }
 
+/// The entities that exactly one document defines, each with that document.
+struct Defined(BTreeMap<String, String>);
+
+impl Defined {
+    /// `urn`, or the document that it is.
+    fn document(&self, urn: String) -> String {
+        self.0.get(&urn).cloned().unwrap_or(urn)
+    }
+}
+
 impl Index {
+    /// The entities that are documents for `who`: a question that names one means
+    /// the document, whatever identifier the entity has in it.
+    fn defined_once(&self, who: &Principal) -> Result<Defined, StoreError> {
+        let mut all: BTreeMap<String, Vec<DocId>> = BTreeMap::new();
+        for (urn, doc) in self.defined(who)? {
+            // The identifier of a document is that document, whoever else has it.
+            if DocId::parse(&urn).is_err() {
+                all.entry(urn).or_default().push(doc);
+            }
+        }
+        let once = all.into_iter().filter_map(|(urn, docs)| match &docs[..] {
+            [doc] => Some((urn, doc.to_string())),
+            _ => None,
+        });
+        Ok(Defined(once.collect()))
+    }
+
     /// What a ranking over the graph walks for `who`.
     pub fn rank_source(&self, who: &Principal) -> Result<RankSource, StoreError> {
         let GraphRows { docs, edges, .. } = self.graph(who)?;
+        let defined = self.defined_once(who)?;
         Ok(RankSource {
             docs,
             edges,
@@ -63,7 +91,7 @@ impl Index {
                  JOIN seen d ON d.id = e.source_doc WHERE e.urn <> e.source_doc \
                  ORDER BY 1, 2",
                 who,
-                |row| Ok((parsed(row, "doc")?, row.get("urn")?)),
+                |row| Ok((parsed(row, "doc")?, defined.document(row.get("urn")?))),
             )?,
             trust: self
                 .seen(
@@ -79,8 +107,19 @@ impl Index {
     }
 
     /// What each accepted merge merged, and into what: of what `who` may see
-    /// named, and only that.
+    /// named, and only that. An entity that one document defines is the document.
     pub fn merged(&self, who: &Principal) -> Result<BTreeMap<String, String>, StoreError> {
+        let defined = self.defined_once(who)?;
+        let merged = self.merges_seen(who)?.into_iter();
+        let merged = merged.map(|(from, into)| (defined.document(from), defined.document(into)));
+        Ok(merged.filter(|(from, into)| from != into).collect())
+    }
+
+    /// The same, by the identifiers that the merges have.
+    pub(crate) fn merges_seen(
+        &self,
+        who: &Principal,
+    ) -> Result<BTreeMap<String, String>, StoreError> {
         let named = self.seen(
             "SELECT id AS urn FROM seen \
              UNION SELECT e.urn FROM entities e JOIN seen d ON d.id = e.source_doc \
@@ -118,19 +157,26 @@ impl Index {
     }
 
     /// The names in the documents that `who` may see, without those of entity
-    /// types.
+    /// types. An entity that one document defines is the document.
     pub fn called(&self, who: &Principal) -> Result<Vec<Alias>, StoreError> {
+        let defined = self.defined_once(who)?;
         self.seen(
             "SELECT DISTINCT a.alias, a.target, a.kind FROM aliases a \
              JOIN seen d ON d.id = a.source_doc ORDER BY a.alias, a.target, a.kind",
             who,
-            alias,
+            |row| {
+                let alias = alias(row)?;
+                let target = defined.document(alias.target);
+                Ok(Alias { target, ..alias })
+            },
         )
     }
 
     /// The vector of each entity that a document `who` may see names: the one
-    /// from a document that defines it, if there is one.
+    /// from a document that defines it, if there is one. An entity that one
+    /// document defines is the document.
     pub fn entity_vectors(&self, who: &Principal) -> Result<Vec<(String, Vec<f32>)>, StoreError> {
+        let defined = self.defined_once(who)?;
         let mut all = self.seen(
             "SELECT e.urn, e.vector FROM entities e JOIN seen d ON d.id = e.source_doc \
              ORDER BY e.urn, e.defined DESC, e.source_doc",
@@ -138,6 +184,9 @@ impl Index {
             |row| Ok((row.get::<_, String>("urn")?, vector(row)?)),
         )?;
         all.dedup_by(|next, first| next.0 == first.0);
+        for (urn, _) in &mut all {
+            *urn = defined.document(std::mem::take(urn));
+        }
         Ok(all)
     }
 
