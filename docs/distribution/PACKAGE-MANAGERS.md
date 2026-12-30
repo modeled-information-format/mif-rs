@@ -63,7 +63,7 @@ The crate `mif-retrieval-cli` installs the program `mif-retrieval`.
 ### From a GitHub Release
 
 ```bash
-VERSION=0.21.0
+VERSION=0.22.0
 PLATFORM=linux-amd64
 
 gh release download "v${VERSION}" --repo modeled-information-format/mif-rs \

@@ -108,6 +108,14 @@ The release check names a crate in two cases:
 - **It is not on crates.io.** The owner publishes the first version by hand, and then sets
   up Trusted Publishing. [The retrieval crates](#publish-the-retrieval-crates)
   show the commands.
+  That works only for a crate that builds with the `mif-*` crates of the last release. To
+  find out, run `cargo publish --dry-run -p <crate>` before you raise the version: with the
+  new version, Cargo cannot find the `mif-*` crates at all, which says nothing. If the crate
+  does not compile, publish an empty crate of that name as version 0.0.1, from a folder
+  outside the repository. Its `Cargo.toml` needs `description`, `license = "MIT"`, and
+  `repository`, and its README names the first real version. Then set up Trusted Publishing
+  for it, and the next tag publishes the real one. `mif-resolve` was the first such crate,
+  for 0.22.0.
 - **It depends on a crate with `publish = false`.** Publish that crate too, or take the
   dependency out, in a pull request. If a tag is already there, it stays without a release,
   because it fixes the manifests: release with a new version.
