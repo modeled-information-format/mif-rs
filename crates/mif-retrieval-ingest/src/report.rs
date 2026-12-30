@@ -90,4 +90,24 @@ pub enum NoticeKind {
         /// The ontology.
         id: String,
     },
+    /// The document's ontology, with all that it extends, does not define the
+    /// entity type.
+    UnknownType {
+        /// The ontology.
+        ontology: String,
+        /// The entity type.
+        entity_type: String,
+    },
+    /// Nothing declares the type of a relationship of the document: not its
+    /// ontology with all that it extends, not the bundle, and not MIF itself.
+    UndeclaredRelationship {
+        /// The type of the relationship.
+        relationship: String,
+    },
+    /// The ontologies of the bundle cannot be checked against, so that no
+    /// unknown type is reported.
+    OntologiesNotChecked {
+        /// Why.
+        reason: String,
+    },
 }

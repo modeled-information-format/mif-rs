@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   differ only in their metadata are now all listed; before, only the first was. In
   `mif-retrieval-graph`, `Related`, `Declares`, `TypedEdge`, and `Way` have the new field
   `metadata`, and `TypedEdge` has no order any more.
+- **`mif-retrieval index`** gives a notice for each entity type and each relationship type
+  that nothing defines, by the rule of `mif-cli ontology check`, once for a document. The
+  document is indexed as before. `NoticeKind` in `mif-retrieval-ingest` has three new kinds.
 - **`mif-retrieval-core`**: `IndexAge`.
 - **`mif-mcp`**: `validate_mif_document`, `validate_mif_corpus`, `ingest_mif_document`, and
   `ingest_mif_corpus` take `ontologies_dir` and `strict`, and then also check each document

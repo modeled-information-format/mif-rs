@@ -179,6 +179,7 @@ D7, D19, D21, D22, D29 to D31, and D36 to D38, and D40.
 | D68 | The repository follows the organization's standards for a public repository, and its documentation is served as its own GitHub Pages site, `modeled-information-format.github.io/mif-retrieval`, built from `docs/` by the Astro and Starlight project in `site/` and published by `deploy.yml` on each push to `main`. Work reaches `main` only through a branch and a pull request that passed `just check`; the local `git merge --no-ff` of the time of D32 is no longer a way in. This adds to D67, which recorded that the repository is public and ended D32, and it is the yes that D66 asks for, to this one publication. The concept acceptance (task 4.5) stays open, as the audit of 2026-12-18 left it. No tag, release or crate is published | Owner, 2026-12-18 ("it must also align to the patterns, style and documentation standards of the mif org"; "hero graphic, docs, astro site integration"; a Pages site of its own for the repository; no release) |
 | D69 | Every answer of a tool and of `mif-retrieval search`, `impact`, `connect`, `changes`, and `gaps` says when the index was built and how old it is. Without it an answer from an old index looks current, since `as_of` is the present time (modeled-information-format/mif-rs#329) | Proposed 2026-12-30: the recommended option, taken on the owner's standing instruction; the owner has not seen the text yet |
 | D70 | `list_relationships`, `expand_neighborhood`, `find_path`, and `relation` in `read_concepts` give each relationship its `metadata`, such as the condition under which it holds. Two relationships that differ only in it are two; until now the second was left out without a word. A search result names each type to a document once and no metadata, and its total counts them all | Proposed 2026-12-30, for modeled-information-format/mif-rs#326; the owner has not seen the text yet |
+| D71 | A build gives a notice for each entity type and relationship type that nothing defines. The rule is the one of `ontology check` (`OntologyCheck` in `mif-ontology`), so that the two cannot disagree. A notice keeps no document out of the index | Proposed 2026-12-30, for modeled-information-format/mif-rs#326; the owner has not seen the text yet |
 
 ## Architecture
 
@@ -463,7 +464,10 @@ A duration that cannot be read is left empty and listed in the build report. A
 does not check, is left empty too, and is not listed. Any other date that is
 not one makes the document invalid (D18). The build report also lists a
 document whose ontology version differs from the loaded
-definition's, or whose ontology was not found under `.mif/ontologies`.
+definition's, or whose ontology was not found under `.mif/ontologies`. For each entity type
+and relationship type that nothing defines, it has a notice (`unknown-type`,
+`undeclared-relationship`), once for a document (D71). When the ontologies extend one another
+in a circle, one notice, `ontologies-not-checked`, says so.
 
 Every edge row also records `origin_doc`, the document whose frontmatter or
 body produced it, and `indexed_at`. An incremental update deletes the rows
