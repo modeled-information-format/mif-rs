@@ -474,6 +474,7 @@ mod tools {
             routing: Routing::built_in().unwrap(),
             calibration: CalibrationConfig::default(),
             now: None,
+            updates: mif_retrieval_mcp::Updates::default(),
             log: Box::new(|_| {}),
         })
         .unwrap();
@@ -510,6 +511,7 @@ mod tools {
             routing: Routing::built_in().unwrap(),
             calibration: CalibrationConfig::default(),
             now: None,
+            updates: mif_retrieval_mcp::Updates::default(),
             log: Box::new(move |event: &Event| log.lock().unwrap().push(event.clone())),
         };
         engine_settings.who.scopes = SCOPES.iter().map(|s| s.parse().unwrap()).collect();

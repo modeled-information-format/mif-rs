@@ -300,6 +300,14 @@ Options:
       --stdio
           Serve over standard input and output, for a client that starts this program itself
 
+      --update <WHEN>
+          When to update the index, in the way that the command `index` last did [default: the configuration file's `update`, or else start]
+
+          Possible values:
+          - off:   Never
+          - start: Once, when it starts
+          - watch: When it starts, and after each change to the files
+
       --log-file <FILE>
           Write the log to this file, after what is in it [default: the configuration file's `log.file`, or else standard error]
 

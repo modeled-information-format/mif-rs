@@ -276,6 +276,17 @@ impl Writer<'_> {
         Ok(())
     }
 
+    /// Writes how the index was made, for whoever is to make it again the same
+    /// way. Call it after [`Writer::put_index_meta`], which takes away what was
+    /// there: a build that does not say how it was made leaves nothing.
+    pub fn put_made_by(&self, made_by: &str) -> Result<(), StoreError> {
+        self.tx.execute(
+            "INSERT OR REPLACE INTO index_meta (key, value) VALUES ('made_by', ?1)",
+            [made_by],
+        )?;
+        Ok(())
+    }
+
     /// Applies the changes, and logs which documents they changed.
     pub fn commit(self) -> Result<(), StoreError> {
         self.log_changes()?;
@@ -337,6 +348,14 @@ impl Index {
     /// before they were kept.
     pub fn link_phrases(&self) -> Result<LinkPhrases, StoreError> {
         read_link_phrases(&self.conn)
+    }
+
+    /// How the last build was made, as [`Writer::put_made_by`] wrote it.
+    pub fn made_by(&self) -> Result<Option<String>, StoreError> {
+        let mut query = self
+            .conn
+            .prepare_cached("SELECT value FROM index_meta WHERE key = 'made_by'")?;
+        Ok(query.query_row([], |row| row.get(0)).optional()?)
     }
 }
 

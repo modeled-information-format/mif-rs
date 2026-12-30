@@ -53,6 +53,7 @@ impl Common {
             routing: opened.routing,
             calibration: opened.calibration,
             now: None,
+            updates: mif_retrieval_mcp::Updates::default(),
             log: Box::new(|_| {}),
         })?;
         if let Some(limit) = self.limit {
@@ -632,6 +633,7 @@ mod tests {
             routing: Routing::built_in().unwrap(),
             calibration: mif_ontology::CalibrationConfig::default(),
             now: None,
+            updates: mif_retrieval_mcp::Updates::default(),
             log: Box::new(|_| {}),
         })
         .unwrap();

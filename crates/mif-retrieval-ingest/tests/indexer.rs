@@ -116,6 +116,7 @@ mod indexer {
                 embedder: &self.embedder,
                 ignore: self.ignore.clone(),
                 calibration: CalibrationConfig::default(),
+                made_by: None,
             }
         }
 

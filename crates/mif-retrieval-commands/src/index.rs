@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 use std::fmt::Write;
+use std::fs::File;
 use std::path::{Path, PathBuf};
 
 use clap::{Args, ValueEnum};
@@ -12,6 +13,7 @@ use mif_retrieval_ingest::{
     Build, Extractor, Indexer, NoticeKind, Ontologies, PersonalDataCheck, Reader, ScopeRules,
 };
 use mif_retrieval_store::Index;
+use serde::{Deserialize, Serialize};
 
 use crate::entities::{described, shown};
 use crate::log::{Log, LogArgs};
@@ -53,8 +55,9 @@ pub struct IndexArgs {
     log: LogArgs,
 }
 
-#[derive(Debug, Clone, Copy, ValueEnum)]
-enum PiiCheck {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PiiCheck {
     /// Do not look for it.
     Off,
     /// List where it is, and index it.
@@ -71,6 +74,106 @@ impl From<PiiCheck> for PersonalDataCheck {
             PiiCheck::Block => Self::Block,
         }
     }
+}
+
+/// What an index is made from and how, apart from what the configuration file
+/// says. The index holds it, so that `serve` can do the same again: without the
+/// check for personal data or the globs of that run, an update would let in what
+/// the user kept out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Recipe {
+    /// The folder of the bundle, whole.
+    pub root: PathBuf,
+    /// The arguments of the command, with whole paths.
+    pub config: Option<PathBuf>,
+    pub scopes: Option<PathBuf>,
+    pub models: Option<PathBuf>,
+    pub ignore: Vec<String>,
+    pub pii_check: Option<PiiCheck>,
+}
+
+/// Which embedding model a run may use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Model {
+    /// The one that the settings name.
+    AsSet,
+    /// Only the one that the index was built with.
+    AsBuilt,
+}
+
+impl Recipe {
+    /// The globs of paths to leave out, with those of `config`.
+    pub fn ignored(&self, config: &Config) -> Result<GlobSet, CommandError> {
+        let globs: Vec<String> = config.ignore.iter().chain(&self.ignore).cloned().collect();
+        ignored(&globs)
+    }
+
+    /// The file with the scope rules, which is there if somebody named it.
+    pub fn scope_rules(&self, config: &Config, folders: &Folders) -> Result<PathBuf, CommandError> {
+        let named = self.scopes.clone().or_else(|| config.scopes.clone());
+        named.map_or_else(|| Ok(folders.config.join("scopes.toml")), must_exist)
+    }
+
+    /// Brings the index `file` up to date. The caller holds [`turn`] on it, so
+    /// that what is read here is not older than what another run wrote.
+    pub fn build(
+        &self,
+        config: &Config,
+        folders: &Folders,
+        file: &Path,
+        model: Model,
+    ) -> Result<Build, CommandError> {
+        let models = config.search_models(self.models.as_ref())?;
+        let check = self.pii_check.map_or(config.pii.check, Into::into);
+        let extractor = Extractor {
+            scopes: ScopeRules::load(&self.scope_rules(config, folders)?)?,
+            ontologies: Ontologies::of_bundle(&self.root)?,
+            release: None,
+            indexed_at: Instant::now(),
+        };
+        let ignore = self.ignored(config)?;
+        let embedder = models.load_embedder()?;
+        let calibration =
+            config.calibration(self.models.as_ref(), folders, &embedder.id().repository)?;
+        let indexer = Indexer {
+            reader: Reader {
+                personal_data: check,
+            },
+            extractor,
+            embedder: embedder.as_ref(),
+            ignore,
+            calibration,
+            // A path that is not Unicode cannot be written; the index then says
+            // nothing, and is updated by the command alone.
+            made_by: serde_json::to_string(self).ok(),
+        };
+        let mut index = Index::create(file)?;
+        if model == Model::AsBuilt {
+            index.check_embedder(
+                &embedder.id().repository,
+                &embedder.id().revision,
+                embedder.dims(),
+            )?;
+        }
+        Ok(indexer.run(&self.root, &mut index)?)
+    }
+}
+
+/// The file beside the index `file` that whoever updates it holds locked. The
+/// lock ends with the process that has it, and the file stays.
+pub fn turn(file: &Path) -> std::io::Result<File> {
+    let mut name = file.as_os_str().to_owned();
+    name.push(".lock");
+    let mut options = File::options();
+    options.write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(PathBuf::from(name))
+}
+
+/// `path`, whole, so that it means the same in another folder.
+fn whole(path: PathBuf) -> PathBuf {
+    std::path::absolute(&path).unwrap_or(path)
 }
 
 impl IndexArgs {
@@ -93,41 +196,27 @@ impl IndexArgs {
     fn index(self, config: &Config, folders: &Folders) -> Result<(Build, PathBuf), CommandError> {
         let root = bundle(&self.root)?;
         let file = config.index_file(self.index, folders, &root);
-        let models = config.search_models(self.models.as_ref())?;
-
-        let scopes = match self.scopes.or_else(|| config.scopes.clone()) {
-            Some(named) => must_exist(named)?,
-            None => folders.config.join("scopes.toml"),
+        let recipe = Recipe {
+            root,
+            config: self.config.map(whole),
+            scopes: self.scopes.map(whole),
+            models: self.models.map(whole),
+            ignore: self.ignore,
+            pii_check: self.pii_check,
         };
-        let globs: Vec<String> = config.ignore.iter().cloned().chain(self.ignore).collect();
-        let check = self.pii_check.map_or(config.pii.check, Into::into);
-        let extractor = Extractor {
-            scopes: ScopeRules::load(&scopes)?,
-            ontologies: Ontologies::of_bundle(&root)?,
-            release: None,
-            indexed_at: Instant::now(),
-        };
-        let ignore = ignored(&globs)?;
-        let embedder = models.load_embedder()?;
-        let calibration =
-            config.calibration(self.models.as_ref(), folders, &embedder.id().repository)?;
-        let indexer = Indexer {
-            reader: Reader {
-                personal_data: check,
-            },
-            extractor,
-            embedder: embedder.as_ref(),
-            ignore,
-            calibration,
-        };
-        let build = indexer.run(&root, &mut Index::create(&file)?)?;
+        // Waits for a server that updates the index. Where there is no folder
+        // for the index yet, or files cannot be locked, there is none to wait
+        // for, and `SQLite` still keeps two runs apart.
+        let turn = turn(&file).ok();
+        let _held = turn.as_ref().map(File::lock);
+        let build = recipe.build(config, folders, &file, Model::AsSet)?;
         Ok((build, file))
     }
 }
 
 /// Does what `run` does, and logs how that went. With the build it gives the
 /// index file.
-fn logged(
+pub fn logged(
     log: &Log,
     run: impl FnOnce() -> Result<(Build, PathBuf), CommandError>,
 ) -> Result<(Build, PathBuf), CommandError> {
@@ -348,6 +437,7 @@ pub mod tests {
             embedder: &embedder,
             ignore: GlobSet::empty(),
             calibration: CalibrationConfig::default(),
+            made_by: None,
         };
         indexer.run(root, &mut Index::open(file).unwrap())
     }

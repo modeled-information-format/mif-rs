@@ -9,6 +9,7 @@ use serde_json::{Map, Value};
 use crate::ToolError;
 use crate::envelope::Name;
 use crate::namesakes::Namesakes;
+use crate::updates::UpdateState;
 
 /// What a document is, beside its identifier.
 #[derive(Debug, Serialize, JsonSchema)]
@@ -102,20 +103,32 @@ pub struct Aged<T> {
     answer: T,
     /// The index that the answer is from.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[schemars(with = "Option<Age>")]
-    index: Option<IndexAge>,
+    #[schemars(with = "Option<HeldIndex>")]
+    index: Option<Held>,
 }
 
-/// How [`IndexAge`] is written.
+/// What is said of the index.
+#[derive(Debug, Serialize)]
+struct Held {
+    #[serde(flatten)]
+    age: IndexAge,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    update: Option<UpdateState>,
+}
+
+/// How [`Held`] is written.
 #[derive(JsonSchema)]
 #[expect(dead_code, reason = "only its schema is used")]
-struct Age {
+struct HeldIndex {
     /// When the index was built, or a release was last loaded into it. What was
     /// added, changed, or removed since is not in the answer. The documents of
     /// a release can be older than this.
     built_at: String,
     /// How many seconds ago that was.
     age_seconds: u64,
+    /// How the server keeps the index up to date; left out when it does not.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    update: Option<UpdateState>,
 }
 
 impl Answer {
@@ -131,11 +144,16 @@ impl Answer {
         Ok(self)
     }
 
-    /// The answer, with the age of the index that it is from.
-    pub fn aged(mut self, index: Option<IndexAge>) -> Result<Self, ToolError> {
+    /// The answer, with the age of the index that it is from, and how that is
+    /// kept up to date.
+    pub fn aged(
+        mut self,
+        age: Option<IndexAge>,
+        update: Option<UpdateState>,
+    ) -> Result<Self, ToolError> {
         let aged = Aged {
             answer: Value::Object(std::mem::take(&mut self.body)),
-            index,
+            index: age.map(|age| Held { age, update }),
         };
         Self::of(self.results, &aged)
     }

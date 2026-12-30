@@ -32,8 +32,10 @@ mod server;
 mod skill;
 mod subscribe;
 mod tool;
+mod updates;
 mod view;
 
 pub use engine::{Engine, Settings, Watch};
 pub use error::{Refusal, ServeError, ToolError};
 pub use server::serve_stdio;
+pub use updates::{UpdateState, Updates};

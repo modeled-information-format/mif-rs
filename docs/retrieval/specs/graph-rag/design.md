@@ -486,6 +486,17 @@ transaction (Requirement 2.7). The indexer finds them through `edges`
 (`dst_id`, or `dst_raw` for one that is dangling), and leaves alone those
 whose headers come out the same.
 
+A server can start a run too (Requirements 2.9 to 2.13). The index holds the
+arguments of the last `index` command, under the key `made_by`, and the server runs
+the same again. This matters: an update without that run's `--pii-check` or
+`--ignore` would let in what the user kept out. A build that does not say how it was
+made, such as a release or one of an older version, takes the key away, and the
+server then leaves the index alone. The server compares the paths, sizes, and times
+of the files every two seconds. It does not use events of the file system, which
+network drives do not send reliably, and which would be a new dependency. A lock on
+the file `<index>.lock` lets one process update at a time. It ends with the process,
+so nothing has to be cleaned up after a crash.
+
 So every run compares. It reads the whole bundle, works out the rows that
 each document should have, and writes those that differ from what the index
 holds, all in one transaction; there is no option to look only at changed
@@ -518,6 +529,7 @@ arguments override both.
 | Scopes that a search may read | `local/_local`, `local/_shared` | `principal.scopes` | `--scope`, instead of those |
 | Log file | standard error | `log.file` | `--log-file` |
 | Log level (`off`, `error`, `warn`, `info`) | `info` | `log.level` | `--log-level` |
+| When a server updates its index (`off`, `start`, `watch`) | `start` | `update` | `--update` |
 | Documents to rerank (0, 10, or 20) | 0 | `rerank_candidates` | `--rerank-candidates` |
 | Reranker | the one `models.toml` selects | `reranker` (its name there) | `--reranker` |
 
@@ -534,7 +546,9 @@ platform.
 
 **Read-only serving** (Requirement 16.4). Only the indexer opens the index
 file for writing; the server opens it with `SQLITE_OPEN_READONLY` and
-`PRAGMA query_only = ON`. The local file is in WAL mode in a writable folder,
+`PRAGMA query_only = ON` for each request. The indexer can run in the process of the
+server (Requirement 2.9), on a thread of its own with its own connection. No request
+reaches that thread: only the start of the server and the files start an update. The local file is in WAL mode in a writable folder,
 so readers can create the shared-memory file they need. In a folder
 that cannot be written, a file with no unmerged write-ahead log is opened as
 immutable. Edges carry no
@@ -1537,12 +1551,13 @@ text, or of the texts one after the other.
 A response is one object. What the server says itself (the instant, totals,
 the offset of the next page) is at its top, and everything that comes from
 documents is under its `untrusted` key. `index` is in the answer of every tool: when
-the index was built, and how many whole seconds ago (D69):
+the index was built, and how many whole seconds ago (D69), and how the server keeps it
+up to date, when it does (Requirement 2.13):
 
 ```json
 {"as_of": "2026-12-17T09:00:00Z", "mode": "graph", "reranked": false,
  "total": 12, "excluded_expired": 0, "folded_superseded": 1, "next_offset": 10,
- "index": {"built_at": "2026-12-17T08:00:00Z", "age_seconds": 3600},
+ "index": {"built_at": "2026-12-17T08:00:00Z", "age_seconds": 3600, "update": "watching"},
  "untrusted": {"results": [{"id": "urn:mif:...", "title": "...", "path": "...",
    "score": 0.03, "freshness": "fresh", "heading": "...",
    "text": "<retrieved-content doc=\"urn:mif:...\">...</retrieved-content>",

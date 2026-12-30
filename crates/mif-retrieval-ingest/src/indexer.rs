@@ -43,6 +43,9 @@ pub struct Indexer<'a> {
     pub ignore: GlobSet,
     /// How alike two entities must be to propose that they are one.
     pub calibration: CalibrationConfig,
+    /// How this run was asked for, which the index then holds, for whoever is to
+    /// do the same again. Without it, the index holds nothing of the kind.
+    pub made_by: Option<String>,
 }
 
 /// A document that is not in a folder, such as one of a release.
@@ -404,6 +407,9 @@ impl Indexer<'_> {
         build.index_changed |= meanings != held;
         writer.put_index_meta(&meta)?;
         writer.put_link_phrases(&phrases)?;
+        if let Some(made_by) = &self.made_by {
+            writer.put_made_by(made_by)?;
+        }
         Ok(writer.put_meanings(&meanings)?)
     }
 

@@ -42,6 +42,7 @@ mod program;
 mod search;
 mod serve;
 mod settings;
+mod update;
 
 use clap::Subcommand;
 

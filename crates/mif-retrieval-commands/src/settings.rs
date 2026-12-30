@@ -16,6 +16,7 @@ use mif_retrieval_store::StoreError;
 use serde::{Deserialize, Serialize};
 
 use crate::log::LogSettings;
+use crate::update::UpdateMode;
 
 /// The folder of this program in each base folder.
 const FOLDER: &str = "mif-retrieval";
@@ -161,6 +162,8 @@ pub struct Config {
     /// What is logged, and where.
     #[serde(default)]
     pub log: LogSettings,
+    /// When a server updates its index.
+    pub update: Option<UpdateMode>,
     /// Who searches.
     #[serde(default)]
     pub principal: PrincipalSettings,
