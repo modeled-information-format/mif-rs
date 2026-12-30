@@ -116,6 +116,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`check_document_set`** and **`mif-cli validate --resolve`**, on Windows: a link to a path
+  from the root of a disk, such as `C:\docs\a.md`, leads nowhere, as on other systems. Such a
+  link works on one computer alone.
 - **`mif-retrieval`**: a question that names what a document defines finds the document by its
   relationships, also when the document gives it an identifier in `entity.entity_id`. This
   holds when exactly one document defines the entity, for a short identifier, such as

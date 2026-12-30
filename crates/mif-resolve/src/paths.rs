@@ -42,7 +42,8 @@ pub enum Allowed {
 ///
 /// A `%20` stands for a space, and what follows a `#` is left out, as in a link of
 /// Markdown. The spelling has to be exact, also where the file system does not ask
-/// for that: the link is broken on another computer otherwise.
+/// for that: the link is broken on another computer otherwise. For the same reason a
+/// path from the root of a disk, as Windows writes it (`C:\docs\a.md`), leads nowhere.
 #[must_use]
 pub fn follow_path(
     target: &str,
@@ -57,6 +58,11 @@ pub fn follow_path(
     } else {
         (&own[..], path.as_str())
     };
+    // Joined to a folder, such a path would take the place of the folder.
+    let from_a_disk = |step| matches!(step, Component::Prefix(_) | Component::RootDir);
+    if Path::new(steps).components().any(from_a_disk) {
+        return PathTarget::Nothing;
+    }
     let mut outcome = PathTarget::Nothing;
     for start in starts {
         let named = start.join(steps);

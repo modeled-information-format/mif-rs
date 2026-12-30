@@ -36,7 +36,8 @@ entity_types:
     }
 
     fn write(folder: &Path, file: &str, contents: &str) -> PathBuf {
-        let file = folder.join(file);
+        // Name by name, so that Windows shows the path with its own separator.
+        let file: PathBuf = folder.iter().chain(Path::new(file).iter()).collect();
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(&file, contents).unwrap();
         file
