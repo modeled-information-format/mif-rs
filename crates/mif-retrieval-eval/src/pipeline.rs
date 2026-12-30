@@ -240,8 +240,7 @@ impl Arm for PipelineArm<'_> {
         if let Reranked::Failed(reason) = result.reranked {
             return Err(EvalError::Config(format!("reranking failed: {reason}")));
         }
-        let (docs, edges) = self.index.index.graph(who)?;
-        let graph = Graph::new(docs, edges, result.as_of);
+        let graph = Graph::of(self.index.index.graph(who)?, result.as_of);
         let documents = self.folded(result.documents, &graph);
         let count = |text: &str| self.embedder.count_tokens(text);
         let pieces = assemble(

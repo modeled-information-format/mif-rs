@@ -182,6 +182,12 @@ impl EdgeTypes {
         &self.weights
     }
 
+    /// The inverse of each type that has one.
+    #[must_use]
+    pub const fn inverses(&self) -> &BTreeMap<String, String> {
+        &self.inverses
+    }
+
     /// The type of `edge` read from its target, when it has one.
     fn inverse_type(&self, edge: &Edge) -> Option<&str> {
         match edge.origin {

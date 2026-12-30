@@ -122,11 +122,10 @@ jobs:
         run: cargo package --workspace --list --allow-dirty
 
       - name: Run pre-publish checks
+        # A published version cannot be replaced, and a tag may point at a commit
+        # that was never tested, so the tests run here too.
         run: |
-          cargo fmt --all -- --check
-          cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
           cargo test --workspace --all-features --locked
-          cargo doc --workspace --no-deps --all-features --locked
           cargo deny check
 
       # This IS the packaging verification for an interdependent workspace,

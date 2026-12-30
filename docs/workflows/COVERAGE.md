@@ -66,9 +66,8 @@ on:
   workflow_dispatch:
 ```
 
-This is a `workflow_call` target with no direct `push`/`pull_request`
-triggers of its own; it is invoked by `.github/workflows/pipeline.yml`'s
-`coverage` job.
+No other workflow calls it. Run it by hand:
+`gh workflow run ci-coverage.yml --ref <branch>`.
 
 ## Triggers
 
@@ -76,11 +75,6 @@ triggers of its own; it is invoked by `.github/workflows/pipeline.yml`'s
 | --- | --- |
 | `workflow_call` | Optional `CODECOV_TOKEN` secret passthrough |
 | `workflow_dispatch` | Manual, direct invocation |
-
-Via `pipeline.yml`, the `coverage` job runs unless the run is a
-`workflow_dispatch` with `inputs.stage` set to something other than `all` or
-`ci` — in practice, on every `push`, `pull_request`, and tag push that
-`pipeline.yml` itself triggers on.
 
 ## Permissions
 

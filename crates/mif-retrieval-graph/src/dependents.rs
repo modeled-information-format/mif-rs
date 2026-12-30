@@ -214,6 +214,7 @@ impl<'g> Links<'g> {
         match resolve_target(target, from) {
             Target::Path(path) => self.paths.get(path.as_str()).copied(),
             Target::ConceptUrn(urn) => self.graph.node(&DocId::parse(&urn).ok()?).ok(),
+            Target::Entity(urn) => self.graph.node(&self.graph.described(&urn)?).ok(),
             Target::OtherUrn(_) | Target::External(_) | Target::Empty => None,
         }
     }

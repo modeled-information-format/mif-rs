@@ -182,6 +182,11 @@ pub struct IndexMeta {
     /// The weight of each relationship type for which the bundle declares one.
     #[serde(default)]
     pub type_weights: BTreeMap<String, f64>,
+    /// The inverse of each relationship type that has one. A relationship that
+    /// leads to an entity is tied to a document only when the index is read, so
+    /// its inverse is not among the stored ones.
+    #[serde(default)]
+    pub inverse_types: BTreeMap<String, String>,
     /// The commit of the corpus, when it is a Git checkout.
     pub source_commit: Option<String>,
     /// The release version, when the corpus is a release.

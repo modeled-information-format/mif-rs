@@ -17,6 +17,7 @@ mod passages;
 mod paths;
 mod personal;
 mod read;
+mod records;
 mod report;
 mod sanitize;
 mod scopes;

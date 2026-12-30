@@ -1,9 +1,16 @@
 ---
 name: Pipeline
 
+# A pull request gets the short checks, with one build of the tests. The full
+# checks and the images run for a release: on its pull request (a branch named
+# `release/...` or `chore/release-...`), and by hand. A tag builds and publishes
+# the images of the commit that the release pull request tested. A push to main
+# runs the short checks only when Cargo.lock changed: they fill the build caches,
+# which pull requests can read from main only.
 "on":
   push:
-    branches: [main, master]
+    branches: [main]
+    paths: [Cargo.lock]
     tags:
       - "v*.*.*"
   pull_request:
@@ -92,28 +99,22 @@ jobs:
           echo "Resolved crates-publishable: ${PUBLISHABLE}, has-bin-target: ${HAS_BIN}"
 
   # -----------------------------------------------------------
-  # CI Stage — runs on every push, PR, and tag
+  # CI Stage — runs on every PR, in full for a release PR or by hand
   # -----------------------------------------------------------
   ci:
     name: CI Checks
-    # stage 'docker' includes ci so the docker -> sign -> verify
-    # chain is exercisable via dispatch (docker needs ci)
     if: >-
-      github.event_name != 'workflow_dispatch'
+      github.event_name == 'pull_request'
+      || github.ref == 'refs/heads/main'
       || inputs.stage == 'all'
       || inputs.stage == 'ci'
       || inputs.stage == 'docker'
     uses: ./.github/workflows/ci-checks.yml
-    secrets:
-      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
-
-  coverage:
-    name: Code Coverage
-    if: >-
-      github.event_name != 'workflow_dispatch'
-      || inputs.stage == 'all'
-      || inputs.stage == 'ci'
-    uses: ./.github/workflows/ci-coverage.yml
+    with:
+      full: >-
+        ${{ github.event_name == 'workflow_dispatch'
+        || startsWith(github.head_ref, 'release/')
+        || startsWith(github.head_ref, 'chore/release-') }}
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
@@ -143,11 +144,11 @@ jobs:
       modeled-information-format/.github/.github/workflows/reusable-actionlint.yml@9011068f67e68245e402fbe75464bd3251512d76
 
   # -----------------------------------------------------------
-  # Docker — after CI; PR = build-only, push on main/tags
+  # Docker — build-only on a release PR, push on tags
   # -----------------------------------------------------------
   docker:
     name: Docker
-    needs: [ci, gate]
+    needs: [gate]
     # packages:write only here — the reusable pushes the image to GHCR.
     permissions:
       contents: read
@@ -158,7 +159,9 @@ jobs:
     # its own build step in release-docker.yml, which stops without one.
     if: >-
       needs.gate.outputs.has-bin-target == 'true'
-      && (github.event_name != 'workflow_dispatch'
+      && ((github.event_name == 'push' && github.ref_type == 'tag')
+      || startsWith(github.head_ref, 'release/')
+      || startsWith(github.head_ref, 'chore/release-')
       || inputs.stage == 'all'
       || inputs.stage == 'docker')
     uses: ./.github/workflows/release-docker.yml
@@ -166,8 +169,7 @@ jobs:
       push: >-
         ${{ github.event_name != 'pull_request' }}
       # arm64 goes through slow QEMU emulation — only worth paying for on an
-      # actual release (tag push), not every push to main. release-docker.yml
-      # defaults to amd64-only otherwise.
+      # actual release (tag push).
       platforms: >-
         ${{ github.ref_type == 'tag' && 'linux/amd64,linux/arm64' || 'linux/amd64' }}
 

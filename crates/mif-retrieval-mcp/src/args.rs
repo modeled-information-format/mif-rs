@@ -164,7 +164,7 @@ pub struct GetConcept {
     pub concept: String,
     /// Return only the section with this heading, and those below it.
     pub section: Option<String>,
-    /// What else to return.
+    /// What else to return of a document. Not for the record of an entity.
     #[serde(default)]
     pub include: Vec<Part>,
     /// The most characters of a page, from 200 to 50,000 [default: 20,000].

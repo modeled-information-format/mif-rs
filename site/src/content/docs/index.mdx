@@ -55,7 +55,7 @@ hero:
 import { Card, CardGrid } from '@astrojs/starlight/components';
 
 `mif-rs` implements the [MIF (Modeled Information Format)](https://mif-spec.dev)
-specification as a Cargo workspace. Seven libraries carry the format, two thin
+specification as a Cargo workspace. Eight libraries carry the format, two thin
 binaries are built on top of them, and `mif-retrieval` answers questions from the
 documents.
 
@@ -68,6 +68,11 @@ documents.
   <Card title="Resolve ontologies" icon="puzzle">
     `mif-ontology` resolves the `extends` inheritance chain, of any depth,
     across a corpus of ontology definition files.
+  </Card>
+  <Card title="Resolve identifiers" icon="random">
+    `mif-resolve` finds the record that a `urn:mif:` identifier names, a
+    concept or an entity, in a bundle and in the bundles that it links to,
+    and checks its type against an ontology.
   </Card>
   <Card title="Project losslessly" icon="document">
     `mif-frontmatter` projects markdown frontmatter to JSON-LD and back,
@@ -86,8 +91,8 @@ documents.
   </Card>
 </CardGrid>
 
-Both `mif-cli` and `mif-mcp` are thin consumers of seven of the libraries, the
-five above with `mif-core` and `mif-problem`: a command-line tool and an MCP
+Both `mif-cli` and `mif-mcp` are thin consumers of eight of the libraries, the
+six above with `mif-core` and `mif-problem`: a command-line tool and an MCP
 server exposing most of the same operations as tools for an agent.
 
 ## Errors are a first-class, machine-readable surface

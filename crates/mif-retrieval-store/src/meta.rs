@@ -206,6 +206,7 @@ impl Writer<'_> {
     pub fn put_index_meta(&self, meta: &IndexMeta) -> Result<(), StoreError> {
         let ontologies = serde_json::json!(meta.ontologies).to_string();
         let weights = serde_json::json!(meta.type_weights).to_string();
+        let inverses = serde_json::json!(meta.inverse_types).to_string();
         self.tx.execute(
             "DELETE FROM index_meta WHERE key NOT IN ('change_log', 'build', 'dropped')",
             [],
@@ -222,6 +223,7 @@ impl Writer<'_> {
             ("reranker_revision", meta.reranker_revision.clone()),
             ("ontologies", Some(ontologies)),
             ("type_weights", Some(weights)),
+            ("inverse_types", Some(inverses)),
             ("source_commit", meta.source_commit.clone()),
             ("release_version", meta.release_version.clone()),
             ("scope", meta.scope.as_ref().map(Scope::to_string)),
@@ -283,6 +285,8 @@ pub fn read_index_meta(conn: &Connection) -> Result<IndexMeta, StoreError> {
         .map(|json| serde_json::from_str(&json).map_err(|_| damaged("ontologies")));
     let type_weights = get("type_weights")?
         .map(|json| serde_json::from_str(&json).map_err(|_| damaged("type_weights")));
+    let inverse_types = get("inverse_types")?
+        .map(|json| serde_json::from_str(&json).map_err(|_| damaged("inverse_types")));
     let scope = get("scope")?.map(|s| s.parse().map_err(|_| damaged("scope")));
     let built_at = get("built_at")?.map(|s| s.parse().map_err(|_| damaged("built_at")));
     Ok(IndexMeta {
@@ -293,6 +297,7 @@ pub fn read_index_meta(conn: &Connection) -> Result<IndexMeta, StoreError> {
         reranker_revision: get("reranker_revision")?,
         ontologies: ontologies.transpose()?.unwrap_or_default(),
         type_weights: type_weights.transpose()?.unwrap_or_default(),
+        inverse_types: inverse_types.transpose()?.unwrap_or_default(),
         source_commit: get("source_commit")?,
         release_version: get("release_version")?,
         scope: scope.transpose()?,

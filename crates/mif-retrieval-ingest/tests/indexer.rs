@@ -934,4 +934,116 @@ mod indexer {
         assert!(matches!(error, IngestError::PathTaken { .. }), "{error}");
         assert_eq!(bench.all("index.db").len(), 1);
     }
+
+    const ADA: &str = "id: ada\ntype: Person\nname: Ada\n";
+
+    impl Bench {
+        /// The bench with a scope for the records of entities, and the record of
+        /// one in each of two folders whose names begin alike.
+        fn with_records(name: &str) -> Self {
+            let mut bench = Self::new(name);
+            bench.scopes = format!("default = \"local/_shared\"\n{}", bench.scopes);
+            bench.record("person/ada.yaml", ADA);
+            bench.record("person-group/crew.yaml", "id: crew\ntype: PersonGroup\n");
+            bench
+        }
+
+        fn record(&self, path: &str, text: &str) {
+            let path = self.path(".mif/entities").join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+
+        /// The names of the records in the index, by path.
+        fn recorded(&self) -> Vec<String> {
+            let mut index = Index::open(&self.folder.join("index.db")).unwrap();
+            let files = index.writer().unwrap().entity_files().unwrap();
+            files.iter().map(|file| file.called().to_string()).collect()
+        }
+    }
+
+    #[test]
+    fn the_same_records_are_no_change() {
+        let bench = Bench::with_records("records-same");
+        assert!(bench.run().index_changed);
+        assert_eq!(bench.recorded(), ["crew", "Ada"]);
+        assert!(!bench.run().index_changed);
+    }
+
+    #[test]
+    fn a_record_whose_file_cannot_be_used_stays_as_it_was() {
+        let mut bench = Bench::with_records("records-broken");
+        bench.run();
+        bench.record("person/ada.yaml", "id: [\n");
+        let build = bench.run();
+        assert_eq!(bench.recorded(), ["crew", "Ada"]);
+        let skipped = |skipped: &mif_retrieval_ingest::Skipped| skipped.path.ends_with("ada.yaml");
+        assert!(build.report.skipped.iter().any(skipped));
+
+        // Not one that the check for personal data now keeps out.
+        bench.check = PersonalDataCheck::Block;
+        bench.record("person/ada.yaml", &format!("{ADA}mail: ada@example.org\n"));
+        bench.run();
+        assert_eq!(bench.recorded(), ["crew"]);
+    }
+
+    #[test]
+    fn a_record_whose_file_is_broken_gives_way_to_a_valid_one_of_the_same_entity() {
+        let bench = Bench::with_records("records-moved");
+        bench.run();
+        bench.record("person/ada.yaml", "id: [\n");
+        bench.record("people/ada.yaml", &ADA.replace("name: Ada", "name: Ada L."));
+        bench.run();
+        assert_eq!(bench.recorded(), ["Ada L.", "crew"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_records_in_a_folder_that_cannot_be_read_stay_and_the_report_says_so() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let bench = Bench::with_records("records-closed");
+        bench.run();
+        let folder = bench.path(".mif/entities/person");
+        let mode = |mode| std::fs::Permissions::from_mode(mode);
+        std::fs::set_permissions(&folder, mode(0o000)).unwrap();
+        let build = bench.run();
+        std::fs::set_permissions(&folder, mode(0o755)).unwrap();
+        assert_eq!(bench.recorded(), ["crew", "Ada"]);
+        let skipped = |skipped: &mif_retrieval_ingest::Skipped| skipped.path == ".mif/entities";
+        assert!(build.report.skipped.iter().any(skipped));
+        // A file that is gone is gone, once the folder can be read.
+        std::fs::remove_file(folder.join("ada.yaml")).unwrap();
+        bench.run();
+        assert_eq!(bench.recorded(), ["crew"]);
+    }
+
+    #[test]
+    fn hidden_text_that_is_removed_from_a_record_is_reported() {
+        let bench = Bench::with_records("records-hidden");
+        bench.record("person/ada.yaml", &ADA.replace("Ada", "A\u{200B}da"));
+        let build = bench.run();
+        assert_eq!(bench.recorded(), ["crew", "Ada"]);
+        let cleaned = build.report.cleaned.iter();
+        let mut cleaned = cleaned.filter(|cleaned| cleaned.path.ends_with("ada.yaml"));
+        assert_eq!(cleaned.next().unwrap().removed_bytes, 3);
+    }
+
+    #[test]
+    fn a_link_to_an_entity_that_two_files_describe_does_not_lead_nowhere() {
+        let bench = Bench::with_records("records-twice");
+        let links = "relationships:\n  - type: uses\n    target: urn:mif:entity:person:ada\n  \
+                     - type: uses\n    target: urn:mif:entity:person:bo\n";
+        let document = format!(
+            "---\nid: 0e0e0e0e-0000-4000-8000-00000000000e\ntype: semantic\ncreated: \
+             2026-01-01T00:00:00Z\ntitle: Crew list\n{links}---\n\n# Crew list\n\nNames.\n"
+        );
+        std::fs::write(bench.path("_shared/crew-list.md"), document).unwrap();
+        bench.record("board/ada.yaml", ADA);
+        let build = bench.run();
+        let dangling = build.dangling.iter();
+        let dangling = dangling.filter(|link| link.path == "_shared/crew-list.md");
+        let targets: Vec<&str> = dangling.map(|link| link.target.as_str()).collect();
+        assert_eq!(targets, ["urn:mif:entity:person:bo"]);
+    }
 }

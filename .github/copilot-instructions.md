@@ -205,7 +205,8 @@ Only the MCP servers, `mif-mcp` and `mif-retrieval-mcp`, and their callers in
 `io-std` features). There is no outbound async HTTP client (`reqwest` is not a
 workspace dependency); don't introduce one without an explicit reason. The
 library crates (`mif-core`, `mif-schema`, `mif-ontology`, `mif-problem`,
-`mif-frontmatter`, `mif-embed`, `mif-store`) and `mif-cli` are synchronous.
+`mif-frontmatter`, `mif-resolve`, `mif-embed`, `mif-store`) and `mif-cli` are
+synchronous.
 
 ## Common Patterns
 

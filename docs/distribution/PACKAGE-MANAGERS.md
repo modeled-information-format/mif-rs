@@ -45,7 +45,7 @@ container image. Homebrew is not available yet.
 ## Install the libraries
 
 ```bash
-cargo add mif-core mif-schema mif-ontology mif-problem mif-frontmatter mif-embed mif-store
+cargo add mif-core mif-schema mif-ontology mif-resolve mif-problem mif-frontmatter mif-embed mif-store
 ```
 
 ## Install the binaries

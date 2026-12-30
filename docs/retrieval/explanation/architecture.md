@@ -29,8 +29,8 @@ Two things follow from it:
 - **No model writes text.** The two search models, an embedder and a
   reranker, score text and generate none. Both run on the machine.
 - **Parsing is not done here.** Reading front matter, projecting it,
-  resolving ontologies, validating, and splitting passages come from the
-  other crates of [`mif-rs`](https://github.com/modeled-information-format/mif-rs),
+  resolving identifiers and ontologies, validating, and splitting passages come from
+  the other crates of [`mif-rs`](https://github.com/modeled-information-format/mif-rs),
   the workspace that these are part of.
 
 ## The crates
@@ -82,6 +82,25 @@ flowchart TB
 The command line and the server are two doors to the same code. The commands
 `impact`, `connect`, `changes`, and `gaps` call the server's tools and print
 the answer, so a person and an agent get the same one.
+
+## How an identifier leads to a record
+
+A relationship names its target by path or by identifier. `mif-resolve` reads the
+identifier, by the same rules as in `mif-cli` and `mif-mcp`, and the index is one of its
+sources ([ADR-030](../../adr/ADR-030-resolve-identifiers-in-one-crate.md)):
+
+- A concept, `urn:mif:<uuid>`, leads to its document.
+- An entity, `urn:mif:entity:<type>:<name>`, leads to the document that defines it in
+  `entity.entity_id`. If no document does, it leads to its record in `.mif/entities/`,
+  and an answer then holds what the record says.
+- If several documents or records describe one entity, the link leads to none of them:
+  nothing says which one is meant. A tool that is asked for that entity lists them all.
+
+A record has a scope, by the same rules as a document. It is looked up for each reader
+when a question is asked, so a record that a reader may not see looks like one that does
+not exist. A record is no document: a search does not find it, and the relationships
+that it holds are not followed. Only the folder that was indexed counts. The bundles that
+it links to are not read.
 
 ## How a question becomes an answer
 

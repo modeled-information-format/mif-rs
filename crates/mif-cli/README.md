@@ -34,6 +34,7 @@ mif-cli search "a furry pet cat" --mode semantic
 mif-cli get-passage urn:mif:9f2c4e1a-7b3d-4c8e-a1f0-5d6b7c8e9a0b --heading Scope
 mif-cli --format json validate document.json
 mif-cli validate story/semantic/scene.md --resolve
+mif-cli resolve urn:mif:entity:person:ada --bundle story
 ```
 
 `mif-cli <command> --help` lists every argument.
@@ -50,9 +51,25 @@ These commands need no embedding model and no vector store.
 | --- | --- |
 | `--level 1\|2\|3` | The MIF level to require. The default, 1, is what the schema requires. This check covers one file, so it does not check that Level 1's bundle is there |
 | `--shape v1-canonical\|pre-projected` | How to read a JSON-LD document. One that fails the round trip as `v1-canonical`, the default, may need `pre-projected`. `ingest`, `roundtrip`, `emit-jsonld`, and `emit-markdown` take it too |
-| `--resolve` | Also resolve the document's links to other documents |
+| `--resolve` | Also resolve the document's links to other documents and to entities |
+| `--bundle DIR` | With `--resolve`: the root of the bundle to resolve in. It needs no `.mif/config.yaml`. The default is the nearest folder above the document that has one |
+| `--ontologies-dir DIR` | With `--resolve`: the folder of ontology definitions to check the links against. The default is the bundle's `.mif/ontologies`, if it is there |
 
-`validate --resolve` also resolves each `urn:mif:<uuid>` relationship target of the document (MIF 1.6.0, section 5.3.1). It looks in the document's bundle, then in each bundle that the bundle's `.mif/config.yaml` declares under `linked_bundles`, in the order declared. The bundle is the nearest folder above the document that has a `.mif/config.yaml`; for a document in no bundle, or in a linked bundle that lies inside another bundle and has no `.mif/config.yaml` of its own, the command says so and resolves nothing. A symbolic link is not followed, and `index.md` and `log.md` are never a concept, in any folder (MIF specification, section 3.3). A folder inside the bundle that has a `.mif/config.yaml` of its own, or that the bundle declares as a linked bundle, is another bundle and keeps its own concepts. After the `valid` line it prints one `warning:` line for each target that names no concept, for each target that more than one linked bundle holds, for each declared bundle that was not read (a URI, a folder that is not there, the bundle itself or a folder that holds it), and for files or folders of the bundle that could not be read, then one line that counts the targets found in the bundle, found in linked bundles, and unresolved. A target in a reserved form of `urn:mif:` (`entity`, `agent`, `activity`, `conversation`, `vector`, or `bundle`, such as `urn:mif:entity:person:ada`) is not checked, warned about, or counted. A target that does not resolve leaves the document valid and the exit code 0. A `linked_bundles` that cannot be used is the error `bundle-config-invalid`, exit code 2. Only folders are read, and the bundles a linked bundle declares are not followed.
+`validate --resolve` also resolves each `urn:mif:<uuid>` relationship target of the document (MIF 1.6.0, section 5.3.1). It looks in the document's bundle, then in each bundle that the bundle's `.mif/config.yaml` declares under `linked_bundles`, in the order declared. The bundle is the nearest folder above the document that has a `.mif/config.yaml`; for a document in no bundle, or in a linked bundle that lies inside another bundle and has no `.mif/config.yaml` of its own, the command says so and resolves nothing, unless `--bundle` names the root. A symbolic link is not followed, and `index.md` and `log.md` are never a concept, in any folder (MIF specification, section 3.3). A folder inside the bundle that has a `.mif/config.yaml` of its own, or that the bundle declares as a linked bundle, is another bundle and keeps its own concepts. After the `valid` line it prints one `warning:` line for each target that names no concept, for each target that more than one linked bundle holds, for each declared bundle that was not read (a URI, a folder that is not there, the bundle itself or a folder that holds it), and for files or folders of the bundle that could not be read, then one line that counts the targets found in the bundle, found in linked bundles, and unresolved. An entity, `urn:mif:entity:<type>:<name>`, is looked for in the document's bundle only: its record in `.mif/entities/` (section 7.4), or a concept that names it in `entity.entity_id` (section 7.6). A second line counts those links, if there is one. If the document names an ontology that is there, one `warning:` line tells of each target whose entity type, and each relationship whose ends, the ontology does not allow. A target in another reserved form of `urn:mif:` (`agent`, `activity`, `conversation`, `vector`, or `bundle`) is not checked, warned about, or counted. A target that does not resolve leaves the document valid and the exit code 0. A `linked_bundles` that cannot be used is the error `bundle-config-invalid`, exit code 2. Only folders are read, and the bundles a linked bundle declares are not followed.
+
+### `resolve`
+
+`resolve ID` says what one identifier leads to: the record of a concept or an entity, what replaced it, and each place that was looked in. It looks in the bundle `--bundle DIR`, or else in the one that the current folder is in, and for a concept also in the bundles that this one links to. `--format json` prints one JSON object, whose `outcome` is one of these:
+
+| `outcome` | Means | Exit code |
+| --- | --- | --- |
+| `found` | One record | 0 |
+| `ambiguous` | Several records, and nothing says which one is meant | 1 |
+| `unresolved` | The form is right, and no record has the identifier | 1 |
+| `not-dereferenceable` | MIF gives no rule to look up this form, such as `urn:mif:agent:` | 1 |
+| `malformed` | It begins `urn:mif:` and is no identifier | 1 |
+
+The entity type is checked against the ontology that the record names, or `--ontology ID`, from the bundle's `.mif/ontologies` or `--ontologies-dir DIR`. What is wrong is a `finding`, and does not change the outcome or the exit code. With no bundle, the command ends with the error `mif-cli-no-bundle`, exit code 2.
 
 ### `roundtrip`, `emit-jsonld`, `emit-markdown`
 

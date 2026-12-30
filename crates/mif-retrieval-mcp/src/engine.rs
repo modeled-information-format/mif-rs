@@ -312,6 +312,7 @@ fn refusal(error: &ToolError, report: &Report) -> Refusal {
     let untrusted = match error {
         ToolError::UnknownType { known, .. } => Some(json!({"types": names(known)})),
         ToolError::NoSection { headings, .. } => Some(json!({"headings": names(headings)})),
+        ToolError::SeveralRecords { paths, .. } => Some(json!({"paths": names(paths)})),
         _ => None,
     };
     let stage = match error {
@@ -330,14 +331,22 @@ fn refusal(error: &ToolError, report: &Report) -> Refusal {
     }
 }
 
-/// The document of `graph` that `name` names: its identifier, its path, or its
-/// whole title.
+/// The document of `graph` that `name` names: its identifier, that of the
+/// entity that it defines, its path, or its whole title.
 pub fn resolve(graph: &Graph, name: &str) -> Result<DocId, ToolError> {
     let name = name.trim();
-    if let Ok(id) = name.parse::<DocId>()
-        && graph.doc(&id).is_some()
-    {
+    let bare = name.parse::<DocId>();
+    let id = bare.ok().filter(|id| graph.doc(id).is_some());
+    if let Some(id) = id.or_else(|| graph.described(name)) {
         return Ok(id);
+    }
+    if graph.entity(name).is_some() {
+        return Err(ToolError::OnlyRecord(name.to_string()));
+    }
+    let paths = graph.several(name);
+    if !paths.is_empty() {
+        let urn = name.to_string();
+        return Err(ToolError::SeveralRecords { urn, paths });
     }
     let path = name.trim_start_matches('/');
     let at_path = graph.docs().find(|doc| {

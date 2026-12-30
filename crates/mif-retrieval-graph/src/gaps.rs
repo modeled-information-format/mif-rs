@@ -138,6 +138,9 @@ struct Read<'g> {
     declared: HashMap<(NodeIndex, NodeIndex), BTreeSet<&'g str>>,
     /// The targets that lead to no document, with their type.
     broken: Vec<(NodeIndex, &'g str, &'g str)>,
+    /// The documents that declare a relationship to an entity which only a
+    /// record describes, with its type.
+    to_records: BTreeSet<(NodeIndex, &'g str)>,
     /// The documents that were read, in the order of their paths.
     nodes: Vec<NodeIndex>,
 }
@@ -206,6 +209,7 @@ impl Graph {
         nodes.sort();
         let mut declared: HashMap<(NodeIndex, NodeIndex), BTreeSet<&str>> = HashMap::new();
         let mut broken = Vec::new();
+        let mut to_records = BTreeSet::new();
         let links = nodes.iter().flat_map(|&node| {
             let links = self.links(node).into_iter();
             links.map(move |link| (node, link))
@@ -215,6 +219,9 @@ impl Graph {
         });
         for (node, link) in links {
             let edge_type = link.relation.edge_type.as_str();
+            if link.far.is_none() && self.is_described(&link) {
+                to_records.insert((node, edge_type));
+            }
             let Some(far) = link.far else {
                 broken.push((node, edge_type, link.relation.target.as_str()));
                 continue;
@@ -226,6 +233,7 @@ impl Graph {
         Read {
             declared,
             broken,
+            to_records,
             nodes,
         }
     }
@@ -242,7 +250,7 @@ impl Graph {
             *of.entry(entity).or_insert(0) += 1;
         }
         let mut have: BTreeMap<(&str, Direction, &str), HashSet<NodeIndex>> = BTreeMap::new();
-        for (node, direction, edge_type) in read.ends() {
+        for (node, direction, edge_type) in read.stated() {
             if let Some(entity) = entity(node) {
                 let with = have.entry((entity, direction, edge_type)).or_default();
                 with.insert(node);
@@ -320,7 +328,7 @@ impl Graph {
     /// The documents without a relationship that is usual for their entity
     /// type.
     fn missing(&self, read: &Read<'_>, usual: &[Usual]) -> Vec<Found> {
-        let with: HashSet<(NodeIndex, Direction, &str)> = read.ends().collect();
+        let with: HashSet<(NodeIndex, Direction, &str)> = read.stated().collect();
         let rules = usual.iter().filter(|rule| rule.have < rule.of);
         let places = rules.flat_map(|rule| read.nodes.iter().map(move |&node| (rule, node)));
         let found = places.filter_map(|(rule, node)| {
@@ -359,6 +367,14 @@ impl<'g> Read<'g> {
                 ]
             })
         })
+    }
+
+    /// [`Self::ends`], and the documents that declare a relationship to an entity
+    /// which has only a record: for what is usual, that is a relationship too.
+    fn stated(&self) -> impl Iterator<Item = (NodeIndex, Direction, &'g str)> + '_ {
+        let recorded = self.to_records.iter();
+        let recorded = recorded.map(|&(node, edge_type)| (node, Direction::Outgoing, edge_type));
+        self.ends().chain(recorded)
     }
 
     /// Each relationship with each type that answers it: the type, and a

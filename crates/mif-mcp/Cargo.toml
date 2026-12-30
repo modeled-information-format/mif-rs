@@ -27,6 +27,7 @@ mif-core.workspace = true
 mif-schema.workspace = true
 mif-ontology.workspace = true
 mif-problem.workspace = true
+mif-resolve.workspace = true
 mif-frontmatter.workspace = true
 mif-embed.workspace = true
 mif-store.workspace = true

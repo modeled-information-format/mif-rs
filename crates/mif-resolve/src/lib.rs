@@ -1,0 +1,29 @@
+//! Resolves the identifiers of the MIF (Modeled Information Format) ecosystem.
+//!
+//! [`Identifier::parse`] reads an identifier, a [`Source`] says what it holds
+//! under one, and a [`Resolver`] asks its sources in order and answers with a
+//! [`Resolution`]: the outcome, what replaced the record, and the trail of
+//! where it looked. A [`Vocabulary`] checks the answer against an ontology.
+//!
+//! [`BundleRecords`] are the sources of a bundle: its own files, and those of
+//! the bundles that it links to (MIF 1.6.0, section 5.3.1).
+//!
+//! The crate reads identifiers only. A path in a relationship is for the
+//! caller, and [`Kind::NotAUrn`] says that a text is one.
+
+mod entity;
+mod files;
+mod identifier;
+mod ontologies;
+mod report;
+mod resolver;
+mod vocabulary;
+
+pub use entity::EntityRecord;
+pub use files::{BundleRecords, FolderSource, OWN_BUNDLE};
+pub use identifier::{Identifier, Note, Parsed, Reason, Reserved};
+pub use ontologies::{Ontologies, named_ontology, ontology_of, stated_entity_type};
+pub use resolver::{
+    Kind, Located, Outcome, Record, Resolution, Resolver, Role, Source, SourceError, Step, Told,
+};
+pub use vocabulary::{Finding, Vocabulary, type_token};

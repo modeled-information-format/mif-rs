@@ -10,8 +10,9 @@
 //!
 //! [`Folders`] says where the tools keep a user's stores and models.
 //!
-//! [`BundleLinks`] resolves a `urn:mif:<uuid>` relationship target against a
-//! bundle and the bundles it declares in `linked_bundles` (MIF 1.6.0, §5.3.1).
+//! [`BundleFiles`] finds the files of a bundle, and [`BundleFolders`] the bundles
+//! that it declares in `linked_bundles` (MIF 1.6.0, §5.3.1). The crate
+//! `mif-resolve` resolves identifiers in them.
 //!
 //! [`replace_file`] writes a file without losing the one that was there, and
 //! [`can_create`] says whether one can be created.
@@ -28,9 +29,9 @@ mod ontology;
 mod urn;
 
 pub use bundle::{
-    BUNDLE_CONFIG, BundleError, BundleLinks, BundlePlace, LinkedBundle, LinkedBundleNote,
-    LinkedBundleProblem, Resolution, bundle_of, bundle_of_folder, bundle_root, config_root,
-    config_root_of_folder, linked_bundles,
+    BUNDLE_CONFIG, BUNDLE_ENTITIES, BundleError, BundleFiles, BundleFolders, BundlePlace,
+    LinkedBundle, LinkedBundleNote, LinkedBundleProblem, LinkedFolder, bundle_of, bundle_of_folder,
+    bundle_root, config_root, config_root_of_folder, linked_bundles,
 };
 pub use concept::ConceptType;
 pub use entity::{EntityData, EntityId, EntityReference, EntityType, KnownEntityType};

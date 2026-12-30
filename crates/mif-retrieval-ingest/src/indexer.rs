@@ -16,11 +16,11 @@ use mif_retrieval_core::{
     Target, TypeText, kebab, resolve_edges, resolve_target, without_repeats,
 };
 use mif_retrieval_models::Embedder;
-use mif_retrieval_store::{DocRows, Index, Meanings, Writer};
+use mif_retrieval_store::{Described, DocRows, EntityFile, Identifiers, Index, Meanings, Writer};
 use serde::Serialize;
 
 use crate::merges::{Similar, called, compare, proposals};
-use crate::names::{names, types};
+use crate::names::{defines, names, types};
 use crate::ontologies::definitions;
 use crate::passages::with_headers;
 use crate::{
@@ -158,6 +158,24 @@ impl Draft {
     }
 }
 
+impl Draft {
+    /// The entities that the document defines, with its identifier.
+    fn defines(&self) -> Vec<(String, DocId)> {
+        let urns = match &self.from {
+            From::File(reading) => {
+                let own = defines(&self.meta, &reading.document.projection);
+                own.into_iter().collect::<Vec<_>>()
+            },
+            From::Index(rows) => {
+                let own = rows.names.entities.iter().filter(|entity| entity.defined);
+                own.map(|entity| entity.urn.clone()).collect()
+            },
+        };
+        let with_id = urns.into_iter().map(|urn| (urn, self.meta.id.clone()));
+        with_id.collect()
+    }
+}
+
 enum From {
     /// Its file, as it was just read.
     File(Box<Reading>),
@@ -169,12 +187,28 @@ enum From {
 struct Known {
     ids: BTreeMap<DocId, (Scope, Option<String>)>,
     paths: BTreeMap<String, DocId>,
+    /// What the identifiers of all of them lead to, and those of the entities
+    /// that have a record.
+    identifiers: Identifiers,
 }
 
 impl Known {
-    fn of(drafts: &[Draft]) -> Self {
+    fn of(drafts: &[Draft], files: Vec<EntityFile>, merges: &[Merge]) -> Self {
         let metas = || drafts.iter().map(|draft| &draft.meta);
+        let described = metas().map(|meta| Described {
+            id: &meta.id,
+            path: &meta.source,
+            title: meta.title.as_deref(),
+            entity_type: meta.entity_type.as_deref(),
+        });
+        let defined = drafts.iter().flat_map(Draft::defines);
+        let defined: Vec<(String, DocId)> = defined.collect();
+        let accepted = merges.iter().filter(|m| m.status == MergeStatus::Accepted);
+        let followed = accepted
+            .map(|m| (m.merged.clone(), m.kept.clone()))
+            .collect();
         Self {
+            identifiers: Identifiers::new(described, &defined, files, &followed),
             ids: metas()
                 .map(|m| (m.id.clone(), (m.acl_scope.clone(), m.title.clone())))
                 .collect(),
@@ -185,12 +219,34 @@ impl Known {
     fn find(&self, target: &Target) -> Option<DocId> {
         match target {
             Target::Path(path) => self.paths.get(path).cloned(),
-            Target::ConceptUrn(urn) => {
-                let id = urn.parse().ok()?;
-                self.ids.contains_key(&id).then_some(id)
-            },
-            Target::OtherUrn(_) | Target::External(_) | Target::Empty => None,
+            Target::ConceptUrn(urn) => self.identifiers.document(urn),
+            // The graph ties it to the document that defines the entity.
+            Target::Entity(_) | Target::OtherUrn(_) | Target::External(_) | Target::Empty => None,
         }
+    }
+
+    /// Whether `edge` leads to no document, and to no entity that is described.
+    fn leaves(&self, edge: &Edge) -> bool {
+        let entity = match resolve_target(&edge.dst_raw, "") {
+            Target::Entity(urn) => self.identifiers.has(&urn),
+            _ => false,
+        };
+        edge.dst.is_none() && !entity
+    }
+
+    /// The inverse of the type of each of `edges` that leads to an entity which a
+    /// document defines. The index does not store these inverses, and a question
+    /// can use their words all the same.
+    fn inverses_to_entities(&self, edges: &[Edge], types: &EdgeTypes) -> BTreeSet<String> {
+        let to_entity = |edge: &&Edge| match resolve_target(&edge.dst_raw, "") {
+            Target::Entity(urn) => self.identifiers.document(&urn).is_some(),
+            _ => false,
+        };
+        let stated = edges
+            .iter()
+            .filter(|edge| edge.origin == EdgeOrigin::Relationship && !edge.derived);
+        let inverse = |edge: &Edge| types.inverses().get(&edge.edge_type).cloned();
+        stated.filter(to_entity).filter_map(inverse).collect()
     }
 }
 
@@ -260,7 +316,8 @@ impl Indexer<'_> {
         let before = writer.index_meta()?;
         let recorded = writer.documents()?;
         let drafts = self.drafts(origin, writer, &recorded, &mut build.report)?;
-        let known = Known::of(&drafts);
+        let (files, other_files) = self.entity_files(origin, writer, &mut build.report, trial)?;
+        let known = Known::of(&drafts, files, &writer.merges()?);
         let (bundle, commit) = match origin {
             Origin::Folder(root, _) => (Some(*root), source_commit(root)),
             Origin::Handed(batch) => (batch.definitions, batch.source_commit.map(str::to_string)),
@@ -296,11 +353,12 @@ impl Indexer<'_> {
         // The relationship types that the index is to hold, which a trial
         // cannot ask the index for: it writes no document.
         let mut in_use: BTreeSet<String> = BTreeSet::new();
+        let mut unstored: BTreeSet<String> = BTreeSet::new();
         for draft in drafts {
             let rows = self.finish(draft, &known, &types);
             let to_document = |edge: &&Edge| edge.origin != EdgeOrigin::EntityReference;
             let edges = rows.edges.iter().filter(to_document);
-            let dangling = edges.filter(|edge| edge.dst.is_none());
+            let dangling = edges.filter(|edge| known.leaves(edge));
             build.dangling.extend(dangling.map(|edge| Dangling {
                 path: rows.meta.source.clone(),
                 edge_type: edge.edge_type.clone(),
@@ -311,6 +369,7 @@ impl Indexer<'_> {
                 .iter()
                 .filter(|e| e.origin == EdgeOrigin::Relationship);
             in_use.extend(stated.map(|edge| edge.edge_type.clone()));
+            unstored.extend(known.inverses_to_entities(&rows.edges, &types));
             update.put(rows, build)?;
         }
         build.documents = known.ids.len();
@@ -319,9 +378,10 @@ impl Indexer<'_> {
             built_at: before.built_at,
             ..meta.clone()
         };
-        build.index_changed = unchanged != before;
+        build.index_changed = unchanged != before || other_files;
         build.index_changed |= update.types_differ(&ontologies)?;
         if trial {
+            in_use.append(&mut unstored);
             build.index_changed |= update.meanings_differ(&ontologies, &in_use)?;
             return Ok(());
         }
@@ -330,10 +390,33 @@ impl Indexer<'_> {
         update.entity_types(&ontologies)?;
         self.merges(writer, build)?;
         let held = writer.meanings()?;
-        let meanings = update.meanings(&ontologies, &held)?;
+        let meanings = update.meanings(&ontologies, &held, unstored)?;
         build.index_changed |= meanings != held;
         writer.put_index_meta(&meta)?;
         Ok(writer.put_meanings(&meanings)?)
+    }
+
+    /// The records of entities that the index is to hold, which it then does
+    /// unless this is a trial, and whether they are others than before. Only a
+    /// folder has any: those of a batch stay as they are.
+    fn entity_files(
+        &self,
+        origin: &Origin<'_>,
+        writer: &Writer<'_>,
+        report: &mut BuildReport,
+        trial: bool,
+    ) -> Result<(Vec<EntityFile>, bool), IngestError> {
+        let held = writer.entity_files()?;
+        let Origin::Folder(root, _) = origin else {
+            return Ok((held, false));
+        };
+        let kept: &[EntityFile] = if self.trusts(writer)? { &held } else { &[] };
+        let files = self.records(root, kept, report);
+        let differ = files != held;
+        if differ && !trial {
+            writer.put_entity_files(&files)?;
+        }
+        Ok((files, differ))
     }
 
     /// Compares the entities, and proposes which two may be one.
@@ -374,7 +457,9 @@ impl Indexer<'_> {
         known: &Known,
         types: &EdgeTypes,
     ) -> IndexMeta {
-        let scopes: BTreeSet<&Scope> = known.ids.values().map(|(scope, _)| scope).collect();
+        let records = known.identifiers.files().iter().map(|file| &file.acl_scope);
+        let scopes = known.ids.values().map(|(scope, _)| scope);
+        let scopes: BTreeSet<&Scope> = scopes.chain(records).collect();
         let only = (scopes.len() == 1).then(|| scopes.first().copied().cloned());
         let id = self.embedder.id();
         IndexMeta {
@@ -383,6 +468,7 @@ impl Indexer<'_> {
             dims: Some(self.embedder.dims()),
             ontologies: self.extractor.ontologies.versions(),
             type_weights: types.weights().clone(),
+            inverse_types: types.inverses().clone(),
             source_commit,
             release_version: self.extractor.release.clone(),
             scope: only.flatten(),
@@ -422,6 +508,15 @@ impl Indexer<'_> {
         Ok(paths)
     }
 
+    /// Whether what the index holds may stay when its file cannot be used. What
+    /// was let in before the check for personal data was on may be what it keeps
+    /// out.
+    fn trusts(&self, writer: &Writer<'_>) -> Result<bool, IngestError> {
+        let checked = writer.index_meta()?.pii_check;
+        let blocked = PersonalDataCheck::Block;
+        Ok(self.reader.personal_data != blocked || checked.as_deref() == Some(blocked.as_str()))
+    }
+
     /// The documents that are to be in the index, each identifier once.
     fn drafts(
         &self,
@@ -432,11 +527,7 @@ impl Indexer<'_> {
     ) -> Result<Vec<Draft>, IngestError> {
         let by_path: BTreeMap<&str, &DocId> =
             recorded.iter().map(|(p, id)| (p.as_str(), id)).collect();
-        let checked = writer.index_meta()?.pii_check;
-        let blocked = PersonalDataCheck::Block;
-        // What was let in before the check was on may be what it keeps out.
-        let trusted =
-            self.reader.personal_data != blocked || checked.as_deref() == Some(blocked.as_str());
+        let trusted = self.trusts(writer)?;
         let mut drafts = Vec::new();
         let paths: Vec<&str> = match origin {
             Origin::Folder(_, paths) => paths.iter().map(String::as_str).collect(),
@@ -754,15 +845,17 @@ impl Update<'_> {
     }
 
     /// The vectors of what each relationship type in use means: of the words of
-    /// its name, and of those with its description in `ontologies`. Those that
+    /// its name, and of those with its description in `ontologies`. `types` are in
+    /// use beside those of the stored relationships. Those that
     /// `before` has are not made again.
     fn meanings(
         &self,
         ontologies: &HashMap<String, OntologyDefinition>,
         before: &Meanings,
+        mut types: BTreeSet<String>,
     ) -> Result<Meanings, IngestError> {
         let described = described(ontologies);
-        let types = self.writer.edge_types()?;
+        types.extend(self.writer.edge_types()?);
         let texts = |name: &str| meaning_texts(&described, name);
         let all: BTreeSet<String> = types.iter().flat_map(|name| texts(name)).collect();
         let mut vectors: BTreeMap<&str, &Vec<f32>> = BTreeMap::new();
