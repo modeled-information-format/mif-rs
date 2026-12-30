@@ -4,12 +4,28 @@
 // The plugin runs as its own Node harness serves it, without Obsidian, at the
 // commit in eval/plugin.lock; the documents are those of the commit in
 // eval/gold.lock. Differences that are intended are in
-// docs/retrieval/reference/plugin-parity.md, and are evened out here, each where the
-// comment says so.
+// docs/retrieval/reference/plugin-parity.md. Those in form are evened out here, each
+// where the comment says so.
 //
-// Usage: node eval/parity/compare.mjs <mif-retrieval binary> <plugin clone> <corpus clone>
+// Two decisions change the answers themselves: D60 and D61 in
+// docs/retrieval/specs/graph-rag/design.md. known-differences.json lists every question
+// whose answer differs for one of them, by a fingerprint: the corpus is not public, and
+// not all identifiers of its documents are. For every question about paths and changes,
+// this script also works out what each of the two must answer, from the documents and
+// from what the plugin says of them. For changes it works out the documents that were
+// created or modified; the rest must be the plugin's. The run fails
+//   - when an answer is not the one that was worked out, also where the two agree,
+//     or when a question about paths or changes is refused or cut short,
+//   - when an answer differs and is not listed, and
+//   - when a listed answer does not differ, or cannot be compared, any more.
+//
+// Usage: node eval/parity/compare.mjs <mif-retrieval binary> <plugin clone> <corpus clone> [--record]
+//
+// --record writes the list again, after a new commit in one of the lock files. It
+// refuses while any answer is not the one that was worked out.
 
 import { execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
@@ -22,8 +38,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 process.env.TZ = "UTC";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const [binary, pluginRepo, corpusRepo] = process.argv.slice(2).map((path) => resolve(path));
-if (!corpusRepo) throw new Error("usage: compare.mjs <mif-retrieval binary> <plugin clone> <corpus clone>");
+const record = process.argv.includes("--record");
+const [binary, pluginRepo, corpusRepo] = process.argv.slice(2).filter((arg) => arg !== "--record").map((path) => resolve(path));
+if (!corpusRepo) throw new Error("usage: compare.mjs <mif-retrieval binary> <plugin clone> <corpus clone> [--record]");
+const KNOWN = join(root, "eval/parity/known-differences.json");
 const work = join(root, "target/parity");
 const AS_OF = "2026-12-01T00:00:00Z";
 
@@ -213,6 +231,10 @@ const rows = (answer, idOf, args) => answer.relationships.map((row) => {
   return [row.hop, idOf.get(row.from) ?? row.from, ...way, target].join(" ");
 }).sort();
 
+/** A change in words: its instant, its kind, and its documents. */
+const inWords = ({ at, kind, rest }) => `${at} ${kind} ${rest}`;
+const rest = ([from, to, reason, ...replaced]) => [from, to, reason, ...replaced].join(" ");
+
 const standing = (node) => node.standing ?? "current";
 
 const comparisons = {
@@ -262,9 +284,9 @@ const comparisons = {
       changes: answer.changes.map((change) => [change.kind, new Date(change.at).toISOString(), change.from?.id,
         change.to?.id, change.reason?.toLowerCase().replace(/[^a-z]/g, ""), ...(change.replaced_by ?? []).map((by) => by.id)])
         // Of one kind at one time, the plugin orders paths as the language of the device does (D18).
-        .map(([kind, at, ...rest], place) => ({ kind, at, rest: rest.join(" "), place }))
+        .map(([kind, at, ...documents], place) => ({ kind, at, rest: rest(documents), place }))
         .sort((a, b) => (a.at === b.at && a.kind === b.kind ? (a.rest < b.rest ? -1 : 1) : a.place - b.place))
-        .map(({ kind, at, rest }) => `${at} ${kind} ${rest}`),
+        .map(inWords),
     }),
   },
 };
@@ -294,18 +316,143 @@ function* questions(ids) {
   for (const [since, until] of [["2020-01-01T00:00:00Z", "2030-01-01T00:00:00Z"], ["2026-06-01T00:00:00Z", AS_OF]]) yield ["changes", { since, until }];
 }
 
+// --- the differences that two decisions explain -----------------------------------------
+
+/** When a document says that it was created and last changed. */
+function datesOf(text) {
+  const frontmatter = text.slice(0, text.indexOf("\n---", 3));
+  const at = (field) => frontmatter.match(new RegExp(`^${field}: *['"]?([^'"#\\n]+)`, "m"))?.[1].trim();
+  return { created: at("created"), modified: at("modified") };
+}
+
+/** What the plugin says of each document: all its relationships, and whether it holds at AS_OF. */
+async function factsOf(plugin, ids, corpus) {
+  const facts = new Map();
+  for (const id of ids) {
+    const at = { as_of: AS_OF };
+    const listed = await pages(plugin, "list_relationships", { concept: id, depth: 1, include_expired: true, ...at }, "relationships");
+    const around = await plugin.call("expand_neighborhood", { id, depth: 1, limit: 1, ...at });
+    if (listed.refused || around.refused) throw new Error(`${id}: ${listed.refused ?? around.refused}`);
+    const [{ concept, relationship_counts }] = listed.concepts;
+    const sides = Object.values(relationship_counts ?? {}).flatMap((side) => Object.values(side));
+    facts.set(id, {
+      path: concept.path,
+      title: concept.title.toLowerCase(),
+      episodic: concept.type === "episodic",
+      related: sides.reduce((sum, one) => sum + one, 0),
+      standing: standing(around.nodes[0]),
+      rows: listed.relationships.filter((row) => row.path),
+      ...datesOf(readFileSync(join(corpus, concept.path), "utf8")),
+    });
+  }
+  const byPath = new Map([...facts].map(([id, { path }]) => [path, id]));
+  for (const one of facts.values()) {
+    one.links = one.rows.filter((row) => byPath.has(row.path)).map((row) => ({ to: byPath.get(row.path), type: row.type, direction: row.direction }));
+  }
+  return facts;
+}
+
+const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+/** The plugin's order of the documents that a path can go on to. */
+const byTitle = (a, b) => byText(a.title, b.title) || byText(a.path, b.path);
+/** The order of D61. */
+const byWeight = (a, b) => a.episodic - b.episodic || a.related - b.related || byTitle(a, b);
+
+/** The shortest paths that `facts` hold, and the first of them in the given order, as `say` gives them. */
+function shortest(facts, { from, to, max_hops, limit, direction, include_expired }, order) {
+  const isOpen = (id) => id === to || include_expired || !["expired", "not-yet-valid"].includes(facts.get(id).standing);
+  const links = (id) => facts.get(id).links.filter((link) => isOpen(link.to) && (!direction || link.direction === direction));
+  const hopsTo = new Map([[from, 0]]);
+  let frontier = [from];
+  for (let hop = 1; hop <= max_hops && frontier.length && !hopsTo.has(to); hop += 1) {
+    const next = new Set(frontier.flatMap((id) => links(id).map((link) => link.to)).filter((id) => !hopsTo.has(id)));
+    for (const id of next) hopsTo.set(id, hop);
+    frontier = [...next];
+  }
+  if (!hopsTo.has(to)) return { hops: null, total: 0, paths: [] };
+  const counted = new Map([[to, 1]]);
+  const onward = (id) => [...new Set(links(id).map((link) => link.to))].filter((next) => hopsTo.get(next) === hopsTo.get(id) + 1 && count(next));
+  const count = (id) => {
+    if (!counted.has(id)) counted.set(id, hopsTo.get(id) >= hopsTo.get(to) ? 0 : onward(id).reduce((sum, next) => sum + count(next), 0));
+    return counted.get(id);
+  };
+  const paths = [];
+  const extend = (path) => {
+    const id = path.at(-1);
+    if (paths.length === limit) return;
+    if (id === to) paths.push(path);
+    else for (const next of onward(id).sort((a, b) => order(facts.get(a), facts.get(b)))) extend([...path, next]);
+  };
+  extend([from]);
+  const step = (id, place, path) => {
+    const to = links(id).filter((link) => link.to === path[place + 1]);
+    // By type, and what the document itself declares first.
+    to.sort((a, b) => byText(a.type, b.type) || byText(b.direction, a.direction));
+    return [id, facts.get(id).standing, ...new Set(to.map((link) => `${link.type} ${link.direction}`))].join(" ");
+  };
+  return { hops: hopsTo.get(to), total: count(from), paths: paths.map((path) => path.map(step)) };
+}
+
+/** The documents that were created in the period, and those created before it and last changed in it. */
+function edits(facts, { since, until }) {
+  const [from, to] = [new Date(since), new Date(until)];
+  const within = (at) => at && from <= new Date(at) && new Date(at) <= to;
+  return [...facts].flatMap(([id, { created, modified }]) => {
+    if (created && new Date(created) > to) return [];
+    const [kind, at] = within(created) ? ["created", created] : ["modified", modified];
+    return within(at) ? [{ kind, at: new Date(at).toISOString(), rest: rest([id]) }] : [];
+  });
+}
+
+const WORKED_OUT = { plugin: ["worked out was", "the plugin has"], ours: ["worked out was", "mif-retrieval has"] };
+const KINDS = ["ended", "superseded", "created", "modified"];
+
+/**
+ * By kind of question, the decision that changes its answer, and what the answers must be.
+ * `wrong` gives the first place where one is not that.
+ */
+const decisions = {
+  // The same shortest paths, in another order, of which `limit` shows the first.
+  paths: {
+    decision: "D61",
+    wrong: (a, b, args, facts) =>
+      difference(shortest(facts, args, byTitle), a, "", WORKED_OUT.plugin) ?? difference(shortest(facts, args, byWeight), b, "", WORKED_OUT.ours),
+  },
+  // The documents that were created or modified are listed as well.
+  changes: {
+    decision: "D60",
+    wrong: (a, b, args, facts, counted) => {
+      const added = edits(facts, args);
+      const both = a.changes.map((change) => {
+        const [at, kind, ...words] = change.split(" ");
+        return { at, kind, rest: words.join(" ") };
+      });
+      both.push(...added);
+      both.sort((x, y) => byText(x.at, y.at) || KINDS.indexOf(x.kind) - KINDS.indexOf(y.kind) || byText(x.rest, y.rest));
+      const count = (kind) => added.filter((one) => one.kind === kind).length;
+      const must = { counts: a.counts, changes: both.map(inWords), total: both.length, created: count("created"), modified: count("modified") };
+      const { total, created, modified } = counted;
+      return difference(must, { ...b, total, created, modified }, "", WORKED_OUT.ours);
+    },
+  },
+};
+
+/** What known-differences.json names a question by. */
+const fingerprint = (kind, args) => createHash("sha256").update(JSON.stringify([kind, args])).digest("hex").slice(0, 16);
+
 /** The first place where two values differ. */
-const difference = (a, b, at = "") => {
+const difference = (a, b, at = "", [first, second] = ["the plugin has", "mif-retrieval"]) => {
   if (JSON.stringify(a) === JSON.stringify(b)) return undefined;
   if (a && b && typeof a === "object" && typeof b === "object") {
     for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
-      const found = difference(a[key], b[key], `${at}/${key}`);
+      const found = difference(a[key], b[key], `${at}/${key}`, [first, second]);
       if (found) return found;
     }
   }
-  return `${at}: the plugin has ${JSON.stringify(a)} and mif-retrieval ${JSON.stringify(b)}`;
+  return `${at}: ${first} ${JSON.stringify(a)} and ${second} ${JSON.stringify(b)}`;
 };
 
+const known = new Map(record ? [] : JSON.parse(readFileSync(KNOWN, "utf8")).map((one) => [one.question, one]));
 rmSync(work, { recursive: true, force: true });
 const pluginAt = checkout(pluginRepo, pinned("eval/plugin.lock"), "plugin");
 const corpus = checkout(corpusRepo, pinned("eval/gold.lock", "design-patterns-for-ai"), "corpus");
@@ -317,34 +464,68 @@ const ids = documents.map(({ uri }) => uri).sort();
 
 // Letters that the two languages do not make small alike (D18).
 const unlike = documents.filter(({ title }) => /[\u0130\u03a3]/.test(title));
-const tally = {}, differences = [];
+const facts = await factsOf(plugin, ids, corpus);
+const tally = {}, differences = [], explained = [], gone = [];
 for (const [kind, args] of questions(ids)) {
   const { tool, key, cut, even, say } = comparisons[kind];
   const ask = (server) => (key ? pages(server, tool, args, key) : server.call(tool, args));
   const [a, b] = await Promise.all([ask(plugin), ask(ours)]);
-  tally[kind] ??= { asked: 0, same: 0, cut: 0 };
+  tally[kind] ??= { asked: 0, same: 0, cut: 0, known: 0 };
   tally[kind].asked += 1;
+  const question = fingerprint(kind, args);
+  const listed = known.get(question);
+  known.delete(question);
   if (a.refused || b.refused) {
-    if (Boolean(a.refused) === Boolean(b.refused)) tally[kind].same += 1;
+    if (listed) gone.push({ kind, args, listed_as: listed.decision, now: "refused" });
+    if (!decisions[kind] && Boolean(a.refused) === Boolean(b.refused)) tally[kind].same += 1;
     else differences.push({ kind, args, found: `refused: ${a.refused ?? "-"} | ${b.refused ?? "-"}` });
     continue;
   }
   if (cut?.(a, args)) {
     tally[kind].cut += 1;
+    if (listed) gone.push({ kind, args, listed_as: listed.decision, now: "cut short by the plugin" });
+    if (decisions[kind]) differences.push({ kind, args, found: "cut short by the plugin" });
     continue;
   }
   even?.(a, args);
-  const found = difference(say(a, idOf, args), say(b, idOf, args));
-  if (found) differences.push({ kind, args, found });
-  else tally[kind].same += 1;
+  const [said, says] = [say(a, idOf, args), say(b, idOf, args)];
+  const found = difference(said, says);
+  const { decision, wrong } = decisions[kind] ?? {};
+  const other = wrong?.(said, says, args, facts, b);
+  if (other) {
+    differences.push({ kind, args, found, not_as_worked_out: other });
+  } else if (!found) {
+    tally[kind].same += 1;
+    if (listed) gone.push({ kind, args, listed_as: listed.decision, now: "the same" });
+  } else {
+    if (decision) explained.push({ decision, kind, question });
+    if (decision && (record || decision === listed?.decision)) tally[kind].known += 1;
+    else differences.push({ kind, args, found, explained_by: decision ?? null, listed_as: listed?.decision ?? null });
+  }
 }
+// What is still here was listed and never asked.
+gone.push(...[...known.values()].map(({ kind, question, decision }) => ({ kind, question, listed_as: decision, now: "not asked" })));
 await plugin.close();
 ours.close();
 
-const report = { documents: ids.length, as_of: AS_OF, titles_lowercased_differently: unlike.map(({ name }) => last(name)), tally, differences: Object.keys(tally).flatMap((kind) => differences.filter((one) => one.kind === kind).slice(0, 10)) };
+const stale = differences.every((one) => one.explained_by);
+const first = (all) => Object.keys(tally).flatMap((kind) => all.filter((one) => one.kind === kind).slice(0, 10));
+const report = {
+  documents: ids.length,
+  as_of: AS_OF,
+  titles_lowercased_differently: unlike.map(({ name }) => last(name)),
+  tally,
+  differences: first(differences),
+  listed_and_not_different: first(gone),
+};
 console.log(JSON.stringify(report, null, 2));
-if (differences.length) {
-  console.error(`parity: ${differences.length} answers differ`);
+if (differences.length || gone.length) {
+  console.error(`parity: ${differences.length} answers are wrong or differ without being listed, and ${gone.length} listed ones do not differ, or cannot be compared, any more`);
+  if (stale) console.error("parity: decisions explain every difference. If a lock file has a new commit, write the list again with `just parity-record`");
   process.exit(1);
+}
+if (record) {
+  writeFileSync(KNOWN, `[\n${explained.map((one) => `  ${JSON.stringify(one)}`).join(",\n")}\n]\n`);
+  console.error(`parity: ${explained.length} known differences written`);
 }
 process.exit(0);

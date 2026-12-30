@@ -10,6 +10,7 @@
 | `cache/all-MiniLM-L6-v2-1110a243fdf4.bin` | The fixture's passages and vectors for arms 1 to 3, so that `just check` needs no model |
 | `cache/all-MiniLM-L6-v2-1110a243fdf4.recorded` | What the models say about the passages of the pipeline: token counts, vectors, and reranking scores |
 | `parity/compare.mjs` | Compares the plugin's answers with mif-retrieval's; see `docs/retrieval/reference/plugin-parity.md` |
+| `parity/known-differences.json` | The questions that the two answer differently on purpose, each with the decision |
 | `plugin.lock` | The Obsidian plugin commit that graph parity is measured against |
 | `reports/` | Reports of runs; only those of phase gates and acceptance are committed |
 
@@ -54,6 +55,14 @@ The last reads the commit in `gold.lock` from the checkout (or from
 `MIF_RETRIEVAL_GOLD_CORPUS`), so uncommitted changes there have no effect. The
 same inputs give the same bytes. A test fails when `gold/fixture.jsonl` or
 `gold/proving.jsonl` does not match its corpus.
+
+After a new commit in `gold.lock` or `plugin.lock`, write the known differences
+from the plugin again. It needs `MIF_RETRIEVAL_GOLD_CORPUS` and
+`MIF_RETRIEVAL_PLUGIN_REPO`:
+
+```sh
+just parity-record
+```
 
 ## Reviewing
 

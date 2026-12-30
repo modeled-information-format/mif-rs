@@ -23,19 +23,37 @@ not listed here is a defect.
 its neighborhood to depth 1 and 2, its shortest paths to three others, the three
 set operations with one other, and what changed. It compares the sets of nodes,
 relationships, and paths, the totals, the standings, and the orders that the
-design makes normative, and it fails on any difference. At the pinned commits,
-over 197 documents:
+design makes normative. At the pinned commits, over 197 documents:
 
-| Answers | Asked | The same | Cut short by the plugin |
-|---|---|---|---|
-| Relationships | 1,773 | 1,773 | 0 |
-| Neighborhoods | 1,182 | 910 | 272 |
-| Shortest paths | 1,182 | 1,182 | 0 |
-| Changes | 2 | 2 | 0 |
+| Answers | Asked | The same | Different by a decision | Cut short by the plugin |
+|---|---|---|---|---|
+| Relationships | 1,773 | 1,773 | 0 | 0 |
+| Neighborhoods | 1,182 | 910 | 0 | 272 |
+| Shortest paths | 1,182 | 938 | 244 (D61) | 0 |
+| Changes | 2 | 0 | 2 (D60) | 0 |
 
 The plugin cuts an answer at 25,000 characters, so 272 neighborhoods of up to 60
 documents cannot be compared. The same neighborhoods of up to 15 documents are
 among the 910.
+
+`eval/parity/known-differences.json` lists each of the 246 questions whose answer
+differs, with the decision. It names a question by a fingerprint, because not
+all identifiers of the corpus are public. For every question about paths and
+changes, also where the two agree, `compare.mjs` works out the right answers:
+
+- **D61**: from the plugin's relationships it finds the shortest paths itself. In
+  the plugin's order they must be the plugin's answer, and in the order of D61
+  they must be that of `mif-retrieval`.
+- **D60**: to the plugin's changes it adds each document that was created or
+  modified in the period, by the dates in the document. That must be the answer of
+  `mif-retrieval`, in the same order and with the same counts. The counts by
+  entity type are not compared.
+
+It fails when an answer is not the one that was worked out, when one differs and
+is not listed, and when a listed one does not differ, or cannot be compared, any
+more. It also fails when a question about paths or changes is refused or cut. After a new commit
+in `eval/plugin.lock` or `eval/gold.lock`, `just parity-record` writes the list
+again. It refuses while an answer is not the one that was worked out.
 
 ## Differences in reading
 
@@ -70,6 +88,8 @@ it has, whatever the filters and the instant: they show what else is there. And
 | The order of a listing | By declaration | By hop, type, direction, and target, with incoming relationships by the path of the source | It does not change when a document is edited |
 | The relationship shown for each document of a set operation | The first declared | The first in the order above | As above |
 | A start that does not hold | Counted among those left out once a relationship leads back to it | Not counted, as the answer shows it | The count says what is missing |
+| The order of shortest paths, and so which of them `limit` shows | By title | Through documents that are not episodic first, then through those with fewer relationships, then by title | What happened once, or a document that is related to very many, joins two documents less (D61) |
+| What `list_changes` lists | Superseded and ended | Also created and modified; `kinds` narrows it | A vault that is edited in place has little else to say of a period (D60) |
 | A search that only expired documents match | Counts them | Counts them, and does not list them | The same rule for every mode |
 | A dated or numbered sentence that is marked "(computed)" | Not checked | Checked | Requirement 10.3 has no exemption |
 

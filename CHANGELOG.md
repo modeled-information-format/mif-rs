@@ -109,6 +109,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`just eval-full`**: the comparison with the Obsidian plugin allows the differences that
+  decisions D60 and D61 make on purpose, and works out each of those answers. It fails on any
+  other. `just parity-record` writes the list of these differences again.
 - **Release workflows**: a run that is started by hand publishes nothing, on any ref.
   Until now `release.yml` and `publish.yml` published when they were started by hand on
   a version tag, and `pipeline.yml` (stages `all` and `docker`) and `release-docker.yml`
