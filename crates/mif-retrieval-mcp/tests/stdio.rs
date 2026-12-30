@@ -149,7 +149,16 @@ fn answers_fit_their_schemas(file: &Path) -> Tried<()> {
     let other = &documents.last().ok_or("no documents")?.id;
     let all = documents.iter().filter(|document| document.id != *other);
     let mut claims = Vec::new();
-    for (tool, arguments) in all.flat_map(|d| support::calls(d.id.as_str(), other.as_str())) {
+    let calls = all.flat_map(|d| {
+        let mut calls = support::calls(d.id.as_str(), other.as_str());
+        // A sentence that the document supports: the day that it was created on.
+        calls.extend(d.created.map(|created| {
+            let answer = format!("It was made on {}.", &created.to_string()[..10]);
+            ("check_claims", json!({"answer": answer, "cited": [d.id]}))
+        }));
+        calls
+    });
+    for (tool, arguments) in calls {
         let name = format!("mif_retrieval_{tool}");
         let call = json!({"name": name, "arguments": arguments});
         let answer = client.ask("tools/call", &call)?;
@@ -166,8 +175,8 @@ fn answers_fit_their_schemas(file: &Path) -> Tried<()> {
             claims.push(answer.clone());
         }
     }
-    // Both kinds of answer were held to the schema: one whose every sentence
-    // is supported, and one with a sentence that is not.
+    // Each kind of answer was held to the schema: one whose every sentence is
+    // supported, one with a sentence that is not, and one with none checked.
     let all = claims
         .iter()
         .find(|answer| answer["supported"] == json!(true));
@@ -183,6 +192,9 @@ fn answers_fit_their_schemas(file: &Path) -> Tried<()> {
         claims.iter().any(lacking),
         "no unsupported sentence: {claims:?}"
     );
+    let unchecked =
+        |answer: &Value| answer["supported"].is_null() && answer["without_verdict"] == 2;
+    assert!(claims.iter().any(unchecked), "none unchecked: {claims:?}");
     client.end()?;
     Ok(())
 }

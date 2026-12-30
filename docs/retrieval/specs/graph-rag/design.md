@@ -1363,8 +1363,9 @@ draft answer the agent submits with `check_claims`, against the evidence of
 the identifiers it cites. The plugin's own `check_claims` checks a vault
 concept's claims against what that concept cites; this tool reuses its rules
 on a draft answer instead. The response holds `checks: "figures-and-dates"`;
-`supported`; a `sentences` list giving, for each sentence, `checked` (false
-when it has no figure or date), the cited identifiers whose text states its
+`supported`, which is null when no sentence was checked, and `without_verdict`, the
+number of those that were not; a `sentences` list giving, for each sentence, `checked` (false
+when it has no figure or date; its `supported` is then null), the cited identifiers whose text states its
 figures and dates, and whether it is supported; and the cited identifiers that
 do not resolve to a document the principal can read. The server keeps no
 session state, so the check needs only the answer and its cited identifiers.

@@ -20,7 +20,13 @@ const MAX_ANSWER: usize = 20_000;
 pub struct Checked {
     /// What is checked, which is not whether the answer is true.
     checks: &'static str,
-    supported: bool,
+    /// Whether the documents state the figures and dates of every sentence that
+    /// was checked; null when none was. It says nothing of the sentences that
+    /// were not.
+    supported: Option<bool>,
+    /// How many sentences were not checked, because no figure or date was found
+    /// in them.
+    without_verdict: usize,
     sentences: Vec<Sentence>,
     /// The cited documents that are not there, or not for the caller.
     unresolved: Vec<String>,
@@ -44,8 +50,8 @@ struct Verdict {
     text: String,
     /// Whether it has a figure or a date, and so was checked.
     checked: bool,
-    /// Whether the documents state all of them.
-    supported: bool,
+    /// Whether the documents state all of them; null when it was not checked.
+    supported: Option<bool>,
     /// The figures and dates that no document states; empty when they
     /// state all of them.
     missing: Vec<String>,
@@ -90,9 +96,11 @@ impl Engine {
                 sentence,
             })
             .collect();
+        let verdicts = sentences.iter().filter_map(|s| s.sentence.supported);
         let checked = Checked {
             checks: "figures-and-dates",
-            supported: sentences.iter().all(|s| s.sentence.supported),
+            supported: verdicts.reduce(|all, one| all && one),
+            without_verdict: sentences.iter().filter(|s| !s.sentence.checked).count(),
             sentences,
             unresolved,
         };

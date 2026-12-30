@@ -32,6 +32,7 @@ mod standing;
 mod stated;
 mod walk;
 mod weights;
+mod worded;
 
 pub use changes::{Change, ChangeKind, Changes, EndReason};
 pub use checks::{
