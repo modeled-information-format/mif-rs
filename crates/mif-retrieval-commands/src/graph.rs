@@ -324,6 +324,22 @@ fn named(doc: &Value) -> String {
     format!("{} ({})", plain(&doc["title"]), plain(&doc["path"]))
 }
 
+/// The other documents that a name in the call can mean, when there are any.
+fn also_named(out: &mut String, found: &Value) {
+    for name in found["also_named"].as_array().into_iter().flatten() {
+        let others = name["others"].as_array().into_iter().flatten();
+        let _ = writeln!(
+            out,
+            "\n{} is the title of one document, and part of the title of others: {} in all",
+            plain(&name["name"]),
+            name["others_total"]
+        );
+        for other in others {
+            let _ = writeln!(out, "  {}", named(other));
+        }
+    }
+}
+
 /// The values of a list, as text with commas between.
 fn listed(list: &Value) -> String {
     let items = list.as_array().into_iter().flatten().map(plain);
@@ -408,6 +424,7 @@ fn impact(answer: &Value) -> String {
         &answer["relationships_next_offset"],
         "--relationships-offset",
     );
+    also_named(&mut out, found);
     out
 }
 
@@ -508,6 +525,7 @@ fn connect(answer: &Value) -> String {
         .map_or(0, |next| next - shown);
     lines(&mut out, &found["together"], first);
     next(&mut out, &answer["lines_next_offset"], "--offset");
+    also_named(&mut out, found);
     out
 }
 
@@ -663,6 +681,25 @@ mod tests {
         assert!(out.contains("  3. [states] Rule (rule.md), line 9\n     under: Now\n"));
         assert!(out.contains(long.as_str()) && out.contains("speaks of: risk"));
         assert!(out.contains("More: run again with --offset 3\n"));
+    }
+
+    /// The answer may be about the wrong one of two documents, and says so.
+    #[test]
+    fn the_others_that_a_name_can_mean_are_shown() {
+        let answer = json!({
+            "total": 0, "concepts": 0, "kinds": {}, "relationships_total": 0,
+            "lines_total": 0, "lines_within": 0,
+            "untrusted": {
+                "concept": {"title": "Ada", "path": "ada.md"},
+                "also_named": [{"name": "Ada", "others_total": 1,
+                    "others": [{"title": "Ada Lovell", "path": "lovell.md"}]}],
+            },
+        });
+        let expected = "\nAda is the title of one document, and part of the title of \
+                        others: 1 in all\n  Ada Lovell (lovell.md)\n";
+        for shown in [impact(&answer), connect(&answer)] {
+            assert!(shown.ends_with(expected), "{shown}");
+        }
     }
 
     #[test]

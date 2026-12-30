@@ -73,8 +73,11 @@ pub fn others(graph: &Graph, id: &DocId) -> Vec<(DocId, usize)> {
     found
 }
 
-/// How many relationships with other documents the document `id` has.
+/// How many relationships with other documents the document `id` has that hold.
 pub fn relationships(graph: &Graph, id: &DocId) -> usize {
     let types = graph.by_type(id).unwrap_or_default();
-    types.iter().map(|t| t.declares + t.declared_by).sum()
+    let holding = types
+        .iter()
+        .map(|t| (t.declares + t.declared_by).saturating_sub(t.not_holding));
+    holding.sum()
 }

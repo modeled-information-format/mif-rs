@@ -2,6 +2,8 @@
 //! declared, and what there is between them. Facts to check, and no verdict
 //! on whether the documents answer the question (D64).
 
+use std::collections::BTreeMap;
+
 use mif_retrieval_core::DocId;
 use mif_retrieval_graph::{Direction, Graph};
 use mif_retrieval_pipeline::Link;
@@ -11,7 +13,7 @@ use serde::Serialize;
 use crate::answer::DocRef;
 use crate::envelope::Name;
 use crate::namesakes::{others, relationships};
-use crate::pointer::named;
+use crate::pointer::{has_word, named};
 
 /// The most documents of a question that facts are given of.
 const NAMED: usize = 4;
@@ -27,7 +29,8 @@ pub struct Question {
     /// how many relationships of each type each has, whatever their dates. A
     /// type that is not listed is one that the document has none of.
     names: Vec<Named>,
-    /// What there is between each document and the next one named.
+    /// What there is between each document and the next one named. One without
+    /// relationships is left out for the only one of matched "part" that follows it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pairs: Vec<Pair>,
 }
@@ -129,44 +132,72 @@ pub fn all_named(graph: &Graph, text: &str, links: &[Link]) -> Vec<(DocId, Match
     all
 }
 
-/// Adds to `found`, at its end, what may be meant instead of each document that
-/// the question names and that has no relationships: the documents with some
-/// that have its title in a longer one. Returns the documents to send a reader
-/// after, which are those that the question names, with the namesake in place of
-/// one without relationships when there is just one.
-pub fn with_namesakes(graph: &Graph, found: &mut Vec<(DocId, Matched)>) -> Vec<DocId> {
-    let mut sure = Vec::new();
-    // What is only like the question is no name to send a reader after.
-    let named = found.iter().filter(|(_, how)| *how != Matched::Alike);
-    let named: Vec<DocId> = named.map(|(id, _)| id.clone()).collect();
-    for id in &named {
-        let mut meant = Vec::new();
-        if relationships(graph, id) == 0 {
-            meant = others(graph, id);
-            meant.retain(|(other, count)| *count > 0 && !named.contains(other));
-        }
-        let instead = match meant.as_slice() {
-            [(only, _)] => only,
-            _ => id,
-        };
-        if !sure.contains(instead) {
-            sure.push(instead.clone());
-        }
-        for (other, _) in meant.into_iter().take(BESIDE) {
-            found.retain(|(held, _)| *held != other);
-            found.push((other, Matched::Part));
-        }
-    }
-    sure
+/// Whom a question is about, once its short names are looked into.
+#[derive(Debug, Default)]
+pub struct Meant {
+    /// The documents to send a reader after, each once.
+    pub sure: Vec<DocId>,
+    /// The one document that may be meant in place of another.
+    instead: BTreeMap<DocId, DocId>,
 }
 
-/// The facts of the documents `found`, the first [`NAMED`] of them; none
-/// when there are none.
-pub fn question(graph: &Graph, found: &[(DocId, Matched)]) -> Option<Question> {
-    let found = &found[..found.len().min(NAMED)];
+/// Adds to `found`, after each document that has no relationships and whose
+/// title the question `text` has, those that may be meant instead: the documents
+/// with some that have the title in a longer one. When there is just one such, it
+/// takes the place of the document in what is returned.
+pub fn with_namesakes(graph: &Graph, text: &str, found: &mut Vec<(DocId, Matched)>) -> Meant {
+    let text = text.to_lowercase();
+    // A document that was found by another name has no namesakes by its title.
+    let has_title = |id: &DocId| {
+        let title = graph.doc(id).map(|doc| doc.name().trim().to_lowercase());
+        title.is_some_and(|title| has_word(&text, &title))
+    };
+    let named: Vec<DocId> = found.iter().map(|(id, _)| id.clone()).collect();
+    let mut meant = Meant::default();
+    let mut all = Vec::new();
+    for (id, how) in std::mem::take(found) {
+        // What is only like the question is no name to send a reader after.
+        let is_name = how != Matched::Alike;
+        let mut namesakes = Vec::new();
+        if is_name && has_title(&id) && relationships(graph, &id) == 0 {
+            namesakes = others(graph, &id);
+            namesakes.retain(|(_, count)| *count > 0);
+        }
+        if let [(only, _)] = namesakes.as_slice() {
+            meant.instead.insert(id.clone(), only.clone());
+        }
+        let instead = meant.instead.get(&id).unwrap_or(&id);
+        if is_name && !meant.sure.contains(instead) {
+            meant.sure.push(instead.clone());
+        }
+        all.push((id, how));
+        let new = namesakes.into_iter().map(|(other, _)| other);
+        let new = new.filter(|other| !named.contains(other)).take(BESIDE);
+        for other in new {
+            if all.iter().all(|(held, _)| *held != other) {
+                all.push((other, Matched::Part));
+            }
+        }
+    }
+    *found = all;
+    meant
+}
+
+/// The facts of the documents `found`, the first [`NAMED`] of them and those that
+/// may be meant instead; none when there are none.
+pub fn question(graph: &Graph, found: &[(DocId, Matched)], meant: &Meant) -> Option<Question> {
+    let mut asked = 0;
+    let first = found.iter().take_while(|(_, how)| {
+        asked += usize::from(*how != Matched::Part);
+        asked <= NAMED
+    });
+    let found: Vec<&(DocId, Matched)> = first.collect();
     // Between a document and one that may be meant instead there is nothing to say.
     let asked = found.iter().filter(|(_, how)| *how != Matched::Part);
-    let ids: Vec<&DocId> = asked.map(|(id, _)| id).collect();
+    let mut ids: Vec<&DocId> = asked
+        .map(|(id, _)| meant.instead.get(id).unwrap_or(id))
+        .collect();
+    ids.dedup();
     let names = found.iter().filter_map(|(id, matched)| {
         let counts = graph.by_type(id).ok()?.into_iter().map(|count| Count {
             edge_type: Name(count.edge_type),
