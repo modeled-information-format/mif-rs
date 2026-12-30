@@ -107,6 +107,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The ontology check** no longer reports a conflict when traits or ontologies differ only in
+  their `mappings` to outside vocabularies, which MIF 1.7.0 allows.
 - **Release workflows**: a run that is started by hand publishes nothing, on any ref.
   Until now `release.yml` and `publish.yml` published when they were started by hand on
   a version tag, and `pipeline.yml` (stages `all` and `docker`) and `release-docker.yml`

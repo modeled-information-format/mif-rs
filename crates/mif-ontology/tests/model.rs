@@ -426,6 +426,53 @@ relationships: {{moors-at: {{{relationship}}}}}
         );
     }
 
+    /// Matches to a term of an outside vocabulary (MIF specification, section 10.8.9).
+    fn close_to(term: &str) -> String {
+        format!("mappings: {{closeMatch: ['https://example.org/{term}']}}")
+    }
+
+    #[test]
+    fn traits_that_map_a_field_differently_are_not_in_conflict() {
+        let field = |kind: &str, term| format!("depth: {{type: {kind}, {}}}", close_to(term));
+        for (east, west) in [
+            (field("integer", "depth"), field("integer", "draught")),
+            (
+                field("integer", "depth"),
+                "depth: {type: integer}".to_owned(),
+            ),
+        ] {
+            let harbor = diamond(&east, &west);
+            assert!(harbor.conflicts().is_empty(), "{:?}", harbor.conflicts());
+            let depth = &harbor.trait_fields("berth").definitions["depth"];
+            assert_eq!(depth["type"], json!("integer"));
+        }
+        let harbor = diamond(&field("integer", "depth"), &field("string", "depth"));
+        assert_eq!(
+            places(&harbor),
+            ["entity_types.berth.depth", "entity_types.quay.depth"]
+        );
+    }
+
+    #[test]
+    fn ontologies_that_map_a_relationship_differently_are_not_in_conflict() {
+        let harbor = between(
+            &format!("{}, to: [buoy]", close_to("mooring")),
+            &format!("{}, to: [buoy]", close_to("berthing")),
+            "",
+            "east, west",
+        );
+        assert!(harbor.conflicts().is_empty(), "{:?}", harbor.conflicts());
+        let moors_at = harbor.relationship("moors-at").unwrap();
+        assert_eq!(moors_at["to"], json!(["buoy"]));
+        let harbor = between(
+            &format!("{}, to: [buoy]", close_to("mooring")),
+            &format!("{}, to: [quay]", close_to("berthing")),
+            "",
+            "east, west",
+        );
+        assert_eq!(places(&harbor), ["relationships.moors-at.to"]);
+    }
+
     #[test]
     fn the_order_of_the_ends_and_the_description_make_no_conflict() {
         let harbor = between(

@@ -329,7 +329,8 @@ impl ResolvedOntology {
     /// Empty when the chain defines no such entity type.
     ///
     /// Of two definitions of one field, that of a trait comes before that of a
-    /// trait it extends. Definitions that are left and differ are a conflict.
+    /// trait it extends. Definitions that are left and differ are a conflict,
+    /// unless only their `mappings` differ. The first is then given.
     #[must_use]
     pub fn trait_fields(&self, entity_type: &str) -> TraitFields {
         let Some(entity_type) = self.entity_types.get(entity_type) else {
@@ -357,7 +358,7 @@ impl ResolvedOntology {
             {
                 continue;
             }
-            match agreed(&nearest(&statements, &used), same_value) {
+            match agreed(&nearest(&statements, &used), same_attribute) {
                 // Traits that extend each other: see `trait_cycles`.
                 Agreed::Nothing => {},
                 Agreed::On(schema) => {
@@ -401,7 +402,9 @@ impl ResolvedOntology {
 
     /// The relationship the chain defines under `name`, if any: an object
     /// with each field that is stated, as the nearest definition states it. A
-    /// field in conflict is not in it (see [`Self::conflicts`]).
+    /// field in conflict is not in it (see [`Self::conflicts`]). Where ontologies
+    /// that do not extend each other give another `description` or other
+    /// `mappings`, the first is given.
     #[must_use]
     pub fn relationship(&self, name: &str) -> Option<&Value> {
         self.relationships.get(name)
@@ -527,6 +530,24 @@ fn same_value(one: &Value, other: &Value) -> bool {
     }
 }
 
+/// Whether two definitions of an attribute ask the same of a value. Its matches
+/// to terms of other vocabularies, `mappings`, ask nothing (MIF specification,
+/// section 10.8.9).
+#[must_use]
+fn same_attribute(one: &Value, other: &Value) -> bool {
+    match (one, other) {
+        (Value::Object(one), Value::Object(other)) => {
+            let asked = |key: &&String| *key != "mappings";
+            let same = |key: &String| {
+                let both = one.get(key).zip(other.get(key));
+                both.is_some_and(|(one, other)| same_value(one, other))
+            };
+            one.keys().chain(other.keys()).filter(asked).all(same)
+        },
+        _ => same_value(one, other),
+    }
+}
+
 /// Whether two values of `from` or `to` name the same entity types: their
 /// order has no meaning.
 #[must_use]
@@ -619,8 +640,9 @@ fn combine_relationships(
                 .collect();
             let same: fn(&Value, &Value) -> bool = match field.as_str() {
                 "from" | "to" => same_ends,
-                // It is for people, so two that differ are no conflict.
-                "description" => |_, _| true,
+                // They change nothing for a record, so two that differ are no
+                // conflict (sections 10.8.7 and 10.8.9).
+                "description" | "mappings" => |_, _| true,
                 _ => same_value,
             };
             match agreed(&nearest(&of_field, above), same) {

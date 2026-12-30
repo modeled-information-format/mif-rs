@@ -27,7 +27,8 @@ definitions and collects what the chain defines:
 
 Unrelated ontologies that state a field of a relationship, or the `type_hint` of
 a namespace, differently are a conflict, and so are traits of one entity type
-that define a field differently: `conflicts()` lists all of them.
+that define a field differently: `conflicts()` lists all of them. A `description` of
+a relationship, and `mappings` to other vocabularies, are never in conflict.
 `resolve_known` resolves a chain with a parent that is not there, and
 `missing()` names it.
 
