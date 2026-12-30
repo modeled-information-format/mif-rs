@@ -232,12 +232,19 @@ mod graph {
         let index = index("words", &edges);
         let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("graph-words.db");
         let words = r#"{"tended-by": [["is looked after by"], ["looks after"]]}"#;
-        Connection::open(path)
+        Connection::open(&path)
             .unwrap()
             .execute("INSERT INTO index_meta VALUES ('phrases', ?1)", [words])
             .unwrap();
         let expected = [(true, false), (true, true), (true, false), (true, true)];
         assert_eq!(asked(&index), expected);
+        // A name that no document defines is one too.
+        let mention = "INSERT INTO aliases (alias, target, kind, source_doc) \
+                       VALUES ('Ada', 'urn:mif:entity:person:ada', 'name', ?1)";
+        let db = Connection::open(&path).unwrap();
+        db.execute(mention, [id(58).to_string()]).unwrap();
+        let found = search(&index, "Who looks after Ada?", Mode::Auto, Walk::Rank);
+        assert_eq!(found.route, Some(Route::Relational));
     }
 
     /// The words of a core type that no document uses may stand for another type.

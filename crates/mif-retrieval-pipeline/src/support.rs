@@ -16,6 +16,8 @@ const MAX_HOPS: usize = 3;
 /// The types by which one thing is the source of another, whether an author
 /// writes a relationship or provenance says it.
 const SOURCES: [&str; 4] = ["derived-from", "derives", "was-derived-from", "source-of"];
+/// Those of them that lead from the source to what came of it.
+const FROM_SOURCE: [&str; 2] = ["derives", "source-of"];
 /// Words that say nothing of which relationship is meant.
 pub const SMALL: [&str; 17] = [
     "a", "an", "and", "at", "both", "by", "for", "from", "in", "into", "of", "on", "or", "the",
@@ -32,8 +34,6 @@ pub struct Stated {
     /// The relationship types that the words before the name may mean, and
     /// which way they lead; none when they mean no type in use.
     types: BTreeSet<(String, Way)>,
-    /// Where the phrase of the ontology is that says it.
-    pub phrase: Option<Range<usize>>,
 }
 
 /// What the question `text` says of each document that it names, in order.
@@ -59,7 +59,6 @@ pub fn stated(
     let mut from = 0;
     for place in places {
         let between = text.get(from..place.start).unwrap_or_default();
-        let start = from;
         from = place.end;
         let said = stems(between);
         // A noun may stand before the name: "conflicts with the policy A".
@@ -74,24 +73,30 @@ pub fn stated(
             worded.types.clear();
         }
         // A phrase says the direction, which the same words as a name do not.
-        let as_phrase = |stems: &Vec<String>| {
-            let mut alike = types.iter().filter(|(other, _)| other == stems);
-            alike.any(|(_, name)| worded.types.iter().any(|(held, _)| held == name))
+        let is_worded = |name: &str| {
+            let mut held = worded.types.iter().map(|(held, _)| *held);
+            held.any(|held| held == name) || worded.inverses.iter().any(|held| held == name)
         };
         let longest = most.max((!worded.types.is_empty()).then_some(worded.weight));
-        let meant = ends.filter(|(stems, _)| Some(stems.len()) == longest && !as_phrase(stems));
+        let meant = ends.filter(|(stems, name)| Some(stems.len()) == longest && !is_worded(name));
         let mut meant: BTreeSet<(String, Way)> = meant
             .map(|(_, name)| ((*name).to_string(), Way::Either))
             .collect();
-        let phrase = worded.place.filter(|_| !worded.types.is_empty());
-        let phrase = phrase.map(|at| start + at.start..start + at.end);
         let worded = worded.types.into_iter();
         meant.extend(worded.map(|(name, way)| (name.to_string(), way)));
-        if meant
+        let leads = |name: &str, way: Way| {
+            if FROM_SOURCE.contains(&name) {
+                way.reversed()
+            } else {
+                way
+            }
+        };
+        let sources = meant
             .iter()
-            .any(|(name, _)| SOURCES.contains(&name.as_str()))
-        {
-            meant.extend(SOURCES.map(|name| (name.to_string(), Way::Either)));
+            .filter(|(name, _)| SOURCES.contains(&name.as_str()));
+        let sources: Vec<Way> = sources.map(|(name, way)| leads(name, *way)).collect();
+        for way in sources {
+            meant.extend(SOURCES.map(|name| (name.to_string(), leads(name, way))));
         }
         let alike = words(between)
             .iter()
@@ -107,7 +112,6 @@ pub fn stated(
         all.push(Stated {
             documents: named.filter_map(|link| link.document.clone()).collect(),
             types: meant,
-            phrase,
         });
     }
     all.retain(|stated| !stated.documents.is_empty());
@@ -284,20 +288,21 @@ mod tests {
                 tier: 1,
             })
             .collect();
-        let holds = LinkPhrases::from([(
-            "uses".to_string(),
+        let texts = |text: &str| vec![text.to_string()];
+        let holds = LinkPhrases::from([
             (
-                vec!["relies on".to_string()],
-                vec!["is relied on by".to_string()],
+                "derived-from".to_string(),
+                (texts("is based on"), texts("is the basis of")),
             ),
-        )]);
-        stated(
-            text,
-            &links,
-            &places,
-            &TYPES,
-            &phrases::phrases(&holds, &TYPES),
-        )
+            (
+                "uses".to_string(),
+                (texts("relies on"), texts("is relied on by")),
+            ),
+        ]);
+        let inverses = [("uses", "used-by"), ("used-by", "uses")];
+        let inverses = inverses.map(|(a, b)| (a.to_string(), b.to_string())).into();
+        let phrases = phrases::phrases(&holds, &TYPES, &inverses);
+        stated(text, &links, &places, &TYPES, &phrases)
     }
 
     #[test]
@@ -384,6 +389,11 @@ mod tests {
             // 4 relies on 1, and not the other way round.
             ("What relies on a1?", true),
             ("What is relied on by a1?", false),
+            // The words of the type itself still count both ways.
+            ("What is used by a1?", true),
+            // 4 came of 3, by whichever type of the source it is written.
+            ("What is based on c1?", true),
+            ("What is the basis of c1?", false),
             // One document has both.
             ("What uses a1 and is led by b1?", true),
             ("What uses a1 and uses c1?", false),

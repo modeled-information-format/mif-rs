@@ -12,7 +12,7 @@ use mif_retrieval_store::{Filter, Hit, Index, PassageKey, StoreError};
 use crate::asked::{Asked, Order};
 use crate::kept::{Graphs, Source};
 use crate::links::{links, named, without};
-use crate::phrases::phrases;
+use crate::phrases::{phrase_places, phrases};
 use crate::route::route;
 use crate::support::{Stated, is_there, stated};
 use crate::{
@@ -462,7 +462,11 @@ impl<'a> Searcher<'a> {
         // A core type that nothing uses says nothing here. "Used by" is the core
         // type `used-by`, but where no document has that type, the words may
         // stand for one that they do not name, such as `executed-by`.
-        let phrases = phrases(&self.index.link_phrases()?, &in_use);
+        let phrases = phrases(
+            &self.index.link_phrases()?,
+            &in_use,
+            &self.index.index_meta()?.inverse_types,
+        );
         understood.stated = stated(text, &links, &places, &in_use, &phrases);
         if query.mode == Mode::Graph {
             understood.plan.graph = Some(self.walk);
@@ -471,7 +475,7 @@ impl<'a> Searcher<'a> {
             known.extend(&in_use);
             // "Looks after" is no word about time.
             let mut silent = places.clone();
-            silent.extend(understood.stated.iter().filter_map(|s| s.phrase.clone()));
+            silent.extend(phrase_places(text, &places, &phrases));
             let by_phrase = silent.len() > places.len();
             let mut route = route(text, instant.is_some(), links.len(), &silent, known);
             if route == Route::Factual && links.len() == 1 && by_phrase {
