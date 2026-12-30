@@ -436,9 +436,37 @@ it has already published:
 |---|---|
 | `release.yml`, and `gh release view vX.Y.Z` finds no release | Yes: `gh run rerun <run-id> --failed`. Nothing has been published on GitHub yet |
 | `release.yml`, and the release exists | **Never.** It would replace published files with different ones |
-| `publish.yml` | Yes. It skips every crate that is already on crates.io at this version |
+| `publish.yml` | Yes: `gh run rerun <run-id> --failed`. It skips every crate that is already on crates.io at this version |
+
+Re-run the run that the tag started: it keeps the event of the tag, and publishes. A run
+that you start by hand on the tag does not (see [Runs Started by Hand](#runs-started-by-hand)).
+
+GitHub re-runs a run only within 30 days of its start. After that, or when the tag started
+no run at all, release a new version.
 
 If the code has to change, do not move the tag. Release a new version.
+
+### Runs Started by Hand
+
+A run started with `gh workflow run`, or with the button on the Actions page, is a
+rehearsal on any ref, a version tag too. It publishes, pushes, signs, and attests nothing.
+
+**Never start `release.yml`, `publish.yml`, or `pipeline.yml` by hand on v0.21.0 or an
+older tag, or `release-docker.yml` with `push`.** GitHub runs the workflow file of the ref
+that you choose, and those tags hold the old files, which publish. The same is true of a
+branch that was made before this rule and not brought up to date.
+
+From the first version after 0.21.0 on:
+
+| Workflow | What a run by hand does |
+|---|---|
+| `release.yml` | Builds, tests, audits, scans, and makes the SBOM. Creates no GitHub Release |
+| `publish.yml` | Tests, and packages every crate with `cargo publish --dry-run` |
+| `pipeline.yml` | With `stage` `all` or `docker`, builds the images. Does not scan them, because the scan needs a pushed image |
+| `release-docker.yml` | Builds the images |
+| `package-homebrew.yml` | Shows the formulas for the version that you give |
+
+The test `crates/mif-cli/tests/release_workflows.rs` checks this.
 
 ---
 

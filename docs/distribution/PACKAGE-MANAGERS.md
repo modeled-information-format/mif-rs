@@ -99,9 +99,13 @@ Not available: there is no tap yet, and the workflow that would fill it,
 ## Rehearse a publish
 
 ```bash
-# Dry-run the publish chain from a branch (tag-gated steps are skipped)
+# Rehearse the publish chain. A run started by hand publishes nothing.
+# Never do this on v0.21.0 or an older tag: their workflow files still publish
 gh workflow run publish.yml
 ```
+
+To repeat a publish that failed, re-run the run that the tag started. See
+[If a Workflow Fails](../runbooks/RELEASING.md#4-if-a-workflow-fails).
 
 ## Troubleshooting
 

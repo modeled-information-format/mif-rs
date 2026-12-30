@@ -70,7 +70,7 @@ on:
 | Event | Condition |
 | --- | --- |
 | `push` (tag) | Tag matches `v*.*.*` |
-| `workflow_dispatch` | Manual dry-run from any branch (produces no persistent attestation) |
+| `workflow_dispatch` | Manual dry-run on any branch or tag (produces no persistent attestation) |
 
 ## Job
 
@@ -93,7 +93,7 @@ on:
 | Checkout repository | `actions/checkout` | Fetch source |
 | Download all binaries | `actions/download-artifact` | Pattern `*-${version}-*-*` into `dist/` — a wildcard bin prefix, since it must match every `[[bin]]` target's platform binaries (`mif-cli`, `mif-mcp`, `mif-retrieval`), not one fixed name |
 | Generate CycloneDX SBOM | `anchore/sbom-action` | `path: .`, `format: cyclonedx-json`, output `mif-rs-${version}-sbom.cdx.json` — one combined SBOM covering the whole workspace, not per-binary |
-| Attest SBOM | `actions/attest-sbom` | Tag-only (`if: startsWith(github.ref, 'refs/tags/')`); `subject-path: dist/*`, binds every downloaded binary (`mif-cli`, `mif-mcp`, and `mif-retrieval`, all 5 platforms) to the one SBOM |
+| Attest SBOM | `actions/attest-sbom` | Only for a pushed tag (`if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')`); `subject-path: dist/*`, binds every downloaded binary (`mif-cli`, `mif-mcp`, and `mif-retrieval`, all 5 platforms) to the one SBOM |
 | Upload SBOM artifact | `actions/upload-artifact` | Name `mif-rs-${version}-sbom` |
 
 ## Binary name / version resolution

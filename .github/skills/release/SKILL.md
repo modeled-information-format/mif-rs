@@ -203,7 +203,10 @@ The tag push is the release trigger. Facts that matter here:
 - **Never run release.yml again once the GitHub Release exists.** Nothing
   checks that two builds give the same bytes, so it could overwrite published
   assets with different ones. While `gh release view v<X.Y.Z>` still finds no
-  release, `gh run rerun <run-id> --failed` is safe.
+  release, `gh run rerun <run-id> --failed` is safe. Do not use `gh workflow run`
+  on the tag instead: a run started by hand signs and publishes nothing. On
+  v0.21.0 and older tags it still publishes, because GitHub runs the workflow
+  file of the tag: never start one there.
 
 ## Phase 4 — Monitor the chains
 
@@ -252,15 +255,16 @@ multiple conditions — report each as it lands):
    When both hold, a run must appear **on its own** after the Release run
    completes, via `workflow_run`, and matrix over every bin (one formula
    update per bin). If no run appears within a few minutes of Release
-   success, the trigger regressed — fall back to manual dispatch
-   (`gh workflow run package-homebrew.yml -f version=<X.Y.Z> -f dry_run=false`)
-   and investigate.
+   success, the trigger regressed: report it and investigate. A run started
+   by hand (`gh workflow run package-homebrew.yml -f version=<X.Y.Z>`) only
+   shows the formulas and pushes nothing. If a run did start and failed,
+   `gh run rerun <run-id> --failed` repeats it with its push.
 
 ### Failure playbook
 
 | Symptom | Cause | Action |
 | --- | --- | --- |
-| Publish auth fails: "No Trusted Publishing config found" | crates.io TP not configured for that specific crate | One-time setup on crates.io, **per crate**: crate → Settings → Trusted Publishing → repo `<owner>/<repo>`, workflow filename `publish.yml`, environment `release` (not `copilot` — that was the upstream template's name before this repo renamed it). Then `gh workflow run publish.yml --ref v<X.Y.Z>` (dispatch-on-tag makes `github.ref` the tag, so the tag-gated steps run). |
+| Publish auth fails: "No Trusted Publishing config found" | crates.io TP not configured for that specific crate | One-time setup on crates.io, **per crate**: crate → Settings → Trusted Publishing → repo `<owner>/<repo>`, workflow filename `publish.yml`, environment `release` (not `copilot` — that was the upstream template's name before this repo renamed it). Then `gh run rerun <run-id> --failed` on the run that the tag started. GitHub allows this for 30 days; after that, release a new version. |
 | Publish fails: "crate <name>@X.Y.Z already exists" | Duplicate publish attempt raced a successful one, or a re-run after a partial multi-crate failure | Benign for the crate(s) it names — `publish.yml`'s "Resolve unpublished members" step should have already skipped these; if it didn't, verify the version is live (`cargo search <name>`), report, move on. crates.io versions are immutable. |
 | Crate download step exhausts retries | static.crates.io CDN propagation | Re-run the failed job; the publish itself succeeded. The step re-checks every publishable crate, so a re-run doesn't re-publish anything already live. |
 | Crate sha256 mismatch (registry vs local package) for any crate | Should never happen — cargo packaging is deterministic per commit | Hard stop. Do not attest. Investigate before anything else. Report which specific crate(s) mismatched. |

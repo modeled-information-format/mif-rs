@@ -13,16 +13,20 @@ name: Release
 # binary name, version) and the GitHub context (owner/repo) — there is
 # nothing to rename in this file when the template is instantiated.
 #
-# Dry-run: `workflow_dispatch` from any branch rehearses the non-publishing
+# Dry-run: `workflow_dispatch`, on any ref, rehearses the non-publishing
 # pipeline — build, test, audit, SBOM generation, source-pack, and the
 # quality-gate scans (`gate-sast`/`gate-sca`/`gate-trivy`). The signing,
 # attestation, `verify`, and release-publish jobs (`attest-*`/`vex`/`verify`/
-# `release`) are tag-gated (`refs/tags/*`), so a dry-run mints no signed
+# `release`) need the push of a tag, so a dry-run, on a tag too, mints no signed
 # attestation and cuts no GitHub Release — nothing persistent or publicly
 # verifiable enters the attestation store. (It still produces ephemeral,
 # run-scoped Actions artifacts and code-scanning SARIF, as any CI run does.)
 # So a dry-run's `-dev` artifacts mint no attestation that could collide (same
 # digest) with a later tagged release.
+#
+# To repeat a release that failed, re-run the run that the tag started
+# (`gh run rerun <run-id> --failed`): it keeps its push event. A run started by
+# hand on the tag is a dry-run.
 
 "on":
   push:
@@ -198,8 +202,8 @@ jobs:
           cp "$SRC" "dist/${BIN}-${VERSION}-${PLATFORM}${EXT}"
 
       - name: Attest build provenance
-        # Tag-only: dry-runs publish no persistent attestations (see header).
-        if: startsWith(github.ref, 'refs/tags/')
+        # Only for a pushed tag: dry-runs publish no persistent attestations (see header).
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
         # v4.1.0
         uses: >-
           actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
@@ -250,8 +254,8 @@ jobs:
           echo "name=${NAME}" >> "$GITHUB_OUTPUT"
           echo "digest=sha256:${DIGEST}" >> "$GITHUB_OUTPUT"
       - name: Attest build provenance
-        # Tag-only: dry-runs publish no persistent attestations (see header).
-        if: startsWith(github.ref, 'refs/tags/')
+        # Only for a pushed tag: dry-runs publish no persistent attestations (see header).
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
         # v4.1.0
         uses: >-
           actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
@@ -343,8 +347,8 @@ jobs:
           upload-release-assets: false
 
       - name: Attest SBOM (binds every binary to the SBOM)
-        # Tag-only: dry-runs publish no persistent attestations (see header).
-        if: startsWith(github.ref, 'refs/tags/')
+        # Only for a pushed tag: dry-runs publish no persistent attestations (see header).
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
         # v4.1.0
         uses: >-
           actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e
@@ -417,8 +421,8 @@ jobs:
 
   attest-sca:
     name: Attest — SCA
-    # Tag-only: dry-runs publish no persistent attestations (see header).
-    if: startsWith(github.ref, 'refs/tags/')
+    # Only for a pushed tag: dry-runs publish no persistent attestations (see header).
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     needs: [meta, source, gate-sca]
     permissions:
       id-token: write
@@ -435,8 +439,8 @@ jobs:
 
   attest-iac-license:
     name: Attest — IaC/license
-    # Tag-only: dry-runs publish no persistent attestations (see header).
-    if: startsWith(github.ref, 'refs/tags/')
+    # Only for a pushed tag: dry-runs publish no persistent attestations (see header).
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     needs: [meta, source, gate-trivy]
     permissions:
       id-token: write
@@ -453,8 +457,8 @@ jobs:
 
   attest-sast:
     name: Attest — SAST
-    # Tag-only: dry-runs publish no persistent attestations (see header).
-    if: startsWith(github.ref, 'refs/tags/')
+    # Only for a pushed tag: dry-runs publish no persistent attestations (see header).
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     needs: [meta, source, gate-sast]
     permissions:
       id-token: write
@@ -475,8 +479,8 @@ jobs:
   # high/critical" rather than "zero findings".
   vex:
     name: Gate — VEX (OpenVEX)
-    # Tag-only: dry-runs publish no persistent attestations (see header).
-    if: startsWith(github.ref, 'refs/tags/')
+    # Only for a pushed tag: dry-runs publish no persistent attestations (see header).
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     needs: [meta, source]
     permissions:
       id-token: write
@@ -491,8 +495,8 @@ jobs:
 
   verify:
     name: Verify Attestations
-    # Tag-only: there is nothing to verify on a dry-run (no attestations minted).
-    if: startsWith(github.ref, 'refs/tags/')
+    # Only for a pushed tag: there is nothing to verify on a dry-run (no attestations minted).
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     needs: [meta, build, sbom, source, attest-sca, attest-iac-license, attest-sast, vex]
     runs-on: ubuntu-latest
     permissions:
@@ -572,7 +576,7 @@ jobs:
     # gets an attested GitHub Release. `publishable` (Cargo.toml `publish`)
     # gates only the EXTERNAL channels: crates.io (publish.yml), the container
     # image (pipeline.yml), and Homebrew (package-homebrew.yml).
-    if: startsWith(github.ref, 'refs/tags/')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     needs: [meta, verify, audit, test]
     runs-on: ubuntu-latest
     environment: release

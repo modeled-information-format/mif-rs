@@ -25,12 +25,9 @@ name: Docker
           JSON object mapping each bin name to its image's manifest digest
           (sha256:...); values are empty when push is false.
         value: ${{ jobs.build-and-push.outputs.digests }}
+  # A run by hand only builds. Images are pushed for a pushed tag, by pipeline.yml.
   workflow_dispatch:
     inputs:
-      push:
-        description: "Push image to registry"
-        type: boolean
-        default: false
       platforms:
         description: "Comma-separated buildx platform list"
         type: string
@@ -118,7 +115,7 @@ jobs:
       # Login must precede Buildx setup so the BuildKit builder image
       # is pulled with credentials, not anonymously.
       - name: Log in to Container Registry
-        if: inputs.push
+        if: github.event_name == 'push' && inputs.push
         # v3.4.0
         uses: >-
           docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
@@ -161,7 +158,7 @@ jobs:
         with:
           context: .
           platforms: ${{ inputs.platforms }}
-          push: ${{ inputs.push }}
+          push: ${{ github.event_name == 'push' && inputs.push }}
           tags: ${{ steps.meta-mif-cli.outputs.tags }}
           labels: ${{ steps.meta-mif-cli.outputs.labels }}
           cache-from: type=gha,scope=docker-shared
@@ -194,7 +191,7 @@ jobs:
         with:
           context: .
           platforms: ${{ inputs.platforms }}
-          push: ${{ inputs.push }}
+          push: ${{ github.event_name == 'push' && inputs.push }}
           tags: ${{ steps.meta-mif-mcp.outputs.tags }}
           labels: ${{ steps.meta-mif-mcp.outputs.labels }}
           cache-from: type=gha,scope=docker-shared
@@ -226,7 +223,7 @@ jobs:
         with:
           context: .
           platforms: ${{ inputs.platforms }}
-          push: ${{ inputs.push }}
+          push: ${{ github.event_name == 'push' && inputs.push }}
           tags: ${{ steps.meta-mif-retrieval.outputs.tags }}
           labels: ${{ steps.meta-mif-retrieval.outputs.labels }}
           cache-from: type=gha,scope=docker-shared

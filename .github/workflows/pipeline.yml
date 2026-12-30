@@ -6,7 +6,8 @@ name: Pipeline
 # `release/...` or `chore/release-...`), and by hand. A tag builds and publishes
 # the images of the commit that the release pull request tested. A push to main
 # runs the short checks only when Cargo.lock changed: they fill the build caches,
-# which pull requests can read from main only.
+# which pull requests can read from main only. A run by hand builds the images and
+# pushes, signs and scans none, on any ref: the image scan needs a pushed image.
 "on":
   push:
     branches: [main]
@@ -144,7 +145,7 @@ jobs:
       modeled-information-format/.github/.github/workflows/reusable-actionlint.yml@9011068f67e68245e402fbe75464bd3251512d76
 
   # -----------------------------------------------------------
-  # Docker — build-only on a release PR, push on tags
+  # Docker — build-only on a release PR or by hand, push on a pushed tag
   # -----------------------------------------------------------
   docker:
     name: Docker
@@ -166,8 +167,7 @@ jobs:
       || inputs.stage == 'docker')
     uses: ./.github/workflows/release-docker.yml
     with:
-      push: >-
-        ${{ github.event_name != 'pull_request' }}
+      push: ${{ github.event_name == 'push' }}
       # arm64 goes through slow QEMU emulation — only worth paying for on an
       # actual release (tag push).
       platforms: >-
@@ -185,11 +185,7 @@ jobs:
   docker-sign:
     name: Sign and Attest Image (${{ matrix.bin }})
     needs: [docker]
-    if: >-
-      github.event_name != 'pull_request'
-      && (github.event_name != 'workflow_dispatch'
-      || inputs.stage == 'all'
-      || inputs.stage == 'docker')
+    if: github.event_name == 'push'
     strategy:
       fail-fast: false
       matrix:
@@ -209,11 +205,7 @@ jobs:
   docker-verify:
     name: Verify Image Attestations (${{ matrix.bin }})
     needs: [docker, docker-sign]
-    if: >-
-      github.event_name != 'pull_request'
-      && (github.event_name != 'workflow_dispatch'
-      || inputs.stage == 'all'
-      || inputs.stage == 'docker')
+    if: github.event_name == 'push'
     strategy:
       fail-fast: false
       matrix:
@@ -248,11 +240,7 @@ jobs:
   gate-image:
     name: Gate — Trivy (image)
     needs: [docker]
-    if: >-
-      github.event_name != 'pull_request'
-      && (github.event_name != 'workflow_dispatch'
-      || inputs.stage == 'all'
-      || inputs.stage == 'docker')
+    if: github.event_name == 'push'
     permissions:
       contents: read
       security-events: write
@@ -270,11 +258,7 @@ jobs:
   attest-container-scan:
     name: Attest — Container scan
     needs: [docker, gate-image]
-    if: >-
-      github.event_name != 'pull_request'
-      && (github.event_name != 'workflow_dispatch'
-      || inputs.stage == 'all'
-      || inputs.stage == 'docker')
+    if: github.event_name == 'push'
     permissions:
       id-token: write
       attestations: write
