@@ -144,6 +144,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   has another kind of value under this key is now invalid. In an ontology definition, the
   schema now checks `base_uri`, `mappings`, and the `metadata` of a relationship. An
   ontology that has one of them in another form can no longer be loaded.
+- **`mif-retrieval serve`** reads the relationships and builds the graph for a search once,
+  and keeps it until the index has another build. Before, it did so for each question. The
+  answers do not change. `mif-retrieval-pipeline` has the new `Graphs` and
+  `Searcher::with_graphs`, and `mif-retrieval-graph` the new `versions`.
 - **The index of `mif-retrieval` has a new version, 3.** `mif-retrieval index`
   upgrades an index by itself, and reads the records of entities then. Until it
   has run, an index of 0.21.0 answers as before. An index that this release has

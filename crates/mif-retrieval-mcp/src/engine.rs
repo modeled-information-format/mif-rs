@@ -2,6 +2,7 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Instant as Clock;
 
 use mif_ontology::CalibrationConfig;
@@ -12,7 +13,7 @@ use mif_retrieval_core::{
 };
 use mif_retrieval_graph::Graph;
 use mif_retrieval_models::Embedder;
-use mif_retrieval_pipeline::{Reranking, Routing, Searcher};
+use mif_retrieval_pipeline::{Graphs, Reranking, Routing, Searcher};
 use mif_retrieval_store::{DocRows, Index};
 use serde_json::{Map, Value, json};
 
@@ -53,6 +54,8 @@ pub struct Engine {
     pub(crate) pace: Pace,
     /// Whether the index logs its changes.
     pub(crate) has_events: bool,
+    /// The graphs that the searches before have made.
+    pub(crate) graphs: Arc<Graphs>,
 }
 
 /// How a call is followed while it runs.
@@ -129,6 +132,7 @@ impl Engine {
             settings,
             pace: Pace::new(),
             has_events,
+            graphs: Arc::default(),
         })
     }
 

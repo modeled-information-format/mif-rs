@@ -1095,6 +1095,25 @@ impl RankGraph { pub fn ties(&self, documents) -> Vec<Tie>; }   // edges among t
   are documents, they are joined at the `entity-reference` weight.
 - The mass of a node with no edge in the subgraph goes back to the seeds.
 
+**The graph that is kept.** Reading the rows and building a `RankGraph` takes
+longer than walking it, so a server keeps both from one question to the next
+(`Graphs`):
+
+- The rows are kept as long as the index names the same log of changes, the same
+  number of the build, and the same time of indexing. Each set of changes that is
+  written raises the number, one that only accepts or undoes a merge too, and a new
+  index file has a log of its own. The time tells a copy of the file that was put
+  back from the original. An index from before the log is read for each question.
+  Rows are kept only if no build was written while they were read.
+- A graph serves every instant between two bounds. A bound is an instant at
+  which a document or a relationship begins or ceases to hold.
+- A question has a graph of its own when it names a document that does not hold,
+  or that supersedes one that does not.
+- No question waits for the graph of another. Two that need the same new one at
+  the same time both build it.
+- At most four principals and four graphs for each are kept. The one that was not
+  asked for the longest goes first.
+
 ### Pipeline and routing (satisfies Requirements 4 to 10)
 
 ```mermaid

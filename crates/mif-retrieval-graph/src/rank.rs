@@ -351,7 +351,8 @@ impl RankGraph {
 }
 
 /// The documents `named`, and those that they supersede, one after another.
-fn versions(source: &RankSource, named: &BTreeSet<DocId>) -> BTreeSet<DocId> {
+#[must_use]
+pub fn versions(source: &RankSource, named: &BTreeSet<DocId>) -> BTreeSet<DocId> {
     let mut all = named.clone();
     let mut waiting: Vec<DocId> = named.iter().cloned().collect();
     while let Some(doc) = waiting.pop() {

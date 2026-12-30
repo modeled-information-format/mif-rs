@@ -1,14 +1,16 @@
 //! Hybrid retrieval: full-text and vector search, fused.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Arc;
 
 use mif_ontology::CalibrationConfig;
 use mif_retrieval_core::{DocId, DocMeta, Instant, Principal, Stage, StageTimes, trust_factor};
-use mif_retrieval_graph::{RankGraph, RankOptions, Seeds, Tie, TypeWeights, Walked};
+use mif_retrieval_graph::{RankGraph, Seeds, Tie, TypeWeights, Walked};
 use mif_retrieval_models::Embedder;
 use mif_retrieval_store::{Filter, Hit, Index, PassageKey, StoreError};
 
 use crate::asked::{Asked, Order};
+use crate::kept::Graphs;
 use crate::links::{links, named, without};
 use crate::route::route;
 use crate::support::{Stated, is_there, stated};
@@ -149,6 +151,7 @@ pub struct Searcher<'a> {
     walk: Walk,
     calibration: CalibrationConfig,
     watch: Option<Watch<'a>>,
+    graphs: Arc<Graphs>,
 }
 
 /// Is told of each stage that begins, and says whether to go on.
@@ -157,7 +160,7 @@ type Watch<'a> = &'a dyn Fn(Stage) -> bool;
 /// The documents before any is reranked, and the graph that was walked.
 struct Ranked {
     documents: Vec<Candidate>,
-    graph: Option<(RankGraph, Trace)>,
+    graph: Option<(Arc<RankGraph>, Trace)>,
     unsupported: bool,
 }
 
@@ -196,7 +199,16 @@ impl<'a> Searcher<'a> {
             walk: Walk::Rank,
             calibration: CalibrationConfig::default(),
             watch: None,
+            graphs: Arc::default(),
         })
+    }
+
+    /// This searcher with the graphs that `graphs` keeps, in place of its own:
+    /// for one that is made anew for each question.
+    #[must_use]
+    pub fn with_graphs(mut self, graphs: Arc<Graphs>) -> Self {
+        self.graphs = graphs;
+        self
     }
 
     /// This searcher with `watch` told of each stage that begins. The search
@@ -482,20 +494,10 @@ impl<'a> Searcher<'a> {
             stated,
             ..
         } = understood;
-        let source = self.index.rank_source(who)?;
-        let weights = if self.routing.typed_weights {
-            TypeWeights::new(self.index.index_meta()?.type_weights)
-        } else {
-            TypeWeights::uniform()
-        };
+        let source = self.graphs.source(self.index, who)?;
         let named = links.iter().filter_map(|link| link.document.clone());
-        let options = RankOptions {
-            at,
-            weights: &weights,
-            trust: plan.trust,
-            named: &named.collect(),
-        };
-        let graph = RankGraph::new(&source, &options);
+        let typed = self.routing.typed_weights;
+        let graph = source.graph(at, typed, plan.trust, &named.collect());
         let entity = |link: &Link| {
             let weight = if link.tier == 1 { 1.0 } else { 0.5 };
             (link.entity.clone(), weight)
@@ -572,7 +574,7 @@ impl<'a> Searcher<'a> {
         Ok(Ranked {
             documents,
             graph: Some((graph, trace)),
-            unsupported: !is_there(stated, &source, at),
+            unsupported: !is_there(stated, &source.rows, at),
         })
     }
 

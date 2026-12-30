@@ -4,11 +4,12 @@
 mod graph {
     use std::cell::RefCell;
     use std::path::Path;
+    use std::sync::Arc;
 
-    use mif_retrieval_core::{DocId, Instant, Principal, Stage};
+    use mif_retrieval_core::{DocId, Instant, Principal, Stage, StageTimes};
     use mif_retrieval_models::{Embedder, ModelError, ModelId, Reranker};
     use mif_retrieval_pipeline::{
-        Found, Mode, PipelineError, Query, Reranking, Route, Routing, Searcher, Walk,
+        Found, Graphs, Mode, PipelineError, Query, Reranking, Route, Routing, Searcher, Walk,
     };
     use mif_retrieval_store::Index;
     use rusqlite::{Connection, params};
@@ -294,6 +295,140 @@ mod graph {
         let (stopped, stages) = told(Some(Stage::Dense));
         assert!(matches!(stopped, Err(PipelineError::Stopped(Stage::Dense))));
         assert_eq!(stages, all[..3]);
+    }
+
+    fn at(index: &str) -> Connection {
+        let file = format!("graph-{index}.db");
+        Connection::open(Path::new(env!("CARGO_TARGET_TMPDIR")).join(file)).unwrap()
+    }
+
+    fn asked(searcher: &Searcher<'_>, text: &str, who: &Principal, day: &str) -> Found {
+        let query = Query {
+            text: text.to_string(),
+            mode: Mode::Graph,
+            ..Query::default()
+        };
+        let mut found = searcher
+            .search(&query, who, Instant::parse(day).unwrap())
+            .unwrap();
+        found.stages = StageTimes::default();
+        found
+    }
+
+    #[test]
+    fn the_graph_is_kept_until_the_index_has_another_build() {
+        let index = index("kept", &[57, 58, 59].map(|n| (n, "uses", 60)));
+        let db = at("kept");
+        let embedder = Fixed(model());
+        let graphs = Arc::new(Graphs::default());
+        // A new searcher each time, as the server has for each call.
+        let ties = || {
+            let searcher = Searcher::new(&index, &embedder).unwrap();
+            let searcher = searcher.with_graphs(Arc::clone(&graphs));
+            let who = Principal::implicit_local();
+            let found = asked(&searcher, "What uses Document 60?", &who, "2026-06-01");
+            found.graph.unwrap().ties.len()
+        };
+        let remove = |n: usize| {
+            let sql = "DELETE FROM edges WHERE src_id = ?1";
+            assert_eq!(db.execute(sql, [id(n).as_str()]).unwrap(), 1);
+        };
+        assert_eq!(ties(), 3);
+        remove(57);
+        // No build was counted, so the graph is not read again.
+        assert_eq!(ties(), 3);
+        let count = "UPDATE index_meta SET value = value + 1 WHERE key = 'build'";
+        db.execute(count, []).unwrap();
+        assert_eq!(ties(), 2);
+        // A copy that was put back and indexed again may have the same number.
+        remove(58);
+        let time = "INSERT INTO index_meta VALUES ('built_at', '2026-05-01T00:00:00.000000Z')";
+        db.execute(time, []).unwrap();
+        assert_eq!(ties(), 1);
+        // And so may another file, which has another log.
+        remove(59);
+        let log = "UPDATE index_meta SET value = 'other' WHERE key = 'change_log'";
+        db.execute(log, []).unwrap();
+        assert_eq!(ties(), 0);
+    }
+
+    /// The graph that is kept gives what a new one does, whatever was asked before.
+    #[test]
+    fn a_kept_graph_answers_as_a_new_one() {
+        let edges = [
+            (58, "uses", 59),
+            (59, "uses", 60),
+            (57, "uses", 60),
+            (56, "supersedes", 55),
+            (55, "supersedes", 54),
+            (53, "uses", 54),
+        ];
+        let index = index("alike", &edges);
+        let db = at("alike");
+        for (set, n) in [
+            (
+                "edges SET valid_from = '2026-03-01T00:00:00.000000Z' WHERE src_id",
+                58,
+            ),
+            (
+                "edges SET valid_until = '2026-05-01T00:00:00.000000Z' WHERE src_id",
+                57,
+            ),
+            (
+                "doc_meta SET valid_until = '2026-04-01T00:00:00.000000Z' WHERE id",
+                55,
+            ),
+            (
+                "doc_meta SET lapses_at = '2026-02-01T00:00:00.000000Z' WHERE id",
+                54,
+            ),
+            ("doc_meta SET acl_scope = 'o/p' WHERE id", 59),
+        ] {
+            let sql = format!("UPDATE {set} = ?1");
+            assert_eq!(db.execute(&sql, [id(n).as_str()]).unwrap(), 1, "{sql}");
+        }
+        let embedder = Fixed(model());
+        let new = || Searcher::new(&index, &embedder).unwrap();
+        let kept = new();
+        let local = Principal::implicit_local();
+        let mut both = local.clone();
+        both.scopes.insert("o/p".parse().unwrap());
+        let days = [
+            "2026-01-15",
+            "2026-02-01",
+            "2026-02-15",
+            "2026-03-01",
+            "2026-03-15",
+            "2026-04-01",
+            "2026-04-15",
+            "2026-05-01",
+            "2026-06-01",
+        ];
+        let texts = [
+            "What uses Document 60?",
+            "What of Document 56?",
+            "And Document 53?",
+        ];
+        let mut answers: Vec<Found> = Vec::new();
+        let mut hold = |found: Found| {
+            if !answers.contains(&found) {
+                answers.push(found);
+            }
+        };
+        // Each day a second time, when other graphs have come between.
+        for day in days.into_iter().chain(days) {
+            for (text, who) in texts
+                .iter()
+                .flat_map(|text| [(text, &local), (text, &both)])
+            {
+                let mut found = asked(&kept, text, who, day);
+                assert_eq!(found, asked(&new(), text, who, day), "{text} {day}");
+                found.as_of = Instant::parse(days[0]).unwrap();
+                hold(found);
+            }
+        }
+        // The day, the name, and who asks do make a difference.
+        assert!(answers.len() > 10, "{}", answers.len());
     }
 
     /// What has a relationship with what is named comes first where it is of

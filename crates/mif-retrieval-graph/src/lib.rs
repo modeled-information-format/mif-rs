@@ -53,7 +53,7 @@ pub use neighborhood::{
 };
 pub use paths::{MAX_HOPS, MAX_PATHS, Paths, Step, Way};
 pub use phrase::StatedRelationship;
-pub use rank::{RankGraph, RankOptions, Seeds, Tie, Walked};
+pub use rank::{RankGraph, RankOptions, Seeds, Tie, Walked, versions};
 pub use relationships::{
     Combine, Counts, MAX_DEPTH, MAX_PATH_STEPS, MAX_RELATIONSHIPS, PathStep, Related,
     RelationshipQuery, Relationships, Summary,
