@@ -235,6 +235,95 @@ entity_types:
     }
 
     #[test]
+    fn a_metadata_definition_that_cannot_be_used_hides_no_other_problem() {
+        let yaml = "
+ontology: {id: harbor, version: 1.0.0}
+relationships:
+  moors-at:
+    metadata:
+      season: {type: string, $ref: 'https://harbor.example/season.json'}
+      lines: {type: integer}
+      since: {type: string, format: date}
+";
+        let mut check = check(&[yaml]).unwrap();
+        let metadata = json!({"since": "soon", "season": 1, "seson": 1, "lines": "four"});
+        let mut record = record(&Value::Null);
+        record["relationships"] = json!([
+            {"type": "uses", "target": "/a.md", "metadata": {"any": 1}},
+            {"type": "MoorsAt", "target": "/a.md", "metadata": metadata},
+            {"type": "moors-at", "target": "/a.md", "metadata": null},
+        ]);
+        let problems =
+            check.record_and_relationships(&record, None, &mut |_| mif_ontology::Target::Other);
+        let problems: Vec<String> = problems
+            .iter()
+            .map(|problem| format!("{} {}", problem.code, problem.place))
+            .collect();
+        assert_eq!(
+            problems,
+            [
+                "wrong-value relationships[1].metadata.lines",
+                "undeclared-metadata relationships[1].metadata.seson",
+                "wrong-value relationships[1].metadata.since",
+            ]
+        );
+        let unusable: Vec<String> = check.unusable("harbor").collect();
+        assert_eq!(unusable.len(), 1, "{unusable:?}");
+        assert!(
+            unusable[0].starts_with(
+                "the metadata key 'season' of the relationship 'moors-at' is not checked, \
+                 because its definition cannot be used: "
+            ),
+            "{unusable:?}"
+        );
+    }
+
+    #[test]
+    fn metadata_that_is_declared_in_a_wrong_form_is_named_where_a_record_uses_it() {
+        let coast = "
+ontology: {id: coast, version: 1.0.0}
+relationships:
+  berths-at: {metadata: }
+  leaves: {metadata: [season]}
+  moors-at: {metadata: [season, lines]}
+  sails-to: {metadata: {lines: {typ: integer}, season: {type: string}}}
+";
+        let harbor = "
+ontology: {id: harbor, version: 1.0.0, extends: [coast]}
+relationships:
+  berths-at: {metadata: {season: {type: string}}}
+";
+        let mut check = check(&[coast, harbor]).unwrap();
+        let mut record = record(&Value::Null);
+        let metadata = json!({"season": 1, "lines": "four"});
+        record["relationships"] = ["berths-at", "moors-at", "sails-to"]
+            .iter()
+            .map(|kind| json!({"type": kind, "target": "/a.md", "metadata": metadata}))
+            .collect();
+        let problems =
+            check.record_and_relationships(&record, None, &mut |_| mif_ontology::Target::Other);
+        let places: Vec<&str> = problems.iter().map(|one| one.place.as_str()).collect();
+        assert_eq!(
+            places,
+            [
+                "relationships[0].metadata.lines",
+                "relationships[0].metadata.season",
+                "relationships[2].metadata.season",
+            ]
+        );
+        let unusable: Vec<String> = check.unusable("harbor").collect();
+        assert_eq!(
+            unusable,
+            [
+                "the `metadata` of the relationship 'moors-at' is not checked, because its \
+                 declaration is not a mapping of keys",
+                "the metadata key 'lines' of the relationship 'sails-to' is not checked, because \
+                 its definition cannot be used: it has no `type`",
+            ]
+        );
+    }
+
+    #[test]
     fn a_second_conflict_at_one_place_appears_once_the_first_is_settled() {
         let one = |id: &str, extends: &str, fields: &str| {
             format!("ontology: {{id: {id}, version: 1.0.0, extends: [{extends}]}}\n{fields}\n")
