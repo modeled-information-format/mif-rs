@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`mif-retrieval`**: every answer says when the index was built and how old it is, in
+  `index` (`built_at`, `age_seconds`): those of the eleven tools, and those of `search`,
+  `impact`, `connect`, `changes`, and `gaps`, as text and as JSON. `list_changes` gives
+  `complete_until` when it is asked beyond the build of the index, and the error "No such
+  document" names that instant and suggests `mif-retrieval index`.
+- **`mif-retrieval-core`**: `IndexAge`.
 - **`mif-mcp`**: `validate_mif_document`, `validate_mif_corpus`, `ingest_mif_document`, and
   `ingest_mif_corpus` take `ontologies_dir` and `strict`, and then also check each document
   against the ontology that it names. A document with an error is not stored. The report of

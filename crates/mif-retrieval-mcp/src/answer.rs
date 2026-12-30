@@ -1,6 +1,6 @@
 //! How documents are written in an answer.
 
-use mif_retrieval_core::{DocId, Instant};
+use mif_retrieval_core::{DocId, IndexAge, Instant};
 use mif_retrieval_graph::{Graph, Standing};
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -77,6 +77,39 @@ impl Answer {
             _ => Map::new(),
         };
         Ok(Self { body, results })
+    }
+}
+
+/// The answer of any tool, with the age of the index that it is from.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct Aged<T> {
+    #[serde(flatten)]
+    answer: T,
+    /// The index that the answer is from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<Age>")]
+    index: Option<IndexAge>,
+}
+
+/// How [`IndexAge`] is written.
+#[derive(JsonSchema)]
+#[expect(dead_code, reason = "only its schema is used")]
+struct Age {
+    /// When the index was built. What was added, changed, or removed since is
+    /// not in the answer.
+    built_at: String,
+    /// How many seconds ago that was.
+    age_seconds: u64,
+}
+
+impl Answer {
+    /// The answer, with the age of the index that it is from.
+    pub fn aged(mut self, index: Option<IndexAge>) -> Result<Self, ToolError> {
+        let aged = Aged {
+            answer: Value::Object(std::mem::take(&mut self.body)),
+            index,
+        };
+        Self::of(self.results, &aged)
     }
 }
 

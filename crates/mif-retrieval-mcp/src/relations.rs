@@ -234,6 +234,11 @@ pub struct ChangesSay {
     since: Instant,
     #[schemars(with = "String")]
     until: Instant,
+    /// When the index was built, if `until` is later: a change to a document
+    /// after this instant is not in the answer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<String>")]
+    complete_until: Option<Instant>,
     total: usize,
     superseded: usize,
     ended: usize,
@@ -667,6 +672,10 @@ impl Engine {
         let says = ChangesSay {
             since: asked.since,
             until,
+            complete_until: work
+                .age
+                .map(|age| age.built_at)
+                .filter(|built_at| *built_at < until),
             total: found.total,
             superseded: found.superseded,
             ended: found.ended,

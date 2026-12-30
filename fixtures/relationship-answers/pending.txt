@@ -1,16 +1,7 @@
-check-claims
 expand-neighborhood
-find-gaps
 find-path
-get-concept
-list-changes-before-the-build
-list-changes
-list-dependents
 list-relationships-of-two
 list-relationships
-no-such-document
 notices
-read-concepts
-search
 trace-impact-two-steps
 trace-impact

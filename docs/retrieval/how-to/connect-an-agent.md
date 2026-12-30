@@ -75,4 +75,4 @@ the identifiers (`urn:mif:…`) of the documents in its answer.
 | --- | --- | --- |
 | The client reports that the server exited at once | There is no index for that folder | Run `mif-retrieval index` on the folder, then start the client again |
 | A document you know is not found | It is in a scope that the server was not started with | Add its scope with `--scope` |
-| Answers do not have a recent change | The index is older than the documents | Run `mif-retrieval index` again |
+| Answers do not have a recent change; `index.built_at` in the answer is before it | The index is older than the documents | Run `mif-retrieval index` again |

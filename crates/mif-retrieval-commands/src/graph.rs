@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 
 use crate::open::OpenArgs;
 use crate::options::Options;
-use crate::settings::{CommandError, as_json};
+use crate::settings::{CommandError, as_json, built};
 
 /// The problem that no document has a name.
 const NO_DOCUMENT: &str = "/mif-retrieval-mcp-no-document/";
@@ -74,7 +74,12 @@ impl Common {
         if options.json(self.json) {
             return as_json(&answer);
         }
-        Ok(describe(&answer))
+        let index = &answer["index"];
+        let age = index["built_at"]
+            .as_str()
+            .zip(index["age_seconds"].as_u64());
+        let age = age.map(|(built_at, seconds)| built(built_at, seconds));
+        Ok(describe(&answer) + &age.unwrap_or_default())
     }
 }
 

@@ -177,6 +177,7 @@ D7, D19, D21, D22, D29 to D31, and D36 to D38, and D40.
 | D66 | The concept is accepted (task 4.5), and the phase 3 gate is closed (task 3.5). The owner used the served index on their own vault, and then had the release path run there: a release of 243 records built, verified, and loaded with no drift, each record the same in title, path, passages and relationships as in the index built from the folder. The owner accepted knowing what `eval/reports/phase-4.md` holds against it, and that a release holds only what its profile selects, so that an index loaded from one lacks the relationships to and from everything else. With this the scale tasks may start; each push, repository, publication and pull request still needs a yes of its own from the owner | Owner, 2026-12-18 ("Accept the concept") |
 | D67 | After the acceptance the repository is on GitHub and public, as `mif-rs` and `mif-release` are: `modeled-information-format/mif-retrieval`. The owner first chose private; the organization's quality gates cannot upload scan results from a private repository, and `mif-release` could not fetch one, so the owner made it public. The crates are not on crates.io, and neither are those of `mif-release`, so D28 is replaced: the `retrieval-index` loader takes these crates from this repository at one commit, which `mif-release` allows by name in its `deny.toml`. This ends D32. No tag, release or crate has been published | Owner, 2026-12-18 ("Local now, then GitHub"; "Make it public") |
 | D68 | The repository follows the organization's standards for a public repository, and its documentation is served as its own GitHub Pages site, `modeled-information-format.github.io/mif-retrieval`, built from `docs/` by the Astro and Starlight project in `site/` and published by `deploy.yml` on each push to `main`. Work reaches `main` only through a branch and a pull request that passed `just check`; the local `git merge --no-ff` of the time of D32 is no longer a way in. This adds to D67, which recorded that the repository is public and ended D32, and it is the yes that D66 asks for, to this one publication. The concept acceptance (task 4.5) stays open, as the audit of 2026-12-18 left it. No tag, release or crate is published | Owner, 2026-12-18 ("it must also align to the patterns, style and documentation standards of the mif org"; "hero graphic, docs, astro site integration"; a Pages site of its own for the repository; no release) |
+| D69 | Every answer of a tool and of `mif-retrieval search`, `impact`, `connect`, `changes`, and `gaps` says when the index was built and how old it is. Without it an answer from an old index looks current, since `as_of` is the present time (modeled-information-format/mif-rs#329) | Proposed 2026-12-30: the recommended option, taken on the owner's standing instruction; the owner has not seen the text yet |
 
 ## Architecture
 
@@ -1425,11 +1426,13 @@ text, or of the texts one after the other.
 
 A response is one object. What the server says itself (the instant, totals,
 the offset of the next page) is at its top, and everything that comes from
-documents is under its `untrusted` key:
+documents is under its `untrusted` key. `index` is in the answer of every tool: when
+the index was built, and how many whole seconds ago (D69):
 
 ```json
 {"as_of": "2026-12-17T09:00:00Z", "mode": "graph", "reranked": false,
  "total": 12, "excluded_expired": 0, "folded_superseded": 1, "next_offset": 10,
+ "index": {"built_at": "2026-12-17T08:00:00Z", "age_seconds": 3600},
  "untrusted": {"results": [{"id": "urn:mif:...", "title": "...", "path": "...",
    "score": 0.03, "freshness": "fresh", "heading": "...",
    "text": "<retrieved-content doc=\"urn:mif:...\">...</retrieved-content>",
@@ -1437,6 +1440,11 @@ documents is under its `untrusted` key:
    "conflicts_with": [{"id": "urn:mif:...", "title": "...", "path": "..."}],
    "citations": [{"url": "...", "title": "...", "role": "source"}]}]}}
 ```
+
+`list_changes` has `complete_until` when `until` is later than the build of the index: a
+change to a document after that instant is not in the answer. `until` stays as it was asked,
+because a document in the index can stop holding after the build. The problem "No such
+document" names the instant of the build in its `suggested_fix`.
 
 A refused or failed call is a tool result with `isError` whose text block is the
 problem document as JSON. It has no structured content, which would have to fit

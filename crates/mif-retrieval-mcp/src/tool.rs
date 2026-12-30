@@ -5,6 +5,7 @@ use std::sync::Arc;
 use rmcp::handler::server::common::{schema_for_output, schema_for_type};
 use rmcp::model::{JsonObject, Tool as Listed, ToolAnnotations};
 
+use crate::answer::Aged;
 use crate::{args, claims, concept, concepts, gaps, impact, relations, search, view};
 
 /// A tool.
@@ -146,17 +147,17 @@ impl Tool {
 
     fn output(self) -> Arc<JsonObject> {
         match self {
-            Self::Search => schema_for_output::<search::Output>(),
-            Self::GetConcept => schema_for_output::<concept::Output>(),
-            Self::ReadConcepts => schema_for_output::<concepts::Output>(),
-            Self::ListRelationships => schema_for_output::<relations::Relationships>(),
-            Self::ExpandNeighborhood => schema_for_output::<relations::Neighborhood>(),
-            Self::FindPath => schema_for_output::<relations::Paths>(),
-            Self::ListDependents => schema_for_output::<relations::Dependents>(),
-            Self::CheckClaims => schema_for_output::<claims::Checked>(),
-            Self::ListChanges => schema_for_output::<relations::Changes>(),
-            Self::TraceImpact => schema_for_output::<impact::Output>(),
-            Self::FindGaps => schema_for_output::<gaps::Output>(),
+            Self::Search => schema_for_output::<Aged<search::Output>>(),
+            Self::GetConcept => schema_for_output::<Aged<concept::Output>>(),
+            Self::ReadConcepts => schema_for_output::<Aged<concepts::Output>>(),
+            Self::ListRelationships => schema_for_output::<Aged<relations::Relationships>>(),
+            Self::ExpandNeighborhood => schema_for_output::<Aged<relations::Neighborhood>>(),
+            Self::FindPath => schema_for_output::<Aged<relations::Paths>>(),
+            Self::ListDependents => schema_for_output::<Aged<relations::Dependents>>(),
+            Self::CheckClaims => schema_for_output::<Aged<claims::Checked>>(),
+            Self::ListChanges => schema_for_output::<Aged<relations::Changes>>(),
+            Self::TraceImpact => schema_for_output::<Aged<impact::Output>>(),
+            Self::FindGaps => schema_for_output::<Aged<gaps::Output>>(),
         }
     }
 

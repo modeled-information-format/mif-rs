@@ -3,14 +3,14 @@
 use std::fmt::Write;
 
 use clap::{Args, ValueEnum};
-use mif_retrieval_core::{Instant, Principal};
+use mif_retrieval_core::{IndexAge, Instant, Principal};
 use mif_retrieval_pipeline::{DEPTH, Found, Mode, Query, Reranked, Searcher};
 use mif_retrieval_store::Index;
 use serde::Serialize;
 
 use crate::open::OpenArgs;
 use crate::options::Options;
-use crate::settings::{CommandError, as_json};
+use crate::settings::{CommandError, as_json, built};
 
 #[derive(Debug, Args)]
 #[command(allow_missing_positional = true)]
@@ -81,6 +81,9 @@ struct Answer {
     /// Why they are not, when they should be.
     #[serde(skip_serializing_if = "Option::is_none")]
     rerank_problem: Option<String>,
+    /// How old the index is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    index: Option<IndexAge>,
     documents: Vec<Document>,
 }
 
@@ -131,7 +134,9 @@ impl SearchArgs {
         if options.json(self.json) {
             return as_json(&answer);
         }
-        Ok(describe(&answer))
+        let age = answer.index;
+        let age = age.map(|age| built(&age.built_at.to_string(), age.age_seconds));
+        Ok(describe(&answer) + &age.unwrap_or_default())
     }
 }
 
@@ -166,6 +171,10 @@ fn answer(
             Reranked::Failed(problem) => Some(problem),
             Reranked::Yes | Reranked::Off => None,
         },
+        index: index
+            .index_meta()?
+            .built_at
+            .map(|built_at| IndexAge::at(built_at, Instant::now())),
         documents,
     })
 }
