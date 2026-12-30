@@ -84,7 +84,8 @@ that a trait requires is looked for in the JSON-LD, where a `summary` also gives
 caller says what each target leads to, so this crate finds no records and parses
 no Markdown. The rule for a relationship and its two ends (section 10.8.8) is
 `ResolvedOntology::check_relationship`: its type has to be declared, and both ends
-have to be allowed, subtypes included.
+have to be allowed, subtypes included. Where the ontology declares the `metadata` of the
+relationship, each key has to be declared, and each value has to fit its definition.
 
 Also carries the MIF-level model for embedding-based entity-type
 classification (MIF ADR-020): `EntityType` models the full

@@ -82,7 +82,7 @@ The entity type is checked against the ontology that the record names, or `--ont
 
 ### `ontology check`
 
-`ontology check PATH... --ontologies-dir DIR` checks records against the ontology that each one names in `ontology.id`: its type, namespace, and ontology version, the attributes of its entity, and its relationships with their targets (MIF specification, sections 4.3 and 10.8). A directory stands for every `.md` file with frontmatter beneath it, except `index.md` and `log.md`. Hidden directories, `node_modules`, and links to directories are not entered. `DIR` is read as `ontology resolve` reads it, without the folders inside it.
+`ontology check PATH... --ontologies-dir DIR` checks records against the ontology that each one names in `ontology.id`: its type, namespace, and ontology version, the attributes of its entity, and its relationships with their targets (MIF specification, sections 4.3 and 10.8). If the ontology declares, in `metadata`, which keys a relationship takes, each key and value of the `metadata` in a record is checked too. An empty block takes none; without the block, any key is allowed. A directory stands for every `.md` file with frontmatter beneath it, except `index.md` and `log.md`. Hidden directories, `node_modules`, and links to directories are not entered. `DIR` is read as `ontology resolve` reads it, without the folders inside it.
 
 ```text
 records/quay.md: warning: undeclared-attribute at entity.colour: neither the entity type 'berth' nor one of its traits defines 'colour'
@@ -99,7 +99,7 @@ checked 1 record: 1 error, 1 warning
 
 To tell the cases of exit code 2 apart, use `--format json`. The report on stdout gives the `code` of each problem, such as `no-records`, and `unchecked` lists what could not be checked. Without a report, an ontology or the command line is not valid, and stderr says which.
 
-[`ontology-check-failed`](https://modeled-information-format.github.io/mif-rs/references/errors/ontology-check-failed/v1) says what each code means. `--strict` turns an undeclared attribute or namespace into an error. A target that cannot be found is always a warning. A record that names no ontology has nothing to compare, and the last line counts it.
+[`ontology-check-failed`](https://modeled-information-format.github.io/mif-rs/references/errors/ontology-check-failed/v1) says what each code means. `--strict` turns an undeclared attribute, namespace, or `metadata` key of a relationship into an error. A target that cannot be found is always a warning. A record that names no ontology has nothing to compare, and the last line counts it.
 
 The target of a relationship is looked for in the bundle of the record and in the bundles that it links to, by the rules of `validate --resolve`; an entity in the bundle of the record only. The bundle is the nearest folder above the record that has a `.mif/config.yaml`, if there is one. For a record in no bundle, an identifier is looked for in everything that was given and that is in no bundle either. A path with a `/` in front starts at the root of the bundle. Without a bundle, it starts at the folder that holds everything that was given, or else at the nearest one above it where the file is. Any other path starts at the folder of the record. A document that a symbolic link leads to as well is checked at both places, and counts as one record. An entity that is claimed more than once is reported, and a link to it is not judged. The configuration can also declare relationship types, under `relationship_types`.
 

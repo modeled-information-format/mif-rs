@@ -16,6 +16,7 @@ use jsonschema::{Registry, Validator};
 use mif_core::{CONCEPT_URN_PREFIX, OntologyReference};
 use serde_json::Value;
 
+use crate::relationships::MetadataBlock;
 use crate::{
     EntityType, OntologyDefinition, OntologyError, ResolvedOntology, load_definitions_from_dir,
 };
@@ -49,7 +50,8 @@ impl fmt::Display for Severity {
 #[serde(rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum ProblemCode {
-    /// The definition of an attribute does not allow its value.
+    /// The definition of an attribute, or of a `metadata` key of a relationship,
+    /// does not allow its value.
     WrongValue,
     /// An attribute that the entity type requires, or a MIF field that one of
     /// its traits or a trait that those extend requires, is not there.
@@ -66,6 +68,9 @@ pub enum ProblemCode {
     VersionMismatch,
     /// Nothing declares the type of a relationship.
     UndeclaredRelationship,
+    /// The relationship declares which `metadata` it takes, and a key is not in
+    /// that.
+    UndeclaredMetadata,
     /// A relationship cannot start from the entity type of the record.
     ForbiddenSource,
     /// A relationship cannot lead to the entity type of its target.
@@ -106,6 +111,7 @@ impl ProblemCode {
             Self::RelationshipConflict => "relationship-conflict",
             Self::NamespaceConflict => "namespace-conflict",
             Self::UndeclaredRelationship => "undeclared-relationship",
+            Self::UndeclaredMetadata => "undeclared-metadata",
             Self::ForbiddenSource => "forbidden-source",
             Self::ForbiddenTarget => "forbidden-target",
             Self::MissingTarget => "missing-target",
@@ -121,7 +127,11 @@ impl ProblemCode {
         match self {
             // The record stays valid (MIF specification, sections 5.3.1 and 7.4).
             Self::MissingTarget | Self::RepeatedEntity => Severity::Warning,
-            Self::UndeclaredAttribute | Self::UndeclaredNamespace if !strict => Severity::Warning,
+            Self::UndeclaredAttribute | Self::UndeclaredMetadata | Self::UndeclaredNamespace
+                if !strict =>
+            {
+                Severity::Warning
+            },
             _ => Severity::Error,
         }
     }
@@ -224,6 +234,8 @@ pub struct OntologyCheck {
     ignored: BTreeMap<String, BTreeSet<String>>,
     /// By ontology and entity type, worked out on first use.
     requirements: HashMap<(String, String), Requirements>,
+    /// By ontology and relationship type, worked out on first use.
+    pub(crate) metadata: HashMap<(String, String), MetadataBlock>,
 }
 
 /// The keywords in the schema of an entity type that limit no value, or that
@@ -309,6 +321,7 @@ impl OntologyCheck {
             named_traits,
             ignored,
             requirements: HashMap::new(),
+            metadata: HashMap::new(),
         })
     }
 
@@ -466,7 +479,8 @@ impl OntologyCheck {
 
     /// The attributes that could not be judged, because their definition in
     /// the chain of the ontology `id` is no JSON Schema that this check can
-    /// use, each as a sentence with the reason. Only those of the entity types
+    /// use, each as a sentence with the reason. The same for each `metadata` key
+    /// of a relationship. Only those of the entity types and the relationships
     /// that a record checked so far has.
     pub fn unusable(&self, id: &str) -> impl Iterator<Item = String> {
         let mut of_id: Vec<(&String, &Requirements)> = self
@@ -476,14 +490,15 @@ impl OntologyCheck {
             .map(|((_, name), asked)| (name, asked))
             .collect();
         of_id.sort_by_key(|(name, _)| *name);
-        of_id.into_iter().flat_map(|(name, asked)| {
+        let attributes = of_id.into_iter().flat_map(|(name, asked)| {
             asked.unusable.iter().map(move |(key, reason)| {
                 format!(
                     "the attribute '{key}' of the entity type '{name}' is not checked, because \
                      its definition cannot be used: {reason}"
                 )
             })
-        })
+        });
+        attributes.chain(self.unusable_metadata(id))
     }
 
     fn entity_problems(&mut self, id: &str, record: &Value) -> Vec<CheckProblem> {
@@ -653,7 +668,7 @@ impl NotFetched {
 /// The validator for an attribute whose definition is at `pointer` in `schema`,
 /// or why there is none. A `$ref` can lead to any part of `schema`. One that
 /// leads out of it makes the definition unusable: nothing is fetched.
-fn attribute_validator(schema: &Value, pointer: &str) -> Result<Validator, String> {
+pub(crate) fn attribute_validator(schema: &Value, pointer: &str) -> Result<Validator, String> {
     validator_at(schema, pointer).or_else(|reason| {
         // One `$ref` or `$id` that is no address spoils the whole schema. It may
         // be that of another attribute, so this one is tried without the others.

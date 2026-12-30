@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **The ontology check** reports the `metadata` of a relationship that the ontology does not
+  allow, in `mif-cli ontology check` and wherever else it runs. It applies only where an
+  ontology declares `metadata` for the relationship. A value that does not fit is a
+  `wrong-value`, an error. A key that is not declared is `undeclared-metadata`, a new code: a
+  warning, or an error with `--strict`. This follows MIF ADR-032, which is proposed.
 - **`mif-retrieval`**: every answer says when the index was built and how old it is, in
   `index` (`built_at`, `age_seconds`): those of the eleven tools, and those of `search`,
   `impact`, `connect`, `changes`, and `gaps`, as text and as JSON. `list_changes` gives

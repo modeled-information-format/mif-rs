@@ -1,13 +1,14 @@
 //! What an ontology allows for the relationships of a record (MIF
 //! specification, sections 8 and 10.8.8).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use serde_json::Value;
+use jsonschema::Validator;
+use serde_json::{Map, Value};
 
 use crate::ResolvedOntology;
-use crate::check::{CheckProblem, OntologyCheck, ProblemCode, ontology_id};
+use crate::check::{CheckProblem, OntologyCheck, ProblemCode, attribute_validator, ontology_id};
 
 /// The core relationship types (MIF specification, section 8.2), which every
 /// record may use.
@@ -74,14 +75,67 @@ pub enum Target {
     Record(End),
 }
 
-/// The relationships of a record that have a type and a target, each with its
-/// index in the list.
-fn relationships(record: &Value) -> impl Iterator<Item = (usize, String, &str)> {
+/// The `metadata` that a relationship takes, as its ontology declares it, ready
+/// to be checked.
+#[derive(Debug, Default)]
+pub struct MetadataBlock {
+    /// A validator for each key.
+    keys: BTreeMap<String, Validator>,
+    /// The keys whose definition is no JSON Schema that this check can use, each
+    /// with the reason.
+    unusable: BTreeMap<String, String>,
+}
+
+impl MetadataBlock {
+    fn of(definitions: &Map<String, Value>) -> Self {
+        let mut block = Self::default();
+        for (key, definition) in definitions {
+            match attribute_validator(definition, "") {
+                Ok(validator) => {
+                    block.keys.insert(key.clone(), validator);
+                },
+                Err(reason) => {
+                    block.unusable.insert(key.clone(), reason);
+                },
+            }
+        }
+        block
+    }
+
+    /// What is wrong with the value of `key` in a relationship of the type
+    /// `kind`, if anything is.
+    fn problem(&self, kind: &str, key: &str, value: &Value) -> Option<(ProblemCode, String)> {
+        if let Some(validator) = self.keys.get(key) {
+            let error = validator.iter_errors(value).next()?;
+            return Some((ProblemCode::WrongValue, error.to_string()));
+        }
+        (!self.unusable.contains_key(key)).then(|| {
+            let message = format!("the relationship '{kind}' does not declare '{key}'");
+            (ProblemCode::UndeclaredMetadata, message)
+        })
+    }
+}
+
+/// A relationship of a record.
+struct Entry<'a> {
+    /// Its index in the list.
+    index: usize,
+    kind: String,
+    target: &'a str,
+    metadata: Option<&'a Map<String, Value>>,
+}
+
+/// The relationships of a record that have a type and a target.
+fn relationships(record: &Value) -> impl Iterator<Item = Entry<'_>> {
     let entries = record.get("relationships").and_then(Value::as_array);
     let entries = entries.into_iter().flatten().enumerate();
     entries.filter_map(|(index, entry)| {
-        let kind = mif_core::relationship_token(entry.get("type")?.as_str()?);
-        Some((index, kind, entry.get("target")?.as_str()?))
+        Some(Entry {
+            index,
+            kind: mif_core::relationship_token(entry.get("type")?.as_str()?),
+            target: entry.get("target")?.as_str()?,
+            metadata: entry.get("metadata").and_then(Value::as_object),
+        })
     })
 }
 
@@ -94,6 +148,9 @@ impl OntologyCheck {
     /// declares ([`mif_core::declared_relationship_types`]), or is `None` if
     /// they are not known, and then no type is reported as undeclared. `find`
     /// says what a target leads to.
+    ///
+    /// The `metadata` of a relationship is checked only where the ontology
+    /// declares what that relationship takes. An empty declaration takes none.
     pub fn record_and_relationships(
         &mut self,
         record: &Value,
@@ -105,8 +162,9 @@ impl OntologyCheck {
             return problems;
         };
         let from = End::of(record);
-        for (index, kind, target) in relationships(record) {
-            let place = format!("relationships[{index}]");
+        for entry in relationships(record) {
+            let (kind, target) = (entry.kind, entry.target);
+            let place = format!("relationships[{}]", entry.index);
             let to = find(target);
             if to == Target::Missing {
                 problems.push(CheckProblem::new(
@@ -132,8 +190,66 @@ impl OntologyCheck {
                 };
                 CheckProblem::new(problem.code(), place.as_str(), message)
             }));
+            if let Some(metadata) = entry.metadata {
+                problems.extend(self.metadata_problems(id, &kind, metadata, &place));
+            }
         }
         problems
+    }
+
+    /// The problems of the `metadata` of the relationship `kind` at `place`, by
+    /// key. None if the ontology `id` does not declare what it takes, or states
+    /// it in two ways.
+    fn metadata_problems(
+        &mut self,
+        id: &str,
+        kind: &str,
+        metadata: &Map<String, Value>,
+        place: &str,
+    ) -> Vec<CheckProblem> {
+        let Some(ontology) = self.ontologies().get(id) else {
+            return Vec::new();
+        };
+        let stated = ontology.relationship(kind);
+        let Some(stated) = stated.and_then(|one| one.get("metadata")?.as_object()) else {
+            return Vec::new();
+        };
+        // An ontology that is not there may declare more.
+        let is_whole = ontology.missing().is_empty();
+        let name = (id.to_owned(), kind.to_owned());
+        if !self.metadata.contains_key(&name) {
+            let block = MetadataBlock::of(stated);
+            self.metadata.insert(name.clone(), block);
+        }
+        let Some(block) = self.metadata.get(&name) else {
+            return Vec::new();
+        };
+        // By name, so that the order in the document does not matter.
+        let keys: BTreeMap<&String, &Value> = metadata.iter().collect();
+        let problems = keys.into_iter().filter_map(|(key, value)| {
+            let (code, message) = block.problem(kind, key, value)?;
+            let place = format!("{place}.metadata.{key}");
+            Some(CheckProblem::new(code, place, message))
+        });
+        problems
+            .filter(|problem| is_whole || problem.code != ProblemCode::UndeclaredMetadata)
+            .collect()
+    }
+
+    /// The `metadata` keys that could not be judged, as [`Self::unusable`] gives
+    /// them.
+    pub(crate) fn unusable_metadata(&self, id: &str) -> impl Iterator<Item = String> {
+        let of_id = self.metadata.iter().filter(|((of, _), _)| of == id);
+        let mut of_id: Vec<_> = of_id.map(|((_, kind), block)| (kind, block)).collect();
+        of_id.sort_by_key(|(kind, _)| *kind);
+        of_id.into_iter().flat_map(|(kind, block)| {
+            block.unusable.iter().map(move |(key, reason)| {
+                format!(
+                    "the metadata key '{key}' of the relationship '{kind}' is not checked, \
+                     because its definition cannot be used: {reason}"
+                )
+            })
+        })
     }
 }
 

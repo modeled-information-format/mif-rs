@@ -167,7 +167,7 @@ enum Command {
         /// warning is a line on stderr.
         #[arg(long, value_name = "DIR")]
         ontologies_dir: Option<PathBuf>,
-        /// With `--ontologies-dir`: an undeclared attribute or namespace is an
+        /// With `--ontologies-dir`: an undeclared attribute, namespace, or metadata key is an
         /// error, and not a warning.
         #[arg(long, requires = "ontologies_dir")]
         strict: bool,
@@ -425,7 +425,7 @@ enum OntologyCommand {
         /// inside it are not read.
         #[arg(long, value_name = "DIR")]
         ontologies_dir: PathBuf,
-        /// Report an undeclared attribute or namespace as an error, and not
+        /// Report an undeclared attribute, namespace, or metadata key as an error, and not
         /// as a warning. A target that cannot be found stays a warning.
         #[arg(long)]
         strict: bool,
