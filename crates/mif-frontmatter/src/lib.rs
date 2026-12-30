@@ -1440,6 +1440,11 @@ provenance:
   agentVersion: '2026.07'
   confidence: 0.85
   trustLevel: high_confidence
+  statements:
+    - attribute: name
+      confidence: 0.4
+    - relationship: { type: relates-to, target: /semantic/another-fixture.md }
+      confidence: 1
 embedding:
   '@type': EmbeddingReference
   model: all-MiniLM-L6-v2
@@ -1501,6 +1506,20 @@ Body content exercising every root-level MIF field.
         assert_eq!(jsonld["temporal"]["decay"]["model"], "exponential");
         assert_eq!(jsonld["provenance"]["sourceType"], "agent_inferred");
         assert_eq!(jsonld["provenance"]["agent"], "claude-5-opus");
+        // The JSON-LD holds this list as it is (MIF 1.7.0, section 12.4).
+        assert_eq!(
+            jsonld["provenance"]["statements"],
+            serde_json::json!([
+                { "attribute": "name", "confidence": 0.4 },
+                {
+                    "relationship": {
+                        "type": "relates-to",
+                        "target": "/semantic/another-fixture.md",
+                    },
+                    "confidence": 1,
+                },
+            ])
+        );
         assert_eq!(jsonld["embedding"]["dimensions"], 384);
         assert_eq!(jsonld["embedding"]["normalized"], true);
         assert_eq!(jsonld["citations"][0]["citationType"], "article");

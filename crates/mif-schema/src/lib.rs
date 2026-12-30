@@ -26,7 +26,7 @@ pub use formats::is_date_time;
 /// The MIF specification release the vendored schemas are taken from.
 ///
 /// Matches `mifSpecVersion` in `src/schemas/VENDOR.json`.
-pub const MIF_SPEC_VERSION: &str = "1.6.0";
+pub const MIF_SPEC_VERSION: &str = "1.7.0";
 
 const MIF_SCHEMA: &str = include_str!("schemas/mif.schema.json");
 const CITATION_SCHEMA: &str = include_str!("schemas/citation.schema.json");
@@ -447,6 +447,32 @@ mod tests {
     }
 
     #[test]
+    fn confidence_in_a_statement_names_one_attribute_or_one_relationship() {
+        // MIF 1.7.0, section 12.4.
+        let link = || json!({ "type": "part-of", "target": "/semantic/harbor.md" });
+        let with = |statement| {
+            let mut instance = minimal_valid_document();
+            instance["provenance"] = json!({ "confidence": 0.9, "statements": [statement] });
+            validate_document(&instance)
+        };
+        for good in [
+            json!({ "attribute": "built", "confidence": 0 }),
+            json!({ "relationship": link(), "confidence": 0.7 }),
+        ] {
+            assert!(with(good.clone()).is_ok(), "{good}");
+        }
+        for bad in [
+            json!({ "attribute": "built" }),
+            json!({ "confidence": 0.7 }),
+            json!({ "attribute": "built", "confidence": 1.1 }),
+            json!({ "attribute": "built", "relationship": link(), "confidence": 0.7 }),
+            json!({ "relationship": { "type": "part-of" }, "confidence": 0.7 }),
+        ] {
+            assert!(with(bad.clone()).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
     fn a_uri_field_that_is_no_absolute_uri_is_invalid() {
         let ontology = |uri: &str| {
             let mut instance = minimal_valid_document();
@@ -647,6 +673,33 @@ mod tests {
             }
         });
         assert!(validate_ontology_definition(&ontology).is_ok());
+    }
+
+    #[test]
+    fn an_ontology_states_its_address_its_matches_and_the_metadata_of_a_link() {
+        // MIF 1.7.0, sections 10.8.8 and 10.8.9.
+        let with = |base_uri: &str, term: &str, kind: serde_json::Value| {
+            let mappings = json!({ "closeMatch": [term] });
+            validate_ontology_definition(&json!({
+                "ontology": { "id": "harbor", "version": "1.0.0", "base_uri": base_uri },
+                "entity_types": [{ "name": "berth", "base": "semantic", "mappings": mappings }],
+                "relationships": {
+                    "moors-at": { "mappings": mappings, "metadata": { "since": kind } },
+                },
+            }))
+        };
+        let (base, term) = ("https://example.org/harbor/", "https://example.org/berth");
+        with(base, term, json!({ "type": "string" })).unwrap();
+        assert!(
+            with(
+                "https://example.org/harbor",
+                term,
+                json!({ "type": "string" })
+            )
+            .is_err()
+        );
+        assert!(with(base, "ex:berth", json!({ "type": "string" })).is_err());
+        assert!(with(base, term, json!({})).is_err());
     }
 
     #[test]

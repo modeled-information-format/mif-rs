@@ -1,18 +1,18 @@
 {
-  "mifSpecVersion": "1.6.0",
-  "source": "https://mif-spec.dev/schema/1.6.0/",
+  "mifSpecVersion": "1.7.0",
+  "source": "https://mif-spec.dev/schema/1.7.0/",
   "files": {
     "mif.schema.json": {
       "upstream": "mif.schema.json",
-      "sha256": "b519d1a3c0d9bbc9ee5639820ff28dc1adde7d94a1960f32e372dc264234bea1"
+      "sha256": "f5ca3581d94bcb1e6901e6fbcb14632bb69656ae26f5329945a1ee020c6b29c2"
     },
     "citation.schema.json": {
       "upstream": "citation.schema.json",
-      "sha256": "eb4cf77f64b249d0ef9a4c8c5c5286119c0204a9815598ac95ff715cc7d21968"
+      "sha256": "2430452ff0b635648caeb5a75c3be3ac17b74fa20c442aa237f0493a72f36ea7"
     },
     "ontology.schema.json": {
       "upstream": "ontology/ontology.schema.json",
-      "sha256": "f06f2c30617cea3d765f29217e7b6255a056e87ae8180d71e3e4458006fd43cb"
+      "sha256": "16c4b3e0028040c33b9e04518b20c28bf4a6668070e01ab3d8f8c30b70171cb5"
     },
     "definitions/entity-reference.schema.json": {
       "upstream": "definitions/entity-reference.schema.json",
