@@ -10,6 +10,7 @@ use std::path::Path;
 use std::time::Instant as Clock;
 
 use mif_retrieval_core::{DocId, Instant, Scope};
+use mif_retrieval_graph::check_answer;
 use rmcp::model::{CallToolRequestParams, JsonObject};
 use rmcp::service::{RoleClient, RunningService, ServiceExt};
 use rmcp::transport::TokioChildProcess;
@@ -352,7 +353,9 @@ fn quote(hit: &Value) -> Option<(String, String)> {
         fenced ^= fence;
         !fence && !fenced
     });
-    let line = prose.find(|line| line.contains(|c: char| c.is_ascii_digit()))?;
+    // A line without a figure or a date gets no verdict to compare.
+    let is_checked = |line: &&str| check_answer(line, &[]).iter().any(|s| s.checked);
+    let line = prose.find(is_checked)?;
     Some((hit["id"].as_str()?.to_string(), line.trim().to_string()))
 }
 
@@ -570,6 +573,18 @@ mod tests {
             (quote(&hit(false)).is_some(), quote(&hit(true))),
             (true, None)
         );
+    }
+
+    /// The server gives no verdict on such a line, so it says nothing of the gate.
+    #[test]
+    fn a_line_whose_digits_are_no_figures_is_not_quoted() {
+        let hit = |lines: &str| {
+            let text = format!("<retrieved-content doc=\"a\">{lines}</retrieved-content>");
+            json!({"id": "urn:mif:a", "text": text})
+        };
+        assert_eq!(quote(&hit("See page 12.")), None);
+        let (_, line) = quote(&hit("See page 12.\nIt rose 8 percent.")).unwrap();
+        assert_eq!(line, "It rose 8 percent.");
     }
 
     #[test]

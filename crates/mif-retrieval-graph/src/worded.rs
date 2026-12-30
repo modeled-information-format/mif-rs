@@ -4,6 +4,7 @@
 use std::ops::Range;
 use std::sync::LazyLock;
 
+use crate::claims::FILE_NAME;
 use crate::pattern::Pattern;
 
 const UP_TO_NINETEEN: [&str; 19] = [
@@ -32,17 +33,35 @@ const TENS: [&str; 8] = [
 ];
 const SCALES: &str = "hundred|thousand|million|billion|trillion";
 /// What makes another number of the words beside it.
-const OTHERS: &str = "dozen|point|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|\
-    tenth|eleventh|twelfth|hundredth|thousandth";
+const OTHERS: &str = "dozen|point|hundredth|thousandth";
+const ORDINALS: &str =
+    "first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth";
 
 /// Words of numbers that belong together, with "and" only after a scale, so
 /// that "ten and twenty" are two numbers.
 static RUN: LazyLock<Pattern> = LazyLock::new(|| {
     let (small, tens) = (UP_TO_NINETEEN.join("|"), TENS.join("|"));
-    let word = format!("(?:{small}|{tens}|{SCALES}|{OTHERS})");
+    let word = format!("(?:{small}|{tens}|{SCALES}|{OTHERS}|{ORDINALS})");
     let part = format!(r"(?:(?:{SCALES})\s+and\s+{word}|{word})");
-    Pattern::new(&format!(r"(?i)\b{part}(?:[\s\-]+{part})*\b"))
+    Pattern::new(&format!(
+        r"(?i)\b{part}(?:[\s\-\u{{2010}}\u{{2011}}]+{part})*\b"
+    ))
 });
+/// An ordinal that only comes before a number, as in "the first fifty".
+static ORDINAL: LazyLock<Pattern> =
+    LazyLock::new(|| Pattern::new(&format!(r"(?i)^(?:{ORDINALS})\s+(?=\p{{L}})")));
+/// The time that ends "a thirty second pause". After "the" it is an ordinal.
+static SECOND: LazyLock<Pattern> =
+    LazyLock::new(|| Pattern::new(r"(?i)[\s\-\x{2010}\x{2011}]+second$"));
+static ONE_OF: LazyLock<Pattern> = LazyLock::new(|| Pattern::new(r"(?i)\b(?:an?|each|every)\s+$"));
+static FILE: LazyLock<Pattern> = LazyLock::new(|| Pattern::new(FILE_NAME));
+/// What joins the numbers after a locator, as in "pages ten and twelve".
+static JOINED: LazyLock<Pattern> =
+    LazyLock::new(|| Pattern::new(r"(?i)^\s*(?:to|and|or|,|[\-–/])\s*$"));
+/// What a number is of, so that it does not belong to the locator before it, as
+/// in "step three and twelve boats".
+static OF: LazyLock<Pattern> =
+    LazyLock::new(|| Pattern::new(r"(?i)^\s+(?!(?:of|in|on|and|or|to)\b)\p{L}"));
 static UNIT: LazyLock<Pattern> = LazyLock::new(|| Pattern::new(r"(?i)^\s*(?:%|per\s?cent\b)"));
 static CLOCK: LazyLock<Pattern> = LazyLock::new(|| Pattern::new(r"(?i)^\s+o['’]clock\b"));
 /// What a number after it only points to, as "page" does.
@@ -64,22 +83,47 @@ pub struct Worded {
 }
 
 /// The numbers from 1 to 99 that `text` has in words. A larger number, an
-/// ordinal, a clock time, and a number that only says where something is, as in
-/// "page ten", are none.
+/// ordinal, a clock time, the name of a file, and a number that only says where
+/// something is, as in "pages ten and twelve", are none.
 pub fn worded(text: &str) -> Vec<Worded> {
-    let runs = RUN.all(text).filter_map(|found| found.get(0));
-    let numbers = runs.filter_map(|run| {
-        let (before, after) = (text.get(..run.start())?, text.get(run.end()..)?);
-        if CLOCK.is_match(after) || LOCATOR.is_match(before) {
-            return None;
+    let files = FILE.all(text).filter_map(|found| found.get(0));
+    let files: Vec<Range<usize>> = files.map(|file| file.range()).collect();
+    // The end of the last number that says where something is.
+    let mut located: Option<usize> = None;
+    let mut numbers = Vec::new();
+    for run in RUN.all(text).filter_map(|found| found.get(0)) {
+        let before = text.get(..run.start()).unwrap_or_default();
+        let after = text.get(run.end()..).unwrap_or_default();
+        let between = located.and_then(|end| text.get(end..run.start()));
+        let goes_on = between.is_some_and(|between| JOINED.is_match(between));
+        if LOCATOR.is_match(before) || (goes_on && !OF.is_match(after)) {
+            located = Some(run.end());
+            continue;
         }
-        Some(Worded {
-            value: value(run.as_str())?,
-            place: run.range(),
+        let in_file = files.iter().any(|file| file.contains(&run.start()));
+        if in_file || CLOCK.is_match(after) {
+            continue;
+        }
+        let place = number_in(run.range(), run.as_str(), before);
+        let words = text.get(place.clone()).unwrap_or_default();
+        numbers.extend(value(words).map(|value| Worded {
+            value,
+            place,
             unit: UNIT.is_match(after),
-        })
-    });
-    numbers.collect()
+        }));
+    }
+    numbers
+}
+
+/// Where the number is in the words `run` at `place`, which can have an ordinal
+/// before it or the unit "second" after it.
+fn number_in(place: Range<usize>, run: &str, before: &str) -> Range<usize> {
+    let ordinal = ORDINAL.all(run).find_map(|found| found.get(0));
+    let start = ordinal.map_or(0, |found| found.end());
+    let second = SECOND.all(run).find_map(|found| found.get(0));
+    let second = second.filter(|_| ONE_OF.is_match(before));
+    let end = second.map_or(run.len(), |found| found.start());
+    place.start + start..place.start + end
 }
 
 /// The numbers in words that `text` asserts, by the rule for digits: those of
@@ -131,7 +175,9 @@ mod tests {
 
     #[test]
     fn every_pattern_can_be_read() {
-        let all = [&RUN, &UNIT, &CLOCK, &LOCATOR];
+        let all = [
+            &RUN, &UNIT, &CLOCK, &LOCATOR, &ORDINAL, &SECOND, &ONE_OF, &FILE, &JOINED, &OF,
+        ];
         assert!(all.iter().all(|pattern| pattern.is_readable()));
     }
 
@@ -147,6 +193,14 @@ mod tests {
         );
         assert_eq!(values("nineteen lamps and one boat"), [19, 1]);
         assert_eq!(values("in ten seconds"), [10]);
+        // Hyphens that do not end a line, as generated and typeset text has them.
+        assert_eq!(values("thirty\u{2011}four or fifty\u{2010}one"), [34, 51]);
+        assert_eq!(values("the first fifty-one customers"), [51]);
+        assert_eq!(
+            values("a thirty second pause, a forty-second wait"),
+            [30, 40]
+        );
+        assert_eq!(values("After step three and twelve boats"), [12]);
     }
 
     #[test]
@@ -162,6 +216,10 @@ mod tests {
             "in nineteen ninety-five",
             "at ten o'clock",
             "see page ten and step eleven",
+            "see pages ten and twelve, or lines twenty to thirty",
+            "the thirty second floor",
+            "the first",
+            "read twelve-factor.md",
             "tenants, someone, and the twenties",
         ] {
             let found = values(text);

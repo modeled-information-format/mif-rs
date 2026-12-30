@@ -91,7 +91,8 @@ impl Evidence {
     }
 
     /// Whether a passage states the number `figure`, in digits or in words, by
-    /// the rule of [`Self::states_figure`].
+    /// the rule of [`Self::states_figure`]. One below ten in words needs a unit:
+    /// "one of them" states no number.
     fn states_number(&self, figure: &str, words: &std::collections::BTreeSet<String>) -> bool {
         if self.states_figure(figure, words) {
             return true;
@@ -102,7 +103,7 @@ impl Evidence {
                 let numbers = worded(passage);
                 // The words of a number do not say what it is of.
                 let about = || content_stems(&without(passage, &numbers));
-                numbers.iter().any(|number| number.value == value)
+                asserted(passage).iter().any(|number| number.value == value)
                     && (words.is_empty() || !about().is_disjoint(words))
             })
         })
@@ -175,7 +176,7 @@ fn check(text: &str, cited: &[Evidence]) -> CheckedSentence {
     let found = figures(text);
     let own = prose(text);
     let in_words = asserted(&own);
-    let words = stems(&without(&own, &in_words));
+    let words = stems(&without(&own, &worded(&own)));
     let mut stated_by = std::collections::BTreeSet::new();
     let mut missing = Vec::new();
     let mut hold = |claim: &String, states: &dyn Fn(&Evidence) -> bool| {
@@ -349,5 +350,21 @@ mod tests {
         let of_years = evidence("Ada is thirty-four years old.");
         let chairs = check("The room has thirty-four chairs.", &[of_years]);
         assert_eq!(chairs.supported, Some(false));
+    }
+
+    #[test]
+    fn a_word_that_only_looks_like_the_number_states_nothing() {
+        let held = |answer: &str, page: &str| check(answer, &[evidence(page)]).supported;
+        let page = "One of the errors was fixed.";
+        assert_eq!(held("Errors rose 1%.", page), Some(false));
+        let page = "Errors rose one percent.";
+        assert_eq!(held("Errors rose 1%.", page), Some(true));
+        // What is copied is stated, also where small numbers are all it is about.
+        let same = "Nine of the twelve did.";
+        assert_eq!(held(same, same), Some(true));
+        let page = "Ada is thirty\u{2011}four years old.";
+        assert_eq!(held("Ada is 30 years old.", page), Some(false));
+        assert_eq!(held("Ada is 34 years old.", page), Some(true));
+        assert_eq!(held("See pages ten and twelve of the report.", page), None);
     }
 }

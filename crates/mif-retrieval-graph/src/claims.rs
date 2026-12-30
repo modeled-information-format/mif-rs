@@ -49,6 +49,9 @@ static MARKUP: LazyLock<Vec<Pattern>> = LazyLock::new(|| {
     patterns.map(Pattern::new).into()
 });
 
+/// The name of a file, which says nothing with its numbers.
+pub(crate) const FILE_NAME: &str = r"(?i)[\w/&'\-]+(?:\.[\w&'\-]+)*\.(?:md|markdown|pdf|json|ya?ml|csv|tsv|txt|png|jpe?g|gif|svg|html?|docx?|xlsx?|pptx?)\b";
+
 /// What has digits and is no figure, in the order to take it out, with what
 /// to put there: fields, list markers with a leading date, reference labels,
 /// UUIDs, the time after a date, clock times, file names, and locators.
@@ -69,10 +72,7 @@ static NOT_FIGURES: LazyLock<Vec<(Pattern, &str)>> = LazyLock::new(|| {
             "$1",
         ),
         (r"\b\d{1,2}:\d{2}(?::\d{2})?\b", " "),
-        (
-            r"(?i)[\w/&'\-]+(?:\.[\w&'\-]+)*\.(?:md|markdown|pdf|json|ya?ml|csv|tsv|txt|png|jpe?g|gif|svg|html?|docx?|xlsx?|pptx?)\b",
-            " ",
-        ),
+        (FILE_NAME, " "),
         (r"§\s?\d+(?:\.\d+)*", " "),
         (
             r"(?i)\b(?:lines?|L|rows?|slides?|pages?|p\.|pp\.|sections?|chapters?|steps?|figures?|fig\.|tables?|appendix|phases?|versions?|levels?|v)\s?\d+(?:\.\d+)*(?:\s*[\-–/]\s*\d+(?:\.\d+)*|\s*(?:to|and|or|,)\s*\d+(?:\.\d+)*(?!\d)(?!\s+(?!(?:of|in|on|and|or|to)\b)\p{L}))*",
