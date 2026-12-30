@@ -138,10 +138,13 @@ impl ProblemCode {
 
     /// Whether the problem says that nothing defines a name. An ontology that
     /// is not there may define it.
-    const fn is_about_the_unknown(self) -> bool {
+    pub(crate) const fn is_about_the_unknown(self) -> bool {
         matches!(
             self,
-            Self::UnknownType | Self::UndeclaredAttribute | Self::UndeclaredNamespace
+            Self::UnknownType
+                | Self::UndeclaredAttribute
+                | Self::UndeclaredMetadata
+                | Self::UndeclaredNamespace
         )
     }
 }

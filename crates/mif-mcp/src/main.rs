@@ -50,8 +50,8 @@ struct ValidateParams {
     /// namespace, and relationships with their targets. An error makes
     /// the document invalid; a warning is in the answer.
     ontologies_dir: Option<PathBuf>,
-    /// With `ontologies_dir`: an undeclared attribute, namespace, or metadata key is an error,
-    /// and not a warning. Off by default.
+    /// With `ontologies_dir`: an undeclared attribute, namespace, or
+    /// `metadata` key of a relationship is an error, and not a warning. Off by default.
     strict: Option<bool>,
     /// With `ontologies_dir`: a folder that holds the document, also at a depth. If the document is in
     /// no bundle, the targets of its relationships are looked for in this folder
@@ -91,8 +91,8 @@ struct IngestParams {
     /// namespace, and relationships with their targets. With an error
     /// it is not stored; a warning is in the answer.
     ontologies_dir: Option<PathBuf>,
-    /// With `ontologies_dir`: an undeclared attribute, namespace, or metadata key is an error,
-    /// and not a warning. Off by default.
+    /// With `ontologies_dir`: an undeclared attribute, namespace, or
+    /// `metadata` key of a relationship is an error, and not a warning. Off by default.
     strict: Option<bool>,
     /// With `ontologies_dir`: a folder that holds the document, also at a depth. If the document is in
     /// no bundle, the targets of its relationships are looked for in this folder

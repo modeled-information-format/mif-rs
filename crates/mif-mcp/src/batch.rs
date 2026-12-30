@@ -45,8 +45,8 @@ pub(crate) struct ValidateCorpusParams {
     /// namespace, and relationships with their targets. An error is a
     /// failure of that document; warnings are listed apart.
     pub(crate) ontologies_dir: Option<PathBuf>,
-    /// With `ontologies_dir`: an undeclared attribute, namespace, or metadata key is an error,
-    /// and not a warning. Off by default.
+    /// With `ontologies_dir`: an undeclared attribute, namespace, or
+    /// `metadata` key of a relationship is an error, and not a warning. Off by default.
     pub(crate) strict: Option<bool>,
     /// The most failures to list (default 25, at most 100). The counts
     /// always cover every document.
@@ -75,8 +75,8 @@ pub(crate) struct IngestCorpusParams {
     /// namespace, and relationships with their targets. A document
     /// with an error is not stored; warnings are listed apart.
     pub(crate) ontologies_dir: Option<PathBuf>,
-    /// With `ontologies_dir`: an undeclared attribute, namespace, or metadata key is an error,
-    /// and not a warning. Off by default.
+    /// With `ontologies_dir`: an undeclared attribute, namespace, or
+    /// `metadata` key of a relationship is an error, and not a warning. Off by default.
     pub(crate) strict: Option<bool>,
     /// The most failures to list (default 25, at most 100). The counts
     /// always cover every document.

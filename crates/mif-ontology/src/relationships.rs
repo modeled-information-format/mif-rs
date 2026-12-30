@@ -77,39 +77,74 @@ pub enum Target {
 
 /// The `metadata` that a relationship takes, as its ontology declares it, ready
 /// to be checked.
-#[derive(Debug, Default)]
-pub struct MetadataBlock {
-    /// A validator for each key.
-    keys: BTreeMap<String, Validator>,
-    /// The keys whose definition is no JSON Schema that this check can use, each
-    /// with the reason.
-    unusable: BTreeMap<String, String>,
+#[derive(Debug)]
+pub enum MetadataBlock {
+    /// The declaration is no mapping of keys, so nothing can be checked.
+    NoMapping,
+    Keys {
+        /// A validator for each key.
+        keys: BTreeMap<String, Validator>,
+        /// The keys whose definition cannot be used, each with the reason.
+        unusable: BTreeMap<String, String>,
+    },
 }
 
 impl MetadataBlock {
-    fn of(definitions: &Map<String, Value>) -> Self {
-        let mut block = Self::default();
+    fn of(declared: &Value) -> Self {
+        let Some(definitions) = declared.as_object() else {
+            return Self::NoMapping;
+        };
+        let (mut keys, mut unusable) = (BTreeMap::new(), BTreeMap::new());
         for (key, definition) in definitions {
-            match attribute_validator(definition, "") {
+            // Without a `type`, a misspelled keyword would allow any value.
+            let validator = if definition.get("type").is_some() {
+                attribute_validator(definition, "")
+            } else {
+                Err("it has no `type`".to_owned())
+            };
+            match validator {
                 Ok(validator) => {
-                    block.keys.insert(key.clone(), validator);
+                    keys.insert(key.clone(), validator);
                 },
                 Err(reason) => {
-                    block.unusable.insert(key.clone(), reason);
+                    unusable.insert(key.clone(), reason);
                 },
             }
         }
-        block
+        Self::Keys { keys, unusable }
+    }
+
+    /// What is not checked in a relationship of the type `kind`, each as a
+    /// sentence without its end.
+    fn unchecked(&self, kind: &str) -> Vec<String> {
+        match self {
+            Self::NoMapping => vec![format!(
+                "the `metadata` of the relationship '{kind}' is not checked, because its \
+                 declaration is not a mapping of keys"
+            )],
+            Self::Keys { unusable, .. } => {
+                let of_each = unusable.iter().map(|(key, reason)| {
+                    format!(
+                        "the metadata key '{key}' of the relationship '{kind}' is not checked, \
+                         because its definition cannot be used: {reason}"
+                    )
+                });
+                of_each.collect()
+            },
+        }
     }
 
     /// What is wrong with the value of `key` in a relationship of the type
     /// `kind`, if anything is.
     fn problem(&self, kind: &str, key: &str, value: &Value) -> Option<(ProblemCode, String)> {
-        if let Some(validator) = self.keys.get(key) {
+        let Self::Keys { keys, unusable } = self else {
+            return None;
+        };
+        if let Some(validator) = keys.get(key) {
             let error = validator.iter_errors(value).next()?;
             return Some((ProblemCode::WrongValue, error.to_string()));
         }
-        (!self.unusable.contains_key(key)).then(|| {
+        (!unusable.contains_key(key)).then(|| {
             let message = format!("the relationship '{kind}' does not declare '{key}'");
             (ProblemCode::UndeclaredMetadata, message)
         })
@@ -211,7 +246,7 @@ impl OntologyCheck {
             return Vec::new();
         };
         let stated = ontology.relationship(kind);
-        let Some(stated) = stated.and_then(|one| one.get("metadata")?.as_object()) else {
+        let Some(stated) = stated.and_then(|one| one.get("metadata")) else {
             return Vec::new();
         };
         // An ontology that is not there may declare more.
@@ -232,7 +267,7 @@ impl OntologyCheck {
             Some(CheckProblem::new(code, place, message))
         });
         problems
-            .filter(|problem| is_whole || problem.code != ProblemCode::UndeclaredMetadata)
+            .filter(|problem| is_whole || !problem.code.is_about_the_unknown())
             .collect()
     }
 
@@ -242,14 +277,9 @@ impl OntologyCheck {
         let of_id = self.metadata.iter().filter(|((of, _), _)| of == id);
         let mut of_id: Vec<_> = of_id.map(|((_, kind), block)| (kind, block)).collect();
         of_id.sort_by_key(|(kind, _)| *kind);
-        of_id.into_iter().flat_map(|(kind, block)| {
-            block.unusable.iter().map(move |(key, reason)| {
-                format!(
-                    "the metadata key '{key}' of the relationship '{kind}' is not checked, \
-                     because its definition cannot be used: {reason}"
-                )
-            })
-        })
+        of_id
+            .into_iter()
+            .flat_map(|(kind, block)| block.unchecked(kind))
     }
 }
 
