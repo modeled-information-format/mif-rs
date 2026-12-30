@@ -217,7 +217,8 @@ mod search {
             .iter()
             .map(|(_, urn)| urn.as_str())
             .collect();
-        assert_eq!(mentions, ["urn:x:0"]);
+        // Only the document 0 defines the entity, so the entity is the document.
+        assert_eq!(mentions, [id(0)]);
         assert_eq!(index.called(&who).unwrap().len(), 1);
         assert_eq!(index.entity_vectors(&who).unwrap().len(), 1);
         assert_eq!(index.edge_types(&who).unwrap(), ["uses"]);
