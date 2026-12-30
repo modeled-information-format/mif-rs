@@ -106,6 +106,7 @@ pub fn build_at(
         embedder: &embedder,
         ignore: GlobSet::empty(),
         calibration: CalibrationConfig::default(),
+        made_by: None,
     };
     Ok(indexer.run(root, &mut Index::open(file)?)?)
 }
@@ -145,6 +146,7 @@ pub fn engine_at(
         routing: Routing::built_in()?,
         calibration: CalibrationConfig::default(),
         now,
+        updates: mif_retrieval_mcp::Updates::default(),
         log: Box::new(log),
     })?)
 }

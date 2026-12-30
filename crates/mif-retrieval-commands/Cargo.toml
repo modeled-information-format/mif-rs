@@ -30,3 +30,6 @@ mif-problem.workspace = true
 mif-retrieval-mcp.workspace = true
 mif-retrieval-models.workspace = true
 mif-retrieval-pipeline.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

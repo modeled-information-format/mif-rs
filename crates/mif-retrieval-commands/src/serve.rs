@@ -2,12 +2,13 @@
 
 use clap::Args;
 use mif_retrieval_core::Instant;
-use mif_retrieval_mcp::{Engine, Settings, serve_stdio};
+use mif_retrieval_mcp::{Engine, Settings, Updates, serve_stdio};
 
 use crate::log::{Log, LogArgs};
 use crate::open::OpenArgs;
 use crate::options::Options;
 use crate::settings::CommandError;
+use crate::update::{UpdateMode, Updater};
 
 #[derive(Debug, Args)]
 pub struct ServeArgs {
@@ -17,6 +18,10 @@ pub struct ServeArgs {
     /// program itself.
     #[arg(long, required = true)]
     stdio: bool,
+    /// When to update the index, in the way that the command `index` last did
+    /// [default: the configuration file's `update`, or else start].
+    #[arg(long, value_name = "WHEN")]
+    update: Option<UpdateMode>,
     /// Answer as if it were this instant, so that a run can be repeated.
     #[arg(long, hide = true, value_name = "INSTANT")]
     now: Option<Instant>,
@@ -30,7 +35,28 @@ impl ServeArgs {
         let (folders, mut config) = self.open.configuration(options)?;
         let log = Log::open(self.log, std::mem::take(&mut config.log))?;
         log.take_panics();
+        let bundle = self.open.bundle()?;
+        let mode = match (self.update, &bundle) {
+            (Some(mode), None) if mode != UpdateMode::Off => {
+                return Err(CommandError::Settings(
+                    "--update needs the folder of the bundle; name it before the options"
+                        .to_string(),
+                ));
+            },
+            (Some(mode), _) => mode,
+            // An answer that is to come out the same needs the same index.
+            (None, _) if self.now.is_some() => UpdateMode::Off,
+            (None, _) => config.update.unwrap_or_default(),
+        };
         let opened = self.open.open(&folders, &config)?;
+        let updates = Updates::default();
+        let keeper = bundle.map(|root| Updater {
+            root,
+            file: opened.file.clone(),
+            options: options.clone(),
+            log: log.clone(),
+            updates: updates.clone(),
+        });
         let engine = Engine::new(Settings {
             file: opened.file,
             who: opened.who,
@@ -39,8 +65,13 @@ impl ServeArgs {
             routing: opened.routing,
             calibration: opened.calibration,
             now: self.now,
+            updates,
             log: Box::new(move |event| log.write(event)),
         })?;
+        if let Some(keeper) = keeper {
+            let failed = |e| CommandError::Settings(format!("no thread for updates: {e}"));
+            keeper.start(mode).map_err(failed)?;
+        }
         serve_stdio(engine)?;
         Ok(String::new())
     }

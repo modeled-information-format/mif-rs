@@ -12,8 +12,8 @@ You need `mif-retrieval` on your `PATH` and a folder of MIF documents; see
 
 ## 1. Build the index
 
-The server reads an index and does not build one. Build it first, and again
-whenever the documents change:
+The server needs an index that is there already. Build it once, with the
+arguments that you want each later update to use too:
 
 ```sh
 mif-retrieval index /path/to/bundle
@@ -44,7 +44,47 @@ In a client that reads a `.mcp.json` file, that is:
 To serve an index file, such as one loaded from a release, give `--index`
 in place of the folder: `mif-retrieval serve --index /path/to/index.db --stdio`.
 
-## 3. Say what the agent may read
+## 3. Keep the index up to date
+
+When the server starts, it updates the index once, in the background. To have it
+take in changes while it runs too, add `--update watch`:
+
+```sh
+mif-retrieval serve /path/to/bundle --stdio --update watch
+```
+
+| Value | When the index is updated |
+| --- | --- |
+| `off` | Never by the server |
+| `start` | Once, when the server starts (the default) |
+| `watch` | When the server starts, and after each change |
+
+To set it for all servers, write `update = "watch"` in the configuration file.
+
+With `watch`, the server looks at the files every two seconds, or less often on a
+slow drive. It starts an update when they are the same in two looks in a row, and
+after 30 seconds at the latest. A change is therefore in the answers a few seconds
+later, plus the time that the update takes. Until then, the answers come from the
+build before it.
+
+An update does what your last `mif-retrieval index` for this folder did, with the
+same `--ignore`, `--scopes`, `--models`, `--pii-check`, and `--config`. Servers of
+one bundle take turns, and use what another has just built.
+
+Each answer says in `index.update` how things stand:
+
+| Value | Meaning |
+| --- | --- |
+| left out | The server is not updating the index, and nothing went wrong |
+| `running` | An update is running; the answer is from the build before it |
+| `watching` | The server looks for changes |
+| `failed` | The last update failed. The log has the reason, and so has `mif-retrieval index`. With `watch`, the server tries again after a minute or the next change |
+| `not_possible` | The server may not update this index. Run `mif-retrieval index` once: the index then says how it is made |
+
+The server never updates an index that was loaded from a release, built from another
+folder or with another embedding model, or built by a version before 0.22.0.
+
+## 4. Say what the agent may read
 
 The agent reads as one reader. Without `--scope` that reader has the
 configuration file's `principal.scopes`, or else `local/_local` and
@@ -57,7 +97,7 @@ mif-retrieval serve /path/to/bundle --stdio --scope local/board --scope local/_s
 A document outside those scopes is not found, not read, and not passed
 through on the way to another.
 
-## 4. Keep the log out of the way
+## 5. Keep the log out of the way
 
 The log is JSON lines on standard error, without the text of any question or
 document. To keep it, add `--log-file <FILE>`; to drop it, `--log-level off`.
@@ -75,4 +115,4 @@ the identifiers (`urn:mif:…`) of the documents in its answer.
 | --- | --- | --- |
 | The client reports that the server exited at once | There is no index for that folder | Run `mif-retrieval index` on the folder, then start the client again |
 | A document you know is not found | It is in a scope that the server was not started with | Add its scope with `--scope` |
-| Answers do not have a recent change; `index.built_at` in the answer is before it | The index is older than the documents | Run `mif-retrieval index` again |
+| Answers do not have a recent change; `index.built_at` in the answer is before it | The index is older than the documents | Look at `index.update` in the answer, and see [Keep the index up to date](#3-keep-the-index-up-to-date) |

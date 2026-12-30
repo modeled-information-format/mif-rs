@@ -90,6 +90,7 @@ impl PipelineIndex {
             embedder,
             ignore: GlobSet::empty(),
             calibration: CalibrationConfig::default(),
+            made_by: None,
         };
         let mut index = Index::open(path)?;
         let build = indexer.run(folder, &mut index)?;

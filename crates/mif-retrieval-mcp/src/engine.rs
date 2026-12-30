@@ -23,6 +23,7 @@ use crate::envelope::Name;
 use crate::error::{not_reranked, rebuild};
 use crate::namesakes::Namesakes;
 use crate::tool::Tool;
+use crate::updates::Updates;
 use crate::{Refusal, ToolError};
 
 /// Writes an event to the log.
@@ -45,6 +46,8 @@ pub struct Settings {
     pub calibration: CalibrationConfig,
     /// When it is, for a run that is to be repeated; the clock says otherwise.
     pub now: Option<Instant>,
+    /// What the answers say of the updates of the index.
+    pub updates: Updates,
     /// Where events go.
     pub log: Log,
 }
@@ -190,9 +193,10 @@ impl Engine {
             return self.logged("unknown", watch, |_| Err(error));
         };
         let answer = self.logged(tool.name(), watch, |work| {
-            let age = work.age;
+            // Before the work: an update that ends during it is not in the answer.
+            let (age, update) = (work.age, self.settings.updates.state());
             let answer = self.run(tool, arguments, work)?;
-            let answer = answer.with_namesakes(&work.namesakes)?.aged(age)?;
+            let answer = answer.with_namesakes(&work.namesakes)?.aged(age, update)?;
             Ok((answer.body, answer.results))
         });
         answer.map(Value::Object)

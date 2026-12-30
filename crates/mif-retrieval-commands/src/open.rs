@@ -9,7 +9,7 @@ use mif_retrieval_models::Embedder;
 use mif_retrieval_pipeline::{Reranking, Routing};
 
 use crate::options::Options;
-use crate::settings::{CommandError, Config, Folders, RerankCandidates, must_be_indexed};
+use crate::settings::{CommandError, Config, Folders, RerankCandidates, bundle, must_be_indexed};
 
 #[derive(Debug, Args)]
 pub struct OpenArgs {
@@ -66,6 +66,11 @@ impl OpenArgs {
     /// The folders and the configuration file.
     pub fn configuration(&self, options: &Options) -> Result<(Folders, Config), CommandError> {
         options.configuration(self.config.as_deref())
+    }
+
+    /// The folder of the bundle, whole, when one is named.
+    pub fn bundle(&self) -> Result<Option<PathBuf>, CommandError> {
+        self.root.as_deref().map(bundle).transpose()
     }
 
     /// Finds the index and loads the models.

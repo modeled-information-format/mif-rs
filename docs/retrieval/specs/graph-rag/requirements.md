@@ -151,6 +151,19 @@ rebuild, so that the index stays current at low cost.
 8. WHEN the indexer runs, it SHALL assign every document's access scope again
    from the current scope rules, whether or not the document's content
    changed.
+9. WHERE updates are `start` or `watch`, WHEN the server starts, it SHALL
+   update the index in the background and answer from the last whole build
+   until then.
+10. WHERE updates are `watch`, WHEN the files have been the same in two looks
+    after a change, or have gone on changing for 30 seconds, the server SHALL
+    update the index.
+11. The server SHALL update an index only in the way that the last run of the
+    command `index` made it, and only from the same folder and with the same
+    embedding model.
+12. WHILE one process updates an index, the others SHALL NOT, and SHALL use its
+    build when that began after their look at the files.
+13. IF an update fails or may not be done, THEN every answer SHALL say so, and
+    the index SHALL stay as it was.
 
 ### 3. Evolve the store schema without breaking readers
 
@@ -435,9 +448,10 @@ handled before indexing, so that retrieval cannot be used to inject or leak.
    any other text.
 3. WHERE `pii.check` is `block`, the indexer SHALL exclude a document with a
    finding from the index.
-4. The server SHALL open the index read-only, and the index SHALL record for
-   every edge its authoring document, whose provenance and trust level it
-   stores.
+4. The server SHALL answer every request from an index that it opened
+   read-only, and no request SHALL start an update or change how one is made.
+   The index SHALL record for every edge its authoring document, whose
+   provenance and trust level it stores.
 
 ### 17. Connect to mif-release
 

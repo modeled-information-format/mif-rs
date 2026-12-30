@@ -225,3 +225,73 @@ fn a_bundle_is_indexed_searched_and_served() {
     assert_eq!(lines.count(), 0);
     assert!(server.wait().unwrap().success());
 }
+
+/// A running server takes in a document that is added, and keeps to what the
+/// command `index` was told to leave out.
+#[test]
+#[ignore = "loads the embedding model"]
+fn a_server_that_watches_takes_in_what_changes_and_nothing_else() {
+    let bench = Bench::new();
+    let kb = bench.kb();
+    let write = |number: u8, path: &str, title: &str| {
+        let file = kb.join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let text = format!(
+            "---\nid: 00000000-0000-4000-8000-{number:012}\ntype: semantic\n\
+             created: 2026-01-01T00:00:00Z\ntitle: {title}\n---\n\n# {title}\n\nIt is new.\n"
+        );
+        std::fs::write(file, text).unwrap();
+    };
+    write(1, "pump.md", "Pump");
+    write(2, "drafts/valve.md", "Valve");
+    let cache = mif_core::Folders::load().unwrap().cache.unwrap();
+    let program = |arguments: &[&str]| {
+        let mut program = bench.with_network(arguments);
+        program.args(["--cache-dir", text(&cache)]);
+        program
+    };
+    let index = ["index", text(&kb), "--ignore", "drafts/**"];
+    assert!(program(&index).output().unwrap().status.success());
+
+    let mut server = program(&["serve", text(&kb), "--stdio", "--update", "watch"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut input = server.stdin.take().unwrap();
+    let output = BufReader::new(server.stdout.take().unwrap());
+    let mut lines = output.lines();
+    let mut ask = |message: Value| {
+        writeln!(input, "{message}").unwrap();
+        serde_json::from_str::<Value>(&lines.next().unwrap().unwrap()).unwrap()
+    };
+    ask(
+        json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {
+        "protocolVersion": "2025-06-18", "capabilities": {},
+        "clientInfo": {"name": "test", "version": "0"}}}),
+    );
+    let mut concept = |name: &str| {
+        ask(
+            json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+            "name": "mif_retrieval_get_concept", "arguments": {"concept": name}}}),
+        )
+    };
+    let is_there = |answer: &Value| answer["result"]["isError"] != true;
+    assert!(is_there(&concept("Pump")));
+    assert!(!is_there(&concept("Gauge")));
+
+    write(3, "gauge.md", "Gauge");
+    let until = std::time::Instant::now() + std::time::Duration::from_mins(1);
+    let mut found = concept("Gauge");
+    while !is_there(&found) && std::time::Instant::now() < until {
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        found = concept("Gauge");
+    }
+    assert!(is_there(&found), "{found}");
+    let update = &concept("Pump")["result"]["structuredContent"]["index"]["update"];
+    assert!(*update == "watching" || *update == "running", "{update}");
+    assert!(!is_there(&concept("Valve")));
+    server.kill().unwrap();
+    server.wait().unwrap();
+}

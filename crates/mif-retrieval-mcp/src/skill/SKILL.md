@@ -61,7 +61,9 @@ date. A result says whether a document is stale, and which one replaced it:
 cite the current one, or say that you cite an old one on purpose.
 
 Every answer is from an index, and `index` says when that was built
-(`built_at`) and how many seconds ago (`age_seconds`). A document that was
+(`built_at`) and how many seconds ago (`age_seconds`). When the server keeps the
+index up to date itself, `update` says how that stands: `running`, `watching`,
+`failed`, or `not_possible`. Tell the user of the last two. A document that was
 added or changed since is not in the answer as it is now. When that matters,
 say so, and ask for `mif-retrieval index` to be run. An index that a release was
 loaded into gives the time of the load: its documents can be older than that.
