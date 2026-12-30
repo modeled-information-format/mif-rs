@@ -7,7 +7,7 @@ use rmcp::model::{
     CacheScope, ContentBlock, EmbeddedResource, GetPromptResult, ListPromptsResult, Prompt,
     PromptArgument, PromptMessage, Role,
 };
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::engine::{Engine, Watch, Work};
 use crate::resources::FIXED_MS;
@@ -159,7 +159,8 @@ impl Engine {
                 messages.push(self.embedded(value, work)?);
             }
             if !work.namesakes().is_empty() {
-                let others = serde_json::to_string(work.namesakes())?;
+                // Titles are the words of documents, and are marked as such.
+                let others = json!({"untrusted": {"also_named": work.namesakes()}});
                 let said = format!(
                     "Other documents have a name above in their titles, and one of them may be \
                      meant. If the document above does not fit, ask which one is: {others}"
