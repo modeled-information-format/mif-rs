@@ -119,6 +119,14 @@ impl Index {
         }))
     }
 
+    /// The mark of the last set of changes that was written, which no other
+    /// shares, in a copy of the file either; none if a version that did not
+    /// write one wrote it.
+    pub fn written(&self) -> Result<Option<String>, StoreError> {
+        let sql = "SELECT value FROM index_meta WHERE key = 'written'";
+        Ok(self.conn.query_row(sql, [], |row| row.get(0)).optional()?)
+    }
+
     /// At most `limit` changes, in order, of documents in the scopes of `who`,
     /// after the `n`th that they may see of `build`.
     pub fn changes_after(
@@ -200,6 +208,11 @@ impl Writer<'_> {
         }
         self.tx.execute(
             "UPDATE index_meta SET value = value + 1 WHERE key = 'build'",
+            [],
+        )?;
+        self.tx.execute(
+            "INSERT OR REPLACE INTO index_meta (key, value) \
+             VALUES ('written', lower(hex(randomblob(8))))",
             [],
         )?;
         let at = stored(Instant::now());

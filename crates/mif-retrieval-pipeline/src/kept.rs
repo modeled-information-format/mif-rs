@@ -31,16 +31,19 @@ struct Kept {
     source: Arc<Source>,
 }
 
-/// The identifier of the log of changes, the number of the build, and when the
-/// documents were indexed: a copy of the file that was put back has the log of
-/// the other, and may come to the same number.
-type Build = (String, i64, Option<Instant>);
+/// The identifier of the log of changes, the number of the build, when the
+/// documents were indexed, and the mark of the last changes. A copy of the file
+/// that was put back has the log of the other and may come to the same number;
+/// the mark tells them apart. An index that an older version wrote may have
+/// none, and an older version leaves the mark as it is but raises the number.
+type Build = (String, i64, Option<Instant>, Option<String>);
 
 fn build(index: &Index) -> Result<Option<Build>, StoreError> {
     let Some(log) = index.change_log()? else {
         return Ok(None);
     };
-    Ok(Some((log.id, log.build, index.index_meta()?.built_at)))
+    let built_at = index.index_meta()?.built_at;
+    Ok(Some((log.id, log.build, built_at, index.written()?)))
 }
 
 impl Graphs {
@@ -95,7 +98,7 @@ struct Key {
 }
 
 impl Source {
-    fn read(index: &Index, who: &Principal) -> Result<Self, StoreError> {
+    pub(crate) fn read(index: &Index, who: &Principal) -> Result<Self, StoreError> {
         let rows = index.rank_source(who)?;
         let docs = rows.docs.iter().map(|doc| {
             let window = doc.window();

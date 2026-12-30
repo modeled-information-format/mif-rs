@@ -345,11 +345,28 @@ mod graph {
         let time = "INSERT INTO index_meta VALUES ('built_at', '2026-05-01T00:00:00.000000Z')";
         db.execute(time, []).unwrap();
         assert_eq!(ties(), 1);
-        // And so may another file, which has another log.
+        // Then only the merges may differ, but each write leaves a mark of its own.
+        db.execute("INSERT INTO index_meta VALUES ('written', 'a')", [])
+            .unwrap();
+        assert_eq!(ties(), 1);
         remove(59);
+        assert_eq!(ties(), 1);
+        db.execute(
+            "UPDATE index_meta SET value = 'b' WHERE key = 'written'",
+            [],
+        )
+        .unwrap();
+        assert_eq!(ties(), 0);
+        // Another file may have the same number too, but has another log.
+        let back = "INSERT INTO edges (origin_doc, origin, ord, derived, src_id, dst_id, dst_raw, \
+                    type, strength, indexed_at) \
+                    VALUES (?1, 'relationship', 9, 0, ?1, ?2, 'x', 'uses', 1.0, '2026-01-01')";
+        db.execute(back, [id(59).as_str(), id(60).as_str()])
+            .unwrap();
+        assert_eq!(ties(), 0);
         let log = "UPDATE index_meta SET value = 'other' WHERE key = 'change_log'";
         db.execute(log, []).unwrap();
-        assert_eq!(ties(), 0);
+        assert_eq!(ties(), 1);
     }
 
     /// The graph that is kept gives what a new one does, whatever was asked before.
@@ -389,7 +406,7 @@ mod graph {
         }
         let embedder = Fixed(model());
         let new = || Searcher::new(&index, &embedder).unwrap();
-        let kept = new();
+        let kept = new().with_graphs(Arc::default());
         let local = Principal::implicit_local();
         let mut both = local.clone();
         both.scopes.insert("o/p".parse().unwrap());

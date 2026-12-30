@@ -58,6 +58,25 @@ mod tests {
         changes.collect()
     }
 
+    /// Two copies of a file that go on from the same build have the same number then.
+    #[test]
+    fn each_build_leaves_a_mark_of_its_own() {
+        let (path, mut index) = open("changes-written.db");
+        assert_eq!(index.written().unwrap(), None);
+        build(&mut index, &[doc(1, "local/a", "h")], &[]);
+        let copy = path.with_file_name("changes-written-copy.db");
+        let _ = std::fs::remove_file(&copy);
+        let db = Connection::open(&path).unwrap();
+        db.execute("VACUUM INTO ?1", [copy.to_str()]).unwrap();
+        let mut copy = Index::open(&copy).unwrap();
+        assert_eq!(index.written().unwrap(), copy.written().unwrap());
+        for index in [&mut index, &mut copy] {
+            index.writer().unwrap().commit().unwrap();
+        }
+        assert_eq!(index.change_log().unwrap(), copy.change_log().unwrap());
+        assert_ne!(index.written().unwrap(), copy.written().unwrap());
+    }
+
     #[test]
     fn each_scope_sees_its_changes_alone() {
         let (_, mut index) = open("changes-scopes.db");
