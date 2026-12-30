@@ -56,6 +56,14 @@ The last reads the commit in `gold.lock` from the checkout (or from
 same inputs give the same bytes. A test fails when `gold/fixture.jsonl` or
 `gold/proving.jsonl` does not match its corpus.
 
+After a new commit in `gold.lock` or `plugin.lock`, write the known differences
+from the plugin again. It needs `MIF_RETRIEVAL_GOLD_CORPUS` and
+`MIF_RETRIEVAL_PLUGIN_REPO`:
+
+```sh
+just parity-record
+```
+
 ## Reviewing
 
 ```sh

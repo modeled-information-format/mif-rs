@@ -46,10 +46,12 @@ changes, also where the two agree, `compare.mjs` works out the right answers:
   they must be that of `mif-retrieval`.
 - **D60**: to the plugin's changes it adds each document that was created or
   modified in the period, by the dates in the document. That must be the answer of
-  `mif-retrieval`, in the same order and with the same counts.
+  `mif-retrieval`, in the same order and with the same counts. The counts by
+  entity type are not compared.
 
 It fails when an answer is not the one that was worked out, when one differs and
-is not listed, and when a listed one does not differ any more. After a new commit
+is not listed, and when a listed one does not differ, or cannot be compared, any
+more. It also fails when a question about paths or changes is refused or cut. After a new commit
 in `eval/plugin.lock` or `eval/gold.lock`, `just parity-record` writes the list
 again. It refuses while an answer is not the one that was worked out.
 

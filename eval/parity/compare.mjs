@@ -12,8 +12,10 @@
 // whose answer differs for one of them, by a fingerprint: the corpus is not public, and
 // not all identifiers of its documents are. For every question about paths and changes,
 // this script also works out what each of the two must answer, from the documents and
-// from what the plugin says of them. The run fails
+// from what the plugin says of them. For changes it works out the documents that were
+// created or modified; the rest must be the plugin's. The run fails
 //   - when an answer is not the one that was worked out, also where the two agree,
+//     or when a question about paths or changes is refused or cut short,
 //   - when an answer differs and is not listed, and
 //   - when a listed answer does not differ, or cannot be compared, any more.
 //
@@ -319,7 +321,7 @@ function* questions(ids) {
 /** When a document says that it was created and last changed. */
 function datesOf(text) {
   const frontmatter = text.slice(0, text.indexOf("\n---", 3));
-  const at = (field) => frontmatter.match(new RegExp(`^${field}: *['"]?([^'"\\s]+)`, "m"))?.[1];
+  const at = (field) => frontmatter.match(new RegExp(`^${field}: *['"]?([^'"#\\n]+)`, "m"))?.[1].trim();
   return { created: at("created"), modified: at("modified") };
 }
 
@@ -396,6 +398,7 @@ function edits(facts, { since, until }) {
   const [from, to] = [new Date(since), new Date(until)];
   const within = (at) => at && from <= new Date(at) && new Date(at) <= to;
   return [...facts].flatMap(([id, { created, modified }]) => {
+    if (created && new Date(created) > to) return [];
     const [kind, at] = within(created) ? ["created", created] : ["modified", modified];
     return within(at) ? [{ kind, at: new Date(at).toISOString(), rest: rest([id]) }] : [];
   });
@@ -427,8 +430,9 @@ const decisions = {
       both.push(...added);
       both.sort((x, y) => byText(x.at, y.at) || KINDS.indexOf(x.kind) - KINDS.indexOf(y.kind) || byText(x.rest, y.rest));
       const count = (kind) => added.filter((one) => one.kind === kind).length;
-      const must = { counts: a.counts, changes: both.map(inWords), created: count("created"), modified: count("modified") };
-      return difference(must, { ...b, created: counted.created, modified: counted.modified }, "", WORKED_OUT.ours);
+      const must = { counts: a.counts, changes: both.map(inWords), total: both.length, created: count("created"), modified: count("modified") };
+      const { total, created, modified } = counted;
+      return difference(must, { ...b, total, created, modified }, "", WORKED_OUT.ours);
     },
   },
 };
@@ -473,13 +477,14 @@ for (const [kind, args] of questions(ids)) {
   known.delete(question);
   if (a.refused || b.refused) {
     if (listed) gone.push({ kind, args, listed_as: listed.decision, now: "refused" });
-    if (Boolean(a.refused) === Boolean(b.refused)) tally[kind].same += 1;
+    if (!decisions[kind] && Boolean(a.refused) === Boolean(b.refused)) tally[kind].same += 1;
     else differences.push({ kind, args, found: `refused: ${a.refused ?? "-"} | ${b.refused ?? "-"}` });
     continue;
   }
   if (cut?.(a, args)) {
     tally[kind].cut += 1;
     if (listed) gone.push({ kind, args, listed_as: listed.decision, now: "cut short by the plugin" });
+    if (decisions[kind]) differences.push({ kind, args, found: "cut short by the plugin" });
     continue;
   }
   even?.(a, args);
@@ -515,7 +520,7 @@ const report = {
 };
 console.log(JSON.stringify(report, null, 2));
 if (differences.length || gone.length) {
-  console.error(`parity: ${differences.length} answers are wrong or differ without being listed, and ${gone.length} listed ones do not differ any more`);
+  console.error(`parity: ${differences.length} answers are wrong or differ without being listed, and ${gone.length} listed ones do not differ, or cannot be compared, any more`);
   if (stale) console.error("parity: decisions explain every difference. If a lock file has a new commit, write the list again with `just parity-record`");
   process.exit(1);
 }
