@@ -193,8 +193,8 @@ pub fn calls(id: &str, other: &str) -> Vec<(&'static str, Value)> {
             "check_claims",
             json!({"answer": "It was 12 litres on 2025-02-01.", "cited": [id, other]}),
         ),
-        // Every sentence supported: nothing is missing, and the answer must
-        // still have the shape its schema gives.
+        // No sentence is checked: there is no verdict, and the answer must still
+        // have the shape its schema gives.
         (
             "check_claims",
             json!({"answer": "It was a mild day. Nobody counted.", "cited": [id]}),

@@ -9,6 +9,7 @@
   "answer": {
     "checks": "figures-and-dates",
     "supported": true,
+    "without_verdict": 0,
     "sentences": [
       {
         "text": "The ferry left on 2026-02-02.",

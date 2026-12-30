@@ -7,8 +7,9 @@ use std::sync::LazyLock;
 use mif_retrieval_core::Instant;
 use serde::Serialize;
 
-use crate::claims::{content_stems, figures, stems};
+use crate::claims::{content_stems, figures, prose, stems};
 use crate::pattern::Pattern;
+use crate::worded::{asserted, without, worded};
 
 const MONTHS: [&str; 12] = [
     "january",
@@ -89,6 +90,24 @@ impl Evidence {
         })
     }
 
+    /// Whether a passage states the number `figure`, in digits or in words, by
+    /// the rule of [`Self::states_figure`].
+    fn states_number(&self, figure: &str, words: &std::collections::BTreeSet<String>) -> bool {
+        if self.states_figure(figure, words) {
+            return true;
+        }
+        let value = figure.parse::<u32>().ok().filter(|value| *value < 100);
+        value.is_some_and(|value| {
+            self.passages.iter().any(|passage| {
+                let numbers = worded(passage);
+                // The words of a number do not say what it is of.
+                let about = || content_stems(&without(passage, &numbers));
+                numbers.iter().any(|number| number.value == value)
+                    && (words.is_empty() || !about().is_disjoint(words))
+            })
+        })
+    }
+
     /// Whether the document states the ISO date `date`: as it is, in words, or
     /// as a day such as "Thursday" within two weeks of the date it is about.
     pub(crate) fn states_date(&self, date: &str) -> bool {
@@ -134,8 +153,8 @@ pub struct CheckedSentence {
     pub text: String,
     /// Whether it has a figure or a date, and so was checked.
     pub checked: bool,
-    /// Whether the documents state all of them.
-    pub supported: bool,
+    /// Whether the documents state all of them; none when it was not checked.
+    pub supported: Option<bool>,
     /// Which documents state one of them, by their place in the list.
     #[serde(skip)]
     pub stated_by: Vec<usize>,
@@ -154,7 +173,9 @@ pub fn check_answer(answer: &str, cited: &[Evidence]) -> Vec<CheckedSentence> {
 
 fn check(text: &str, cited: &[Evidence]) -> CheckedSentence {
     let found = figures(text);
-    let words = stems(text);
+    let own = prose(text);
+    let in_words = asserted(&own);
+    let words = stems(&without(&own, &in_words));
     let mut stated_by = std::collections::BTreeSet::new();
     let mut missing = Vec::new();
     let mut hold = |claim: &String, states: &dyn Fn(&Evidence) -> bool| {
@@ -166,15 +187,21 @@ fn check(text: &str, cited: &[Evidence]) -> CheckedSentence {
         stated_by.extend(places);
     };
     for figure in &found.figures {
-        hold(figure, &|e| e.states_figure(figure, &words));
+        hold(figure, &|e| e.states_number(figure, &words));
+    }
+    for number in &in_words {
+        let written = own.get(number.place.clone()).unwrap_or_default();
+        let figure = number.value.to_string();
+        hold(&written.to_string(), &|e| e.states_number(&figure, &words));
     }
     for date in &found.dates {
         hold(date, &|e| e.states_date(date));
     }
+    let checked = !(found.figures.is_empty() && found.dates.is_empty() && in_words.is_empty());
     CheckedSentence {
         text: text.to_string(),
-        checked: !(found.figures.is_empty() && found.dates.is_empty()),
-        supported: missing.is_empty(),
+        checked,
+        supported: checked.then_some(missing.is_empty()),
         stated_by: stated_by.into_iter().collect(),
         missing,
     }
@@ -243,7 +270,7 @@ mod tests {
         }
         assert_eq!(missing("Done on 2026-06-30."), ["2026-06-30"]);
         let plain = [evidence("Tested 4th of May and Jun. 2.")];
-        let held = |date: &str| check_answer(date, &plain)[0].supported;
+        let held = |date: &str| check_answer(date, &plain)[0].supported == Some(true);
         assert!(held("2025-05-04") && held("2025-06-02") && !held("2025-06-03"));
     }
 
@@ -295,12 +322,32 @@ mod tests {
         assert_eq!(
             rows,
             [
-                (true, true, vec![0]),
-                (false, true, vec![]),
-                (true, false, vec![1])
+                (true, Some(true), vec![0]),
+                (false, None, vec![]),
+                (true, Some(false), vec![1])
             ]
         );
         assert_eq!(checked[2].missing, ["99"]);
-        assert!(!check("Throughput was 45 requests.", &[]).supported);
+        let nowhere = check("Throughput was 45 requests.", &[]);
+        assert_eq!(nowhere.supported, Some(false));
+    }
+
+    #[test]
+    fn a_figure_in_words_is_held_like_one_in_digits() {
+        let page = evidence(
+            "Ada is thirty-four years old and works in the lighthouse. She keeps 12 lamps.",
+        );
+        let answer = "Ada is thirty-four years old. Ada is fifty-one years old. \
+            Ada is 34 years old. Ada is 51 years old. She keeps 12 lamps. She keeps twelve lamps. \
+            She likes the sea.";
+        let checked = check_answer(answer, &[page]);
+        let rows: Vec<_> = checked.iter().map(|s| s.supported).collect();
+        let (yes, no) = (Some(true), Some(false));
+        assert_eq!(rows, [yes, no, yes, no, yes, yes, None]);
+        assert_eq!(checked[1].missing, ["fifty-one"]);
+        // Stated, but of years: the words of the number are not what it is of.
+        let of_years = evidence("Ada is thirty-four years old.");
+        let chairs = check("The room has thirty-four chairs.", &[of_years]);
+        assert_eq!(chairs.supported, Some(false));
     }
 }

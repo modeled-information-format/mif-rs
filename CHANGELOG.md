@@ -125,6 +125,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   A refusal and a prompt list them too. A search names them beside a document that has no
   relationships, with `matched: "part"`, and `better_asked` leads to one instead when it is the
   only one and no other document with the very same title has relationships (#330).
+- **`mif_retrieval_check_claims`** reads numbers in words, from ten to ninety-nine, in the
+  answer and in the documents. Before, a false figure in words came back as supported, and a
+  true one in digits as not supported when the document has it in words. A sentence that was
+  not checked now has `supported: null`, not `true`, and `without_verdict` counts them. The
+  `supported` of the whole answer is null when nothing was checked. **Breaking** in
+  `mif-retrieval-graph`: `CheckedSentence::supported` is an `Option<bool>` (#328).
 - **`mif-retrieval`**: a question that names what a document defines finds the document by its
   relationships, also when the document gives it an identifier in `entity.entity_id`. This
   holds when exactly one document defines the entity, for a short identifier, such as
