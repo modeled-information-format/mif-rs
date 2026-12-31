@@ -177,7 +177,8 @@ struct SearchParams {
     /// default store, and one named `vectors.db` or `./vectors.db`, to the
     /// current directory at ingest. Documents ingested before sources were recorded never match.
     source_prefix: Option<String>,
-    /// Only documents whose MIF namespace starts with this.
+    /// Only documents whose MIF namespace starts with this. `semantic`, `episodic`,
+    /// and `procedural` are the same with and without an underscore in front.
     namespace_prefix: Option<String>,
     /// Only documents whose ontology entity type (`entity.entity_type`) is
     /// exactly one of these. Empty or omitted means any. Documents ingested

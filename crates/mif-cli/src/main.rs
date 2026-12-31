@@ -217,7 +217,9 @@ enum Command {
         /// Documents ingested before sources were recorded never match.
         #[arg(long)]
         source_prefix: Option<String>,
-        /// Only documents whose MIF namespace starts with this.
+        /// Only documents whose MIF namespace starts with this. `semantic`,
+        /// `episodic`, and `procedural` are the same with and without an
+        /// underscore in front.
         #[arg(long)]
         namespace_prefix: Option<String>,
         /// Only documents whose ontology entity type (`entity.entity_type`)
