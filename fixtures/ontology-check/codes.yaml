@@ -67,6 +67,31 @@ unusable-phrase:
     A phrase of a relationship has only small words, such as "does", or a symmetric relationship
     has `backward`. A tool does not use the phrase
   severity: warning
+unusable-name:
+  meaning: >-
+    An ontology gives a relationship a name that is no relationship type, such as one with an
+    underscore, so no record can use it
+  severity: warning
+fixed-core-type:
+  meaning: >-
+    An ontology or .mif/config.yaml states another `symmetric` or `inverse` for a core type than
+    the specification. A tool does not use the statement
+  severity: warning
+inverse-of-symmetric:
+  meaning: >-
+    A symmetric relationship type, which is its own inverse, has another `inverse`. A tool does
+    not use the statement
+  severity: warning
+unknown-in-strategy:
+  meaning: >-
+    A discovery strategy starts from an entity type, or follows a relationship type, that is no
+    core type and that no ontology of the chain defines
+  severity: warning
+repeated-in-strategy:
+  meaning: >-
+    Two discovery strategies of one ontology have the same name, or one of them has a relationship
+    type in two entries
+  severity: warning
 namespace-conflict:
   meaning: Unrelated ontologies state a different `type_hint` for one namespace, and nothing settles it
   severity: error
