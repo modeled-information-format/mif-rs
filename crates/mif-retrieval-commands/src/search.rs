@@ -8,7 +8,7 @@ use mif_retrieval_pipeline::{DEPTH, Found, Mode, Query, Reranked, Searcher};
 use mif_retrieval_store::Index;
 use serde::Serialize;
 
-use crate::open::OpenArgs;
+use crate::open::{OpenArgs, Opened};
 use crate::options::Options;
 use crate::settings::{CommandError, as_json, built};
 
@@ -116,21 +116,7 @@ impl SearchArgs {
             entity_types: self.entity_type,
             concept_types: self.concept_type,
         };
-        let index = Index::open_read_only(&opened.file)?;
-        let (reranking, problem) = match opened.reranking {
-            Ok(reranking) => (reranking, None),
-            // The answer is worth more than its order.
-            Err(problem) => (None, Some(problem)),
-        };
-        let searcher = Searcher::new(&index, opened.embedder.as_ref())?
-            .with_reranking(reranking.as_ref())
-            .with_routing(opened.routing)
-            .with_calibration(opened.calibration);
-        let mut found = searcher.search(&query, &opened.who, Instant::now())?;
-        if let Some(problem) = problem {
-            found.reranked = Reranked::Failed(problem);
-        }
-        let answer = answer(&index, found, &opened.who, self.limit)?;
+        let answer = searched(opened, &query, self.limit)?;
         if options.json(self.json) {
             return as_json(&answer);
         }
@@ -138,6 +124,27 @@ impl SearchArgs {
         let age = age.map(|age| built(&age.built_at.to_string(), age.age_seconds));
         Ok(describe(&answer) + &age.unwrap_or_default())
     }
+}
+
+/// The answer to `query`, with the first `limit` documents.
+fn searched(opened: Opened, query: &Query, limit: usize) -> Result<Answer, CommandError> {
+    let index = Index::open_read_only(&opened.file)?;
+    // A server may update the index during the search.
+    index.hold_build()?;
+    let (reranking, problem) = match opened.reranking {
+        Ok(reranking) => (reranking, None),
+        // The answer is worth more than its order.
+        Err(problem) => (None, Some(problem)),
+    };
+    let searcher = Searcher::new(&index, opened.embedder.as_ref())?
+        .with_reranking(reranking.as_ref())
+        .with_routing(opened.routing)
+        .with_calibration(opened.calibration);
+    let mut found = searcher.search(query, &opened.who, Instant::now())?;
+    if let Some(problem) = problem {
+        found.reranked = Reranked::Failed(problem);
+    }
+    answer(&index, found, &opened.who, limit)
 }
 
 fn answer(
@@ -148,7 +155,6 @@ fn answer(
 ) -> Result<Answer, CommandError> {
     let mut documents = Vec::new();
     for candidate in found.documents.into_iter().take(limit) {
-        // One that the index has lost since the search is left out.
         let meta = index.doc(&candidate.doc, who)?;
         let passage = index.passage(candidate.passage, who)?;
         let (Some(meta), Some(passage)) = (meta, passage) else {
@@ -198,4 +204,92 @@ fn describe(answer: &Answer) -> String {
         out.push('\n');
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    use mif_ontology::CalibrationConfig;
+    use mif_retrieval_models::{ModelError, ModelId, Reranker};
+    use mif_retrieval_pipeline::{Reranking, Routing};
+
+    use super::*;
+    use crate::index::tests::{fake, indexed};
+
+    /// Writes two documents that say `word`.
+    fn write(root: &Path, word: &str) {
+        for (number, title) in [(1, "Pump"), (2, "Valve")] {
+            let text = format!(
+                "---\nid: 00000000-0000-4000-8000-{number:012}\ntype: semantic\n\
+                 created: 2026-01-01T00:00:00Z\ntitle: {title}\n---\n\n# {title}\n\n\
+                 The {title} is {word}.\n"
+            );
+            std::fs::write(root.join(format!("{title}.md")), text).unwrap();
+        }
+    }
+
+    /// One during whose work a server updates the index `file` of `root`.
+    struct Slow {
+        id: ModelId,
+        root: PathBuf,
+        file: PathBuf,
+    }
+
+    impl Reranker for Slow {
+        fn id(&self) -> &ModelId {
+            &self.id
+        }
+        fn score(&self, _: &str, passages: &[&str]) -> Result<Vec<f32>, ModelError> {
+            write(&self.root, "new");
+            indexed(&self.root, &self.file, false).unwrap();
+            Ok(vec![0.5; passages.len()])
+        }
+    }
+
+    /// Else a document could have the text of another.
+    #[test]
+    fn an_answer_is_from_one_build_of_the_index() {
+        let dir = tempfile::tempdir().unwrap();
+        let (root, file) = (dir.path().join("kb"), dir.path().join("index.db"));
+        std::fs::create_dir(&root).unwrap();
+        write(&root, "old");
+        indexed(&root, &file, false).unwrap();
+        let reranker = Slow {
+            id: ModelId {
+                repository: "a/slow".to_string(),
+                revision: "c".to_string(),
+            },
+            root,
+            file: file.clone(),
+        };
+        let opened = Opened {
+            file: file.clone(),
+            who: Principal::implicit_local(),
+            embedder: Box::new(fake(false)),
+            reranking: Ok(Some(Reranking::new(Box::new(reranker), 10))),
+            routing: Routing::built_in().unwrap(),
+            calibration: CalibrationConfig::default(),
+        };
+        let query = Query {
+            text: "pump valve".to_string(),
+            mode: Mode::Hybrid,
+            as_of: None,
+            include_expired: false,
+            namespaces: Vec::new(),
+            entity_types: Vec::new(),
+            concept_types: Vec::new(),
+        };
+        let answer = searched(opened, &query, 10).unwrap();
+        assert!(answer.reranked, "{:?}", answer.rerank_problem);
+        assert_eq!(answer.documents.len(), 2);
+        for document in answer.documents {
+            let title = document.title.unwrap();
+            let expected = format!("The {title} is old.");
+            assert!(document.text.contains(&expected), "{}", document.text);
+        }
+        // The build did come during the search.
+        let index = Index::open_read_only(&file).unwrap();
+        assert!(index.index_meta().unwrap().built_at > answer.index.map(|age| age.built_at));
+    }
 }

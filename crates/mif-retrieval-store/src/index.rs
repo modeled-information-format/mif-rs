@@ -69,6 +69,10 @@ impl Index {
 
     /// Has all that is read from now on come from one build: the one that is there at
     /// the first reading. The index is then for reading only, until it is closed.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the index cannot be read.
     pub fn hold_build(&self) -> Result<(), StoreError> {
         Ok(self.conn.execute_batch("BEGIN DEFERRED")?)
     }
