@@ -250,7 +250,7 @@ The structured answer has these fields at the top:
 
 ### `mif_retrieval_check_claims`
 
-Check an answer's figures and dates. Check a draft answer before giving it: whether the documents it cites state the figures and dates in each sentence. Withhold the sentences that are not supported. A number is read in digits, and in words from ten to ninety-nine, or below ten as a percentage. A sentence gets no verdict when it has no figure or date, or when a number in words, in it or in a document, can be read in more than one way: its `supported` is null, and `without_verdict` counts such sentences. `unclear` lists such numbers: read the document for them.
+Check an answer's figures and dates. Check a draft answer before giving it: whether the documents it cites state the figures and dates in each sentence. Withhold the sentences that are not supported. A number is read in digits, and in words from ten to ninety-nine, or below ten as a percentage. A sentence gets no verdict when it has no figure or date, or when other words of numbers, in it or in a document, may matter to it: its `supported` is null, and `without_verdict` counts such sentences. `unclear` lists the figures that could not be told: read the document for them.
 
 | Argument | Type | Required | Meaning |
 | --- | --- | --- | --- |
@@ -263,7 +263,7 @@ The structured answer has these fields at the top:
 | --- | --- |
 | `checks` | What is checked, which is not whether the answer is true. |
 | `supported` | Whether the documents state the figures and dates of every sentence that has some: false when one is not stated, and null when none is known to be missing but one is `unclear`, or when no sentence has any. |
-| `without_verdict` | How many sentences got no verdict: no figure or date was found in them, or a number in words can be read in more than one way. |
+| `without_verdict` | How many sentences got no verdict: no figure or date was found in them, or none is known to be missing but one is `unclear`. |
 | `sentences` |  |
 | `unresolved` | The cited documents that are not there, or not for the caller. |
 | `index` | The index that the answer is from. |

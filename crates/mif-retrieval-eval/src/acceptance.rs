@@ -22,7 +22,7 @@ use crate::stats::{count, mean, percentile};
 use crate::{EvalError, GoldItem, RunReport};
 
 /// A figure that no document states.
-const INVENTED: &str = "It is 73914 in all.";
+const INVENTED: &str = "Zebras weigh 73914 grams.";
 
 /// An index to serve, and what to ask of it.
 #[derive(Debug, Clone, Copy)]
@@ -587,7 +587,8 @@ mod tests {
             json!({"id": "urn:mif:a", "text": text})
         };
         assert_eq!(quote(&hit("See page 12.")), None);
-        assert_eq!(quote(&hit("It has 45 of a hundred lamps.")), None);
+        let (_, line) = quote(&hit("It has 45 of a hundred lamps.")).unwrap();
+        assert_eq!(line, "It has 45 of a hundred lamps.");
         let (_, line) = quote(&hit("See page 12.\nIt rose 8 percent.")).unwrap();
         assert_eq!(line, "It rose 8 percent.");
     }

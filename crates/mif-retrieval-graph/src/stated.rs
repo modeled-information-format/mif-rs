@@ -8,9 +8,9 @@ use std::sync::{LazyLock, OnceLock};
 use mif_retrieval_core::Instant;
 use serde::Serialize;
 
-use crate::claims::{content_stems, figures, prose};
+use crate::claims::{Figures, content_stems, figures, prose};
 use crate::pattern::Pattern;
-use crate::worded::Numbers;
+use crate::worded::{Numbers, Worded};
 
 const MONTHS: [&str; 12] = [
     "january",
@@ -90,7 +90,8 @@ impl Read {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Stated {
     No,
-    /// The words can be read in more than one way.
+    /// There are words of numbers that are not read, or nothing says what the
+    /// figure is of.
     CannotTell,
     Yes,
 }
@@ -133,6 +134,23 @@ impl Evidence {
             .any(|(_, passage)| words.is_empty() || !content_stems(passage).is_disjoint(words))
     }
 
+    /// Whether `text` is a whole sentence of a passage, as it is written. A part
+    /// of one can say something else: "the team has ten" is no copy of "the team
+    /// has ten thousand boats".
+    fn has(&self, text: &str) -> bool {
+        let text = THOUSANDS.replace(text.trim(), "$1").into_owned();
+        let is_ended = text.ends_with(['.', '!', '?']);
+        let is_whole = |passage: &str, at: usize| {
+            let before = passage.get(..at).unwrap_or_default().trim_end();
+            let after = passage.get(at + text.len()..).unwrap_or_default();
+            let goes_on = after.starts_with(char::is_alphanumeric);
+            (after.trim().is_empty() || (is_ended && !goes_on))
+                && !before.ends_with(|c: char| c.is_alphanumeric() || c == ',')
+        };
+        let mut passages = self.passages.iter();
+        passages.any(|p| p.match_indices(&text).any(|(at, _)| is_whole(p, at)))
+    }
+
     /// The passages that have the number `figure` in digits, with their places.
     fn in_digits(&self, figure: &str) -> impl Iterator<Item = (usize, &String)> {
         let number = Pattern::new(&format!(
@@ -163,12 +181,10 @@ impl Evidence {
         let stated = passages.iter().enumerate().map(|(at, passage)| {
             let mut asserted = passage.numbers.clear.iter().filter(|n| n.is_asserted());
             let states = digits.contains(&at) || asserted.any(|n| Some(n.value) == value);
-            let mut unclear = passage.numbers.unclear.iter();
+            let may_state = states || !passage.numbers.unclear.is_empty();
             if states && passage.shares(claim) {
                 Stated::Yes
-            } else if (states || unclear.any(|words| words.may_be(figure)))
-                && (passage.shares(claim) || passage.may_share(claim, value))
-            {
+            } else if may_state && (passage.shares(claim) || passage.may_share(claim, value)) {
                 Stated::CannotTell
             } else {
                 Stated::No
@@ -221,8 +237,7 @@ pub struct CheckedSentence {
     /// The sentence.
     pub text: String,
     /// Whether it got a verdict. It gets none without a figure or a date, or
-    /// when its numbers, or those of the documents, can be read in more than one
-    /// way.
+    /// when none is known to be missing but one is `unclear`.
     pub checked: bool,
     /// Whether the documents state all its figures and dates; none without a
     /// verdict.
@@ -250,6 +265,22 @@ fn check(text: &str, cited: &[Evidence]) -> CheckedSentence {
     let found = figures(text);
     let own = prose(text);
     let claim = Read::of(&own);
+    let has_any = found != Figures::default()
+        || !claim.numbers.unclear.is_empty()
+        || claim.numbers.clear.iter().any(Worded::is_asserted);
+    // What is copied is stated, however its numbers are written.
+    let copied = cited.iter().enumerate().filter(|(_, e)| e.has(text));
+    let copied: Vec<usize> = copied.map(|(at, _)| at).collect();
+    if has_any && !copied.is_empty() {
+        return CheckedSentence {
+            text: text.to_string(),
+            checked: true,
+            supported: Some(true),
+            stated_by: copied,
+            unclear: Vec::new(),
+            missing: Vec::new(),
+        };
+    }
     let mut stated_by = BTreeSet::new();
     let mut missing = Vec::new();
     let mut unclear: Vec<String> = Vec::new();
@@ -281,8 +312,12 @@ fn check(text: &str, cited: &[Evidence]) -> CheckedSentence {
     for date in &found.dates {
         hold(date, &|e| e.states_date(date).into());
     }
-    let written = claim.numbers.unclear.iter();
-    unclear.extend(written.filter_map(|words| own.get(words.place.clone()).map(str::to_string)));
+    for place in &claim.numbers.unclear {
+        let written = own.get(place.clone()).unwrap_or_default().to_string();
+        if !unclear.contains(&written) {
+            unclear.push(written);
+        }
+    }
     let supported = if !missing.is_empty() {
         Some(false)
     } else if is_stated && unclear.is_empty() {
@@ -511,17 +546,51 @@ mod tests {
                 "{answer}"
             );
         }
-        // What no reading gives is not stated, also beside an unclear number.
-        let page = "The team wrote twenty one-page reports.";
-        assert_eq!(held("The team wrote 45 reports.", page).missing, ["45"]);
-        let answer = "The team wrote 45 reports of a hundred pages.";
-        assert_eq!(held(answer, page).supported, Some(false));
+    }
+
+    #[test]
+    fn other_words_of_numbers_give_no_verdict_unless_copied() {
+        let held = |answer: &str, page: &str| check(answer, &[evidence(page)]);
+        for (answer, page) in [
+            (
+                "The error rate is 5%.",
+                "The error rate is zero point five percent.",
+            ),
+            (
+                "The service has 45,000,000 users.",
+                "The service has 45 million users.",
+            ),
+            (
+                "The team had 21 wins.",
+                "The team had twenty one-point wins.",
+            ),
+            (
+                "12 of the servers failed.",
+                "In version 2, twelve of the servers failed.",
+            ),
+            ("The team has 45 ships.", "The team has two hundred ships."),
+        ] {
+            assert_eq!(held(answer, page).supported, None, "{answer}");
+        }
+        // What is copied is stated, but only as a whole sentence.
+        let same = "The twenty-second floor has 45 desks.";
+        assert_eq!(held(same, same).supported, Some(true));
+        for (answer, page) in [
+            ("The rate is 4", "The rate is 4.5 percent"),
+            ("The rate is 14.", "The rate is 14.5 percent."),
+            ("The team has ten", "The team has ten thousand boats"),
+        ] {
+            assert_ne!(held(answer, page).supported, Some(true), "{answer}");
+        }
+        let answer = "The team wrote 45 reports of a hundred pages, and a hundred notes.";
+        let checked = held(answer, "The team wrote 20 reports.");
+        assert_eq!(checked.supported, Some(false));
+        assert_eq!(checked.unclear, ["hundred"]);
         for (answer, page) in [
             (
                 "One room has 45 chairs.",
                 "One of the teams sent 45 requests.",
             ),
-            ("The team has 45 boats.", "The team has two hundred boats."),
             (
                 "The servers handled 900 requests.",
                 "At one point the servers failed.",
