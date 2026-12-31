@@ -5,7 +5,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::Value;
 
 use crate::ResolvedOntology;
-use crate::relationships::SYMMETRIC_CORE;
 
 /// Words that stand in almost every question, so that a phrase of these alone
 /// says no relationship.
@@ -99,13 +98,6 @@ impl ResolvedOntology {
     #[must_use]
     pub fn phrases(&self, name: &str) -> Phrases {
         self.read_phrases(name).0
-    }
-
-    /// Whether the relationship `name` reads the same both ways.
-    #[must_use]
-    pub fn is_symmetric(&self, name: &str) -> bool {
-        let stated = self.relationship(name).and_then(|one| one.get("symmetric"));
-        SYMMETRIC_CORE.contains(&name) || stated.and_then(Value::as_bool) == Some(true)
     }
 
     /// The reason why each phrase of the relationship `name` that is not used
