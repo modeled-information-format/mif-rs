@@ -211,6 +211,14 @@ fn fuse(candidates: Vec<(usize, Candidate)>, mode: SearchMode, limit: usize) -> 
     ranked
 }
 
+/// Whether `namespace` starts with `prefix`. A prefix with a whole base type finds both
+/// spellings of a namespace. A shorter one is only text: `_s` is for `_shared` too.
+fn starts_with(namespace: &str, prefix: &str) -> bool {
+    let has_base = namespace_spellings(prefix).len() > 1;
+    let mut spellings = namespace_spellings(namespace).into_iter();
+    namespace.starts_with(prefix) || has_base && spellings.any(|one| one.starts_with(prefix))
+}
+
 impl VectorStore {
     /// Ranks stored documents against a query and returns the top
     /// `query.limit`, best first, each with the passage that matched.
@@ -305,12 +313,10 @@ impl VectorStore {
             prefix.clone().filter(|prefix| !prefix.is_empty())
         };
         let namespace = prefix(&filter.namespace_prefix);
-        // A document passes when either spelling of its namespace starts so.
         let is_in = |held: Option<String>| {
-            namespace.as_ref().is_none_or(|prefix| {
-                let spellings = held.iter().flat_map(|held| namespace_spellings(held));
-                spellings.into_iter().any(|one| one.starts_with(prefix))
-            })
+            namespace
+                .as_ref()
+                .is_none_or(|prefix| held.is_some_and(|held| starts_with(&held, prefix)))
         };
         let mut stmt = self.conn.prepare(sql).map_err(query_error)?;
         let mut rows = stmt

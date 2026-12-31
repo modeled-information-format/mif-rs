@@ -542,8 +542,8 @@ pub struct SearchFilter {
     pub id_prefix: Option<String>,
     /// Only documents whose source starts with this.
     pub source_prefix: Option<String>,
-    /// Only documents whose namespace starts with this. A base type such as
-    /// `semantic` is the same with and without an underscore in front.
+    /// Only documents whose namespace starts with this. A base type that is written
+    /// out, such as `semantic`, is the same with and without an underscore in front.
     pub namespace_prefix: Option<String>,
     /// Only documents whose entity type is one of these. Empty means any.
     /// A document stored without an entity type matches none.
@@ -3255,7 +3255,7 @@ mod tests {
             let ids: Vec<&str> = found.iter().map(|hit| hit.id.as_str()).collect();
             assert_eq!(ids, ["urn:mif:new", "urn:mif:old"], "{prefix}");
         }
-        // A prefix may end within the base type, and is still no other word.
+        // Without the whole base type, a prefix is only the start of a text.
         let count = |prefix: &str| {
             let filter = SearchFilter {
                 namespace_prefix: Some(prefix.to_string()),
@@ -3263,7 +3263,7 @@ mod tests {
             };
             store.search(&vector, 10, &filter).unwrap().len()
         };
-        assert_eq!(["sem", "_sem", "semantic"].map(count), [4, 3, 3]);
+        assert_eq!(["sem", "_sem", "semantic"].map(count), [3, 1, 3]);
         assert_eq!(["", "seminar", "_seminar"].map(count), [4, 1, 0]);
     }
 
