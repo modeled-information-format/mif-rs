@@ -106,7 +106,9 @@ const KINDS: [Kind; 5] = [
             1. For each claim in it, find the documents that speak of it with \
             mif_retrieval_search.\n\
             2. Call mif_retrieval_check_claims with the draft and the ids of those documents.\n\
-            3. Go through it sentence by sentence: supported, contradicted, or not found, with the \
+            3. Read the documents for each sentence whose `supported` is null: it was not checked, \
+            or its figures are `unclear`.\n\
+            4. Go through it sentence by sentence: supported, contradicted, or not found, with the \
             id and the words that show it. Suggest a correction where the documents have one.",
     },
 ];

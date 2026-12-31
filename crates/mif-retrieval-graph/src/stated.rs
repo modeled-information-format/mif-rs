@@ -73,10 +73,13 @@ impl Read {
     /// Whether this passage may be about the same thing as `claim`, though no
     /// word says so: it has none but numbers, as a row of a table can, or the two
     /// share a number other than `figure`, which can be a name, as in "Team Seven".
+    /// "One" is none: it mostly stands for what was named before.
     fn may_share(&self, claim: &Self, figure: Option<u32>) -> bool {
         let others = |read: &Self| -> BTreeSet<u32> {
             let values = read.numbers.clear.iter().map(|number| number.value);
-            values.filter(|value| Some(*value) != figure).collect()
+            values
+                .filter(|value| *value > 1 && Some(*value) != figure)
+                .collect()
         };
         let has_words = !self.numbers.clear.is_empty() || !self.numbers.unclear.is_empty();
         (has_words && self.about.is_empty()) || !others(self).is_disjoint(&others(claim))
@@ -227,6 +230,9 @@ pub struct CheckedSentence {
     /// Which documents state one of them, by their place in the list.
     #[serde(skip)]
     pub stated_by: Vec<usize>,
+    /// The figures of which it cannot be told whether a document states them, as
+    /// they are written. Written even when empty.
+    pub unclear: Vec<String>,
     /// The figures and dates that no document states. Written even when
     /// empty, so a reader gets one shape.
     pub missing: Vec<String>,
@@ -246,16 +252,23 @@ fn check(text: &str, cited: &[Evidence]) -> CheckedSentence {
     let claim = Read::of(&own);
     let mut stated_by = BTreeSet::new();
     let mut missing = Vec::new();
-    let mut verdicts = Vec::new();
+    let mut unclear: Vec<String> = Vec::new();
+    let mut is_stated = false;
     let mut hold = |figure: &str, states: &dyn Fn(&Evidence) -> Stated| {
         let stated: Vec<Stated> = cited.iter().map(states).collect();
         let best = stated.iter().max().copied().unwrap_or(Stated::No);
-        if best == Stated::No && !missing.iter().any(|held| held == figure) {
-            missing.push(figure.to_string());
+        match best {
+            Stated::Yes => is_stated = true,
+            Stated::No if !missing.iter().any(|held| held == figure) => {
+                missing.push(figure.to_string());
+            },
+            Stated::CannotTell if !unclear.iter().any(|held| held == figure) => {
+                unclear.push(figure.to_string());
+            },
+            Stated::No | Stated::CannotTell => {},
         }
         let places = stated.iter().enumerate();
         stated_by.extend(places.filter(|(_, s)| **s == Stated::Yes).map(|(at, _)| at));
-        verdicts.push(best);
     };
     for figure in &found.figures {
         hold(figure, &|e| e.states_number(figure, &claim));
@@ -268,18 +281,21 @@ fn check(text: &str, cited: &[Evidence]) -> CheckedSentence {
     for date in &found.dates {
         hold(date, &|e| e.states_date(date).into());
     }
-    if !claim.numbers.unclear.is_empty() {
-        verdicts.push(Stated::CannotTell);
-    }
-    let supported = match verdicts.into_iter().min() {
-        None | Some(Stated::CannotTell) => None,
-        Some(worst) => Some(worst == Stated::Yes),
+    let written = claim.numbers.unclear.iter();
+    unclear.extend(written.filter_map(|words| own.get(words.place.clone()).map(str::to_string)));
+    let supported = if !missing.is_empty() {
+        Some(false)
+    } else if is_stated && unclear.is_empty() {
+        Some(true)
+    } else {
+        None
     };
     CheckedSentence {
         text: text.to_string(),
         checked: supported.is_some(),
         supported,
         stated_by: stated_by.into_iter().collect(),
+        unclear,
         missing,
     }
 }
@@ -490,13 +506,44 @@ mod tests {
                 (None, false),
                 "{answer}"
             );
-            assert!(checked.missing.is_empty(), "{answer}");
+            assert!(
+                checked.missing.is_empty() && !checked.unclear.is_empty(),
+                "{answer}"
+            );
         }
         // What no reading gives is not stated, also beside an unclear number.
         let page = "The team wrote twenty one-page reports.";
         assert_eq!(held("The team wrote 45 reports.", page).missing, ["45"]);
         let answer = "The team wrote 45 reports of a hundred pages.";
         assert_eq!(held(answer, page).supported, Some(false));
+        for (answer, page) in [
+            (
+                "One room has 45 chairs.",
+                "One of the teams sent 45 requests.",
+            ),
+            ("The team has 45 boats.", "The team has two hundred boats."),
+            (
+                "The servers handled 900 requests.",
+                "At one point the servers failed.",
+            ),
+        ] {
+            assert_eq!(held(answer, page).supported, Some(false), "{answer}");
+        }
+        for (answer, page) in [
+            (
+                "At one point, throughput reached 45 requests.",
+                "At one point, throughput reached 45 requests.",
+            ),
+            (
+                "Errors rose 5 percentage points.",
+                "Errors rose five percentage points.",
+            ),
+        ] {
+            assert_eq!(held(answer, page).supported, Some(true), "{answer}");
+        }
+        let page = "The gateway has a thirty-second timeout.";
+        let checked = held("The gateway timeout is 30 seconds.", page);
+        assert_eq!((checked.supported, checked.unclear.len()), (None, 1));
         // A clear passage settles it.
         let page = "The team wrote twenty one-page reports.\nThe reports are 20 in all.";
         assert_eq!(

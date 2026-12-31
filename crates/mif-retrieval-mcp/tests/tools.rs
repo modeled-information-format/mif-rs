@@ -1,6 +1,8 @@
 //! What the tools answer, to whom, and how it is marked.
 
 #[cfg(test)]
+mod claims;
+#[cfg(test)]
 mod entities;
 #[cfg(test)]
 mod namesakes;

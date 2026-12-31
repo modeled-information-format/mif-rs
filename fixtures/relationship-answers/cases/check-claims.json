@@ -15,6 +15,7 @@
         "text": "The ferry left on 2026-02-02.",
         "checked": true,
         "supported": true,
+        "unclear": [],
         "missing": [],
         "stated_by": [
           "urn:mif:00000000-0000-4000-8000-000000000002"
