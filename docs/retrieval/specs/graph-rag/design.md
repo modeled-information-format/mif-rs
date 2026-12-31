@@ -851,7 +851,7 @@ the entity, none is chosen. What a principal may not see is answered for like
 what is missing. A reader of a version 2 file finds no records, and says so by
 showing the target as written; the next build fills the table. A relationship
 that names an entity has no stored inverse, so `inverse_types` holds the inverse
-of each type that has one, for the questions that a relationship's words answer
+of each type in use that has one, for the questions that a relationship's words answer
 ("Linked documents first"). Refusing a file whose `user_version` is newer than the
 binary knows (Requirement 3.3) is new behavior here; `mif-store` does not do
 it. `index_meta` holds the keys `schema_version`, `embedder`,
@@ -1116,9 +1116,9 @@ impl RankGraph { pub fn ties(&self, documents) -> Vec<Tie>; }   // edges among t
 - An authored edge is walked from both its ends with the same weight, as the
   primitives read it from both, so the stored inverses are not loaded: they
   would count it twice, and a type with no inverse could not be walked back.
-- A bundle's `.mif/config.yaml` may give a relationship type a `weight` from 0
-  to 1 beside its `inverse`; `index_meta.type_weights` holds those that are
-  declared. The table gives the others.
+- A bundle's `.mif/config.yaml`, or an ontology, may give a relationship type a
+  `weight` from 0 to 1 beside its `inverse`; `index_meta.type_weights` holds those
+  below 1 of the types in use. Any other type counts 1.
 - An entity whose URN is a document's identifier is that document, and so is one
   that exactly one document defines, for whoever may see it. Any other is
   a node joined to the documents that define or mention it. A merge that was

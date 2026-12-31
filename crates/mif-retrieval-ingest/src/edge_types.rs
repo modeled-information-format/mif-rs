@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
-use mif_core::DeclaredTypes;
+use mif_core::{BundleError, DeclaredTypes};
 use mif_ontology::{OntologyDefinition, ResolvedOntology, TypeFields};
 use mif_retrieval_core::{Edge, EdgeOrigin};
 
@@ -12,6 +12,23 @@ use crate::IngestError;
 
 /// What holds for each relationship type, by name.
 type Types = BTreeMap<String, TypeFields>;
+
+/// The types that the configuration of the bundle at `root` declares.
+///
+/// # Errors
+///
+/// Fails when the configuration is there and cannot be used.
+pub fn declared_types(root: &Path) -> Result<DeclaredTypes, IngestError> {
+    let declared = mif_core::declared_relationship_types(root);
+    declared.map_err(|error| {
+        let reason = match error {
+            BundleError::Config { reason, .. } => reason,
+            // The other kinds of this error are yet to come.
+            other => other.to_string(),
+        };
+        IngestError::BundleConfig { reason }
+    })
+}
 
 /// What is known of the edge types of a bundle. The rules are those of
 /// [`TypeFields`].
@@ -30,6 +47,17 @@ pub struct UsedTypes(BTreeMap<String, BTreeSet<Option<String>>>);
 
 impl UsedTypes {
     /// Notes that a document that names `ontology` uses the types `names`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mif_retrieval_ingest::{EdgeTypes, UsedTypes};
+    ///
+    /// let mut used = UsedTypes::default();
+    /// used.add([&"uses".to_string()], None);
+    /// let indexed = EdgeTypes::default().indexed(&used);
+    /// assert_eq!(indexed.inverses["uses"], "used-by");
+    /// ```
     pub fn add<'n>(&mut self, names: impl IntoIterator<Item = &'n String>, ontology: Option<&str>) {
         for name in names {
             let ontologies = self.0.entry(name.clone()).or_default();
@@ -73,11 +101,7 @@ impl EdgeTypes {
         root: &Path,
         ontologies: &HashMap<String, OntologyDefinition>,
     ) -> Result<Self, IngestError> {
-        let declared = mif_core::declared_relationship_types(root);
-        let declared = declared.map_err(|e| IngestError::BundleConfig {
-            reason: e.to_string(),
-        })?;
-        Ok(Self::new(&declared, ontologies))
+        Ok(Self::new(&declared_types(root)?, ontologies))
     }
 
     fn new(declared: &DeclaredTypes, ontologies: &HashMap<String, OntologyDefinition>) -> Self {
@@ -100,7 +124,8 @@ impl EdgeTypes {
         named.unwrap_or(&self.plain)
     }
 
-    /// What an index holds whose documents use the types `used`.
+    /// What an index holds whose documents use the types `used`. [`UsedTypes::add`]
+    /// has an example.
     #[must_use]
     pub fn indexed(&self, used: &UsedTypes) -> IndexedTypes {
         let mut indexed = IndexedTypes::default();
@@ -119,6 +144,14 @@ impl EdgeTypes {
     }
 
     /// The inverse of `edge_type` in a document that names `ontology`, if it has one.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let types = mif_retrieval_ingest::EdgeTypes::default();
+    /// assert_eq!(types.inverse("part-of", None), Some("contains"));
+    /// assert_eq!(types.inverse("moors-at", None), None);
+    /// ```
     #[must_use]
     pub fn inverse(&self, edge_type: &str, ontology: Option<&str>) -> Option<&str> {
         self.of(ontology).get(edge_type)?.inverse.as_deref()

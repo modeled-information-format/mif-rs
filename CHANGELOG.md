@@ -47,13 +47,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     the way back from an entity, hold only where all documents that use the type agree on them.
   - Where `.mif/config.yaml` declares a type twice, each field is that of the last declaration that
     states it. Before, the first declaration held.
-  - A relationship with an underscore in its name in an ontology is no type that a document can use.
+  - Where the ontology of a document makes a type symmetric, an `inverse` in `.mif/config.yaml` does
+    not hold. State `symmetric: false` beside it to keep it.
+  - A relationship with an underscore or a capital in its name in an ontology is no type that a
+    document can use, so its `symmetric`, `inverse`, and `weight` do not hold.
+  - A document whose ontology extends itself has the types of the core and the bundle only.
   - With `typed_weights` on, a type without a declared weight counts 1. Before, search had weights of
     its own. It is off unless you turned it on.
 - **`mif-retrieval-core`**: `kebab` is gone. Use `relationship_token`, which is that of `mif-core`.
   `TypeWeights::core_types` in `mif-retrieval-graph` is gone too, for `mif_core::core_relationship_types`.
   In `mif-retrieval-ingest`, `EdgeTypes::with_inverses` takes the ontology of the document, and
-  `EdgeTypes::indexed` replaces `weights` and `inverses`. **This breaks a program that uses them.**
+  `EdgeTypes::indexed`, with `UsedTypes`, replaces `weights` and `inverses`. **This breaks a program that uses them.**
 
 ### Fixed
 
