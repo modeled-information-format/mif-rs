@@ -1444,8 +1444,8 @@ documents that are named.
 relationship to its target ("is looked after by"), `backward` the other way
 ("looks after"). They count where a question states a relationship, and make a
 question with one named document relational. Like the words of a name, they say
-nothing else of its kind: "looks after" is not about time. They do not change the order of the
-documents.
+nothing else of its kind: "looks after" is not about time. They do not change the
+order of the documents.
 
 - The words for a type are those of the nearest ontology of a chain that states
   any. Those of ontologies that do not extend each other are put together. A
@@ -1462,11 +1462,26 @@ documents.
 - A `forward` phrase asks for a relationship that leads to the named document,
   a `backward` one for one that starts there. Where the words are in both, or are
   only those of the type, either way counts.
-- The phrase with the most words holds; an "is" at its start does not count. Between a phrase and a type's name it is
-  the one with more words that say something; if they have as many, both count.
+- The phrase with the most words holds; an "is" at its start does not count.
+  Between a phrase and a type's name it is the one with more words that say
+  something; if they have as many, both count.
   For the same type and its inverse the phrase then counts and not the name. The
   four types by which one thing is the source of another still count as one, each
   the way that the phrase says.
+
+**The limit.** The words help only where a question uses them before a name. This
+was measured in `auto` on a collection of 4,112 invented records, with the words
+of its ontology and without them:
+
+| Questions | Without an answer, recognized without the words | With the words | With an answer, wrongly marked |
+|---|---|---|---|
+| 300 in fixed wording | 43 of 60 | 56 of 60 | 0 of 240 |
+| 200 worded freely | 1 of 100 | 15 of 100 | 0 of 100 |
+
+An AI model wrote the 200 questions, and no person did. Whoever wrote the words
+did not see them, and they were run once. The target of 0.8 holds for the fixed
+wording only (owner, 2026-12-30). A question that is not marked may still have no
+answer in the records.
 
 With a reranker, `abstain_threshold` in `routing.toml` adds a second rule: the
 best score must reach it. None is set. On the tuning questions of

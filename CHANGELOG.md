@@ -118,7 +118,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with such words before a name counts as one about relationships, and the words say which way
   the relationship leads. Where that relationship is not there, the log has the outcome
   `abstained`. Without `phrases` nothing changes. An index takes them up at the next
-  `mif-retrieval index`.
+  `mif-retrieval index`. **The words help only where a question uses them before a name.** On
+  invented records, the search recognized 56 of 60 questions without an answer in fixed wording
+  (43 without the words), but only 15 of 100 that an AI model worded freely (1 without the
+  words). It marked no question that has an answer. So a question that is not marked may still
+  have no answer in the records.
 - **`mif-retrieval eval run`** takes `--ontologies FOLDER`, and indexes the documents with the
   ontologies in that folder. It still does not read those of the corpus itself.
 - **`mif-ontology`**: `ResolvedOntology::phrases` gives the words of a relationship by the
