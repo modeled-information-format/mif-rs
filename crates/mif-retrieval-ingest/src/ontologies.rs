@@ -147,7 +147,6 @@ fn to_show(mut error: OntologyError, shown: fn(&Path) -> &Path) -> OntologyError
         OntologyError::Io { path, .. }
         | OntologyError::Yaml { path, .. }
         | OntologyError::Invalid { path, .. }
-        | OntologyError::InvalidStrategy { path, .. }
         | OntologyError::Deserialize { path, .. }
         | OntologyError::DuplicateEntityType { path, .. } => vec![path],
         OntologyError::DuplicateOntologyId {

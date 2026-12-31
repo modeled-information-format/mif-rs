@@ -26,7 +26,7 @@ pub use formats::is_date_time;
 /// The MIF specification release the vendored schemas are taken from.
 ///
 /// Matches `mifSpecVersion` in `src/schemas/VENDOR.json`.
-pub const MIF_SPEC_VERSION: &str = "1.8.0";
+pub const MIF_SPEC_VERSION: &str = "1.9.0";
 
 const MIF_SCHEMA: &str = include_str!("schemas/mif.schema.json");
 const CITATION_SCHEMA: &str = include_str!("schemas/citation.schema.json");
