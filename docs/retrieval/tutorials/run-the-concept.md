@@ -139,11 +139,9 @@ mif-retrieval search --index index.db --limit 2 \
     "Which growing practice conflicts with Humidity Jar Practice?"
 ```
 
-No note says that anything conflicts with it, and you are told:
-
-```text
-The index does not have what the question states. The nearest are:
-```
+No note says that anything conflicts with it. You still see two notes, because a search
+always shows the nearest ones and does not say whether they hold an answer. So read
+what a note says before you take it as one.
 
 ## 7. Ask about a day in the past
 
