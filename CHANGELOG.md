@@ -7,6 +7,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **The ontology check** has five new warnings, also with `--strict`, by the rules of MIF 1.6.0
+  to 1.9.0 (#365). They do not make a check fail:
+  - `fixed-core-type`: an ontology or `.mif/config.yaml` states another `symmetric` or `inverse`
+    for a core relationship type.
+  - `inverse-of-symmetric`: a symmetric relationship type has another `inverse`.
+  - `unusable-name`: an ontology gives a relationship a name that no record can use.
+  - `unknown-in-strategy` and `repeated-in-strategy`: a discovery strategy names what nothing
+    defines, or has a name or a type twice.
+
+  A problem of `.mif/config.yaml` has the path of that file, and no record or ontology.
+- **`mif-ontology`**: `ResolvedOntology::type_fields` gives the `symmetric`, `inverse`, and
+  `weight` that hold for a relationship type, and `ResolvedOntology::routes` the discovery
+  strategies of the chain. `OntologyCheck::declared_types` checks what a bundle declares.
+- **`mif-core`**: `DeclaredTypes` and `DeclaredType`.
+
+### Changed
+
+- **`mif-core`**: `declared_relationship_types` gives `DeclaredTypes`, with what each declaration
+  states, and no longer a set of names. `OntologyCheck::record_and_relationships` and
+  `ResolvedOntology::check_relationship` in `mif-ontology`, and
+  `Vocabulary::with_relationship_types` in `mif-resolve`, take it. **This breaks a program that
+  uses them.** `DeclaredTypes::contains` answers what the set did.
+- **`mif-ontology`**: `OntologyDefinition` has the new field `discovery`. **This breaks a program
+  that builds one field by field.** A discovery strategy without a `name`, a `start`, or a
+  `follow` is now an error when the ontology is read.
+- **A `symmetric` in `.mif/config.yaml` that is not `true` or `false`, or a `weight` that is not a
+  number,** is now the error `bundle-config-invalid` in the ontology check. Before, it was not read.
+
+### Fixed
+
+- **The ontology check** follows `symmetric` in `.mif/config.yaml`: such a relationship may run
+  against its `from` and `to` (#365).
+- **The ontology check** always allows `validFrom` and `validUntil` in the `metadata` of a
+  relationship. An ontology does not have to list them (#365).
+- **The ontology check** no longer lets an ontology make a core relationship type symmetric, and
+  reports no `relationship-conflict` for a `symmetric` or an `inverse` that does not count (#365).
+
 ## [0.22.0] - 2026-12-31
 
 ### Removed
