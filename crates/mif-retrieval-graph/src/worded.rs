@@ -157,16 +157,14 @@ impl Numbers {
             }
             let in_file = files.iter().any(|file| file.contains(&run.start()));
             if !in_file && !CLOCK.is_match(after) {
-                let is_open = MORE.is_match(after) || LOCATED.is_match(before);
-                numbers.read(run.as_str(), run.start(), after, is_open);
+                numbers.read(run.as_str(), run.start(), before, after);
             }
         }
         numbers
     }
 
-    /// Reads the words `run`, which begin at `start` and have `after` behind them.
-    /// They are unclear in any case when `is_open`.
-    fn read(&mut self, run: &str, start: usize, after: &str, is_open: bool) {
+    /// Reads the words `run`, which begin at `start`, between `before` and `after`.
+    fn read(&mut self, run: &str, start: usize, before: &str, after: &str) {
         let words = words_of(run, start);
         let is_apart = |word: &Word<'_>| word.gap.contains(char::is_whitespace);
         // An ordinal before a number, as in "the first fifty".
@@ -184,10 +182,17 @@ impl Numbers {
         let is_apart = words.iter().skip(1).any(is_apart);
         // "Twenty one-page reports" are twenty, or a report of 21 pages is.
         let is_split = is_apart && !unit && COMPOUND.is_match(after);
-        match value(words).filter(|_| !is_split && !is_open) {
-            Some(value) => self.clear.push(Worded { value, place, unit }),
-            None if is_none(words, unit, is_apart) && !is_open => {},
-            None => self.unclear.push(place),
+        let is_open = MORE.is_match(after);
+        let is_located = LOCATED.is_match(before);
+        let clear = value(words).map(|value| Worded {
+            value,
+            place: place.clone(),
+            unit,
+        });
+        match clear.filter(|number| !(is_split || is_open || is_located && number.is_asserted())) {
+            Some(number) => self.clear.push(number),
+            _ if is_none(words, unit, is_apart) && !is_open => {},
+            _ => self.unclear.push(place),
         }
     }
 
@@ -287,6 +292,7 @@ mod tests {
             ("a thirty-four-year lease", &[34]),
             ("a twenty five-percent rise", &[25]),
             ("at one point, and at the second one", &[1]),
+            ("in version 2, one server", &[1]),
             ("half of the thirty lamps", &[30]),
         ] {
             assert_eq!(read(text), (expected.to_vec(), 0), "{text}");

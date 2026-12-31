@@ -260,7 +260,9 @@ async fn ask(client: &mut Client, item: &GoldItem, shown: &mut Shown) -> Result<
     let Some((id, line)) = found.iter().filter(is_gold).find_map(|hit| quote(hit)) else {
         return Ok(answer);
     };
-    for (draft, stated) in [(line.clone(), true), (format!("{line} {INVENTED}"), false)] {
+    // A line break ends a sentence, also one without a full stop.
+    let invented = format!("{line}\n{INVENTED}");
+    for (draft, stated) in [(line, true), (invented, false)] {
         let checked = client.call("check_claims", json!({"answer": draft, "cited": [id]}));
         let right = checked.await?["supported"] == stated;
         let right = f64::from(u8::from(right));
@@ -587,8 +589,7 @@ mod tests {
             json!({"id": "urn:mif:a", "text": text})
         };
         assert_eq!(quote(&hit("See page 12.")), None);
-        let (_, line) = quote(&hit("It has 45 of a hundred lamps.")).unwrap();
-        assert_eq!(line, "It has 45 of a hundred lamps.");
+        assert_eq!(quote(&hit("It has 45 of a hundred lamps.")), None);
         let (_, line) = quote(&hit("See page 12.\nIt rose 8 percent.")).unwrap();
         assert_eq!(line, "It rose 8 percent.");
     }
