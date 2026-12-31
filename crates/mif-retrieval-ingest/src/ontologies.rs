@@ -11,6 +11,7 @@ use mif_retrieval_core::{ReadDocument, relationship_token};
 use mif_retrieval_store::LinkPhrases;
 use serde_json::Value;
 
+use crate::edge_types::declared_types;
 use crate::{IngestError, Notice, NoticeKind, usual_form};
 
 /// Where a bundle keeps its ontology definitions.
@@ -82,10 +83,7 @@ pub fn unknown_names<'d>(
     ontologies: &HashMap<String, OntologyDefinition>,
     documents: impl Iterator<Item = &'d ReadDocument>,
 ) -> Result<Vec<Notice>, IngestError> {
-    let declared =
-        mif_core::declared_relationship_types(root).map_err(|e| IngestError::BundleConfig {
-            reason: e.to_string(),
-        })?;
+    let declared = declared_types(root)?;
     let mut check = match OntologyCheck::new(ontologies.clone()) {
         Ok(check) => check,
         // An ontology that extends itself did not stop a build before.

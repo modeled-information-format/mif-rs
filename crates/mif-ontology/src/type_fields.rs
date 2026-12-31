@@ -3,7 +3,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use mif_core::{DeclaredType, DeclaredTypes, core_inverse, core_relationship_types};
+use mif_core::{
+    DeclaredType, DeclaredTypes, core_inverse, core_relationship_types, relationship_token,
+};
 use serde_json::Value;
 
 use crate::ResolvedOntology;
@@ -43,6 +45,15 @@ impl TypeFields {
     /// all else, what the bundle states comes before what the ontology states. A
     /// symmetric type is its own inverse, whatever is stated. A field in conflict counts
     /// as not stated, and so does a `weight` of the ontology that is not from 0 to 1.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mif_ontology::TypeFields;
+    ///
+    /// let uses = TypeFields::of("uses", None, None);
+    /// assert_eq!(uses.inverse.as_deref(), Some("used-by"));
+    /// ```
     #[must_use]
     pub fn of(
         kind: &str,
@@ -73,9 +84,28 @@ impl TypeFields {
     /// names one, in a bundle that declares `declared`: the core types, those of the
     /// bundle, and those of the ontology, each with what holds for it.
     ///
-    /// A name that is only the inverse of another type is there too, with that type as
-    /// its inverse and the default weight. Of several such types it is the core type, or
-    /// else the first by name.
+    /// Each inverse is written as a record writes a type. The inverse of a type leads back
+    /// to it, unless something else is stated for it: a name that is only an inverse is
+    /// there too, with the default weight. Of several types with one inverse, that is the
+    /// core type, or else the first by name.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let harbor = mif_ontology::parse_full_definition(
+    ///     "
+    /// ontology: {id: harbor, version: 1.0.0}
+    /// relationships:
+    ///   moors-at: {inverse: holds}
+    /// ",
+    ///     "harbor.yaml",
+    /// )?;
+    /// let all = [("harbor".to_owned(), harbor)].into();
+    /// let harbor = mif_ontology::ResolvedOntology::resolve("harbor", &all)?;
+    /// let types = mif_ontology::TypeFields::of_all(None, Some(&harbor));
+    /// assert_eq!(types["holds"].inverse.as_deref(), Some("moors-at"));
+    /// # Ok::<(), mif_ontology::OntologyError>(())
+    /// ```
     #[must_use]
     pub fn of_all(
         declared: Option<&DeclaredTypes>,
@@ -92,7 +122,11 @@ impl TypeFields {
             .chain(of_bundle)
             .chain(of_ontology);
         let mut all: BTreeMap<String, Self> = names
-            .map(|name| (name.to_owned(), Self::of(name, declared, ontology)))
+            .map(|name| {
+                let mut fields = Self::of(name, declared, ontology);
+                fields.inverse = fields.inverse.as_deref().map(relationship_token);
+                (name.to_owned(), fields)
+            })
             .collect();
         let mut others: Vec<(String, String)> = all
             .iter()
@@ -100,11 +134,12 @@ impl TypeFields {
             .collect();
         others.sort_by_key(|(_, name)| core_inverse(name).is_none());
         for (inverse, name) in others {
-            all.entry(inverse).or_insert(Self {
+            let back = all.entry(inverse).or_insert(Self {
                 symmetric: false,
-                inverse: Some(name),
+                inverse: None,
                 weight: 1.0,
             });
+            back.inverse.get_or_insert(name);
         }
         all
     }
@@ -399,6 +434,9 @@ relationships:
   moors-at: {inverse: holds, weight: 0.5}
   tows: {inverse: used-by}
   part_of: {}
+  superseded-by: {description: Something newer holds}
+  guides: {inverse: LedBy}
+  led-by: {weight: 0.5}
 ";
         let harbor = parse_full_definition(yaml, "harbor.yaml").unwrap();
         let all = [("harbor".to_owned(), harbor)].into();
@@ -407,6 +445,9 @@ relationships:
         let inverse = |name: &str| types.get(name).and_then(|one| one.inverse.as_deref());
         assert_eq!(inverse("holds"), Some("moors-at"));
         assert_eq!(inverse("superseded-by"), Some("supersedes"));
+        // A type that is defined by itself, too, and an inverse in another spelling.
+        assert_eq!(inverse("guides"), Some("led-by"));
+        assert_eq!(inverse("led-by"), Some("guides"));
         // Of two types with this inverse, the core type.
         assert_eq!(inverse("used-by"), Some("uses"));
         assert!(!types.contains_key("part_of"));

@@ -179,10 +179,12 @@ pub struct IndexMeta {
     pub reranker_revision: Option<String>,
     /// The version of each ontology definition that was loaded, by identifier.
     pub ontologies: BTreeMap<String, String>,
-    /// The weight of each relationship type for which the bundle declares one.
+    /// The weight of each relationship type that documents use, where it is below 1 and
+    /// they agree on it. The bundle declares it, or the ontology that a document names.
     #[serde(default)]
     pub type_weights: BTreeMap<String, f64>,
-    /// The inverse of each relationship type that has one. A relationship that
+    /// The inverse of each relationship type that documents use, where it has one and
+    /// they agree on it. A relationship that
     /// leads to an entity is tied to a document only when the index is read, so
     /// its inverse is not among the stored ones.
     #[serde(default)]
