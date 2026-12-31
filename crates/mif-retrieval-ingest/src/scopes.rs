@@ -7,7 +7,7 @@ use mif_core::comparable_namespace;
 use mif_retrieval_core::Scope;
 use serde::Deserialize;
 
-use crate::IngestError;
+use crate::{IngestError, NoticeKind};
 
 /// The rules used when there is no `scopes.toml`.
 pub const DEFAULT_SCOPES: &str = r#"default = "local/_local"
@@ -81,8 +81,8 @@ impl ScopeRules {
         })
     }
 
-    /// The scope of the document at bundle path `path`; `None` when it has none, as
-    /// [`ScopeRules::assign`] says.
+    /// The scope of the document at bundle path `path`; `None` when no rule matches and
+    /// there is no default, or when the rules contradict each other for its namespace.
     pub fn scope(&self, path: &str, namespace: Option<&str>) -> Option<&Scope> {
         self.assign(path, namespace).ok()
     }
@@ -91,37 +91,78 @@ impl ScopeRules {
     ///
     /// # Errors
     ///
-    /// Fails when no rule matches and there is no default. Fails too when a rule in the
-    /// other spelling of `namespace` comes before the one that is for it as written, and
-    /// gives another scope: more people could then read the document than was meant.
+    /// Fails when no rule matches and there is no default. Fails too when the spelling of
+    /// the base type alone decides which of two scopes the document gets: more people
+    /// could then read it than was meant.
     pub(crate) fn assign(
         &self,
         path: &str,
         namespace: Option<&str>,
     ) -> Result<&Scope, IngestError> {
-        let first = |is_in: fn(&str, &str) -> bool| {
-            let matches = |matcher: &Matcher| match matcher {
-                Matcher::Path(glob) => glob.is_match(path),
-                Matcher::Namespace(prefix) => namespace.is_some_and(|name| is_in(name, prefix)),
-            };
-            let rule = self.rules.iter().find(|(matcher, _)| matches(matcher));
-            rule.map(|(_, scope)| scope)
-        };
-        let either = first(|name, prefix| {
-            is_within(comparable_namespace(name), comparable_namespace(prefix))
-        });
-        let as_written = first(is_within);
-        if as_written.is_some() && as_written != either {
-            return Err(IngestError::ScopesDiffer {
-                path: path.to_string(),
-                namespace: namespace.unwrap_or_default().to_string(),
-            });
+        let first = self.first(path, namespace, is_within_either);
+        let as_written = self.first(path, namespace, is_within);
+        if let Some((matcher, scope)) = first {
+            let loses = as_written.is_some_and(|(_, own)| own != scope);
+            if loses || self.hides(matcher, scope, namespace) {
+                return Err(IngestError::ScopesDiffer {
+                    path: path.to_string(),
+                    namespace: namespace.unwrap_or_default().to_string(),
+                });
+            }
         }
-        let scope = either.or(self.default.as_ref());
+        let scope = first.map(|(_, scope)| scope).or(self.default.as_ref());
         scope.ok_or_else(|| IngestError::NoScope {
             path: path.to_string(),
         })
     }
+
+    /// What to say of a document that only a rule in the other spelling of its namespace
+    /// matches, when that gives another scope than it would have without the rule.
+    pub(crate) fn notice(&self, path: &str, namespace: Option<&str>) -> Option<NoticeKind> {
+        let (_, scope) = self.first(path, namespace, is_within_either)?;
+        let is_as_written = self.first(path, namespace, is_within).is_some();
+        let is_new = !is_as_written && self.default.as_ref() != Some(scope);
+        is_new.then(|| NoticeKind::ScopeOfOtherSpelling {
+            namespace: namespace.unwrap_or_default().to_string(),
+            scope: scope.to_string(),
+        })
+    }
+
+    /// The first rule that matches, where `is_in` says whether a namespace is in the one
+    /// of a rule.
+    fn first(
+        &self,
+        path: &str,
+        namespace: Option<&str>,
+        is_in: fn(&str, &str) -> bool,
+    ) -> Option<&(Matcher, Scope)> {
+        self.rules.iter().find(|(matcher, _)| match matcher {
+            Matcher::Path(glob) => glob.is_match(path),
+            Matcher::Namespace(prefix) => namespace.is_some_and(|name| is_in(name, prefix)),
+        })
+    }
+
+    /// Whether the rule `winner`, which gives `scope`, hides one for the same or a
+    /// narrower namespace that is in the other spelling and gives another scope.
+    fn hides(&self, winner: &Matcher, scope: &Scope, namespace: Option<&str>) -> bool {
+        let (Matcher::Namespace(wide), Some(name)) = (winner, namespace) else {
+            return false;
+        };
+        let is_plain = |name: &str| comparable_namespace(name) == name;
+        self.rules.iter().any(|(matcher, other)| {
+            let Matcher::Namespace(narrow) = matcher else {
+                return false;
+            };
+            let is_below = is_within_either(narrow, wide);
+            let is_for_it = is_within_either(name, narrow);
+            is_below && is_for_it && is_plain(narrow) != is_plain(wide) && other != scope
+        })
+    }
+}
+
+/// The same as [`is_within`], in either spelling of a base type.
+fn is_within_either(name: &str, prefix: &str) -> bool {
+    is_within(comparable_namespace(name), comparable_namespace(prefix))
 }
 
 /// Whether the namespace `name` is `prefix` or below it.
@@ -244,26 +285,42 @@ mod tests {
 
     /// Else a private document could get the scope of a wider rule unnoticed.
     #[test]
-    fn a_rule_in_the_other_spelling_takes_no_document_from_a_later_rule() {
-        let first = |rules: &[(&str, &str, &str)]| {
+    fn a_rule_in_the_other_spelling_takes_no_document_from_another_rule() {
+        let first = |rules: &[(&str, &str, &str)], namespace: &str| {
             let rule = |(kind, pattern, scope): &(&str, &str, &str)| {
                 format!("[[rules]]\n{kind} = \"{pattern}\"\nscope = \"{scope}\"\n")
             };
             let rules: String = rules.iter().map(rule).collect();
             let rules = format!("default = \"a/none\"\n{rules}");
-            scope(&rules, "plans/x.md", Some("_semantic/plans"))
+            scope(&rules, "plans/x.md", Some(namespace))
         };
-        let wide = ("namespace", "semantic", "a/wide");
-        for own in [
-            ("namespace", "_semantic/plans", "a/own"),
-            ("path", "plans/**", "a/own"),
+        let names = ["semantic/plans", "_semantic/plans"];
+        for (wide, narrow) in [
+            ("semantic", "_semantic/plans"),
+            ("_semantic", "semantic/plans"),
+            ("semantic/plans", "_semantic/plans"),
         ] {
-            assert_eq!(first(&[wide, own]), None);
-            assert_eq!(first(&[own, wide]).as_deref(), Some("a/own"));
-            let same = (own.0, own.1, "a/wide");
-            assert_eq!(first(&[wide, same]).as_deref(), Some("a/wide"));
+            let wide = ("namespace", wide, "a/wide");
+            let narrow = |scope| ("namespace", narrow, scope);
+            for name in names {
+                assert_eq!(first(&[wide, narrow("a/own")], name), None, "{name}");
+                let same = first(&[wide, narrow("a/wide")], name);
+                assert_eq!(same.as_deref(), Some("a/wide"));
+            }
         }
-        assert_eq!(first(&[wide]).as_deref(), Some("a/wide"));
+        let wide = ("namespace", "semantic", "a/wide");
+        let own = ("namespace", "_semantic/plans", "a/own");
+        assert_eq!(first(&[own, wide], names[1]).as_deref(), Some("a/own"));
+        // The rule for this document as written is the second, and could be the private one.
+        assert_eq!(first(&[own, wide], names[0]), None);
+        // A rule for paths does not depend on the spelling, so the order decides for a
+        // document in the spelling of the rule before it.
+        let path = ("path", "plans/**", "a/own");
+        for name in names {
+            assert_eq!(first(&[path, wide], name).as_deref(), Some("a/own"));
+        }
+        assert_eq!(first(&[wide, path], names[0]).as_deref(), Some("a/wide"));
+        assert_eq!(first(&[wide, path], names[1]), None);
         // Each rule in both spellings, as was needed before.
         let both = [
             ("namespace", "semantic/plans", "a/own"),
@@ -271,7 +328,29 @@ mod tests {
             wide,
             ("namespace", "_semantic", "a/wide"),
         ];
-        assert_eq!(first(&both).as_deref(), Some("a/own"));
+        // In one spelling, a rule that comes too late has no effect, as before.
+        let late = [wide, ("namespace", "semantic/plans", "a/own")];
+        for name in names {
+            assert_eq!(first(&both, name).as_deref(), Some("a/own"));
+            assert_eq!(first(&late, name).as_deref(), Some("a/wide"));
+        }
+    }
+
+    /// The default may have kept the document private.
+    #[test]
+    fn a_scope_by_the_other_spelling_alone_is_said() {
+        let rules = "default = \"a/none\"\n\
+                     [[rules]]\nnamespace = \"semantic\"\nscope = \"a/wide\"";
+        let rules = ScopeRules::parse(rules, "test").unwrap();
+        let notice = rules.notice("x.md", Some("_semantic/plans"));
+        let expected = NoticeKind::ScopeOfOtherSpelling {
+            namespace: "_semantic/plans".to_string(),
+            scope: "a/wide".to_string(),
+        };
+        assert_eq!(notice, Some(expected));
+        for namespace in [Some("semantic/plans"), Some("_episodic"), None] {
+            assert_eq!(rules.notice("x.md", namespace), None);
+        }
     }
 
     #[test]
