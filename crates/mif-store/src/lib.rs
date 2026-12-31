@@ -417,21 +417,20 @@ END;";
 /// A passage is current when it carries the content hash of its document
 /// row. A release that predates passages rewrites the document row and
 /// leaves the passages behind; those no longer match and are ignored. A
-/// `NULL` filter parameter matches every row; a row whose `source` or
-/// `namespace` is `NULL` matches no prefix. The fourth parameter is another
-/// spelling of the namespace prefix, if there is one. Rows come in passage order, so
+/// `NULL` filter parameter matches every row; a row whose `source` is
+/// `NULL` matches no prefix. The namespace is for the caller to compare, since it can
+/// have two spellings. Rows come in passage order, so
 /// the earliest of several equally scored passages is the one reported.
 const SEARCH_SQL: &str =
     "SELECT e.id, p.heading, COALESCE(p.dim, e.dim), COALESCE(p.vector, e.vector),
        p.ord, p.text_rowid,
        CASE WHEN e.meta_hash = e.content_hash THEN e.entity_type END,
-       CASE WHEN e.meta_hash = e.content_hash THEN e.concept_type END
+       CASE WHEN e.meta_hash = e.content_hash THEN e.concept_type END,
+       e.namespace
 FROM embeddings e
 LEFT JOIN passages p ON p.doc_id = e.id AND p.content_hash = e.content_hash
 WHERE (?1 IS NULL OR substr(e.id, 1, length(?1)) = ?1)
   AND (?2 IS NULL OR substr(e.source, 1, length(?2)) = ?2)
-  AND (?3 IS NULL OR substr(e.namespace, 1, length(?3)) = ?3
-    OR substr(e.namespace, 1, length(?4)) = ?4)
 ORDER BY e.id, p.ord";
 
 /// [`SEARCH_SQL`] for a database still on schema version 1 (see
@@ -439,24 +438,20 @@ ORDER BY e.id, p.ord";
 /// type.
 const SEARCH_V1_SQL: &str =
     "SELECT e.id, p.heading, COALESCE(p.dim, e.dim), COALESCE(p.vector, e.vector),
-       p.ord, NULL, NULL, NULL
+       p.ord, NULL, NULL, NULL, e.namespace
 FROM embeddings e
 LEFT JOIN passages p ON p.doc_id = e.id AND p.content_hash = e.content_hash
 WHERE (?1 IS NULL OR substr(e.id, 1, length(?1)) = ?1)
   AND (?2 IS NULL OR substr(e.source, 1, length(?2)) = ?2)
-  AND (?3 IS NULL OR substr(e.namespace, 1, length(?3)) = ?3
-    OR substr(e.namespace, 1, length(?4)) = ?4)
 ORDER BY e.id, p.ord";
 
 /// [`SEARCH_SQL`] for a database still on schema version 0 (see
 /// [`VectorStore::open`]): document vectors only, and no document has a
 /// source or namespace to match.
-const SEARCH_V0_SQL: &str = "SELECT id, NULL, dim, vector, NULL, NULL, NULL, NULL
+const SEARCH_V0_SQL: &str = "SELECT id, NULL, dim, vector, NULL, NULL, NULL, NULL, NULL
 FROM embeddings
 WHERE (?1 IS NULL OR substr(id, 1, length(?1)) = ?1)
   AND ?2 IS NULL
-  AND ?3 IS NULL
-  AND ?4 IS NULL
 ORDER BY id";
 
 /// Where a passage or a section sits in its document's body.
@@ -3242,6 +3237,7 @@ mod tests {
             ("urn:mif:new", "semantic/plans"),
             ("urn:mif:old", "_semantic/plans"),
             ("urn:mif:other", "semantic/notes"),
+            ("urn:mif:word", "seminar/notes"),
         ] {
             let namespace = Some(namespace);
             let document = DocumentVectors {
@@ -3250,7 +3246,7 @@ mod tests {
             };
             store.upsert_document(&document).unwrap();
         }
-        for prefix in ["semantic/pl", "_semantic/pl"] {
+        for prefix in ["semantic/pl", "_semantic/pl", "semantic/plans"] {
             let filter = SearchFilter {
                 namespace_prefix: Some(prefix.to_string()),
                 ..SearchFilter::default()
@@ -3259,6 +3255,16 @@ mod tests {
             let ids: Vec<&str> = found.iter().map(|hit| hit.id.as_str()).collect();
             assert_eq!(ids, ["urn:mif:new", "urn:mif:old"], "{prefix}");
         }
+        // A prefix may end within the base type, and is still no other word.
+        let count = |prefix: &str| {
+            let filter = SearchFilter {
+                namespace_prefix: Some(prefix.to_string()),
+                ..SearchFilter::default()
+            };
+            store.search(&vector, 10, &filter).unwrap().len()
+        };
+        assert_eq!(["sem", "_sem", "semantic"].map(count), [4, 3, 3]);
+        assert_eq!(["", "seminar", "_seminar"].map(count), [4, 1, 0]);
     }
 
     #[test]
