@@ -8,7 +8,7 @@ use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
-use mif_core::BundlePlace;
+use mif_core::{BundlePlace, DeclaredTypes};
 use mif_ontology::{End, OntologyError, Target, record_id};
 use serde_json::Value;
 
@@ -38,7 +38,7 @@ enum Configured {
 struct Bundle {
     records: BundleRecords,
     /// The relationship types that it declares.
-    declared: BTreeSet<String>,
+    declared: DeclaredTypes,
 }
 
 impl Bundle {
@@ -124,7 +124,17 @@ pub struct Position {
     home: Configured,
     /// The relationship types that the bundle declares. `None` if there is a
     /// configuration that may not be read.
-    pub declared: Option<BTreeSet<String>>,
+    pub declared: Option<DeclaredTypes>,
+}
+
+impl Position {
+    /// The root of the bundle, if it has a configuration that may be read.
+    pub(crate) fn root(&self) -> Option<&Path> {
+        match &self.home {
+            Configured::At(root) => Some(root),
+            Configured::Outside(_) | Configured::Nowhere => None,
+        }
+    }
 }
 
 /// The given files that a link can lead to by an identifier, as a source.
@@ -241,7 +251,7 @@ impl<'r> Places<'r> {
         let home = self.configured(place);
         let declared = match &home {
             Configured::At(root) => Some(self.bundle(root)?.declared.clone()),
-            Configured::Nowhere => Some(BTreeSet::new()),
+            Configured::Nowhere => Some(DeclaredTypes::default()),
             Configured::Outside(_) => {
                 self.notes.insert(
                     "the configuration of a bundle is outside the folder that this check may \

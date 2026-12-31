@@ -1,5 +1,2 @@
-core-type-changed-in-config
-inverse-of-symmetric-in-config
 strategies-repeated
 strategies-unknown
-symmetric-in-config

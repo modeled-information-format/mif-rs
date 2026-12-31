@@ -31,9 +31,9 @@ mod urn;
 
 pub use bundle::{
     BUNDLE_CONFIG, BUNDLE_ENTITIES, BundleError, BundleFiles, BundleFolders, BundlePlace,
-    LinkedBundle, LinkedBundleNote, LinkedBundleProblem, LinkedFolder, bundle_of, bundle_of_folder,
-    bundle_root, config_root, config_root_of_folder, declared_relationship_types, is_reserved_file,
-    is_uri, linked_bundles, relationship_token,
+    DeclaredType, DeclaredTypes, LinkedBundle, LinkedBundleNote, LinkedBundleProblem, LinkedFolder,
+    bundle_of, bundle_of_folder, bundle_root, config_root, config_root_of_folder,
+    declared_relationship_types, is_reserved_file, is_uri, linked_bundles, relationship_token,
 };
 pub use concept::ConceptType;
 pub use entity::{EntityData, EntityId, EntityReference, EntityType, KnownEntityType};

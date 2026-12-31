@@ -819,7 +819,7 @@ impl Bundles {
 
     /// The relationship types that the bundle at `root` declares, or a note if
     /// they cannot be read.
-    fn relationship_types(&mut self, root: &Path) -> Option<BTreeSet<String>> {
+    fn relationship_types(&mut self, root: &Path) -> Option<mif_core::DeclaredTypes> {
         match mif_core::declared_relationship_types(root) {
             Ok(declared) => Some(declared),
             // [`Roots`] lists a configuration that cannot be used at all.

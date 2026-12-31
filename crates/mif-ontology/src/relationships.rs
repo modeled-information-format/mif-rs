@@ -1,10 +1,11 @@
 //! What an ontology allows for the relationships of a record (MIF
 //! specification, sections 8 and 10.8.8).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fmt;
 
 use jsonschema::Validator;
+use mif_core::DeclaredTypes;
 use serde_json::{Map, Value};
 
 use crate::ResolvedOntology;
@@ -174,7 +175,8 @@ impl OntologyCheck {
     ///
     /// `declared` holds the relationship types that the bundle of the record
     /// declares ([`mif_core::declared_relationship_types`]), or is `None` if
-    /// they are not known, and then no type is reported as undeclared. `find`
+    /// they are not known, and then no type is reported as undeclared. What it states
+    /// of a type comes before what the ontology states. `find`
     /// says what a target leads to.
     ///
     /// The `metadata` of a relationship is checked only where the ontology
@@ -183,7 +185,7 @@ impl OntologyCheck {
     pub fn record_and_relationships(
         &mut self,
         record: &Value,
-        declared: Option<&BTreeSet<String>>,
+        declared: Option<&DeclaredTypes>,
         find: &mut dyn FnMut(&str) -> Target,
     ) -> Vec<CheckProblem> {
         let mut problems = self.record(record);
@@ -349,13 +351,13 @@ impl ResolvedOntology {
     ///
     /// This is the one place for this rule. `declared` holds the relationship types
     /// that the bundle declares, or is `None` if they are not known, and then no type
-    /// is undeclared. `to` is the end
+    /// is undeclared. What it states of a type comes before what the ontology states. `to` is the end
     /// that the target is, if that is known. `named` gives an ontology by its id, for
     /// an end that names another one.
     pub fn check_relationship<'a>(
         &'a self,
         kind: &str,
-        declared: Option<&BTreeSet<String>>,
+        declared: Option<&DeclaredTypes>,
         from: &End,
         to: Option<&End>,
         named: &dyn Fn(&str) -> Option<&'a Self>,
@@ -365,7 +367,8 @@ impl ResolvedOntology {
         };
         let fits =
             |end: Option<&End>, field| end.is_none_or(|end| self.fits(stated, end, field, named));
-        if self.is_symmetric(kind) && fits(Some(from), "to") && fits(to, "from") {
+        if self.type_fields(kind, declared).symmetric && fits(Some(from), "to") && fits(to, "from")
+        {
             return Vec::new();
         }
         let entity_type = |end: Option<&End>| {
@@ -420,7 +423,7 @@ impl ResolvedOntology {
     /// What is wrong with the relationship type `kind`, which this ontology does
     /// not define: nothing if it is a core type, or if the bundle of the record
     /// declares it.
-    fn undeclared(&self, kind: &str, declared: Option<&BTreeSet<String>>) -> Option<LinkProblem> {
+    fn undeclared(&self, kind: &str, declared: Option<&DeclaredTypes>) -> Option<LinkProblem> {
         if core_inverse(kind).is_some() || declared?.contains(kind) || !self.missing().is_empty() {
             return None;
         }
