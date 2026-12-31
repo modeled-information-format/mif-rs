@@ -29,8 +29,8 @@ and people are invented:
 
 You need Git, for the example bundle, and `mif-cli` 0.22.0 or later. Here you
 build it from the source, which needs Rust 1.95 or later. If you have
-[installed it](../distribution/PACKAGE-MANAGERS.md#install-the-binaries), leave
-out the lines with `cargo` and `export`.
+[installed it](https://github.com/modeled-information-format/mif-rs/blob/main/docs/distribution/PACKAGE-MANAGERS.md#install-the-binaries),
+leave out the lines with `cargo` and `export`.
 
 ```sh
 git clone https://github.com/modeled-information-format/mif-rs.git
@@ -173,7 +173,7 @@ error too.
 ## 7. Run every step at once
 
 ```sh
-./demo.sh
+./demo.sh "$(command -v mif-cli)"
 ```
 
 The script runs the commands of this lesson and a few more, and compares each
