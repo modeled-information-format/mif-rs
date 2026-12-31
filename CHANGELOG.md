@@ -22,7 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`mif-ontology`**: `ResolvedOntology::type_fields` gives the `symmetric`, `inverse`, and
   `weight` that hold for a relationship type, and `ResolvedOntology::routes` the discovery
   strategies of the chain. `OntologyCheck::declared_types` checks what a bundle declares.
-- **`mif-core`**: `DeclaredTypes` and `DeclaredType`.
+- **`mif-core`**: `DeclaredTypes`, `DeclaredType`, `core_relationship_types`, and `core_inverse`.
+- **`mif-ontology`**: `TypeFields::of` and `TypeFields::of_all` give what holds for one relationship
+  type and for all, with or without an ontology.
 
 ### Changed
 
@@ -37,6 +39,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A `symmetric` in `.mif/config.yaml` that is not `true` or `false`, or a `weight` that is not a
   number from 0 to 1,** is now the error `bundle-config-invalid` in the ontology check. Before, it
   was not read. `mif-retrieval index` refused it already.
+- **`mif-retrieval`** takes its rules for relationship types from `mif-core` and `mif-ontology`, and
+  has none of its own any more (#367). Run `mif-retrieval index` again. What changes:
+  - A bundle or an ontology can no longer change the `symmetric` or `inverse` of a core type.
+  - A document has the inverses of the ontology that it names, with those that it extends. Before,
+    all ontologies counted together, and an `inverse` or a `weight` in one was not read.
+  - Where `.mif/config.yaml` declares a type twice, each field is that of the last declaration that
+    states it. Before, the first declaration held.
+  - A relationship with an underscore in its name in an ontology is no type that a document can use.
+  - With `typed_weights` on, a type without a declared weight counts 1. Before, search had weights of
+    its own. It is off unless you turned it on.
+- **`mif-retrieval-core`**: `kebab` is gone. Use `relationship_token`, which is that of `mif-core`.
+  `TypeWeights::core_types` in `mif-retrieval-graph` is gone too, for `mif_core::core_relationship_types`.
+  In `mif-retrieval-ingest`, `EdgeTypes::with_inverses` takes the ontology of the document, and
+  `EdgeTypes::indexed` replaces `weights` and `inverses`. **This breaks a program that uses them.**
 
 ### Fixed
 

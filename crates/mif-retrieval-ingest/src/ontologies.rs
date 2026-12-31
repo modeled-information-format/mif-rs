@@ -7,7 +7,7 @@ use mif_ontology::{
     OntologyCheck, OntologyDefinition, OntologyError, OntologyMetadata, ProblemCode,
     ResolvedOntology, Target, load_corpus_from_dir, load_definitions_from_dir,
 };
-use mif_retrieval_core::{ReadDocument, kebab};
+use mif_retrieval_core::{ReadDocument, relationship_token};
 use mif_retrieval_store::LinkPhrases;
 use serde_json::Value;
 
@@ -54,7 +54,7 @@ pub fn link_phrases(ontologies: &HashMap<String, OntologyDefinition>) -> LinkPhr
             if phrases.is_empty() {
                 continue;
             }
-            let (forward, backward) = all.entry(kebab(name)).or_default();
+            let (forward, backward) = all.entry(relationship_token(name)).or_default();
             add_new(forward, phrases.forward);
             add_new(backward, phrases.backward);
         }

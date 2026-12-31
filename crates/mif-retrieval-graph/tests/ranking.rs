@@ -5,7 +5,7 @@
 
 #[cfg(test)]
 mod ranking {
-    use std::collections::{BTreeMap, BTreeSet};
+    use std::collections::BTreeSet;
 
     use mif_retrieval_core::{DocId, Edge, EdgeOrigin, Instant};
     use mif_retrieval_graph::{RankGraph, RankOptions, Seeds, TypeWeights, Walked};
@@ -87,7 +87,12 @@ mod ranking {
     }
 
     fn typed() -> TypeWeights {
-        TypeWeights::new(BTreeMap::new())
+        let declared = [("uses", 0.7), ("relates-to", 0.3)];
+        TypeWeights::new(
+            declared
+                .map(|(name, weight)| (name.to_string(), weight))
+                .into(),
+        )
     }
 
     fn graph(source: &RankSource, weights: &TypeWeights) -> RankGraph {

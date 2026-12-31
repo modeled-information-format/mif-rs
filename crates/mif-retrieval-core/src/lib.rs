@@ -5,7 +5,7 @@
 //! [`Principal`]), instants ([`Instant`], naive inputs read as UTC), edges
 //! ([`Edge`], [`EdgeOrigin`]), the UTF-16 code-unit string comparator
 //! ([`cmp_utf16`]), problem types ([`CoreError`]), relationship-type
-//! normalization ([`kebab`]), validity windows ([`Window`]), target resolution ([`resolve_target`], a port of
+//! normalization ([`relationship_token`] of `mif-core`), validity windows ([`Window`]), target resolution ([`resolve_target`], a port of
 //! the Obsidian plugin's `resolveTarget`), and a minimal edge reader over MIF
 //! frontmatter ([`read_edges`]), and the events of the log ([`Event`]).
 //!
@@ -17,9 +17,9 @@ mod error;
 mod event;
 mod ids;
 mod instant;
-mod kebab;
 mod meta;
 mod reader;
+mod space;
 mod target;
 mod utf16;
 mod validity;
@@ -34,8 +34,8 @@ pub use event::{
 };
 pub use ids::{DocId, Principal, Scope};
 pub use instant::{IndexAge, Instant};
-pub use kebab::kebab;
 pub use meta::{DocMeta, Freshness, IndexMeta, Passage, Section, trust_factor};
+pub use mif_core::relationship_token;
 pub use reader::{
     AuthoredEdge, Edge, EdgeOrigin, ReadDocument, read_document, read_edges, resolve_edges,
     without_repeats,

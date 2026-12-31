@@ -1038,6 +1038,21 @@ mod tests {
     }
 
     #[test]
+    fn a_type_is_written_as_the_specification_says() {
+        for (name, token) in [
+            ("ConflictsWith", "conflicts-with"),
+            ("Uses", "uses"),
+            ("HTTPProxy", "h-t-t-p-proxy"),
+            ("farm:breeds-with", "farm:breeds-with"),
+            ("relates_to", "relates-to"),
+            ("Relates To", "relates-to"),
+            ("a \t_ b", "a-b"),
+        ] {
+            assert_eq!(relationship_token(name), token, "{name}");
+        }
+    }
+
+    #[test]
     fn the_last_declaration_that_states_a_field_of_a_type_holds() {
         let dir = tempfile::tempdir().unwrap();
         config(

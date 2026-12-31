@@ -13,8 +13,8 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::kebab::is_js_space;
-use crate::{CoreError, DocId, Instant, Target, kebab, resolve_target};
+use crate::space::is_js_space;
+use crate::{CoreError, DocId, Instant, Target, relationship_token, resolve_target};
 
 /// Where an edge was authored.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -300,7 +300,7 @@ fn relationships(path: &str, projection: &Value) -> Vec<AuthoredEdge> {
                 .unwrap_or(Value::Null);
             Some(AuthoredEdge {
                 origin: EdgeOrigin::Relationship,
-                edge_type: kebab(kind),
+                edge_type: relationship_token(kind),
                 target: resolve_target(raw, path),
                 dst_raw: raw.to_string(),
                 strength: strength(rel),
@@ -428,7 +428,7 @@ fn body_links(path: &str, body: &str, authored: &[AuthoredEdge]) -> Vec<Authored
             continue;
         }
         let n = out.len();
-        let kind = kebab(&found[1]);
+        let kind = relationship_token(&found[1]);
         out.push(plain(EdgeOrigin::BodyLink, &kind, target, raw, None, n));
     }
     out

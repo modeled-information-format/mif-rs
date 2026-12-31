@@ -27,6 +27,7 @@ mod files;
 mod folders;
 mod namespace;
 mod ontology;
+mod relationship;
 mod urn;
 
 pub use bundle::{
@@ -44,6 +45,7 @@ pub use folders::{
 };
 pub use namespace::{comparable_namespace, namespace_spellings};
 pub use ontology::OntologyReference;
+pub use relationship::{core_inverse, core_relationship_types};
 pub use urn::{
     CONCEPT_URN_PREFIX, comparable_id, concept_urn, concept_uuid, id_spellings, is_concept_urn,
     mif_namespace,

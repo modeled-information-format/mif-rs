@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use mif_ontology::CalibrationConfig;
 use mif_retrieval_core::{DocId, DocMeta, Instant, Principal, Stage, StageTimes, trust_factor};
-use mif_retrieval_graph::{RankGraph, Seeds, Tie, TypeWeights, Walked};
+use mif_retrieval_graph::{RankGraph, Seeds, Tie, Walked};
 use mif_retrieval_models::Embedder;
 use mif_retrieval_store::{Filter, Hit, Index, PassageKey, StoreError};
 
@@ -471,7 +471,7 @@ impl<'a> Searcher<'a> {
         if query.mode == Mode::Graph {
             understood.plan.graph = Some(self.walk);
         } else {
-            let mut known: Vec<&str> = TypeWeights::core_types().collect();
+            let mut known: Vec<&str> = mif_core::core_relationship_types().collect();
             known.extend(&in_use);
             // "Looks after" is no word about time.
             let mut silent = places.clone();
