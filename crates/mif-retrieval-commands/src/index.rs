@@ -84,8 +84,15 @@ impl From<PiiCheck> for PersonalDataCheck {
 pub struct Recipe {
     /// The folder of the bundle, whole.
     pub root: PathBuf,
-    /// The arguments of the command, with whole paths.
+    /// The folder for settings of that run. A server that another program starts
+    /// may have another, and must not go by what is there.
+    pub settings: PathBuf,
+    /// Whether the scope rules in that folder were there.
+    pub had_scopes: bool,
+    /// The configuration file that was read, if there was one: it is then missed
+    /// when it is gone, and not taken as one that says nothing.
     pub config: Option<PathBuf>,
+    /// The other arguments of the command, with whole paths.
     pub scopes: Option<PathBuf>,
     pub models: Option<PathBuf>,
     pub ignore: Vec<String>,
@@ -111,7 +118,12 @@ impl Recipe {
     /// The file with the scope rules, which is there if somebody named it.
     pub fn scope_rules(&self, config: &Config, folders: &Folders) -> Result<PathBuf, CommandError> {
         let named = self.scopes.clone().or_else(|| config.scopes.clone());
-        named.map_or_else(|| Ok(folders.config.join("scopes.toml")), must_exist)
+        let usual = folders.config.join("scopes.toml");
+        match named {
+            Some(named) => must_exist(named),
+            None if self.had_scopes => must_exist(usual),
+            None => Ok(usual),
+        }
     }
 
     /// Brings the index `file` up to date. The caller holds [`turn`] on it, so
@@ -171,6 +183,16 @@ pub fn turn(file: &Path) -> std::io::Result<File> {
     options.open(PathBuf::from(name))
 }
 
+/// Waits for a server that updates the index `file`, and then keeps others from it
+/// for as long as the answer is held. Where there is no folder for the index yet, or
+/// files cannot be locked, there is none to wait for, and `SQLite` still keeps two
+/// runs apart.
+pub fn wait_for_turn(file: &Path) -> Option<File> {
+    let turn = turn(file).ok()?;
+    turn.lock().ok()?;
+    Some(turn)
+}
+
 /// `path`, whole, so that it means the same in another folder.
 fn whole(path: PathBuf) -> PathBuf {
     std::path::absolute(&path).unwrap_or(path)
@@ -196,19 +218,21 @@ impl IndexArgs {
     fn index(self, config: &Config, folders: &Folders) -> Result<(Build, PathBuf), CommandError> {
         let root = bundle(&self.root)?;
         let file = config.index_file(self.index, folders, &root);
+        let usual = folders.config.join("config.toml");
         let recipe = Recipe {
             root,
-            config: self.config.map(whole),
+            settings: folders.config.clone(),
+            had_scopes: folders.config.join("scopes.toml").is_file(),
+            config: self
+                .config
+                .map(whole)
+                .or_else(|| Some(usual).filter(|file| file.is_file())),
             scopes: self.scopes.map(whole),
             models: self.models.map(whole),
             ignore: self.ignore,
             pii_check: self.pii_check,
         };
-        // Waits for a server that updates the index. Where there is no folder
-        // for the index yet, or files cannot be locked, there is none to wait
-        // for, and `SQLite` still keeps two runs apart.
-        let turn = turn(&file).ok();
-        let _held = turn.as_ref().map(File::lock);
+        let _turn = wait_for_turn(&file);
         let build = recipe.build(config, folders, &file, Model::AsSet)?;
         Ok((build, file))
     }

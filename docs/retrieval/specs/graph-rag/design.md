@@ -489,12 +489,15 @@ whose headers come out the same.
 A server can start a run too (Requirements 2.9 to 2.13). The index holds the
 arguments of the last `index` command, under the key `made_by`, and the server runs
 the same again. This matters: an update without that run's `--pii-check` or
-`--ignore` would let in what the user kept out. A build that does not say how it was
+`--ignore` would let in what the user kept out. For the same reason `made_by` has the
+folder for settings, since a client may start the server with other variables, and
+says which settings were there, so that one that is gone stops the update. A build that does not say how it was
 made, such as a release or one of an older version, takes the key away, and the
 server then leaves the index alone. The server compares the paths, sizes, and times
 of the files every two seconds. It does not use events of the file system, which
 network drives do not send reliably, and which would be a new dependency. A lock on
-the file `<index>.lock` lets one process update at a time. It ends with the process,
+the file `<index>.lock` lets one process update at a time, and the commands `index` and
+`entities` wait for it. It ends with the process,
 so nothing has to be cleaned up after a crash.
 
 So every run compares. It reads the whole bundle, works out the rows that
@@ -1586,6 +1589,8 @@ pub struct Settings {
     pub reranking: Result<Option<Reranking>, String>,
     /// The clock, unless a run is to be repeated (`serve --now`, for the harness).
     pub now: Option<Instant>,
+    /// What the answers say of the updates of the index.
+    pub updates: Updates,
     pub log: Box<dyn Fn(&Event) + Send + Sync>,
 }
 impl Engine {
@@ -1596,7 +1601,8 @@ pub fn serve_stdio(engine: Engine) -> Result<(), ServeError>;
 ```
 
 Each call opens the index anew, read-only, so it answers from the last build
-and calls can run at the same time. A panic in one fails that call alone,
+and calls can run at the same time. It reads in one transaction, so an update that
+ends meanwhile is in no part of its answer. A panic in one fails that call alone,
 which is why the release build unwinds.
 
 The plugin's `detail` and `response_format` inputs are left out: every

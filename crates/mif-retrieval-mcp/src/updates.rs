@@ -17,8 +17,8 @@ pub enum UpdateState {
     /// The last update failed. The answer is from the build before it.
     Failed,
     /// The server cannot update this index: it is not known how it was built, it
-    /// is of another folder or model, or it cannot be written. The command
-    /// `index` updates it.
+    /// is of another folder or model, its folder is not there, or it cannot be
+    /// written. The command `index` updates it.
     NotPossible,
 }
 

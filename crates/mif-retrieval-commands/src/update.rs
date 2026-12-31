@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::fs::{File, TryLockError};
 use std::io::ErrorKind;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant as Clock, SystemTime};
 
@@ -17,7 +18,7 @@ use serde::Deserialize;
 use crate::index::{Model, Recipe, logged, turn};
 use crate::log::Log;
 use crate::options::Options;
-use crate::settings::CommandError;
+use crate::settings::{CommandError, Config, Folders};
 
 /// How often the files are looked at.
 const EVERY: Duration = Duration::from_secs(2);
@@ -157,15 +158,28 @@ impl Updater {
     /// left alone from one look to the next.
     fn watch(&self) {
         let mut looks = Looks::default();
+        // Whether the log already has why the files cannot be looked at.
+        let mut told = false;
         loop {
             let started = Clock::now();
             let files = self.look();
             let since = Instant::now();
             let pause = EVERY.max(started.elapsed() * REST);
-            // A drive that is away for a moment is no change.
-            let state = files.map_or(Some(UpdateState::Failed), |files| {
-                looks.next(files, Clock::now(), || self.attempt(since))
-            });
+            let was_told = std::mem::replace(&mut told, files.is_err());
+            let state = match files {
+                Ok(Some(files)) => looks.next(files, Clock::now(), || self.attempt(since)),
+                // Once the index says again how it is made, it is updated at once.
+                Ok(None) => {
+                    looks = Looks::default();
+                    Some(UpdateState::NotPossible)
+                },
+                // A drive that is away for a moment is no change.
+                Err(_) if was_told => Some(UpdateState::Failed),
+                Err(error) => {
+                    self.failed(error);
+                    Some(UpdateState::Failed)
+                },
+            };
             if state.is_some() {
                 self.updates.set(state);
             }
@@ -173,8 +187,18 @@ impl Updater {
         }
     }
 
+    /// Logs `error`, which kept an update from running.
+    fn failed(&self, error: CommandError) -> Attempt {
+        let _ = logged(&self.log, || Err(error));
+        Attempt::Not(UpdateState::Failed)
+    }
+
     /// Updates the index, unless a build that began after `since` is there.
     fn attempt(&self, since: Instant) -> Attempt {
+        guarded(|| self.try_attempt(since))
+    }
+
+    fn try_attempt(&self, since: Instant) -> Attempt {
         let refused = Attempt::Not(UpdateState::NotPossible);
         let Ok(turn) = turn(&self.file) else {
             return refused;
@@ -193,10 +217,15 @@ impl Updater {
         let (recipe, built_at) = match self.recipe() {
             Ok((Some(recipe), built_at)) => (recipe, built_at),
             Ok((None, _)) => return refused,
-            Err(_) => return Attempt::Not(UpdateState::Failed),
+            Err(error) => return self.failed(error.into()),
         };
         if built_at.is_some_and(|built_at| built_at > since) {
             return Attempt::Done;
+        }
+        // Before the model is loaded and the log has a line, since it is tried often.
+        if let Err(CommandError::Store(StoreError::ModelMismatch { .. })) = self.same_model(&recipe)
+        {
+            return refused;
         }
         self.updates.set(Some(UpdateState::Running));
         match logged(&self.log, || self.build(&recipe)) {
@@ -217,35 +246,60 @@ impl Updater {
         Ok((recipe, index.index_meta()?.built_at))
     }
 
+    /// The settings that `recipe` was made with, as they are now.
+    fn configuration(&self, recipe: &Recipe) -> Result<(Folders, Config), CommandError> {
+        let mut folders = Folders::of_environment(self.options.data_dir.clone())?;
+        folders.config.clone_from(&recipe.settings);
+        self.options
+            .configuration_in(folders, recipe.config.as_deref())
+    }
+
+    /// Fails when the settings name another embedding model than the index has.
+    fn same_model(&self, recipe: &Recipe) -> Result<(), CommandError> {
+        let (_, config) = self.configuration(recipe)?;
+        let models = config.search_models(recipe.models.as_ref())?;
+        let model = models.selected_embedder()?.id();
+        let index = Index::open_read_only(&self.file)?;
+        // How many dimensions it has is known only once it is loaded.
+        let dims = index.index_meta()?.dims.unwrap_or_default();
+        Ok(index.check_embedder(&model.repository, &model.revision, dims)?)
+    }
+
     fn build(&self, recipe: &Recipe) -> Result<(Build, PathBuf), CommandError> {
-        let (folders, config) = self.options.configuration(recipe.config.as_deref())?;
+        let (folders, config) = self.configuration(recipe)?;
         let build = recipe.build(&config, &folders, &self.file, Model::AsBuilt)?;
         Ok((build, self.file.clone()))
     }
 
     /// The files that the index is made from: the documents, what the folder
-    /// `.mif` holds, and the settings.
-    fn look(&self) -> std::io::Result<Files> {
-        let recipe = self.recipe().ok().and_then(|(recipe, _)| recipe);
-        let (ignore, settings) = recipe
-            .and_then(|recipe| self.settings(&recipe).ok())
-            .unwrap_or_default();
+    /// `.mif` holds, and the settings. None when the index may not be updated.
+    fn look(&self) -> Result<Option<Files>, CommandError> {
+        let (Some(recipe), _) = self.recipe()? else {
+            return Ok(None);
+        };
+        // Settings that cannot be used are for the attempt to report.
+        let (ignore, settings) = self.settings(&recipe).unwrap_or_default();
         let about = settings.into_iter().filter_map(|file| {
             let about = file.metadata().ok()?;
             Some((file, (about.len(), about.modified().ok())))
         });
         let mut files: Files = about.collect();
-        gather(&self.root, "", &ignore, &mut files)?;
-        Ok(files)
+        gather(&self.root, "", &ignore, &mut files)
+            .map_err(|e| CommandError::Settings(format!("the bundle cannot be read: {e}")))?;
+        Ok(Some(files))
     }
 
     /// The paths that `recipe` leaves out, and the files with its settings.
-    fn settings(&self, recipe: &Recipe) -> Result<(GlobSet, [PathBuf; 2]), CommandError> {
-        let (folders, config) = self.options.configuration(recipe.config.as_deref())?;
+    fn settings(&self, recipe: &Recipe) -> Result<(GlobSet, Vec<PathBuf>), CommandError> {
+        let (folders, config) = self.configuration(recipe)?;
         let named = recipe.config.clone();
-        let file = named.unwrap_or_else(|| folders.config.join("config.toml"));
-        let scopes = recipe.scope_rules(&config, &folders)?;
-        Ok((recipe.ignored(&config)?, [file, scopes]))
+        let mut files = vec![
+            named.unwrap_or_else(|| folders.config.join("config.toml")),
+            recipe.scope_rules(&config, &folders)?,
+            config.calibration_file(recipe.models.as_ref(), &folders),
+        ];
+        files.extend(recipe.models.clone().or_else(|| config.models.clone()));
+        Ok((recipe.ignored(&config)?, files))
     }
 }
 
@@ -255,8 +309,10 @@ fn gather(root: &Path, folder: &str, ignore: &GlobSet, files: &mut Files) -> std
     for entry in std::fs::read_dir(root.join(folder))? {
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().into_owned();
-        let own = folder == ".mif" || folder.starts_with(".mif/");
-        if name.starts_with('.') && !(folder.is_empty() && name == ".mif") {
+        if folder.is_empty() && name == ".mif" {
+            gather_own(&entry.path(), true, files);
+        }
+        if name.starts_with('.') {
             continue;
         }
         let path = match folder {
@@ -264,12 +320,12 @@ fn gather(root: &Path, folder: &str, ignore: &GlobSet, files: &mut Files) -> std
             _ => format!("{folder}/{name}"),
         };
         let kind = entry.file_type()?;
-        if !own && ignore.is_match(&path) {
+        if ignore.is_match(&path) {
             continue;
         }
         if kind.is_dir() {
             gather(root, &path, ignore, files)?;
-        } else if own || Path::new(&path).extension().is_some_and(|e| e == "md") {
+        } else if Path::new(&path).extension().is_some_and(|e| e == "md") {
             // One that is gone since the folder was read is seen the next time.
             if let Ok(about) = entry.metadata() {
                 files.insert(entry.path(), (about.len(), about.modified().ok()));
@@ -277,6 +333,39 @@ fn gather(root: &Path, folder: &str, ignore: &GlobSet, files: &mut Files) -> std
         }
     }
     Ok(())
+}
+
+/// Adds the YAML files in `folder` to `files`: the folder `.mif`, when it `is_top`, or
+/// one in it. As for the indexer, `.mif` and the ontologies in it may be links, a file
+/// may be hidden, and a folder that is closed keeps nothing else from being read.
+fn gather_own(folder: &Path, is_top: bool, files: &mut Files) {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        // So that a change is seen when it opens.
+        files.insert(folder.to_path_buf(), (0, None));
+        return;
+    };
+    for entry in entries.flatten() {
+        let (path, name) = (entry.path(), entry.file_name());
+        let Ok(about) = std::fs::metadata(&path) else {
+            continue;
+        };
+        if about.is_dir() {
+            // No other link is followed, so none can lead round in a circle.
+            let is_real = entry.file_type().is_ok_and(|kind| kind.is_dir());
+            let is_hidden = name.to_string_lossy().starts_with('.');
+            if !is_hidden && (is_real || is_top && name == "ontologies") {
+                gather_own(&path, false, files);
+            }
+        } else if path.extension().is_some_and(|e| e == "yaml" || e == "yml") {
+            files.insert(path, (about.len(), about.modified().ok()));
+        }
+    }
+}
+
+/// What `attempt` gives. One that panics has failed, and the thread goes on: else the
+/// answers would say for ever that an update is running. The log has the panic.
+fn guarded(attempt: impl FnOnce() -> Attempt) -> Attempt {
+    catch_unwind(AssertUnwindSafe(attempt)).unwrap_or(Attempt::Not(UpdateState::Failed))
 }
 
 #[cfg(test)]
@@ -347,11 +436,19 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let kept = [
             ".mif/config.yaml",
+            ".mif/ontologies/.b.yaml",
             ".mif/ontologies/a.yaml",
             "a.md",
             "b/c.md",
         ];
-        let left = [".git/x.md", "b/.hidden.md", "b/c.png", "drafts/d.md"];
+        let left = [
+            ".mif/.DS_Store",
+            ".mif/.old/c.yaml",
+            ".git/x.md",
+            "b/.hidden.md",
+            "b/c.png",
+            "drafts/d.md",
+        ];
         for path in kept.iter().chain(&left) {
             let file = dir.path().join(path);
             std::fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -363,6 +460,93 @@ mod tests {
         gather(dir.path(), "", &ignore, &mut files).unwrap();
         let expected: Vec<PathBuf> = kept.iter().map(|path| dir.path().join(path)).collect();
         assert_eq!(files.into_keys().collect::<Vec<_>>(), expected);
+    }
+
+    /// The indexer follows these links, and goes on when a folder is closed.
+    #[cfg(unix)]
+    #[test]
+    fn linked_ontologies_are_looked_at_and_a_closed_folder_stops_nothing() {
+        use std::os::unix::fs::{PermissionsExt as _, symlink};
+        let dir = tempfile::tempdir().unwrap();
+        let (kb, shared) = (dir.path().join("kb"), dir.path().join("shared"));
+        let closed = kb.join(".mif/entities/closed");
+        std::fs::create_dir_all(&closed).unwrap();
+        std::fs::create_dir(&shared).unwrap();
+        // One that leads round in a circle ends too.
+        symlink(&shared, shared.join("ontologies")).unwrap();
+        symlink(&shared, kb.join(".mif/ontologies")).unwrap();
+        std::fs::write(kb.join("a.md"), "Invented.").unwrap();
+        std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let look = |text: &str| {
+            std::fs::write(shared.join("a.yaml"), text).unwrap();
+            let mut files = Files::new();
+            gather(&kb, "", &GlobSet::empty(), &mut files).unwrap();
+            files
+        };
+        let (before, after) = (look("a"), look("a: 1"));
+        std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(before.contains_key(&kb.join("a.md")));
+        let ontology = kb.join(".mif/ontologies/a.yaml");
+        assert_ne!(before[&ontology], after[&ontology]);
+    }
+
+    #[test]
+    fn an_attempt_that_panics_has_failed() {
+        let failed = Attempt::Not(UpdateState::Failed);
+        assert_eq!(guarded(|| unreachable!("invented")), failed);
+        assert_eq!(guarded(|| Attempt::Done), Attempt::Done);
+    }
+
+    /// An updater for the index `file` of `root`.
+    fn updater(root: &Path, file: &Path, memory: &Memory) -> Updater {
+        Updater {
+            root: root.to_path_buf(),
+            file: file.to_path_buf(),
+            options: Options::default(),
+            log: Log::to(LogLevel::Info, memory.clone()),
+            updates: Updates::default(),
+        }
+    }
+
+    /// A recipe for `root` with the folder `settings`, and no more.
+    fn recipe(root: &Path, settings: &Path) -> Recipe {
+        Recipe {
+            root: root.to_path_buf(),
+            settings: settings.to_path_buf(),
+            had_scopes: false,
+            config: None,
+            scopes: None,
+            models: None,
+            ignore: Vec::new(),
+            pii_check: None,
+        }
+    }
+
+    /// The program that starts a server may give it another environment, in which
+    /// the settings that kept something out of the index are not there.
+    #[test]
+    fn an_update_goes_by_the_settings_of_the_run_before_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path();
+        std::fs::write(folder.join("config.toml"), "[pii]\ncheck = 'block'").unwrap();
+        let updater = updater(folder, &folder.join("index.db"), &Memory::default());
+        let mut recipe = recipe(folder, folder);
+        let (folders, config) = updater.configuration(&recipe).unwrap();
+        assert_eq!(folders.config, folder);
+        assert_eq!(
+            config.pii.check,
+            mif_retrieval_ingest::PersonalDataCheck::Block
+        );
+        let (_, files) = updater.settings(&recipe).unwrap();
+        let expected = ["config.toml", "scopes.toml", "calibration.json"];
+        assert_eq!(files, expected.map(|name| folder.join(name)));
+
+        // What was there and is gone does not count as saying nothing.
+        recipe.had_scopes = true;
+        updater.settings(&recipe).unwrap_err();
+        recipe.had_scopes = false;
+        recipe.config = Some(folder.join("gone.toml"));
+        updater.configuration(&recipe).unwrap_err();
     }
 
     /// An index that does not say how it was made, as one of before, or that was
@@ -381,25 +565,14 @@ mod tests {
         let file = dir.path().join("index.db");
         indexed(&root, &file, false).unwrap();
         let memory = Memory::default();
-        let updater = Updater {
-            root: root.clone(),
-            file: file.clone(),
-            options: Options::default(),
-            log: Log::to(LogLevel::Info, memory.clone()),
-            updates: Updates::default(),
-        };
+        let updater = updater(&root, &file, &memory);
         let before = Instant::parse("2026-01-01").unwrap();
         let refused = Attempt::Not(UpdateState::NotPossible);
         assert_eq!(updater.attempt(before), refused);
 
-        let mut recipe = Recipe {
-            root: root.join("other"),
-            config: None,
-            scopes: None,
-            models: None,
-            ignore: Vec::new(),
-            pii_check: None,
-        };
+        assert!(updater.look().unwrap().is_none());
+
+        let mut recipe = recipe(&root.join("other"), &dir.path().join("settings"));
         let says = |recipe: &Recipe| {
             let mut index = Index::open(&file).unwrap();
             let writer = index.writer().unwrap();
@@ -416,6 +589,10 @@ mod tests {
         says(&recipe);
         // The index is newer than the look at the files: another has updated it.
         assert_eq!(updater.attempt(before), Attempt::Done);
+        assert!(updater.look().unwrap().is_some());
+        // It is of another model, which is seen without loading the one of the settings.
+        assert_eq!(updater.attempt(Instant::now()), refused);
+        assert_eq!(memory.text(), "");
         // Another has the turn.
         let held = turn(&file).unwrap();
         held.lock().unwrap();

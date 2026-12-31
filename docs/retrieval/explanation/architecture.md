@@ -22,7 +22,9 @@ from, what it cites, and typed relationships to other documents.
 SQLite file, which can be deleted and built again from them at any time.
 
 That choice has a cost and a return. The cost is that the index can be older
-than the documents: `mif-retrieval index` must run again after a change. The
+than the documents: after a change, it must be updated. `mif-retrieval index` does
+that, and so does a server when it starts, or after each change with
+`--update watch`. The
 return is that nothing an author wrote is kept anywhere but in the document,
 and that the graph a question is answered over is the one the authors
 declared, not one that a model guessed from the text.
@@ -148,7 +150,8 @@ hold the numbers.
   no question that had an answer. An AI model wrote the 200 questions, and no
   person did. So neither the results nor a log without `abstained` show that the
   documents hold an answer: read them.
-- **It does not write.** All eleven tools of the server only read.
+- **It does not change your documents.** All eleven tools of the server only read. The
+  server itself updates the index file, unless it is started with `--update off`.
 
 ## Where it runs
 
