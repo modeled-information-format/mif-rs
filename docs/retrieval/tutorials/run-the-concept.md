@@ -7,7 +7,7 @@ description: Release an invented bundle, load the release into an index, and ask
 # Run the concept
 
 In this lesson you take the notes of an invented seed library from a folder of
-Markdown to an index that answers questions, and you see it say so when the
+Markdown to an index that answers questions, and you see what it shows when the
 notes do not have the answer.
 
 ## Before you start
@@ -177,7 +177,8 @@ relationship `conflicts-with` from one to the other.
 ## What you did
 
 You released a bundle, loaded the release into an index, and had the index answer
-a question, decline another, look back in time, and answer an agent's request.
+a question, look back in time, and answer an agent's request. You also saw what it
+shows for a question that the notes do not answer.
 To start over, delete the folder `concept`.
 
 `just acceptance` does the same and then measures it: it asks every held-out

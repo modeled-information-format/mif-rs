@@ -54,7 +54,7 @@ impl ServeArgs {
             // The index answers without the folder, which may be on a drive that is away.
             _ if has_index => self.open.bundle().unwrap_or_else(|_| {
                 // Stays until the server starts again: nothing looks for the folder.
-                updates.set(Some(UpdateState::NotPossible), None);
+                updates.set(Some(UpdateState::NotPossible));
                 None
             }),
             _ => self.open.bundle()?,
@@ -63,7 +63,6 @@ impl ServeArgs {
         let keeper = bundle.map(|root| Updater {
             root,
             file: opened.file.clone(),
-            options: options.clone(),
             log: log.clone(),
             updates: updates.clone(),
         });

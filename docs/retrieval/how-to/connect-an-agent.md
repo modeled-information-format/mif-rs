@@ -67,11 +67,11 @@ after 30 seconds at the latest. A change is therefore in the answers a few secon
 later, plus the time that the update takes. Until then, the answers come from the
 build before it.
 
-An update does what your last `mif-retrieval index` for this folder did, with the
-same `--ignore`, `--scopes`, `--models`, `--pii-check`, and `--config`. It reads the
-settings from the folder that this run had, even if the server was started with
-another `XDG_CONFIG_HOME`. If the configuration file, the scope rules, or the
-calibration of that run is gone, the update fails, and the index stays as it is.
+An update does what your last `mif-retrieval index` for this folder did. The index
+holds the settings of that run: what `--ignore`, `--scopes`, `--models`, and
+`--pii-check` said, and what the files with settings said. So an update does not read
+those files again. If you change a setting,
+[run the command again](#run-the-index-command-again): only then does it take effect.
 
 Servers of one bundle take turns, and use what another has just built. The commands
 `index` and `entities` wait until a running update has ended.
@@ -94,8 +94,9 @@ log has only the number of skipped documents, since it never names one. For the 
 
 Give `mif-retrieval index` the same arguments as before, above all `--pii-check`,
 `--ignore`, and `--scopes`. Without them, it lets in the documents that they kept out,
-and later updates do the same. If a file with settings is gone, put it back first:
-the command then goes by the defaults, and does not fail.
+and later updates do the same. Check too that your configuration file and your
+`scopes.toml` are in place. If one is missing from the usual folder, the command uses
+the defaults and does not say so.
 
 ### Which indexes a server leaves alone
 

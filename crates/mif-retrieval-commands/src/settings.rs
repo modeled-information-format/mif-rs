@@ -289,12 +289,16 @@ impl Config {
     /// The search models: those in the file `named`, or else in the one that
     /// the configuration file names, or else the built-in ones.
     pub fn search_models(&self, named: Option<&PathBuf>) -> Result<Models, CommandError> {
-        let Some(file) = named.or(self.models.as_ref()) else {
-            return Ok(Models::built_in()?);
+        models_of(self.models_text(named)?.as_deref())
+    }
+
+    /// The text of the file with those search models; none for the built-in ones.
+    pub fn models_text(&self, named: Option<&PathBuf>) -> Result<Option<String>, CommandError> {
+        let read = |file: &PathBuf| {
+            std::fs::read_to_string(file)
+                .map_err(|e| CommandError::Settings(format!("'{}': {e}", file.display())))
         };
-        let text = std::fs::read_to_string(file)
-            .map_err(|e| CommandError::Settings(format!("'{}': {e}", file.display())))?;
-        Ok(Models::parse(&text)?)
+        named.or(self.models.as_ref()).map(read).transpose()
     }
 
     /// What each kind of question is searched for with: what the file `named`
@@ -309,13 +313,6 @@ impl Config {
         Ok(Routing::parse(&text)?)
     }
 
-    /// Where the calibration of entity linking is, if there is one: beside the file
-    /// of search models, or else in the folder for settings.
-    pub fn calibration_file(&self, models: Option<&PathBuf>, folders: &Folders) -> PathBuf {
-        let models = models.or(self.models.as_ref()).and_then(|f| f.parent());
-        models.unwrap_or(&folders.config).join(CALIBRATION)
-    }
-
     /// How sure entity linking must be: what `calibration.json` beside the file
     /// of search models says, or else the built-in one, when it is for the
     /// embedding model `embedder`.
@@ -326,7 +323,8 @@ impl Config {
         embedder: &str,
     ) -> Result<CalibrationConfig, CommandError> {
         let refuse = |reason: String| CommandError::Settings(reason);
-        let file = self.calibration_file(models, folders);
+        let models = models.or(self.models.as_ref()).and_then(|f| f.parent());
+        let file = models.unwrap_or(&folders.config).join(CALIBRATION);
         let calibration: CalibrationConfig = if file.exists() {
             CalibrationConfig::load_or_default(&file).map_err(|e| refuse(e.to_string()))?
         } else {
@@ -338,6 +336,11 @@ impl Config {
             CalibrationConfig::default()
         })
     }
+}
+
+/// The search models that `text` lists, or else the built-in ones.
+pub fn models_of(text: Option<&str>) -> Result<Models, CommandError> {
+    Ok(text.map_or_else(Models::built_in, Models::parse)?)
 }
 
 /// The whole path of the bundle at `root`. On Windows it is the long form, with
