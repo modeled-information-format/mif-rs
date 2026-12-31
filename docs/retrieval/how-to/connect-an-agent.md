@@ -83,12 +83,21 @@ Each answer says in `index.update` how things stand:
 | left out | The server is not updating the index, and nothing went wrong |
 | `running` | An update is running; the answer is from the build before it |
 | `watching` | The server looks for changes |
-| `failed` | The last update failed. The log says what kind of failure it was; run `mif-retrieval index` for the reason. With `watch`, the server tries again after a minute or the next change |
-| `not_possible` | The server may not update this index, or the folder of the bundle is not there. Run `mif-retrieval index` once: the index then says how it is made |
+| `failed` | The last update failed. The log says what kind of failure it was; to see the reason, [run the command again](#run-the-index-command-again). With `watch`, the server tries again after a minute or the next change |
+| `not_possible` | The server may not update this index, or the folder of the bundle was not there when it started. If the folder was away, start the server again once it is back. Otherwise, [run the command](#run-the-index-command-again) once: the index then says how it is made |
 
 The server does not list what an update left out or where it found personal data. The
 log has only the number of skipped documents, since it never names one. For the lists,
-run `mif-retrieval index`.
+[run the command again](#run-the-index-command-again).
+
+### Run the `index` command again
+
+Give `mif-retrieval index` the same arguments as before, above all `--pii-check`,
+`--ignore`, and `--scopes`. Without them, it lets in the documents that they kept out,
+and later updates do the same. If a file with settings is gone, put it back first:
+the command then goes by the defaults, and does not fail.
+
+### Which indexes a server leaves alone
 
 The server never updates an index that was loaded from a release, built from another
 folder or with another embedding model, or built by a version before 0.22.0.
