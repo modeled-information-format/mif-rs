@@ -83,6 +83,8 @@ pub struct Work<'w> {
     watch: &'w dyn Watch,
     /// The index, as it was when the call came.
     pub index: Index,
+    /// When it was built.
+    built_at: Option<Instant>,
     /// How old it is.
     pub age: Option<IndexAge>,
     /// How long each stage took.
@@ -192,9 +194,10 @@ impl Engine {
             let error = ToolError::Argument(format!("there is no tool '{tool}'"));
             return self.logged("unknown", watch, |_| Err(error));
         };
+        // Before the index is opened: an update that ends after that is not in the answer.
+        let update = self.settings.updates.for_build();
         let answer = self.logged(tool.name(), watch, |work| {
-            // Before the work: an update that ends during it is not in the answer.
-            let (age, update) = (work.age, self.settings.updates.state());
+            let (age, update) = (work.age, update(work.built_at));
             let answer = self.run(tool, arguments, work)?;
             let answer = answer.with_namesakes(&work.namesakes)?.aged(age, update)?;
             Ok((answer.body, answer.results))
@@ -280,6 +283,7 @@ impl Engine {
         let mut work = Work {
             watch,
             index,
+            built_at: report.index_version,
             age,
             stages: StageTimes::default(),
             not_reranked: false,

@@ -53,7 +53,8 @@ impl ServeArgs {
             UpdateMode::Off => None,
             // The index answers without the folder, which may be on a drive that is away.
             _ if has_index => self.open.bundle().unwrap_or_else(|_| {
-                updates.set(Some(UpdateState::NotPossible));
+                // Stays until the server starts again: nothing looks for the folder.
+                updates.set(Some(UpdateState::NotPossible), None);
                 None
             }),
             _ => self.open.bundle()?,

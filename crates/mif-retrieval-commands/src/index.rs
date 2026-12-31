@@ -87,8 +87,9 @@ pub struct Recipe {
     /// The folder for settings of that run. A server that another program starts
     /// may have another, and must not go by what is there.
     pub settings: PathBuf,
-    /// Whether the scope rules in that folder were there.
-    pub had_scopes: bool,
+    /// The files with settings that were read there: an update without one of them
+    /// would do something else.
+    pub had: Vec<PathBuf>,
     /// The configuration file that was read, if there was one: it is then missed
     /// when it is gone, and not taken as one that says nothing.
     pub config: Option<PathBuf>,
@@ -118,12 +119,7 @@ impl Recipe {
     /// The file with the scope rules, which is there if somebody named it.
     pub fn scope_rules(&self, config: &Config, folders: &Folders) -> Result<PathBuf, CommandError> {
         let named = self.scopes.clone().or_else(|| config.scopes.clone());
-        let usual = folders.config.join("scopes.toml");
-        match named {
-            Some(named) => must_exist(named),
-            None if self.had_scopes => must_exist(usual),
-            None => Ok(usual),
-        }
+        named.map_or_else(|| Ok(folders.config.join("scopes.toml")), must_exist)
     }
 
     /// Brings the index `file` up to date. The caller holds [`turn`] on it, so
@@ -219,10 +215,10 @@ impl IndexArgs {
         let root = bundle(&self.root)?;
         let file = config.index_file(self.index, folders, &root);
         let usual = folders.config.join("config.toml");
-        let recipe = Recipe {
+        let mut recipe = Recipe {
             root,
             settings: folders.config.clone(),
-            had_scopes: folders.config.join("scopes.toml").is_file(),
+            had: Vec::new(),
             config: self
                 .config
                 .map(whole)
@@ -232,6 +228,12 @@ impl IndexArgs {
             ignore: self.ignore,
             pii_check: self.pii_check,
         };
+        let read = [
+            recipe.scope_rules(config, folders)?,
+            config.calibration_file(recipe.models.as_ref(), folders),
+        ];
+        let read = read.into_iter().filter(|file| file.is_file());
+        recipe.had = read.map(whole).collect();
         let _turn = wait_for_turn(&file);
         let build = recipe.build(config, folders, &file, Model::AsSet)?;
         Ok((build, file))
