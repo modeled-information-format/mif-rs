@@ -24,8 +24,8 @@ pub struct Checked {
     /// was checked; null when none was. It says nothing of the sentences that
     /// were not.
     supported: Option<bool>,
-    /// How many sentences were not checked, because no figure or date was found
-    /// in them.
+    /// How many sentences got no verdict: no figure or date was found in them, or
+    /// a number in words can be read in more than one way.
     without_verdict: usize,
     sentences: Vec<Sentence>,
     /// The cited documents that are not there, or not for the caller.
@@ -48,9 +48,11 @@ struct Sentence {
 struct Verdict {
     /// The sentence.
     text: String,
-    /// Whether it has a figure or a date, and so was checked.
+    /// Whether it got a verdict. It gets none without a figure or a date, or when
+    /// a number in words, in it or in a document, can be read in more than one way.
     checked: bool,
-    /// Whether the documents state all of them; null when it was not checked.
+    /// Whether the documents state all its figures and dates; null without a
+    /// verdict.
     supported: Option<bool>,
     /// The figures and dates that no document states; empty when they
     /// state all of them.

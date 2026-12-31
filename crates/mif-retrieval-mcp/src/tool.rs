@@ -107,8 +107,10 @@ impl Tool {
                 "Check a draft answer before giving it: whether the documents it cites state the \
                  figures and dates in each sentence. Withhold the sentences that are not \
                  supported. A number is read in digits, and in words from ten to ninety-nine, or \
-                 below ten as a percentage. A sentence without a figure or date is not checked: \
-                 its `supported` is null, and `without_verdict` counts such sentences."
+                 below ten as a percentage. A sentence gets no verdict when it has no figure or \
+                 date, or when a number in words, in it or in a document, can be read in more than \
+                 one way: its `supported` is null, and `without_verdict` counts such sentences. \
+                 Read the document for those with a number."
             },
             Self::ListChanges => {
                 "What changed between two dates: documents that were created, documents that were \

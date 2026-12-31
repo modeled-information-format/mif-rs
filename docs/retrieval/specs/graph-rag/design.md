@@ -1363,14 +1363,22 @@ draft answer the agent submits with `check_claims`, against the evidence of
 the identifiers it cites. The plugin's own `check_claims` checks a vault
 concept's claims against what that concept cites; this tool reuses its rules
 on a draft answer instead. The response holds `checks: "figures-and-dates"`;
-`supported`, which is null when no sentence was checked, and `without_verdict`, the
-number of those that were not; a `sentences` list giving, for each sentence, `checked` (false
-when it has no figure or date; its `supported` is then null), the cited identifiers whose text states its
+`supported`, which is null when no sentence got a verdict, and `without_verdict`,
+the number of those that got none; a `sentences` list giving, for each sentence,
+`checked` (false when it got no verdict; its `supported` is then null), the cited identifiers whose text states its
 figures and dates, and whether it is supported; and the cited identifiers that
 do not resolve to a document the principal can read. The server keeps no
 session state, so the check needs only the answer and its cited identifiers.
 The plugin lets a line that says "(computed" state any figure; a draft answer
 cannot excuse itself that way.
+
+A sentence gets no verdict when it has no figure or date, and when the check
+cannot tell. The check cannot tell when a number in words can be read in more
+than one way ("twenty one-page reports"), when it is above ninety-nine, or when a
+passage has the figure but shares only another number in words with the sentence
+("Team Seven", and a row of a table for "Seven"). A figure that no reading gives
+is missing all the same, and a clear passage settles an unclear one (owner,
+2026-12-30, after two reviews found that a verdict on such words was often wrong).
 
 **No verdict, but facts (D64)**: a search does not say whether the documents
 answer the question. `untrusted.question` has what a reader judges by, for the
