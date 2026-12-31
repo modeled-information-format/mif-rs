@@ -116,9 +116,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **`check_document_set`** and **`mif-cli validate --resolve`**, on Windows: a link that only
-  Windows understands, such as `C:\docs\a.md` or `sub\b.md`, leads nowhere, as on other
-  systems. Write the path with `/`, from the root of the bundle or the folder of the document.
+- **`check_document_set`**, on Windows: a link that only Windows understands, such as
+  `C:\docs\a.md` or `sub\b.md`, leads nowhere, as on other systems. Write
+  the path with `/`, from the root of the bundle or the folder of the document.
 - **`mif-retrieval`**: a question that names what a document defines finds the document by its
   relationships, also when the document gives it an identifier in `entity.entity_id`. This
   holds when exactly one document defines the entity, for a short identifier, such as
@@ -194,7 +194,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - An entity of the bundle that is claimed more than once, also if the document names no
     ontology or does not link to it. Its type is not judged.
 - **`mif-cli validate --resolve`** also follows a target that is a path, reports one that leads
-  nowhere, and counts them in a line of their own.
+  nowhere, and counts them in a line of their own. A path is written with `/`, on Windows too.
 - **`check_document_set`**: a path target without a `/` in front starts only at the folder of
   the document, as the MIF specification says (section 5.3). Before, it was also looked for
   from the root of the bundle: write such a target with a `/` in front. A `%20` in a path now
