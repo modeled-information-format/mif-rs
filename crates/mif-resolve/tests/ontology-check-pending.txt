@@ -1,13 +1,5 @@
-core-beside-underscore
-core-type-changed
 core-type-changed-in-config
-core-type-changed-in-parent
-inverse-conflict-behind-symmetric
-inverse-of-symmetric
-inverse-of-symmetric-in-child
 inverse-of-symmetric-in-config
-inverse-of-symmetric-in-parents
 strategies-repeated
 strategies-unknown
 symmetric-in-config
-underscore-name

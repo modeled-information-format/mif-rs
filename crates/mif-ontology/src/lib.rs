@@ -81,6 +81,7 @@ pub mod entity_type;
 mod phrases;
 mod relationships;
 pub mod resolved;
+mod type_fields;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
@@ -105,6 +106,7 @@ pub use mif_core::comparable_namespace;
 pub use phrases::Phrases;
 pub use relationships::{End, LinkProblem, Target, type_token};
 pub use resolved::{Conflict, ConflictKind, ResolvedOntology, TraitFields};
+pub use type_fields::TypeFields;
 
 /// Metadata for one ontology definition: identifier, version, and the
 /// `extends` list used for chain resolution.

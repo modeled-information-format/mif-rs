@@ -9,23 +9,7 @@ use serde_json::{Map, Value};
 
 use crate::ResolvedOntology;
 use crate::check::{CheckProblem, OntologyCheck, ProblemCode, attribute_validator, ontology_id};
-
-/// The core relationship types (MIF specification, section 8.2), which every
-/// record may use.
-const CORE: [&str; 9] = [
-    "relates-to",
-    "derived-from",
-    "supersedes",
-    "conflicts-with",
-    "part-of",
-    "implements",
-    "uses",
-    "created",
-    "mentioned-in",
-];
-
-/// The core types that hold in both directions, whatever an ontology says.
-pub(crate) const SYMMETRIC_CORE: [&str; 2] = ["relates-to", "conflicts-with"];
+use crate::type_fields::core_inverse;
 
 /// The keys of `metadata` that say when a relationship holds. Every relationship
 /// takes them, and what an ontology states for them changes nothing (MIF
@@ -437,7 +421,7 @@ impl ResolvedOntology {
     /// not define: nothing if it is a core type, or if the bundle of the record
     /// declares it.
     fn undeclared(&self, kind: &str, declared: Option<&BTreeSet<String>>) -> Option<LinkProblem> {
-        if CORE.contains(&kind) || declared?.contains(kind) || !self.missing().is_empty() {
+        if core_inverse(kind).is_some() || declared?.contains(kind) || !self.missing().is_empty() {
             return None;
         }
         let mut names = self.relationships().keys();
