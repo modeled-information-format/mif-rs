@@ -70,8 +70,8 @@ build before it.
 An update does what your last `mif-retrieval index` for this folder did, with the
 same `--ignore`, `--scopes`, `--models`, `--pii-check`, and `--config`. It reads the
 settings from the folder that this run had, even if the server was started with
-another `XDG_CONFIG_HOME`. If the configuration file or the scope rules of that run
-are gone, the update fails, and the index stays as it is.
+another `XDG_CONFIG_HOME`. If the configuration file, the scope rules, or the
+calibration of that run is gone, the update fails, and the index stays as it is.
 
 Servers of one bundle take turns, and use what another has just built. The commands
 `index` and `entities` wait until a running update has ended.
@@ -83,8 +83,12 @@ Each answer says in `index.update` how things stand:
 | left out | The server is not updating the index, and nothing went wrong |
 | `running` | An update is running; the answer is from the build before it |
 | `watching` | The server looks for changes |
-| `failed` | The last update failed. The log has the reason, and so has `mif-retrieval index`. With `watch`, the server tries again after a minute or the next change |
+| `failed` | The last update failed. The log says what kind of failure it was; run `mif-retrieval index` for the reason. With `watch`, the server tries again after a minute or the next change |
 | `not_possible` | The server may not update this index, or the folder of the bundle is not there. Run `mif-retrieval index` once: the index then says how it is made |
+
+The server does not list what an update left out or where it found personal data. The
+log has only the number of skipped documents, since it never names one. For the lists,
+run `mif-retrieval index`.
 
 The server never updates an index that was loaded from a release, built from another
 folder or with another embedding model, or built by a version before 0.22.0.

@@ -18,7 +18,7 @@ use serde::Deserialize;
 use crate::index::{Model, Recipe, logged, turn};
 use crate::log::Log;
 use crate::options::Options;
-use crate::settings::{CommandError, Config, Folders};
+use crate::settings::{CommandError, Config, Folders, must_exist};
 
 /// How often the files are looked at.
 const EVERY: Duration = Duration::from_secs(2);
@@ -132,7 +132,7 @@ impl Updater {
             return Ok(());
         }
         // Said before the first question can come.
-        self.updates.set(Some(UpdateState::Running));
+        self.show(Some(UpdateState::Running));
         let run = move || match mode {
             UpdateMode::Watch => self.watch(),
             UpdateMode::Start | UpdateMode::Off => self.once(),
@@ -151,7 +151,13 @@ impl Updater {
                 Attempt::Busy => std::thread::sleep(EVERY),
             }
         };
-        self.updates.set(state);
+        self.show(state);
+    }
+
+    /// Has the answers say `state` of the index as it is now.
+    fn show(&self, state: Option<UpdateState>) {
+        let build = self.recipe().ok().and_then(|(_, built_at)| built_at);
+        self.updates.set(state, build);
     }
 
     /// Updates the index now, and then whenever its files have changed and been
@@ -181,7 +187,7 @@ impl Updater {
                 },
             };
             if state.is_some() {
-                self.updates.set(state);
+                self.show(state);
             }
             std::thread::sleep(pause);
         }
@@ -206,7 +212,7 @@ impl Updater {
         match File::try_lock(&turn) {
             Ok(()) => {},
             Err(TryLockError::WouldBlock) => {
-                self.updates.set(Some(UpdateState::Running));
+                self.show(Some(UpdateState::Running));
                 return Attempt::Busy;
             },
             // A drive that knows no locks: `SQLite` still keeps two runs apart.
@@ -219,7 +225,9 @@ impl Updater {
             Ok((None, _)) => return refused,
             Err(error) => return self.failed(error.into()),
         };
-        if built_at.is_some_and(|built_at| built_at > since) {
+        // One from the future was built by another clock, which says nothing.
+        let recent = since..=Instant::now();
+        if built_at.is_some_and(|built_at| recent.contains(&built_at)) {
             return Attempt::Done;
         }
         // Before the model is loaded and the log has a line, since it is tried often.
@@ -227,7 +235,7 @@ impl Updater {
         {
             return refused;
         }
-        self.updates.set(Some(UpdateState::Running));
+        self.show(Some(UpdateState::Running));
         match logged(&self.log, || self.build(&recipe)) {
             Ok(_) => Attempt::Done,
             Err(CommandError::Store(StoreError::ModelMismatch { .. })) => refused,
@@ -248,6 +256,9 @@ impl Updater {
 
     /// The settings that `recipe` was made with, as they are now.
     fn configuration(&self, recipe: &Recipe) -> Result<(Folders, Config), CommandError> {
+        for file in &recipe.had {
+            must_exist(file.clone())?;
+        }
         let mut folders = Folders::of_environment(self.options.data_dir.clone())?;
         folders.config.clone_from(&recipe.settings);
         self.options
@@ -513,7 +524,7 @@ mod tests {
         Recipe {
             root: root.to_path_buf(),
             settings: settings.to_path_buf(),
-            had_scopes: false,
+            had: Vec::new(),
             config: None,
             scopes: None,
             models: None,
@@ -542,9 +553,9 @@ mod tests {
         assert_eq!(files, expected.map(|name| folder.join(name)));
 
         // What was there and is gone does not count as saying nothing.
-        recipe.had_scopes = true;
-        updater.settings(&recipe).unwrap_err();
-        recipe.had_scopes = false;
+        recipe.had = vec![folder.join("scopes.toml")];
+        updater.configuration(&recipe).unwrap_err();
+        recipe.had.clear();
         recipe.config = Some(folder.join("gone.toml"));
         updater.configuration(&recipe).unwrap_err();
     }
@@ -593,6 +604,16 @@ mod tests {
         // It is of another model, which is seen without loading the one of the settings.
         assert_eq!(updater.attempt(Instant::now()), refused);
         assert_eq!(memory.text(), "");
+        // A build of a clock that is ahead says nothing about what has changed.
+        let mut index = Index::open(&file).unwrap();
+        let writer = index.writer().unwrap();
+        let ahead = mif_retrieval_core::IndexMeta {
+            built_at: Some(Instant::parse("2999-01-01").unwrap()),
+            ..writer.index_meta().unwrap()
+        };
+        writer.put_index_meta(&ahead).unwrap();
+        writer.commit().unwrap();
+        assert_eq!(updater.attempt(before), refused);
         // Another has the turn.
         let held = turn(&file).unwrap();
         held.lock().unwrap();
