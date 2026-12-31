@@ -43,7 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   has none of its own any more (#367). Run `mif-retrieval index` again. What changes:
   - A bundle or an ontology can no longer change the `symmetric` or `inverse` of a core type.
   - A document has the inverses of the ontology that it names, with those that it extends. Before,
-    all ontologies counted together, and an `inverse` or a `weight` in one was not read.
+    all ontologies counted together, and an `inverse` or a `weight` in one was not read. A weight, and
+    the way back from an entity, hold only where all documents that use the type agree on them.
   - Where `.mif/config.yaml` declares a type twice, each field is that of the last declaration that
     states it. Before, the first declaration held.
   - A relationship with an underscore in its name in an ontology is no type that a document can use.

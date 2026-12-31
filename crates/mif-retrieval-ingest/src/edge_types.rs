@@ -23,8 +23,29 @@ pub struct EdgeTypes {
     by_ontology: BTreeMap<String, Types>,
 }
 
-/// What an index holds of its edge types, whichever document has them. A type is left
-/// out where the ontologies of the documents do not agree on it.
+/// The relationship types that documents use, each with the ontologies that those
+/// documents name. `None` stands for a document that names none.
+#[derive(Debug, Clone, Default)]
+pub struct UsedTypes(BTreeMap<String, BTreeSet<Option<String>>>);
+
+impl UsedTypes {
+    /// Notes that a document that names `ontology` uses the types `names`.
+    pub fn add<'n>(&mut self, names: impl IntoIterator<Item = &'n String>, ontology: Option<&str>) {
+        for name in names {
+            let ontologies = self.0.entry(name.clone()).or_default();
+            ontologies.insert(ontology.map(str::to_string));
+        }
+    }
+}
+
+/// What all of `values` are, if they are alike.
+fn agreed<T: PartialEq>(mut values: impl Iterator<Item = T>) -> Option<T> {
+    let first = values.next()?;
+    values.all(|value| value == first).then_some(first)
+}
+
+/// What an index holds of its edge types, whichever document has them. An inverse or a
+/// weight is left out where the documents that use the type do not agree on it.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct IndexedTypes {
     /// The inverse of each type that has one; a symmetric type is its own.
@@ -79,25 +100,20 @@ impl EdgeTypes {
         named.unwrap_or(&self.plain)
     }
 
-    /// What an index holds whose documents name the ontologies `named`; `None` stands
-    /// for a document that names none.
+    /// What an index holds whose documents use the types `used`.
     #[must_use]
-    pub fn indexed(&self, named: &BTreeSet<Option<String>>) -> IndexedTypes {
-        let mut agreed: BTreeMap<&String, Option<&TypeFields>> = BTreeMap::new();
-        let types = named.iter().flat_map(|id| self.of(id.as_deref()));
-        for (name, fields) in types {
-            let held = agreed.entry(name).or_insert(Some(fields));
-            *held = held.filter(|held| *held == fields);
-        }
-        let agreed = agreed
-            .into_iter()
-            .filter_map(|(name, one)| Some((name, one?)));
+    pub fn indexed(&self, used: &UsedTypes) -> IndexedTypes {
         let mut indexed = IndexedTypes::default();
-        for (name, fields) in agreed {
-            let inverse = fields.inverse.clone().map(|one| (name.clone(), one));
+        for (name, ontologies) in &used.0 {
+            let fields = || ontologies.iter().map(|id| self.of(id.as_deref()).get(name));
+            let inverse = agreed(fields().map(|one| one?.inverse.as_ref())).flatten();
+            let inverse = inverse.map(|one| (name.clone(), one.clone()));
             indexed.inverses.extend(inverse);
-            let weight = (fields.weight < 1.0).then(|| (name.clone(), fields.weight));
-            indexed.weights.extend(weight);
+            let weight = agreed(fields().map(|one| one.map_or(1.0, |one| one.weight)));
+            let weight = weight.filter(|weight| *weight < 1.0);
+            indexed
+                .weights
+                .extend(weight.map(|weight| (name.clone(), weight)));
         }
         indexed
     }
@@ -170,8 +186,14 @@ mod tests {
         EdgeTypes::new(&declared.into_iter().collect(), &ontologies.collect())
     }
 
-    fn named(ids: &[&str]) -> BTreeSet<Option<String>> {
-        ids.iter().map(|id| Some((*id).to_string())).collect()
+    /// The types `names`, as used by a document of each of `ontologies`.
+    fn used(names: &[&str], ontologies: &[Option<&str>]) -> UsedTypes {
+        let names: Vec<String> = names.iter().map(|name| (*name).to_string()).collect();
+        let mut used = UsedTypes::default();
+        for ontology in ontologies {
+            used.add(&names, *ontology);
+        }
+        used
     }
 
     #[test]
@@ -220,7 +242,7 @@ mod tests {
         }
         assert_eq!(types.inverse("waters", None), None);
         let weights: Vec<_> = types
-            .indexed(&named(&["o-0"]))
+            .indexed(&used(&["seedlib:grown-in", "waters"], &[Some("o-0")]))
             .weights
             .into_iter()
             .collect();
@@ -242,14 +264,27 @@ mod tests {
             Some("crosses-with")
         );
         assert_eq!(types.inverse("crosses-with", Some("o-1")), None);
-        // What the index says of all documents holds for each of them.
-        let both = types.indexed(&named(&["o-0", "o-1"])).inverses;
-        assert_eq!(both.get("crosses-with"), None);
-        assert_eq!(both.get("waters").map(String::as_str), Some("wet-by"));
-        let one = types.indexed(&named(&["o-0"])).inverses;
-        assert_eq!(
-            one.get("crosses-with").map(String::as_str),
-            Some("crosses-with")
-        );
+    }
+
+    #[test]
+    fn the_index_holds_what_the_documents_that_use_a_type_agree_on() {
+        let one = "relationships:\n  waters: {inverse: wet-by, weight: 0.4}\n  \
+                   tends: {inverse: kept-by, weight: 0.4}\n";
+        let other = "relationships:\n  waters: {inverse: wet-by, weight: 0.5}\n  \
+                     tends: {inverse: run-by, weight: 0.4}\n";
+        let types = types(Vec::new(), &[one, other]);
+        let indexed = |ontologies: &[Option<&str>]| {
+            let indexed = types.indexed(&used(&["waters", "tends"], ontologies));
+            let inverses: Vec<String> = indexed.inverses.into_keys().collect();
+            let weights: Vec<String> = indexed.weights.into_keys().collect();
+            (inverses.join(" "), weights.join(" "))
+        };
+        let both = |text: &str| (text.to_string(), text.to_string());
+        assert_eq!(indexed(&[Some("o-0")]), both("tends waters"));
+        // Each field by itself.
+        let differing = ("waters".to_string(), "tends".to_string());
+        assert_eq!(indexed(&[Some("o-0"), Some("o-1")]), differing);
+        // A document that names no ontology has none of this.
+        assert_eq!(indexed(&[Some("o-0"), None]), both(""));
     }
 }

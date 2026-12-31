@@ -25,7 +25,7 @@ use crate::ontologies::{definitions, link_phrases, unknown_names};
 use crate::passages::with_headers;
 use crate::{
     BuildReport, Context, EdgeTypes, Extractor, IndexedTypes, IngestError, PersonalDataCheck,
-    Reader, Reading, content_hash, related, sections, source_commit, split, usual_form,
+    Reader, Reading, UsedTypes, content_hash, related, sections, source_commit, split, usual_form,
 };
 
 /// How many passages are embedded at once, over as many documents as it takes.
@@ -367,8 +367,7 @@ impl Indexer<'_> {
         // cannot ask the index for: it writes no document.
         let mut in_use: BTreeSet<String> = BTreeSet::new();
         let mut unstored: BTreeSet<String> = BTreeSet::new();
-        let named = drafts.iter().map(|draft| draft.meta.ontology_id.clone());
-        let indexed = types.indexed(&named.collect());
+        let mut used = UsedTypes::default();
         for draft in drafts {
             let rows = self.finish(draft, &known, &types);
             let to_document = |edge: &&Edge| edge.origin != EdgeOrigin::EntityReference;
@@ -383,12 +382,16 @@ impl Indexer<'_> {
                 .edges
                 .iter()
                 .filter(|e| e.origin == EdgeOrigin::Relationship);
-            in_use.extend(stated.map(|edge| edge.edge_type.clone()));
-            unstored.extend(known.inverses_to_entities(&rows, &types));
+            let mut names: BTreeSet<String> = stated.map(|edge| edge.edge_type.clone()).collect();
+            in_use.extend(names.iter().cloned());
+            let to_entities = known.inverses_to_entities(&rows, &types);
+            names.extend(to_entities.iter().cloned());
+            used.add(&names, rows.meta.ontology_id.as_deref());
+            unstored.extend(to_entities);
             update.put(rows, build)?;
         }
         build.documents = known.ids.len();
-        let meta = self.index_meta(commit, before.clone(), &known, indexed);
+        let meta = self.index_meta(commit, before.clone(), &known, types.indexed(&used));
         let unchanged = IndexMeta {
             built_at: before.built_at,
             ..meta.clone()
