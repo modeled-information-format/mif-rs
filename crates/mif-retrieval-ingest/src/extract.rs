@@ -27,7 +27,7 @@ impl Extractor {
     /// `content_hash` (see [`content_hash`]).
     ///
     /// Returns `None`, with the reason in `report`, when no scope rule covers
-    /// the document (Requirement 1.10). A value that cannot be used goes to
+    /// the document or two contradict each other for it (Requirement 1.10). A value that cannot be used goes to
     /// `report` too, and the document is kept without it.
     pub fn extract(
         &self,
@@ -42,7 +42,7 @@ impl Extractor {
         let scope = self.scopes.assign(path, namespace.as_deref());
         let scope = scope.map_err(|error| report.skip(path, &error)).ok()?;
 
-        let mut notices = Vec::new();
+        let mut notices = Vec::from_iter(self.scopes.notice(path, namespace.as_deref()));
         let mut instant = |pointer: &str| {
             let value = fields.present(pointer)?;
             let read = value.as_str().and_then(|text| Instant::parse(text).ok());

@@ -85,6 +85,14 @@ pub enum NoticeKind {
         /// The version that was loaded.
         loaded: String,
     },
+    /// No scope rule is for the namespace as the document has it. One for the other
+    /// spelling of its base type gives the scope, and not the default.
+    ScopeOfOtherSpelling {
+        /// The namespace, as the document has it.
+        namespace: String,
+        /// The scope that the document gets.
+        scope: String,
+    },
     /// The definition of the document's ontology was not found.
     OntologyNotLoaded {
         /// The ontology.

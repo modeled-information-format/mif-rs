@@ -627,7 +627,7 @@ impl Indexer<'_> {
         Ok(drafts)
     }
 
-    /// The document in the file at `path`; `None` when no scope covers it.
+    /// The document in the file at `path`; `None` when the rules give it no scope.
     fn read(
         &self,
         root: &Path,

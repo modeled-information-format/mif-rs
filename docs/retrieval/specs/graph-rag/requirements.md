@@ -120,7 +120,8 @@ documents declare, not only their text.
 9. WHEN a document's `ontology.version` is `latest`, the indexer SHALL record
    the resolved version and SHALL NOT report a version mismatch.
 10. IF no scope rule matches a document and no default scope is configured,
-    THEN the indexer SHALL skip the document and SHALL report it.
+    or if two rules contradict each other because they spell its namespace in
+    two ways, THEN the indexer SHALL skip the document and SHALL report it.
 
 ### 2. Keep the index current incrementally
 

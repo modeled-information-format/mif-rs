@@ -36,10 +36,10 @@ pub enum IngestError {
         path: String,
     },
     /// The scope rules give the document another scope for each spelling of its namespace.
+    // The instruction comes first, since a list of problems shortens a long one.
     #[error(
-        "'{path}' is left out because the scope rules contradict each other for its namespace \
-         '{namespace}', which means the same with and without the underscore in front; put the \
-         rule that is to win first, with the namespace as the document has it"
+        "write the scope rules for '{namespace}' in this spelling and in the order that is meant: \
+         now they contradict each other, and '{path}' is left out"
     )]
     ScopesDiffer {
         /// Bundle-relative path of the document.

@@ -284,8 +284,11 @@ hold is masked by the same `acl_scope` filter on its target.
 namespace prefix matches whole segments (`board` matches `board/notes`, not
 `boarding`), and a base type is the same with and without an underscore in front
 (`semantic/x` and `_semantic/x`), as in the filters of a search. A document is left out
-and listed when the first rule that matches does so in the other spelling only, and a
-later one, which is for the document as written, gives another scope. `*` in a glob
+and listed when the spelling alone decides between two scopes: when a rule for it as
+written loses to one in the other spelling, or when the rule that wins hides one for the
+same or a narrower namespace in the other spelling. When only a rule in the other spelling
+matches, it wins over the default, and a notice (`scope-of-other-spelling`) says so.
+`*` in a glob
 stays within a folder where `**` does not. A
 pattern that can match nothing, such as one with a leading slash, is refused,
 because its documents would otherwise get the default scope unnoticed. The

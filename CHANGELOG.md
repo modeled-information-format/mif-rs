@@ -47,7 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `metadata`, and `TypedEdge` has no order any more.
 - **`mif-retrieval index`** gives a notice for each entity type and each relationship type
   that nothing defines, by the rule of `mif-cli ontology check`, once for a document. The
-  document is indexed as before. `NoticeKind` in `mif-retrieval-ingest` has three new kinds.
+  document is indexed as before. `NoticeKind` in `mif-retrieval-ingest` has four new kinds.
 - **`mif-retrieval`**: `trace_impact` and `impact` also list the relationships of the document
   in both directions, each with its type, direction, and metadata, in `relationships` beside
   the lines. They follow one hop, or up to three with `relationships_depth`, in pages of
@@ -150,8 +150,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the other way round. Before, a rule in the other spelling did not apply, and a document could
   get the default scope unnoticed. Run `mif-retrieval index` again for the scopes, with the
   same arguments as before. **Check your `scopes.toml` first:** a rule for `semantic` now also
-  takes documents in `_semantic` that only the default scope kept private. A document for which
-  a later rule gives another scope than such a rule is left out, and the command says so (#345).
+  takes documents in `_semantic` that only the default scope kept private, and a notice names
+  each one. A document is left out when two rules in different spellings give it different
+  scopes (#345).
 - **`check_document_set`**, on Windows: a link that only Windows understands, such as
   `C:\docs\a.md` or `sub\b.md`, leads nowhere, as on other systems. Write
   the path with `/`, from the root of the bundle or the folder of the document.

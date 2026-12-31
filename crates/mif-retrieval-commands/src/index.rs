@@ -376,6 +376,9 @@ fn notice_text(kind: &NoticeKind) -> String {
             declared,
             loaded,
         } => format!("declares {id} {declared}, but {loaded} was loaded"),
+        NoticeKind::ScopeOfOtherSpelling { namespace, scope } => format!(
+            "gets the scope {scope} by a rule for the other spelling of its namespace {namespace}"
+        ),
         NoticeKind::OntologyNotLoaded { id } => {
             format!("the definition of its ontology {id} was not found")
         },
