@@ -2,8 +2,9 @@
 
 #[cfg(test)]
 mod relationships {
-    use std::collections::{BTreeSet, HashMap};
+    use std::collections::HashMap;
 
+    use mif_core::{DeclaredType, DeclaredTypes};
     use mif_ontology::{End, OntologyCheck, ProblemCode, ResolvedOntology, Target};
     use serde_json::json;
 
@@ -33,7 +34,10 @@ relationships:
     fn check(kind: &str, from: &str, to: Option<&str>) -> Vec<ProblemCode> {
         let harbor = harbor();
         let to = to.map(end);
-        let declared = BTreeSet::from(["farm:breeds-with".to_owned()]);
+        let declared = DeclaredTypes::from_iter([DeclaredType {
+            name: "farm:breeds-with".to_owned(),
+            ..DeclaredType::default()
+        }]);
         let named = |id: &str| (id == "harbor").then_some(&harbor);
         let found =
             harbor.check_relationship(kind, Some(&declared), &end(from), to.as_ref(), &named);
@@ -86,7 +90,8 @@ relationships:
             "b" => Target::Missing,
             _ => Target::Other,
         };
-        let found = check.record_and_relationships(&record, Some(&BTreeSet::new()), &mut find);
+        let found =
+            check.record_and_relationships(&record, Some(&DeclaredTypes::default()), &mut find);
         let found: Vec<String> = found
             .iter()
             .map(|one| format!("{} {}: {}", one.code, one.place, one.message))

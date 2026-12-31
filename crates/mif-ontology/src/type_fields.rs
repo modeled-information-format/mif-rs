@@ -1,10 +1,13 @@
 //! Which `symmetric`, `inverse`, and `weight` hold for a relationship type (MIF
 //! specification, section 8.2).
 
+use std::collections::BTreeSet;
+
+use mif_core::{DeclaredType, DeclaredTypes};
 use serde_json::Value;
 
 use crate::ResolvedOntology;
-use crate::check::{CheckProblem, ProblemCode};
+use crate::check::{CheckProblem, OntologyCheck, ProblemCode};
 
 /// The core relationship types, each with its inverse. A symmetric one is its own.
 /// No ontology and no bundle changes either.
@@ -89,33 +92,44 @@ impl ResolvedOntology {
     /// The `symmetric`, `inverse`, and `weight` that hold for the relationship type
     /// `kind` (MIF specification, section 8.2).
     ///
-    /// The first two are fixed for a core type. A symmetric type is its own
-    /// inverse, whatever is stated. A field in conflict counts as not stated.
+    /// The first two are fixed for a core type. For all else, what the bundle states,
+    /// in `declared`, comes before what the ontology states. A symmetric type is its
+    /// own inverse, whatever is stated. A field in conflict counts as not stated.
     #[must_use]
-    pub fn type_fields(&self, kind: &str) -> TypeFields {
+    pub fn type_fields(&self, kind: &str, declared: Option<&DeclaredTypes>) -> TypeFields {
+        let declared = declared.map(|all| all.stated(kind)).unwrap_or_default();
         let stated = self.relationship(kind);
-        let weight = stated.and_then(|one| one.get("weight")?.as_f64());
-        let symmetric = self.is_symmetric(kind);
+        let weight = || stated.and_then(|one| one.get("weight")?.as_f64());
+        let symmetric = self.is_symmetric_with(kind, &declared);
         let inverse = if symmetric {
             Some(kind)
         } else {
-            core_inverse(kind).or_else(|| text(stated, "inverse"))
+            let inverse = declared.inverse.as_deref();
+            core_inverse(kind)
+                .or(inverse)
+                .or_else(|| text(stated, "inverse"))
         };
         TypeFields {
             symmetric,
             inverse: inverse.map(str::to_owned),
-            weight: weight.unwrap_or(1.0),
+            weight: declared.weight.or_else(weight).unwrap_or(1.0),
         }
     }
 
-    /// Whether the relationship type `name` reads the same both ways.
+    /// Whether the relationship type `name` reads the same both ways, by the ontology
+    /// alone. A bundle can state something else: see [`Self::type_fields`].
     #[must_use]
     pub fn is_symmetric(&self, name: &str) -> bool {
-        let stated = self.relationship(name).and_then(|one| one.get("symmetric"));
-        core_inverse(name).map_or_else(
-            || stated.and_then(Value::as_bool) == Some(true),
-            |inverse| inverse == name,
-        )
+        self.is_symmetric_with(name, &DeclaredType::default())
+    }
+
+    /// [`Self::is_symmetric`], with what a bundle states for the type.
+    fn is_symmetric_with(&self, name: &str, declared: &DeclaredType) -> bool {
+        if let Some(inverse) = core_inverse(name) {
+            return inverse == name;
+        }
+        let stated = || self.relationship(name)?.get("symmetric")?.as_bool();
+        declared.symmetric.or_else(stated) == Some(true)
     }
 
     /// Whether what is stated in `field` of the relationship `name` does not count,
@@ -129,9 +143,13 @@ impl ResolvedOntology {
     }
 
     /// Whether the type `kind`, which is no core type, is symmetric and has another
-    /// inverse stated. Two that differ cannot both be the type itself.
-    pub(crate) fn contradicts_symmetric(&self, kind: &str) -> bool {
-        core_inverse(kind).is_none() && self.is_symmetric(kind) && self.has_other_inverse(kind)
+    /// inverse stated, with what a bundle states for it in `declared`. Two that differ
+    /// cannot both be the type itself.
+    fn contradicts_symmetric(&self, kind: &str, declared: &DeclaredType) -> bool {
+        let inverse = declared.inverse.as_deref();
+        core_inverse(kind).is_none()
+            && self.is_symmetric_with(kind, declared)
+            && inverse.map_or_else(|| self.has_other_inverse(kind), |inverse| inverse != kind)
     }
 
     /// Whether the chain states an inverse for `kind` that is not `kind` itself.
@@ -167,8 +185,9 @@ impl ResolvedOntology {
                     .iter()
                     .any(|f| own.get(f).is_some())
             });
-            self.contradicts_symmetric(name)
-                && (is_stated || !parents.iter().any(|one| one.contradicts_symmetric(name)))
+            let nothing = DeclaredType::default();
+            let is_wrong_in = |one: &Self| one.contradicts_symmetric(name, &nothing);
+            is_wrong_in(self) && (is_stated || !parents.iter().any(|one| is_wrong_in(one)))
         });
         problems.extend(contradicted.map(|name| {
             CheckProblem::new(
@@ -178,6 +197,74 @@ impl ResolvedOntology {
             )
         }));
         problems
+    }
+}
+
+impl OntologyCheck {
+    /// The problems of `declared`, the relationship types that a bundle declares:
+    /// each statement that is not used, because the type is a core type, or because
+    /// a symmetric type is its own inverse. That can also come from a declaration
+    /// together with one of the ontologies `named`, those that the records of the
+    /// bundle name. What is wrong in such an ontology alone is no problem of the bundle.
+    ///
+    /// The place of each starts with the number of the declaration, such as
+    /// `relationship_types[0].inverse`.
+    #[must_use]
+    pub fn declared_types(
+        &self,
+        declared: &DeclaredTypes,
+        named: &BTreeSet<String>,
+    ) -> Vec<CheckProblem> {
+        let mut problems = Vec::new();
+        for (index, one) in declared.iter().enumerate() {
+            let place = format!("relationship_types[{index}]");
+            let inverse = one.inverse.as_deref();
+            problems.extend(fixed_problems(&one.name, one.symmetric, inverse, &place));
+            problems.extend(self.contradiction(one, &place, named));
+        }
+        problems
+    }
+
+    /// The problem of the declaration `one` at `place`, if it makes a type symmetric
+    /// that has another inverse, or the other way round.
+    fn contradiction(
+        &self,
+        one: &DeclaredType,
+        place: &str,
+        named: &BTreeSet<String>,
+    ) -> Option<CheckProblem> {
+        let kind = one.name.as_str();
+        let inverse = one.inverse.as_deref();
+        let is_other = inverse.is_some_and(|inverse| inverse != kind);
+        let is_alone = core_inverse(kind).is_none() && one.symmetric == Some(true) && is_other;
+        let nothing = DeclaredType::default();
+        let mut others = named.iter().filter_map(|id| self.ontologies().get(id));
+        let mut with = || {
+            others.find(|ontology| {
+                !ontology.contradicts_symmetric(kind, &nothing)
+                    && ontology.contradicts_symmetric(kind, one)
+            })
+        };
+        let because = if is_alone {
+            String::new()
+        } else {
+            format!(
+                ", and the ontology '{}' states the other field",
+                with()?.id()
+            )
+        };
+        let field = if inverse.is_some() {
+            "inverse"
+        } else {
+            "symmetric"
+        };
+        Some(CheckProblem::new(
+            ProblemCode::InverseOfSymmetric,
+            format!("{place}.{field}"),
+            format!(
+                "'{kind}' is symmetric, so it is its own inverse, and no other is used{because}"
+            ),
+        ))
     }
 }
 

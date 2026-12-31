@@ -991,4 +991,37 @@ entity_types:
         let found = first(&folder, &["records"], &[&ferry]);
         assert_eq!(found, ["forbidden-target relationships[1]"]);
     }
+
+    #[test]
+    fn a_configuration_with_a_statement_that_is_not_used_is_reported_once_for_its_bundle() {
+        let folder = folder();
+        let config = "relationship_types: [{name: Uses, symmetric: true}, {name: MoorsAt, \
+                      inverse: Holds}]";
+        let mut files = Vec::new();
+        for (bundle, number) in [("east", 1), ("west", 3)] {
+            write(folder.path(), &format!("{bundle}/.mif/config.yaml"), config);
+            for number in [number, number + 1] {
+                let file = format!("{bundle}/{number}.md");
+                files.push(record(folder.path(), &file, number, "berth", &[]));
+            }
+        }
+        let files: Vec<&PathBuf> = files.iter().collect();
+        let report = report(&folder, &files);
+        assert_eq!(
+            codes(&report.problems),
+            [
+                "fixed-core-type relationship_types[0].symmetric",
+                "fixed-core-type relationship_types[0].symmetric"
+            ]
+        );
+        assert_eq!((report.errors, report.warnings), (0, 2));
+        for (found, bundle) in report.problems.iter().zip(["east", "west"]) {
+            let file = found.file.as_deref().unwrap();
+            assert!(
+                file.contains(bundle) && file.ends_with("config.yaml"),
+                "{file}"
+            );
+            assert_eq!((&found.record, &found.ontology), (&None, &None));
+        }
+    }
 }
