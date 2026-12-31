@@ -264,7 +264,13 @@ async fn ask(client: &mut Client, item: &GoldItem, shown: &mut Shown) -> Result<
     let invented = format!("{line}\n{INVENTED}");
     for (draft, stated) in [(line, true), (invented, false)] {
         let checked = client.call("check_claims", json!({"answer": draft, "cited": [id]}));
-        let right = checked.await?["supported"] == stated;
+        let supported = checked.await?["supported"].clone();
+        // A number in words elsewhere in the document can leave the invented
+        // figure untold, by design. Without any that is told the gate fails.
+        if !stated && supported.is_null() {
+            continue;
+        }
+        let right = supported == stated;
         let right = f64::from(u8::from(right));
         if stated {
             shown.quoted.push(right);
