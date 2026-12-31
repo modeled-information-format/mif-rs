@@ -614,4 +614,29 @@ discovery:
         assert!(messages[1].contains("inverse of 'part-of'"), "{messages:?}");
         assert!(!messages[2].contains("inverse"), "{messages:?}");
     }
+
+    #[test]
+    fn several_declarations_of_one_type_are_judged_together() {
+        let declared = |symmetric, inverse: Option<&str>| mif_core::DeclaredType {
+            name: "passes".to_owned(),
+            symmetric,
+            inverse: inverse.map(str::to_owned),
+            weight: None,
+        };
+        let check = check(&["ontology: {id: harbor, version: 1.0.0}"]).unwrap();
+        let places = |types: Vec<mif_core::DeclaredType>| -> Vec<String> {
+            let problems =
+                check.declared_types(&types.into_iter().collect(), &["harbor".to_owned()].into());
+            problems.into_iter().map(|one| one.place).collect()
+        };
+        let apart = vec![declared(Some(true), None), declared(None, Some("holds"))];
+        assert_eq!(places(apart), ["relationship_types[1].inverse"]);
+        let turned = vec![declared(None, Some("holds")), declared(Some(true), None)];
+        assert_eq!(places(turned), ["relationship_types[0].inverse"]);
+        let taken_back = vec![
+            declared(Some(true), Some("holds")),
+            declared(Some(false), None),
+        ];
+        assert!(places(taken_back).is_empty());
+    }
 }

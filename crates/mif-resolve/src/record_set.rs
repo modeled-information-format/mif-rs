@@ -85,6 +85,9 @@ pub struct CheckReport {
     pub notes: Vec<String>,
 }
 
+/// How the place of a problem of a bundle's configuration starts.
+const CONFIG_PLACE: &str = "relationship_types[";
+
 /// The check of a set of records against a set of ontologies.
 ///
 /// Give it the files and folders of the set ([`Self::give`]), then each record
@@ -396,8 +399,12 @@ pub fn refuse_errors(findings: &[CheckFinding]) -> Result<(), OntologyError> {
         return Ok(());
     }
     let name = |one: &CheckFinding| {
-        let whose = one.ontology.as_ref().map(|id| format!("ontology '{id}': "));
-        let whose = whose.unwrap_or_default();
+        let whose = match (&one.ontology, &one.record, &one.file) {
+            (Some(id), _, _) => format!("ontology '{id}': "),
+            // The configuration of a bundle. The code is about no record then.
+            (None, None, Some(file)) if one.place.starts_with(CONFIG_PLACE) => format!("{file}: "),
+            _ => String::new(),
+        };
         format!("{whose}{} at {}: {}", one.code, one.place, one.message)
     };
     let of_errors = errors.iter().map(|one| name(one));
