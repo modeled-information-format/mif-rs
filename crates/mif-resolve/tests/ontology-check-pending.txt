@@ -7,8 +7,6 @@ inverse-of-symmetric
 inverse-of-symmetric-in-child
 inverse-of-symmetric-in-config
 inverse-of-symmetric-in-parents
-metadata-window
-metadata-window-none-taken
 strategies-repeated
 strategies-unknown
 symmetric-in-config
