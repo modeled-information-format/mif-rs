@@ -20,9 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   themselves. `--update start`, the default, updates it once when the server starts, in the
   background. `--update watch` also takes in each later change within seconds, and
   `--update off` does what 0.21.0 did. The setting `update` in the configuration file does the
-  same for all servers. An update runs the last `mif-retrieval index` again with its arguments,
-  so run that command once: a server leaves an index of an earlier version alone. Each answer
-  says how it stands, in `index.update` (#331).
+  same for all servers. An update goes by the settings of the last `mif-retrieval index`, which
+  the index now holds. So run that command once after you upgrade, and again after you change a
+  setting: a server leaves an index of an earlier version alone. Each answer says how it
+  stands, in `index.update` (#331).
 - **The ontology check** reports the `metadata` of a relationship that the ontology does not
   allow, in `mif-cli ontology check` and wherever else it runs. It applies only where an
   ontology declares `metadata` for the relationship. A value that does not fit is a

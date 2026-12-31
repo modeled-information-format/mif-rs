@@ -10,15 +10,13 @@ use std::time::{Duration, Instant as Clock, SystemTime};
 use clap::ValueEnum;
 use globset::GlobSet;
 use mif_retrieval_core::Instant;
-use mif_retrieval_ingest::Build;
 use mif_retrieval_mcp::{UpdateState, Updates};
 use mif_retrieval_store::{Index, StoreError};
 use serde::Deserialize;
 
-use crate::index::{Model, Recipe, logged, turn};
+use crate::index::{Recipe, logged, turn};
 use crate::log::Log;
-use crate::options::Options;
-use crate::settings::{CommandError, Config, Folders, must_exist};
+use crate::settings::CommandError;
 
 /// How often the files are looked at.
 const EVERY: Duration = Duration::from_secs(2);
@@ -52,8 +50,6 @@ pub struct Updater {
     pub root: PathBuf,
     /// The index.
     pub file: PathBuf,
-    /// What the calling program says for all commands.
-    pub options: Options,
     /// Where each run is logged.
     pub log: Log,
     /// What the answers say.
@@ -86,9 +82,20 @@ struct Looks {
     changing: Option<Clock>,
     /// When the last attempt failed.
     failed: Option<Clock>,
+    /// When the index was built at the last look.
+    built_at: Option<Instant>,
 }
 
 impl Looks {
+    /// Takes in when the index was built. After a failure, another build is a reason to
+    /// begin anew: what failed may work now.
+    fn sees(&mut self, built_at: Option<Instant>) {
+        if self.failed.is_some() && self.built_at != built_at {
+            *self = Self::default();
+        }
+        self.built_at = built_at;
+    }
+
     /// Takes in the `files` as they are `now`, makes an `attempt` when it is
     /// time for one, and returns the state when there is another to show.
     fn next(
@@ -132,27 +139,36 @@ impl Updater {
             return Ok(());
         }
         // Said before the first question can come.
-        let build = self.recipe().ok().and_then(|(_, built_at)| built_at);
-        self.updates.set(Some(UpdateState::Running), build);
+        self.updates.set(Some(UpdateState::Running));
+        let built_at = self.built_at();
         let run = move || match mode {
             UpdateMode::Watch => self.watch(),
-            UpdateMode::Start | UpdateMode::Off => self.once(),
+            UpdateMode::Start | UpdateMode::Off => self.once(built_at),
         };
         let thread = std::thread::Builder::new().name("update".to_string());
         thread.spawn(run).map(|_| ())
     }
 
-    /// Updates the index once.
-    fn once(&self) {
+    /// Updates the index once. When that does not work, the answers say so until there
+    /// is another build than the last one known, such as one by the command `index`.
+    fn once(&self, mut last: Option<Instant>) {
         let since = Instant::now();
         let state = loop {
+            last = self.built_at().or(last);
             match self.attempt(since) {
                 Attempt::Done => break None,
                 Attempt::Not(state) => break Some(state),
                 Attempt::Busy => std::thread::sleep(EVERY),
             }
         };
-        self.updates.set(state, None);
+        self.updates.set(state);
+        while state.is_some() {
+            std::thread::sleep(EVERY);
+            let built_at = self.built_at();
+            if built_at.is_some() && built_at != last {
+                return self.updates.set(None);
+            }
+        }
     }
 
     /// Updates the index now, and then whenever its files have changed and been
@@ -163,27 +179,31 @@ impl Updater {
         let mut told = false;
         loop {
             let started = Clock::now();
-            let files = self.look();
+            let look = self.look();
             let since = Instant::now();
             let pause = EVERY.max(started.elapsed() * REST);
-            let was_told = std::mem::replace(&mut told, files.is_err());
-            let state = match files {
-                Ok((Some(files), _)) => looks.next(files, Clock::now(), || self.attempt(since)),
+            let was_told = std::mem::replace(&mut told, look.is_err());
+            let state = match look {
+                Ok((Some(files), built_at)) => {
+                    looks.sees(built_at);
+                    looks.next(files, Clock::now(), || self.attempt(since))
+                },
                 // Once the index says again how it is made, it is updated at once.
-                Ok((None, built_at)) => {
+                Ok((None, _)) => {
                     looks = Looks::default();
-                    self.updates.set(Some(UpdateState::NotPossible), built_at);
                     Some(UpdateState::NotPossible)
                 },
                 // A drive that is away for a moment is no change.
                 Err(_) if was_told => Some(UpdateState::Failed),
                 Err(error) => {
                     self.failed(error);
+                    // Once it can be looked at again, that is to be said.
+                    looks = Looks::default();
                     Some(UpdateState::Failed)
                 },
             };
             if state.is_some() {
-                self.updates.set(state, None);
+                self.updates.set(state);
             }
             std::thread::sleep(pause);
         }
@@ -208,7 +228,7 @@ impl Updater {
         match File::try_lock(&turn) {
             Ok(()) => {},
             Err(TryLockError::WouldBlock) => {
-                self.updates.set(Some(UpdateState::Running), None);
+                self.updates.set(Some(UpdateState::Running));
                 return Attempt::Busy;
             },
             // A drive that knows no locks: `SQLite` still keeps two runs apart.
@@ -218,10 +238,7 @@ impl Updater {
         // Only now, since another process may just have written it.
         let (recipe, built_at) = match self.recipe() {
             Ok((Some(recipe), built_at)) => (recipe, built_at),
-            Ok((None, built_at)) => {
-                self.updates.set(Some(UpdateState::NotPossible), built_at);
-                return refused;
-            },
+            Ok((None, _)) => return refused,
             Err(error) => return self.failed(error.into()),
         };
         // One from the future was built by another clock, which says nothing.
@@ -229,18 +246,15 @@ impl Updater {
         if built_at.is_some_and(|built_at| recent.contains(&built_at)) {
             return Attempt::Done;
         }
-        // Before the model is loaded and the log has a line, since it is tried often.
-        if let Err(CommandError::Store(StoreError::ModelMismatch { .. })) = self.same_model(&recipe)
+        // The built-in model of this program may be another than that of the index.
+        if let Err(CommandError::Store(StoreError::ModelMismatch { .. })) =
+            recipe.same_model(&self.file)
         {
-            self.updates.set(Some(UpdateState::NotPossible), built_at);
             return refused;
         }
-        self.updates.set(Some(UpdateState::Running), built_at);
-        match logged(&self.log, || self.build(&recipe)) {
-            Ok(_) => Attempt::Done,
-            Err(CommandError::Store(StoreError::ModelMismatch { .. })) => refused,
-            Err(_) => Attempt::Not(UpdateState::Failed),
-        }
+        self.updates.set(Some(UpdateState::Running));
+        let run = || Ok((recipe.build(&self.file)?, self.file.clone()));
+        logged(&self.log, run).map_or(Attempt::Not(UpdateState::Failed), |_| Attempt::Done)
     }
 
     /// How the index was made, when that was from this folder, and when.
@@ -254,60 +268,22 @@ impl Updater {
         Ok((recipe, index.index_meta()?.built_at))
     }
 
-    /// The settings that `recipe` was made with, as they are now.
-    fn configuration(&self, recipe: &Recipe) -> Result<(Folders, Config), CommandError> {
-        let usual = recipe.settings.join("config.toml");
-        if recipe.config.is_none() && recipe.had.contains(&usual) {
-            must_exist(usual)?;
-        }
-        let mut folders = Folders::of_environment(self.options.data_dir.clone())?;
-        folders.config.clone_from(&recipe.settings);
-        self.options
-            .configuration_in(folders, recipe.config.as_deref())
+    /// When the index was built, if it can be read.
+    fn built_at(&self) -> Option<Instant> {
+        self.recipe().ok()?.1
     }
 
-    /// Fails when the settings name another embedding model than the index has.
-    fn same_model(&self, recipe: &Recipe) -> Result<(), CommandError> {
-        let (_, config) = self.configuration(recipe)?;
-        let models = config.search_models(recipe.models.as_ref())?;
-        let model = models.selected_embedder()?.id();
-        let index = Index::open_read_only(&self.file)?;
-        // How many dimensions it has is known only once it is loaded.
-        let dims = index.index_meta()?.dims.unwrap_or_default();
-        Ok(index.check_embedder(&model.repository, &model.revision, dims)?)
-    }
-
-    fn build(&self, recipe: &Recipe) -> Result<(Build, PathBuf), CommandError> {
-        let (folders, config) = self.configuration(recipe)?;
-        let build = recipe.build(&config, &folders, &self.file, Model::AsBuilt)?;
-        Ok((build, self.file.clone()))
-    }
-
-    /// The files that the index is made from: the documents, what the folder
-    /// `.mif` holds, and the settings. None when the index may not be updated. With them, when it was built.
+    /// The files that the index is made from: the documents, and what the folder `.mif`
+    /// holds. None when the index may not be updated. With them, when it was built.
     fn look(&self) -> Result<(Option<Files>, Option<Instant>), CommandError> {
         let (recipe, built_at) = self.recipe()?;
         let Some(recipe) = recipe else {
             return Ok((None, built_at));
         };
-        // Settings that cannot be used are for the attempt to report.
-        let (ignore, settings) = self.settings(&recipe).unwrap_or_default();
-        let about = settings.into_iter().filter_map(|file| {
-            let about = file.metadata().ok()?;
-            Some((file, (about.len(), about.modified().ok())))
-        });
-        let mut files: Files = about.collect();
-        gather(&self.root, "", &ignore, &mut files)
+        let mut files = Files::new();
+        gather(&self.root, "", &recipe.ignored()?, &mut files)
             .map_err(|e| CommandError::Settings(format!("the bundle cannot be read: {e}")))?;
         Ok((Some(files), built_at))
-    }
-
-    /// The paths that `recipe` leaves out, and the files with its settings.
-    fn settings(&self, recipe: &Recipe) -> Result<(GlobSet, Vec<PathBuf>), CommandError> {
-        let (folders, config) = self.configuration(recipe)?;
-        let mut files = recipe.files(&config, &folders)?.to_vec();
-        files.extend(recipe.models.clone().or_else(|| config.models.clone()));
-        Ok((recipe.ignored(&config)?, files))
     }
 }
 
@@ -381,6 +357,7 @@ mod tests {
     use mif_retrieval_store::Index;
 
     use super::*;
+    use crate::index::Rules;
     use crate::index::tests::indexed;
     use crate::log::{LogLevel, Memory};
 
@@ -436,6 +413,12 @@ mod tests {
         // or a minute has passed.
         assert_eq!(looks.next(files(2), at(60), NEVER), None);
         let state = looks.next(files(2), at(68), || Attempt::Done);
+        assert_eq!(state, Some(UpdateState::Watching));
+        // Or another has made a build.
+        assert_eq!(looks.next(files(3), at(70), NEVER), None);
+        assert_eq!(looks.next(files(3), at(72), fails), failed);
+        looks.sees(Instant::parse("2026-01-01").ok());
+        let state = looks.next(files(3), at(74), || Attempt::Done);
         assert_eq!(state, Some(UpdateState::Watching));
     }
 
@@ -510,72 +493,50 @@ mod tests {
         Updater {
             root: root.to_path_buf(),
             file: file.to_path_buf(),
-            options: Options::default(),
             log: Log::to(LogLevel::Info, memory.clone()),
             updates: Updates::default(),
         }
     }
 
-    /// A recipe for `root` with the folder `settings`, and no more.
-    fn recipe(root: &Path, settings: &Path) -> Recipe {
+    /// A recipe for `root` with the built-in settings.
+    fn recipe(root: &Path) -> Recipe {
         Recipe {
             root: root.to_path_buf(),
-            settings: settings.to_path_buf(),
-            had: Vec::new(),
-            config: None,
-            scopes: None,
-            models: None,
             ignore: Vec::new(),
-            pii_check: None,
+            pii_check: mif_retrieval_ingest::PersonalDataCheck::Off,
+            scopes: Rules {
+                name: "test".to_string(),
+                text: mif_retrieval_ingest::DEFAULT_SCOPES.to_string(),
+            },
+            models: None,
+            calibration: mif_ontology::CalibrationConfig::default(),
         }
     }
 
-    /// The program that starts a server may give it another environment, in which
-    /// the settings that kept something out of the index are not there.
+    /// What the command `index` mends is not said to be broken any more.
     #[test]
-    fn an_update_goes_by_the_settings_of_the_run_before_it() {
+    fn that_an_update_is_not_possible_is_over_with_the_next_build() {
         let dir = tempfile::tempdir().unwrap();
-        let folder = dir.path();
-        std::fs::write(folder.join("config.toml"), "[pii]\ncheck = 'block'").unwrap();
-        let updater = updater(folder, &folder.join("index.db"), &Memory::default());
-        let mut recipe = recipe(folder, folder);
-        let (folders, config) = updater.configuration(&recipe).unwrap();
-        assert_eq!(folders.config, folder);
-        assert_eq!(
-            config.pii.check,
-            mif_retrieval_ingest::PersonalDataCheck::Block
-        );
-        let (_, files) = updater.settings(&recipe).unwrap();
-        let expected = ["config.toml", "scopes.toml", "calibration.json"];
-        assert_eq!(files, expected.map(|name| folder.join(name)));
-
-        // What was there and is gone does not count as saying nothing.
-        let config_file = folder.join("config.toml");
-        let there = |recipe: &Recipe| {
-            let (folders, config) = updater.configuration(recipe)?;
-            recipe.there(&config, &folders)
+        let root = dir.path().join("kb");
+        std::fs::create_dir(&root).unwrap();
+        let text = "---\nid: 00000000-0000-4000-8000-000000000001\ntype: semantic\n\
+                    created: 2026-01-01T00:00:00Z\ntitle: A\n---\n\n# A\n\nText.\n";
+        std::fs::write(root.join("a.md"), text).unwrap();
+        let file = dir.path().join("index.db");
+        indexed(&root, &file, false).unwrap();
+        let updater = updater(&root, &file, &Memory::default());
+        let said = updater.updates.clone();
+        let comes = |state: Option<UpdateState>| {
+            let until = Clock::now() + Duration::from_secs(30);
+            while said.state() != state && Clock::now() < until {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            assert_eq!(said.state(), state);
         };
-        assert_eq!(there(&recipe).unwrap(), std::slice::from_ref(&config_file));
-        let rules = ["a.toml", "scopes.toml"].map(|name| folder.join(name));
-        for file in &rules {
-            std::fs::write(file, "default = 'local/_local'").unwrap();
-        }
-        recipe.had = there(&recipe).unwrap();
-        assert_eq!(recipe.had, [config_file.clone(), rules[1].clone()]);
-        std::fs::remove_file(&rules[1]).unwrap();
-        there(&recipe).unwrap_err();
-        // The settings name another file in place of the one that is gone.
-        std::fs::write(&config_file, "scopes = 'a.toml'").unwrap();
-        assert_eq!(
-            there(&recipe).unwrap(),
-            [config_file.clone(), rules[0].clone()]
-        );
-        std::fs::remove_file(&config_file).unwrap();
-        updater.configuration(&recipe).unwrap_err();
-        recipe.had.clear();
-        updater.configuration(&recipe).unwrap();
-        recipe.config = Some(folder.join("gone.toml"));
-        updater.configuration(&recipe).unwrap_err();
+        updater.start(UpdateMode::Start).unwrap();
+        comes(Some(UpdateState::NotPossible));
+        indexed(&root, &file, false).unwrap();
+        comes(None);
     }
 
     /// An index that does not say how it was made, as one of before, or that was
@@ -601,7 +562,7 @@ mod tests {
 
         assert!(updater.look().unwrap().0.is_none());
 
-        let mut recipe = recipe(&root.join("other"), &dir.path().join("settings"));
+        let mut recipe = recipe(&root.join("other"));
         let says = |recipe: &Recipe| {
             let mut index = Index::open(&file).unwrap();
             let writer = index.writer().unwrap();

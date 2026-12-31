@@ -65,7 +65,8 @@ Every answer is from an index, and `index` says when that was built
 index up to date itself, `update` says how that stands: `running`, `watching`,
 `failed`, or `not_possible`. Tell the user of the last two. A document that was
 added or changed since is not in the answer as it is now. When that matters,
-say so, and ask for `mif-retrieval index` to be run. An index that a release was
+say so, and ask for `mif-retrieval index` to be run, with the same arguments as
+the last time: without them it can let in what the user kept out. An index that a release was
 loaded into gives the time of the load: its documents can be older than that.
 
 A relationship may have `metadata`, such as the condition under which it

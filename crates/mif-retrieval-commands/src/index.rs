@@ -3,14 +3,17 @@
 use std::collections::BTreeSet;
 use std::fmt::Write;
 use std::fs::File;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use clap::{Args, ValueEnum};
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
+use mif_ontology::CalibrationConfig;
 use mif_problem::ToProblem;
 use mif_retrieval_core::{Event, EventId, Instant, Outcome, milliseconds};
 use mif_retrieval_ingest::{
-    Build, Extractor, Indexer, NoticeKind, Ontologies, PersonalDataCheck, Reader, ScopeRules,
+    Build, DEFAULT_SCOPES, Extractor, Indexer, NoticeKind, Ontologies, PersonalDataCheck, Reader,
+    ScopeRules,
 };
 use mif_retrieval_store::Index;
 use serde::{Deserialize, Serialize};
@@ -18,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use crate::entities::{described, shown};
 use crate::log::{Log, LogArgs};
 use crate::options::Options;
-use crate::settings::{CommandError, Config, Folders, as_json, bundle, must_exist};
+use crate::settings::{CommandError, Config, Folders, as_json, bundle, models_of, must_exist};
 
 #[derive(Debug, Args)]
 pub struct IndexArgs {
@@ -55,8 +58,7 @@ pub struct IndexArgs {
     log: LogArgs,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum PiiCheck {
     /// Do not look for it.
     Off,
@@ -76,125 +78,91 @@ impl From<PiiCheck> for PersonalDataCheck {
     }
 }
 
-/// What an index is made from and how, apart from what the configuration file
-/// says. The index holds it, so that `serve` can do the same again: without the
-/// check for personal data or the globs of that run, an update would let in what
-/// the user kept out.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// What an index is made from and how. The index holds it, so that `serve` can do the
+/// same again. It has what the settings say and not where they are: a file that is
+/// gone, or another environment, can then not let in what the user kept out.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Recipe {
     /// The folder of the bundle, whole.
     pub root: PathBuf,
-    /// The folder for settings of that run. A server that another program starts
-    /// may have another, and must not go by what is there.
-    pub settings: PathBuf,
-    /// The files with settings that the last run read: one without them would do
-    /// something else.
-    pub had: Vec<PathBuf>,
-    /// The arguments of the command, with whole paths.
-    pub config: Option<PathBuf>,
-    pub scopes: Option<PathBuf>,
-    pub models: Option<PathBuf>,
+    /// The globs of paths to leave out.
     pub ignore: Vec<String>,
-    pub pii_check: Option<PiiCheck>,
+    /// What to do about personal data.
+    pub pii_check: PersonalDataCheck,
+    /// The scope rules.
+    pub scopes: Rules,
+    /// The text of the file of search models; none for the built-in ones.
+    pub models: Option<String>,
+    /// How sure entity linking must be.
+    pub calibration: CalibrationConfig,
 }
 
-/// Which embedding model a run may use.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Model {
-    /// The one that the settings name.
-    AsSet,
-    /// Only the one that the index was built with.
-    AsBuilt,
+/// The text of a file with scope rules.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rules {
+    /// The file, for messages.
+    pub name: String,
+    pub text: String,
+}
+
+impl Rules {
+    /// Reads those in the file `named`, which must be there, or else those in
+    /// `folders`, or else takes the built-in ones.
+    fn read(named: Option<PathBuf>, folders: &Folders) -> Result<Self, CommandError> {
+        let is_named = named.is_some();
+        let file = named.map_or_else(|| Ok(folders.config.join("scopes.toml")), must_exist)?;
+        let name = file.display().to_string();
+        match std::fs::read_to_string(&file) {
+            Ok(text) => Ok(Self { name, text }),
+            Err(e) if !is_named && e.kind() == ErrorKind::NotFound => Ok(Self {
+                name: "the default scope rules".to_string(),
+                text: DEFAULT_SCOPES.to_string(),
+            }),
+            Err(e) => Err(CommandError::Settings(format!("'{name}': {e}"))),
+        }
+    }
 }
 
 impl Recipe {
-    /// The globs of paths to leave out, with those of `config`.
-    pub fn ignored(&self, config: &Config) -> Result<GlobSet, CommandError> {
-        let globs: Vec<String> = config.ignore.iter().chain(&self.ignore).cloned().collect();
-        ignored(&globs)
+    /// The globs of paths to leave out.
+    pub fn ignored(&self) -> Result<GlobSet, CommandError> {
+        ignored(&self.ignore)
     }
 
-    /// The file with the scope rules, which is there if somebody named it.
-    pub fn scope_rules(&self, config: &Config, folders: &Folders) -> Result<PathBuf, CommandError> {
-        let named = self.scopes.clone().or_else(|| config.scopes.clone());
-        named.map_or_else(|| Ok(folders.config.join("scopes.toml")), must_exist)
-    }
-
-    /// The files with settings that this goes by, whether or not they are there: the
-    /// configuration file, the scope rules, and the calibration.
-    pub fn files(&self, config: &Config, folders: &Folders) -> Result<[PathBuf; 3], CommandError> {
-        let named = self.config.clone();
-        let files = [
-            named.unwrap_or_else(|| folders.config.join("config.toml")),
-            self.scope_rules(config, folders)?,
-            config.calibration_file(self.models.as_ref(), folders),
-        ];
-        Ok(files.map(whole))
-    }
-
-    /// Those that are there. Fails when the last run read one that is gone, unless the
-    /// settings now name another in its place: without the scope rules or the check for
-    /// personal data, more could be read than the user wants.
-    pub fn there(&self, config: &Config, folders: &Folders) -> Result<Vec<PathBuf>, CommandError> {
-        let mut there = Vec::new();
-        for file in self.files(config, folders)? {
-            if self.had.contains(&file) {
-                there.push(must_exist(file)?);
-            } else if file.is_file() {
-                there.push(file);
-            }
-        }
-        Ok(there)
+    /// Fails when the index `file` has vectors of another embedding model.
+    pub fn same_model(&self, file: &Path) -> Result<(), CommandError> {
+        let models = models_of(self.models.as_deref())?;
+        let model = models.selected_embedder()?.id();
+        let index = Index::open_read_only(file)?;
+        // How many dimensions the model has is known only once it is loaded.
+        let dims = index.index_meta()?.dims.unwrap_or_default();
+        Ok(index.check_embedder(&model.repository, &model.revision, dims)?)
     }
 
     /// Brings the index `file` up to date. The caller holds [`turn`] on it, so
     /// that what is read here is not older than what another run wrote.
-    pub fn build(
-        &self,
-        config: &Config,
-        folders: &Folders,
-        file: &Path,
-        model: Model,
-    ) -> Result<Build, CommandError> {
-        let recipe = Self {
-            had: self.there(config, folders)?,
-            ..self.clone()
-        };
-        let models = config.search_models(self.models.as_ref())?;
-        let check = self.pii_check.map_or(config.pii.check, Into::into);
+    pub fn build(&self, file: &Path) -> Result<Build, CommandError> {
         let extractor = Extractor {
-            scopes: ScopeRules::load(&self.scope_rules(config, folders)?)?,
+            scopes: ScopeRules::parse(&self.scopes.text, &self.scopes.name)?,
             ontologies: Ontologies::of_bundle(&self.root)?,
             release: None,
             indexed_at: Instant::now(),
         };
-        let ignore = self.ignored(config)?;
-        let embedder = models.load_embedder()?;
-        let calibration =
-            config.calibration(self.models.as_ref(), folders, &embedder.id().repository)?;
-        // None has gone while they were read.
-        recipe.there(config, folders)?;
+        let ignore = self.ignored()?;
+        let embedder = models_of(self.models.as_deref())?.load_embedder()?;
         let indexer = Indexer {
             reader: Reader {
-                personal_data: check,
+                personal_data: self.pii_check,
             },
             extractor,
             embedder: embedder.as_ref(),
             ignore,
-            calibration,
+            calibration: self.calibration.clone(),
             // A path that is not Unicode cannot be written; the index then says
             // nothing, and is updated by the command alone.
-            made_by: serde_json::to_string(&recipe).ok(),
+            made_by: serde_json::to_string(self).ok(),
         };
-        let mut index = Index::create(file)?;
-        if model == Model::AsBuilt {
-            index.check_embedder(
-                &embedder.id().repository,
-                &embedder.id().revision,
-                embedder.dims(),
-            )?;
-        }
-        Ok(indexer.run(&self.root, &mut index)?)
+        Ok(indexer.run(&self.root, &mut Index::create(file)?)?)
     }
 }
 
@@ -220,11 +188,6 @@ pub fn wait_for_turn(file: &Path) -> Option<File> {
     Some(turn)
 }
 
-/// `path`, whole, so that it means the same in another folder.
-fn whole(path: PathBuf) -> PathBuf {
-    std::path::absolute(&path).unwrap_or(path)
-}
-
 impl IndexArgs {
     pub fn run(mut self, options: &Options) -> Result<String, CommandError> {
         let (folders, mut config) = options.configuration(self.config.as_deref())?;
@@ -244,22 +207,32 @@ impl IndexArgs {
     /// Brings the index up to date, and returns where it is.
     fn index(self, config: &Config, folders: &Folders) -> Result<(Build, PathBuf), CommandError> {
         let root = bundle(&self.root)?;
-        let file = config.index_file(self.index, folders, &root);
-        let mut recipe = Recipe {
-            root,
-            settings: folders.config.clone(),
-            had: Vec::new(),
-            config: self.config.map(whole),
-            scopes: self.scopes.map(whole),
-            models: self.models.map(whole),
-            ignore: self.ignore,
-            pii_check: self.pii_check,
-        };
-        // Before the wait, in which one of them could go.
-        recipe.had = recipe.there(config, folders)?;
+        let file = config.index_file(self.index.clone(), folders, &root);
+        let recipe = self.recipe(root, config, folders)?;
         let _turn = wait_for_turn(&file);
-        let build = recipe.build(config, folders, &file, Model::AsSet)?;
+        let build = recipe.build(&file)?;
         Ok((build, file))
+    }
+
+    /// What the arguments and the settings say, for the bundle at `root`.
+    fn recipe(
+        self,
+        root: PathBuf,
+        config: &Config,
+        folders: &Folders,
+    ) -> Result<Recipe, CommandError> {
+        let named = self.models.as_ref();
+        let models = config.models_text(named)?;
+        let read = models_of(models.as_deref())?;
+        let embedder = &read.selected_embedder()?.id().repository;
+        Ok(Recipe {
+            root,
+            calibration: config.calibration(named, folders, embedder)?,
+            models,
+            ignore: [config.ignore.clone(), self.ignore].concat(),
+            pii_check: self.pii_check.map_or(config.pii.check, Into::into),
+            scopes: Rules::read(self.scopes.or_else(|| config.scopes.clone()), folders)?,
+        })
     }
 }
 
@@ -416,7 +389,6 @@ fn notice_text(kind: &NoticeKind) -> String {
 
 #[cfg(test)]
 pub mod tests {
-    use mif_ontology::CalibrationConfig;
     use mif_retrieval_ingest::IngestError;
     use mif_retrieval_models::{Embedder, ModelError, ModelId};
 
@@ -435,6 +407,48 @@ pub mod tests {
         assert!(set.is_match("drafts/a/b.md") && set.is_match("a.tmp.md"));
         assert!(!set.is_match("notes/drafts/a.md") && !set.is_match("notes/a.tmp.md"));
         ignored(&["[".to_string()]).unwrap_err();
+    }
+
+    #[derive(clap::Parser)]
+    struct Program {
+        #[command(flatten)]
+        index: IndexArgs,
+    }
+
+    /// An update by a server needs none of the files again.
+    #[test]
+    fn a_recipe_has_what_the_settings_say() {
+        use clap::Parser as _;
+        let dir = tempfile::tempdir().unwrap();
+        let folders = Folders {
+            config: dir.path().to_path_buf(),
+            data: dir.path().to_path_buf(),
+        };
+        let recipe = |arguments: &[&str]| {
+            let all = [&["index", "kb"], arguments].concat();
+            let args = Program::parse_from(all).index;
+            let config = Config::load(None, &folders)?;
+            args.recipe(PathBuf::from("kb"), &config, &folders)
+        };
+        let plain = recipe(&[]).unwrap();
+        assert_eq!(plain.scopes.text, DEFAULT_SCOPES);
+        assert_eq!(
+            (plain.pii_check, plain.models),
+            (PersonalDataCheck::Off, None)
+        );
+
+        let write = |name: &str, text: &str| std::fs::write(dir.path().join(name), text).unwrap();
+        write("config.toml", "ignore = ['a/**']\n[pii]\ncheck = 'block'");
+        write("scopes.toml", "default = 'a/b'");
+        let full = recipe(&["--ignore", "b/**"]).unwrap();
+        assert_eq!(full.ignore, ["a/**", "b/**"]);
+        assert_eq!(full.pii_check, PersonalDataCheck::Block);
+        assert_eq!(full.scopes.text, "default = 'a/b'");
+        let text = serde_json::to_string(&full).unwrap();
+        assert_eq!(serde_json::from_str::<Recipe>(&text).unwrap(), full);
+
+        let gone = dir.path().join("gone.toml");
+        recipe(&["--scopes", gone.to_str().unwrap()]).unwrap_err();
     }
 
     /// The same vector for every text, or a failure that quotes the first.

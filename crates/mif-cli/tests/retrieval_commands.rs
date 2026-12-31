@@ -266,6 +266,9 @@ fn a_server_that_watches_takes_in_what_changes_and_nothing_else() {
     ];
     assert!(program(&index).output().unwrap().status.success());
 
+    // The index has what they say.
+    std::fs::remove_dir_all(&settings).unwrap();
+
     // The folder of the documents may be on a drive that is away.
     let gone = bench.at("gone");
     let away = program(&["serve", text(&gone), "--stdio", named[0], named[1]])

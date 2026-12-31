@@ -486,19 +486,21 @@ transaction (Requirement 2.7). The indexer finds them through `edges`
 (`dst_id`, or `dst_raw` for one that is dangling), and leaves alone those
 whose headers come out the same.
 
-A server can start a run too (Requirements 2.9 to 2.13). The index holds the
-arguments of the last `index` command, under the key `made_by`, and the server runs
-the same again. This matters: an update without that run's `--pii-check` or
-`--ignore` would let in what the user kept out. For the same reason `made_by` has the
-folder for settings, since a client may start the server with other variables, and
-says which settings were there, so that one that is gone stops the update. A build that does not say how it was
-made, such as a release or one of an older version, takes the key away, and the
-server then leaves the index alone. The server compares the paths, sizes, and times
-of the files every two seconds. It does not use events of the file system, which
-network drives do not send reliably, and which would be a new dependency. A lock on
-the file `<index>.lock` lets one process update at a time, and the commands `index` and
-`entities` wait for it. It ends with the process,
-so nothing has to be cleaned up after a crash.
+A server can start a run too (Requirements 2.9 to 2.13). The index holds what the last
+`index` command went by, under the key `made_by`, and the server does the same again:
+the globs to leave out, the check for personal data, the text of the scope rules and of
+the search models, and the calibration. This matters: an update without them would let
+in what the user kept out. The index has their contents and not their paths, because a
+file can be gone for a moment, and a client may start the server in another environment.
+So a changed setting takes effect with the next `index` command. A build that does not
+say how it was made, such as a release or one of an older version, takes the key away,
+and the server then leaves the index alone.
+
+The server compares the paths, sizes, and times of the documents every two seconds. It
+does not use events of the file system, which network drives do not send reliably, and
+which would be a new dependency. A lock on the file `<index>.lock` lets one process
+update at a time, and the commands `index` and `entities` wait for it. It ends with the
+process, so nothing has to be cleaned up after a crash.
 
 So every run compares. It reads the whole bundle, works out the rows that
 each document should have, and writes those that differ from what the index
