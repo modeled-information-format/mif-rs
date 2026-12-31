@@ -1,4 +1,7 @@
 ---
+id: 83f37d70-2704-47f6-b7b8-b05e89b8ec55
+type: semantic
+created: '2026-12-29T09:26:37-05:00'
 title: 'Proposal: Discovery Strategies in an Ontology'
 description: 'A proposal to the MIF specification: let an ontology state the strategies an agent follows through its documents.'
 ---

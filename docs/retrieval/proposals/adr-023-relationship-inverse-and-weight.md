@@ -1,4 +1,7 @@
 ---
+id: 383556ed-0ea1-4207-8168-ce5f4d55eb57
+type: semantic
+created: '2026-12-29T09:26:37-05:00'
 title: 'Proposal: inverse and weight on Relationship Definitions'
 description: 'A proposal to the MIF specification: let a relationship definition in an ontology name its inverse and its weight.'
 ---

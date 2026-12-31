@@ -1,4 +1,7 @@
 ---
+id: 31c47de7-931a-4669-adea-6c7c34e69a79
+type: semantic
+created: '2026-12-29T09:26:37-05:00'
 diataxis_type: reference
 title: MCP server
 description: The tools, prompts, and resources that mif-retrieval serve offers over the Model Context Protocol, with every argument, as the server itself lists them.

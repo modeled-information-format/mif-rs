@@ -1,4 +1,7 @@
 ---
+id: a5c3bb6c-ab86-476e-b99b-d0355d59b817
+type: semantic
+created: '2026-12-29T09:26:37-05:00'
 diataxis_type: reference
 title: Command line
 description: Every command of the mif-retrieval binary, with its arguments and options, as the program's own --help prints them.

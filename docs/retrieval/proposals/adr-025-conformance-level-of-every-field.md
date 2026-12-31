@@ -1,4 +1,7 @@
 ---
+id: 448a190e-4665-4d0a-af23-08b2deba9281
+type: semantic
+created: '2026-12-29T09:26:37-05:00'
 title: 'Proposal: A Conformance Level for Every Concept Field'
 description: 'A proposal to the MIF specification: state the conformance level of every concept field.'
 ---

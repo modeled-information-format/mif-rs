@@ -1,4 +1,7 @@
 ---
+id: c56249c6-b1bf-4f6f-bd1d-d49da17bc3c2
+type: procedural
+created: '2026-12-29T09:26:37-05:00'
 diataxis_type: how-to
 title: Connect an agent
 description: Serve an index to an agent over the Model Context Protocol, from a client that starts mif-retrieval itself.

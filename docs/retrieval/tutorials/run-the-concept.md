@@ -1,4 +1,7 @@
 ---
+id: 9fe5ca75-49ed-458b-b3fe-9024e1ba6438
+type: procedural
+created: '2026-12-29T09:26:37-05:00'
 diataxis_type: tutorial
 title: Run the concept
 description: Release an invented bundle, load the release into an index, and ask it questions, as a person and as an agent does.

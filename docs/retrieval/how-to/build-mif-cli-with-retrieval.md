@@ -1,4 +1,7 @@
 ---
+id: 8ba27c9c-1f2e-4956-8f24-9dcd78e83931
+type: procedural
+created: '2026-12-29T09:26:37-05:00'
 diataxis_type: how-to
 title: Build mif-cli with retrieval
 description: Build mif-cli with its feature retrieval, so that one program has its own commands and those of mif-retrieval.
