@@ -465,3 +465,18 @@ fn another_document_with_the_very_title_is_meant_before_a_longer_one() {
     assert!(better.contains(&id(1)), "{names:?} {better:?}");
     assert!(!better.contains(&id(2)), "{names:?} {better:?}");
 }
+
+#[test]
+fn an_empty_document_with_the_very_title_is_not_meant() {
+    let engine = bundle(
+        "empty-twins",
+        &[
+            ("Ada", "pronunciation", None),
+            ("Ada", "stub", None),
+            ("Ada Lovell", "person", Some(3)),
+            ("Yard", "place", None),
+        ],
+    );
+    let (names, better, _) = asked(&engine, "Who does Ada know?");
+    assert_eq!(better, [id(2)], "{names:?}");
+}
