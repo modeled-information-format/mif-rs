@@ -444,6 +444,23 @@ impl ResolvedOntology {
     /// The routes through the relationships that the chain names in its discovery
     /// strategies, by name (MIF specification, section 10.8.4). They are hints. Of two
     /// with one name, the one nearer this ontology holds as a whole.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let harbor = mif_ontology::parse_full_definition(
+    ///     "
+    /// ontology: {id: harbor, version: 1.0.0}
+    /// discovery:
+    ///   strategies: [{name: ships, start: berth, follow: [uses]}]
+    /// ",
+    ///     "harbor.yaml",
+    /// )?;
+    /// let all = [("harbor".to_owned(), harbor)].into();
+    /// let harbor = mif_ontology::ResolvedOntology::resolve("harbor", &all)?;
+    /// assert_eq!(harbor.routes()["ships"].start, "berth");
+    /// # Ok::<(), mif_ontology::OntologyError>(())
+    /// ```
     #[must_use]
     pub const fn routes(&self) -> &BTreeMap<String, Route> {
         &self.routes

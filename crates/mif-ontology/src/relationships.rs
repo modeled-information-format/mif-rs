@@ -350,10 +350,11 @@ impl ResolvedOntology {
     /// relationship of the type `kind` (MIF specification, section 10.8.8).
     ///
     /// This is the one place for this rule. `declared` holds the relationship types
-    /// that the bundle declares, or is `None` if they are not known, and then no type
-    /// is undeclared. What it states of a type comes before what the ontology states. `to` is the end
-    /// that the target is, if that is known. `named` gives an ontology by its id, for
-    /// an end that names another one.
+    /// that the bundle declares, or is `None` if they are not known. Then no type is
+    /// undeclared, and one that is no core type may be symmetric. What the bundle states
+    /// of a type comes before what the ontology states. `to` is the end that the target
+    /// is, if that is known. `named` gives an ontology by its id, for an end that names
+    /// another one.
     pub fn check_relationship<'a>(
         &'a self,
         kind: &str,
@@ -367,8 +368,9 @@ impl ResolvedOntology {
         };
         let fits =
             |end: Option<&End>, field| end.is_none_or(|end| self.fits(stated, end, field, named));
-        if self.type_fields(kind, declared).symmetric && fits(Some(from), "to") && fits(to, "from")
-        {
+        let unknown = declared.is_none() && core_inverse(kind).is_none();
+        let both_ways = unknown || self.type_fields(kind, declared).symmetric;
+        if both_ways && fits(Some(from), "to") && fits(to, "from") {
             return Vec::new();
         }
         let entity_type = |end: Option<&End>| {

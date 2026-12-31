@@ -33,9 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   uses them.** `DeclaredTypes::contains` answers what the set did.
 - **`mif-ontology`**: `OntologyDefinition` has the new field `discovery`. **This breaks a program
   that builds one field by field.** A discovery strategy without a `name`, a `start`, or a
-  `follow` is now an error when the ontology is read.
+  `follow` is now an error when the ontology is read, also when `mif-retrieval index` reads it.
 - **A `symmetric` in `.mif/config.yaml` that is not `true` or `false`, or a `weight` that is not a
-  number,** is now the error `bundle-config-invalid` in the ontology check. Before, it was not read.
+  number from 0 to 1,** is now the error `bundle-config-invalid` in the ontology check. Before, it
+  was not read. `mif-retrieval index` refused it already.
 
 ### Fixed
 
@@ -45,6 +46,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   relationship. An ontology does not have to list them (#365).
 - **The ontology check** no longer lets an ontology make a core relationship type symmetric, and
   reports no `relationship-conflict` for a `symmetric` or an `inverse` that does not count (#365).
+- **The ontology check** no longer refuses a relationship that runs against its `from` and `to`
+  where it may not read `.mif/config.yaml`, since that file can make the type symmetric.
 
 ## [0.22.0] - 2026-12-31
 

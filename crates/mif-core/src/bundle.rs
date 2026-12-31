@@ -56,7 +56,8 @@ impl ToProblem for BundleError {
         .with_suggested_fix(SuggestedFix::new(
             "Correct the file as the reason says. `linked_bundles` is a list of entries, each \
              with a `name` (lower-case letters, digits and hyphens, used once) and a `location`; \
-             `relationship_types` is a list of entries that each have a `name`.",
+             `relationship_types` is a list of entries that each have a `name`; `symmetric` is \
+             `true` or `false`, and `weight` a number from 0 to 1.",
             Applicability::MaybeIncorrect,
         ))
     }
@@ -238,6 +239,13 @@ pub struct DeclaredTypes(Vec<DeclaredType>);
 impl DeclaredTypes {
     /// Whether the bundle declares `kind`, by itself or as the inverse of another
     /// type.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let declared = mif_core::DeclaredTypes::default();
+    /// assert!(!declared.contains("moors-at"));
+    /// ```
     #[must_use]
     pub fn contains(&self, kind: &str) -> bool {
         let mut types = self.0.iter();
@@ -246,6 +254,23 @@ impl DeclaredTypes {
 
     /// What is stated for `kind`. If several entries declare it, each field is that
     /// of the last one that states it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mif_core::{DeclaredType, DeclaredTypes};
+    ///
+    /// let entry = |weight, symmetric| DeclaredType {
+    ///     name: "moors-at".to_owned(),
+    ///     weight,
+    ///     symmetric,
+    ///     ..DeclaredType::default()
+    /// };
+    /// let declared: DeclaredTypes =
+    ///     [entry(Some(0.5), None), entry(None, Some(true))].into_iter().collect();
+    /// let stated = declared.stated("moors-at");
+    /// assert_eq!((stated.weight, stated.symmetric), (Some(0.5), Some(true)));
+    /// ```
     #[must_use]
     pub fn stated(&self, kind: &str) -> DeclaredType {
         let nothing = DeclaredType {
@@ -293,11 +318,18 @@ impl FromIterator<DeclaredType> for DeclaredTypes {
 /// # Errors
 ///
 /// Returns [`BundleError::Config`] if the file is there and cannot be read, is
-/// not valid YAML, or has a malformed `relationship_types`.
+/// not valid YAML, or has a malformed `relationship_types`, such as one with a `weight`
+/// that is not from 0 to 1.
 pub fn declared_relationship_types(root: &Path) -> Result<DeclaredTypes, BundleError> {
     let config: Option<RelationshipConfig> = read_config(root)?;
     let declared = config.and_then(|config| config.relationship_types);
-    let types = declared.into_iter().flatten().map(|entry| DeclaredType {
+    let declared = declared.unwrap_or_default();
+    let mut weights = declared.iter().filter_map(|entry| entry.weight);
+    if let Some(weight) = weights.find(|weight| !(0.0..=1.0).contains(weight)) {
+        let reason = format!("a weight is {weight}, and must be from 0 to 1");
+        return Err(invalid_config(root, reason));
+    }
+    let types = declared.into_iter().map(|entry| DeclaredType {
         name: entry.token(&entry.name),
         symmetric: entry.symmetric,
         inverse: entry.inverse.as_deref().map(|name| entry.token(name)),
@@ -995,7 +1027,7 @@ mod tests {
         config(
             dir.path(),
             "namespaces: {}\nrelationship_types:\n  - {name: MoorsAt, inverse: berth_of, \
-             weight: 2}\n  - {name: Breeds, namespace: farm, inverse: 'farm:BredBy'}\n",
+             icon: 2}\n  - {name: Breeds, namespace: farm, inverse: 'farm:BredBy'}\n",
         );
         let types = declared_relationship_types(dir.path()).unwrap();
         for name in ["berth-of", "farm:bred-by", "farm:breeds", "moors-at"] {
@@ -1031,6 +1063,8 @@ mod tests {
             "relationship_types: 5",
             "relationship_types: [{inverse: x}]",
             "relationship_types: [{name: X, symmetric: maybe}]",
+            "relationship_types: [{name: X, weight: 1.5}]",
+            "relationship_types: [{name: X, weight: .nan}]",
             "a: [",
         ] {
             config(dir.path(), text);

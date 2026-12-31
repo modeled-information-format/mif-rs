@@ -5,6 +5,7 @@ mod bundles {
     use std::fs;
     use std::path::Path;
 
+    use mif_core::DeclaredTypes;
     use mif_ontology::{ResolvedOntology, load_definitions_from_dir};
     use mif_resolve::{
         BundleRecords, Finding, Identifier, Located, Ontologies, Outcome, Record, Resolution,
@@ -270,11 +271,16 @@ mod bundles {
     #[test]
     fn an_end_admits_a_subtype_at_any_depth() {
         let harbor = ontology("harbor");
-        let words = Vocabulary::new(Some(&harbor));
+        let unread = Vocabulary::new(Some(&harbor));
+        let words =
+            Vocabulary::new(Some(&harbor)).with_relationship_types(DeclaredTypes::default());
         let faults = |name, from, to| words.check_ends(name, from, to).len();
         assert_eq!(faults("moored-at", Some("ship"), Some("quay")), 0);
         assert_eq!(faults("moored-at", Some("TallShip"), Some("quay")), 0);
         assert_eq!(faults("moored-at", Some("quay"), Some("ship")), 2);
+        // Where nobody knows what the bundle declares, the type can be symmetric.
+        let turned = unread.check_ends("moored-at", Some("quay"), Some("ship"));
+        assert_eq!(turned, []);
         // Not turned about: a supertype is no subtype.
         let narrow = ontology("law");
         let narrow = Vocabulary::new(Some(&narrow));
@@ -286,10 +292,8 @@ mod bundles {
         assert_eq!(faults("signals", Some("quay"), Some("ship")), 0);
         assert_eq!(faults("signals", Some("quay"), Some("quay")), 1);
         assert_eq!(faults("near", Some("quay"), Some("ship")), 0);
-        assert_eq!(
-            faults("no-such-relationship", Some("quay"), Some("ship")),
-            0
-        );
+        let unknown = unread.check_ends("no-such-relationship", Some("quay"), Some("ship"));
+        assert_eq!(unknown, []);
         // The whole chain is there, so a type that it lacks is none of those listed.
         assert_eq!(faults("moored-at", None, Some("submarine")), 1);
     }

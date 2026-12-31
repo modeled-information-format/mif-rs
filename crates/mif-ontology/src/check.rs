@@ -420,8 +420,8 @@ impl OntologyCheck {
 
     /// The problems of the ontology `id` itself: each ontology that it extends
     /// and that is not there, each conflict that arises in it, and each statement
-    /// about a relationship, or in a discovery strategy, that does not hold. One that an ontology it extends has
-    /// already is that ontology's.
+    /// about a relationship, or in a discovery strategy, that does not hold. One that
+    /// an ontology it extends has already is that ontology's.
     #[must_use]
     pub fn ontology(&self, id: &str) -> Vec<CheckProblem> {
         let Some(ontology) = self.ontologies.get(id) else {
