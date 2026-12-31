@@ -279,6 +279,10 @@ impl Writer<'_> {
     /// Writes how the index was made, for whoever is to make it again the same
     /// way. Call it after [`Writer::put_index_meta`], which takes away what was
     /// there: a build that does not say how it was made leaves nothing.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the index cannot be written.
     pub fn put_made_by(&self, made_by: &str) -> Result<(), StoreError> {
         self.tx.execute(
             "INSERT OR REPLACE INTO index_meta (key, value) VALUES ('made_by', ?1)",
@@ -351,6 +355,10 @@ impl Index {
     }
 
     /// How the last build was made, as [`Writer::put_made_by`] wrote it.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the index cannot be read.
     pub fn made_by(&self) -> Result<Option<String>, StoreError> {
         let mut query = self
             .conn
