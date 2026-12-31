@@ -7,6 +7,8 @@ use mif_retrieval_pipeline::PipelineError;
 use mif_retrieval_store::StoreError;
 use serde_json::Value;
 
+use crate::updates::UpdateState;
+
 /// An error from a tool.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -131,10 +133,18 @@ impl ToProblem for ToolError {
 }
 
 /// What to do about a document that is not in an index built at `built_at`.
-pub fn rebuild(built_at: Instant) -> SuggestedFix {
+/// and is kept up to date as `update` says.
+pub fn rebuild(built_at: Instant, update: Option<UpdateState>) -> SuggestedFix {
+    let then = match update {
+        Some(UpdateState::Running) => "an update is running: ask again when it has ended",
+        Some(UpdateState::Watching) => "the server takes it in soon: ask again in a minute",
+        // Without the arguments, it could let in what the user kept out.
+        Some(UpdateState::Failed | UpdateState::NotPossible) | None => {
+            "run `mif-retrieval index` with the same arguments as the last time, and ask again"
+        },
+    };
     let description = format!(
-        "The index was built at {built_at}. If the document was added or renamed since, run \
-         `mif-retrieval index` and ask again."
+        "The index was built at {built_at}. If the document was added or renamed since, {then}."
     );
     SuggestedFix::new(description, Applicability::MaybeIncorrect)
 }
@@ -163,6 +173,8 @@ pub struct Refusal {
     pub problem: Box<ProblemDetails>,
     /// What it quotes from documents.
     pub untrusted: Option<Value>,
+    /// How the index is kept up to date.
+    pub update: Option<UpdateState>,
     /// The stage that failed, when one did.
     pub(crate) stage: Option<Stage>,
     /// Whether a name fits several documents.

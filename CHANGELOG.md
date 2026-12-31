@@ -23,7 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   same for all servers. An update goes by the settings of the last `mif-retrieval index`, which
   the index now holds. So run that command once after you upgrade, and again after you change a
   setting: a server leaves an index of an earlier version alone. Each answer says how it
-  stands, in `index.update` (#331).
+  stands, in `index.update`. **Breaking** for a program that uses the libraries: `Settings` in
+  `mif-retrieval-mcp` needs `updates` (`Updates::default()`), and `Indexer` in
+  `mif-retrieval-ingest` needs `made_by` (`None`) (#331).
 - **The ontology check** reports the `metadata` of a relationship that the ontology does not
   allow, in `mif-cli ontology check` and wherever else it runs. It applies only where an
   ontology declares `metadata` for the relationship. A value that does not fit is a

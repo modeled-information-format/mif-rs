@@ -11,7 +11,7 @@
     "instance": "urn:mif-retrieval-mcp:mif-retrieval-mcp-no-document",
     "retry_after": null,
     "suggested_fix": {
-      "description": "The index was built at 2026-03-01T06:00:00Z. If the document was added or renamed since, run `mif-retrieval index` and ask again.",
+      "description": "The index was built at 2026-03-01T06:00:00Z. If the document was added or renamed since, run `mif-retrieval index` with the same arguments as the last time, and ask again.",
       "applicability": "maybe_incorrect"
     },
     "code_actions": [],

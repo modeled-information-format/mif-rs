@@ -24,6 +24,17 @@ pub enum UpdateState {
 }
 
 /// The state of the updates, which the one who updates sets and each answer has.
+///
+/// # Examples
+///
+/// ```
+/// use mif_retrieval_mcp::{UpdateState, Updates};
+///
+/// let updates = Updates::default();
+/// assert_eq!(updates.state(), None);
+/// updates.clone().set(Some(UpdateState::Watching));
+/// assert_eq!(updates.state(), Some(UpdateState::Watching));
+/// ```
 #[derive(Debug, Clone, Default)]
 pub struct Updates(Arc<Mutex<Option<UpdateState>>>);
 
