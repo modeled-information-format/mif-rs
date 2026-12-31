@@ -160,11 +160,13 @@ pub fn with_namesakes(
         doc.map_or_else(String::new, |doc| doc.name().trim().to_lowercase())
     };
     let named = found.clone();
-    // Whether the question has the title of `id`, or a name of it that is not
-    // the title `short` of another: an alias can be the same word.
+    // Whether the question has the title of `id`, and not only as a part of a
+    // longer title, or a name of it that is not the title `short` of another: an
+    // alias can be the same word.
     let is_named_apart = |id: &DocId, short: &str| {
         let mut sure = links.iter().filter(|link| link.tier == 1);
-        has_word(&text, &title(id))
+        let mut titled = named.iter().filter(|(_, how)| *how == Matched::Title);
+        titled.any(|(held, _)| held == id)
             || sure.any(|link| {
                 let mention = link.mention.as_ref().map(|name| name.trim().to_lowercase());
                 link.document.as_ref() == Some(id) && mention.is_some_and(|name| name != short)

@@ -374,3 +374,22 @@ fn a_namesake_with_the_short_name_as_alias_is_the_one_that_is_meant() {
     let (_, better, _) = asked(&engine, "How do you say Ada, as in the Countess?");
     assert!(better.contains(&id(0)), "{better:?}");
 }
+
+#[test]
+fn a_title_inside_a_longer_one_is_not_what_the_question_names() {
+    let engine = bundle(
+        "inside",
+        &[
+            ("Ada\naliases: [Pronunciation guide]", "pronunciation", None),
+            ("Ada Lovell", "person", Some(3)),
+            ("Ada Lovell House", "place", Some(3)),
+            ("Yard", "place", Some(1)),
+        ],
+    );
+    let query = "Does the pronunciation guide cover Ada Lovell House?";
+    let (_, better, _) = asked(&engine, query);
+    assert!(
+        better.contains(&id(2)) && !better.contains(&id(1)),
+        "{better:?}"
+    );
+}
