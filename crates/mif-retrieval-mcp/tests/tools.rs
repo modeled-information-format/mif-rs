@@ -573,6 +573,18 @@ mod tools {
             let problem = json!(*refusal.problem).to_string();
             assert!(problem.contains(advice), "{problem}");
         }
+        // A client that listens hears of another state, and of nothing when it is the same.
+        let seen = engine.seen().unwrap();
+        assert!(engine.seen_since(&seen).is_none());
+        updates.set(Some(UpdateState::Failed));
+        let now = engine.seen_since(&seen).unwrap();
+        let asked = ["mif-retrieval://index", "mif-retrieval://doc/none.md"];
+        let news = now.news(&seen, &asked.map(String::from).into());
+        assert_eq!(
+            (&news.updated[..], news.list),
+            (&[asked[0].to_string()][..], false)
+        );
+        updates.set(Some(UpdateState::Running));
         let held = engine.read("mif-retrieval://index", &()).unwrap();
         let held = json!(held)["contents"][0]["text"].to_string();
         assert!(held.contains("running"), "{held}");

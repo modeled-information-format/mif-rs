@@ -1635,7 +1635,7 @@ are pinned to `ext-skills` `c040fe2`, `ext-apps` `2026-01-26`, and `ext-events`
 | Elicitation, form mode | Which of several documents a name means |
 | Elicitation, URL mode | None: the server never needs a credential |
 | Multi round-trip requests | How elicitation is done for clients of 2026 |
-| Subscriptions | Changed documents and the changed list, from each build |
+| Subscriptions | Changed documents and the changed list, from each build, and how the index is kept up to date |
 | Progress, cancellation | Each stage of a call; before the next stage |
 | Pagination | Resources, by cursor. The other lists fit one page |
 | Caching | On every result that can be kept |
@@ -1691,11 +1691,14 @@ call are asked about together. A refusal, a closed dialog, or a choice that is
 no candidate gives the `mif-retrieval-mcp-invalid-argument` problem with the identifiers.
 
 **Subscriptions.** While a client listens, and only then, the server looks every
-two seconds at which build the index is of. After a new one it sends
+two seconds at which build the index is of, and at how it is kept up to date. After a new
+build it sends
 `notifications/resources/updated` for each subscribed document whose content
 changed or that is gone, for `mif-retrieval://index` at each build, and
 `notifications/resources/list_changed` when documents came, went, or were
-renamed. A client of 2025 listens from its first `resources/subscribe` or
+renamed. When only the state of the updates is another, such as `failed` after `watching`,
+it sends the first of these for `mif-retrieval://index` alone, whose `built_at` is then the
+same. A client of 2025 listens from its first `resources/subscribe` or
 `resources/list`. Tools, prompts, and skills change only with the program,
 so the server does not claim to notify of them.
 
