@@ -15,7 +15,8 @@ directory are read, and each must be an ontology definition.
 
 `load_definitions_from_dir` (or `parse_full_definition` for one document)
 returns each definition in full as an `OntologyDefinition`: its metadata,
-its namespaces, its entity types, its traits, and its relationships.
+its namespaces, its entity types, its traits, its relationships, and its
+discovery strategies.
 `ResolvedOntology::resolve` walks one ontology's `extends` chain over those
 definitions and collects what the chain defines:
 
@@ -23,12 +24,15 @@ definitions and collects what the chain defines:
 |---|---|
 | An entity type or a trait | The later one, as a whole |
 | A relationship | For each field, the one of the nearest ontology that states it |
+| A discovery strategy | The later one, as a whole |
 | A namespace | It is declared when any ontology of the chain declares it |
 
 Unrelated ontologies that state a field of a relationship, or the `type_hint` of
 a namespace, differently are a conflict, and so are traits of one entity type
 that define a field differently: `conflicts()` lists all of them. A `description` of
 a relationship, and `mappings` to other vocabularies, are never in conflict.
+The `symmetric` and `inverse` of a core relationship type are fixed, and a symmetric
+type is its own inverse, so statements that differ there are no conflict either.
 `resolve_known` resolves a chain with a parent that is not there, and
 `missing()` names it.
 
@@ -44,8 +48,12 @@ order.
 A `ResolvedOntology` answers `id()`, `version()`, `chain()` (`(id, version)` pairs, base
 first), `entity_type(name)`, `entity_types()`, `traits()`,
 `trait_fields(entity_type)`, `trait_cycles()`, `namespaces()`,
-`declares_namespace(path)`, `relationship(name)`, `relationships()`, and
+`declares_namespace(path)`, `relationship(name)`, `relationships()`, `routes()`, and
 `is_self_or_extended_by(id, &definitions)`.
+
+`ResolvedOntology::type_fields(kind, declared)` gives the `symmetric`, `inverse`, and
+`weight` that hold for a relationship type (MIF 1.9.0, section 8.2). What the bundle
+declares comes before what the ontology states.
 
 `ResolvedOntology::check_entity(entity_type, &entity)` checks an entity
 block against the schema of its entity type and returns every

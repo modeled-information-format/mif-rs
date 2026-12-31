@@ -12,6 +12,7 @@ use std::hash::BuildHasher;
 use serde_json::{Map, Value};
 
 use crate::definition::collect_paths;
+use crate::discovery::{Route, routes_of};
 use crate::{
     EntityType, EntityViolation, OntologyDefinition, OntologyError, TraitDefinition,
     comparable_namespace, resolve_chain_of, resolve_known_chain_of,
@@ -93,8 +94,12 @@ pub struct ResolvedOntology {
     entity_types: BTreeMap<String, EntityType>,
     traits: BTreeMap<String, TraitDefinition>,
     relationships: BTreeMap<String, Value>,
-    /// The relationships for which the ontology itself states phrases.
-    own_phrases: BTreeSet<String>,
+    /// What the ontology itself states of relationships.
+    own_relationships: BTreeMap<String, Value>,
+    /// The relationships whose `inverse` is stated differently, also where that is
+    /// no conflict.
+    inverses_differ: BTreeSet<String>,
+    routes: BTreeMap<String, Route>,
     conflicts: Vec<Conflict>,
 }
 
@@ -181,11 +186,11 @@ impl ResolvedOntology {
         let (relationships, mut in_conflict) = combine_relationships(chain, &above);
         let (namespaces, hints_in_conflict) = combine_namespaces(chain, &above);
         in_conflict.extend(hints_in_conflict);
-        let own = chain
-            .last()
-            .into_iter()
-            .flat_map(|definition| &definition.relationships)
-            .filter(|(_, stated)| stated.get("phrases").is_some());
+        let own = chain.last().map(|definition| &definition.relationships);
+        let of_inverses = in_conflict.iter().filter(|one| {
+            one.kind == ConflictKind::Relationship && one.field.as_str() == "inverse"
+        });
+        let inverses_differ = of_inverses.map(|one| one.name.clone()).collect();
         let mut resolved = Self {
             id: id.to_string(),
             version: chain
@@ -206,9 +211,14 @@ impl ResolvedOntology {
             entity_types,
             traits,
             relationships,
-            own_phrases: own.map(|(name, _)| name.clone()).collect(),
+            own_relationships: own.cloned().unwrap_or_default(),
+            inverses_differ,
+            routes: routes_of(chain),
             conflicts: Vec::new(),
         };
+        in_conflict.retain(|one| {
+            one.kind != ConflictKind::Relationship || !resolved.is_settled(&one.name, &one.field)
+        });
         let of_traits = resolved.entity_types.keys().flat_map(|name| {
             let fields = resolved.trait_fields(name).conflicts.into_iter();
             fields.map(|(field, definitions)| Conflict {
@@ -431,9 +441,46 @@ impl ResolvedOntology {
         &self.relationships
     }
 
+    /// The routes through the relationships that the chain names in its discovery
+    /// strategies, by name (MIF specification, section 10.8.4). They are hints. Of two
+    /// with one name, the one nearer this ontology holds as a whole.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let harbor = mif_ontology::parse_full_definition(
+    ///     "
+    /// ontology: {id: harbor, version: 1.0.0}
+    /// discovery:
+    ///   strategies: [{name: ships, start: berth, follow: [uses]}]
+    /// ",
+    ///     "harbor.yaml",
+    /// )?;
+    /// let all = [("harbor".to_owned(), harbor)].into();
+    /// let harbor = mif_ontology::ResolvedOntology::resolve("harbor", &all)?;
+    /// assert_eq!(harbor.routes()["ships"].start, "berth");
+    /// # Ok::<(), mif_ontology::OntologyError>(())
+    /// ```
+    #[must_use]
+    pub const fn routes(&self) -> &BTreeMap<String, Route> {
+        &self.routes
+    }
+
+    /// What the ontology itself states of relationships, by name.
+    pub(crate) const fn own_relationships(&self) -> &BTreeMap<String, Value> {
+        &self.own_relationships
+    }
+
     /// Whether the ontology itself states phrases for the relationship `name`.
     pub(crate) fn states_phrases(&self, name: &str) -> bool {
-        self.own_phrases.contains(name)
+        let own = self.own_relationships.get(name);
+        own.is_some_and(|stated| stated.get("phrases").is_some())
+    }
+
+    /// Whether ontologies that do not extend each other state another `inverse` for
+    /// the relationship `name`, and no nearer one states it.
+    pub(crate) fn has_inverses_that_differ(&self, name: &str) -> bool {
+        self.inverses_differ.contains(name)
     }
 
     /// True when the ontology `id` is this one, or extends this one

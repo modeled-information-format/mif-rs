@@ -77,10 +77,12 @@
 mod check;
 pub mod confidence;
 mod definition;
+mod discovery;
 pub mod entity_type;
 mod phrases;
 mod relationships;
 pub mod resolved;
+mod type_fields;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
@@ -100,11 +102,13 @@ pub use confidence::{
     assign_tier_with_negatives, band_by_score, cluster_by_mutual_similarity, negative_demotes,
 };
 pub use definition::{NamespaceDefinition, TraitDefinition};
+pub use discovery::{Direction, Discovery, Route, Step, Strategy};
 pub use entity_type::{EntityType, EntityViolation};
 pub use mif_core::comparable_namespace;
 pub use phrases::Phrases;
 pub use relationships::{End, LinkProblem, Target, type_token};
 pub use resolved::{Conflict, ConflictKind, ResolvedOntology, TraitFields};
+pub use type_fields::TypeFields;
 
 /// Metadata for one ontology definition: identifier, version, and the
 /// `extends` list used for chain resolution.
@@ -139,8 +143,8 @@ struct OntologyDefinitionFile {
 /// One ontology definition document: its metadata, and the namespaces, entity
 /// types, traits, and relationships it declares.
 ///
-/// Covers every section of `ontology.schema.json` but `discovery`, which is
-/// not modeled. This is what one definition declares by itself;
+/// Covers every section of `ontology.schema.json`, but of `discovery` only the
+/// `strategies`. This is what one definition declares by itself;
 /// [`ResolvedOntology`] is the view across its `extends` chain.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct OntologyDefinition {
@@ -165,6 +169,10 @@ pub struct OntologyDefinition {
     /// the document has no `relationships` section.
     #[serde(default)]
     pub relationships: BTreeMap<String, Value>,
+    /// The routes through the relationships that the definition names. Empty when
+    /// the document has no `discovery` section.
+    #[serde(default)]
+    pub discovery: Discovery,
 }
 
 /// Errors from loading or resolving ontology definitions.
@@ -903,6 +911,19 @@ relationships:
             parse_full_definition("{}\n", "empty.yaml"),
             Err(OntologyError::Deserialize { .. })
         ));
+        // A mistake in a strategy is the author's, and no fault of this crate.
+        for strategy in [
+            "{name: ships, start: berth}",
+            "{name: ships, start: berth, follow: [{type: holds, direction: both}]}",
+        ] {
+            let yaml = format!(
+                "ontology: {{id: a, version: 1.0.0}}\ndiscovery:\n  strategies: [{strategy}]\n"
+            );
+            let error = parse_full_definition(&yaml, "strategy.yaml").unwrap_err();
+            assert!(matches!(error, OntologyError::Invalid { .. }));
+            let problem = error.to_problem();
+            assert_eq!((problem.status, problem.exit_code), (422, Some(2)));
+        }
         // An entity type the schema rejects (no `base`) fails validation
         // rather than being parsed leniently.
         assert!(matches!(

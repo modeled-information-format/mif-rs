@@ -4,70 +4,88 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
-use mif_ontology::OntologyDefinition;
-use mif_retrieval_core::{Edge, EdgeOrigin, kebab};
-use serde::Deserialize;
+use mif_core::{BundleError, DeclaredTypes};
+use mif_ontology::{OntologyDefinition, ResolvedOntology, TypeFields};
+use mif_retrieval_core::{Edge, EdgeOrigin};
 
-use crate::{IngestError, usual_form};
+use crate::IngestError;
 
-/// Where a bundle declares relationship types.
-const CONFIG: &str = ".mif/config.yaml";
+/// What holds for each relationship type, by name.
+type Types = BTreeMap<String, TypeFields>;
 
-/// The types of the specification's section 8.2 that are not symmetric.
-const CORE: [(&str, &str); 7] = [
-    ("supersedes", "superseded-by"),
-    ("part-of", "contains"),
-    ("implements", "implemented-by"),
-    ("derived-from", "derives"),
-    ("uses", "used-by"),
-    ("created", "created-by"),
-    ("mentioned-in", "mentions"),
-];
-
-/// Those that are.
-const CORE_SYMMETRIC: [&str; 2] = ["conflicts-with", "relates-to"];
-
-/// The part of `.mif/config.yaml` that is read here. Others use the rest.
-#[derive(Debug, Default, Deserialize)]
-struct Config {
-    #[serde(default)]
-    relationship_types: Vec<Declared>,
+/// The types that the configuration of the bundle at `root` declares.
+///
+/// # Errors
+///
+/// Fails when the configuration is there and cannot be used.
+pub fn declared_types(root: &Path) -> Result<DeclaredTypes, IngestError> {
+    let declared = mif_core::declared_relationship_types(root);
+    declared.map_err(|error| {
+        let reason = match error {
+            BundleError::Config { reason, .. } => reason,
+            // The other kinds of this error are yet to come.
+            other => other.to_string(),
+        };
+        IngestError::BundleConfig { reason }
+    })
 }
 
-#[derive(Debug, Deserialize)]
-struct Declared {
-    name: String,
-    namespace: Option<String>,
-    inverse: Option<String>,
-    symmetric: Option<bool>,
-    weight: Option<f64>,
+/// What is known of the edge types of a bundle. The rules are those of
+/// [`TypeFields`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct EdgeTypes {
+    /// For a document that names no ontology, or one that is not there.
+    plain: Types,
+    /// For a document that names an ontology, by its identifier.
+    by_ontology: BTreeMap<String, Types>,
 }
 
-impl Declared {
-    /// The type that documents write for `name`, which is in the namespace of
-    /// the declaration (section 8.1.1 of the specification).
-    fn token(&self, name: &str) -> String {
-        let name = kebab(name);
-        match &self.namespace {
-            Some(namespace) if !name.contains(':') => format!("{}:{name}", kebab(namespace)),
-            _ => name,
+/// The relationship types that documents use, each with the ontologies that those
+/// documents name. `None` stands for a document that names none.
+#[derive(Debug, Clone, Default)]
+pub struct UsedTypes(BTreeMap<String, BTreeSet<Option<String>>>);
+
+impl UsedTypes {
+    /// Notes that a document that names `ontology` uses the types `names`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mif_retrieval_ingest::{EdgeTypes, UsedTypes};
+    ///
+    /// let mut used = UsedTypes::default();
+    /// used.add([&"uses".to_string()], None);
+    /// let indexed = EdgeTypes::default().indexed(&used);
+    /// assert_eq!(indexed.inverses["uses"], "used-by");
+    /// ```
+    pub fn add<'n>(&mut self, names: impl IntoIterator<Item = &'n String>, ontology: Option<&str>) {
+        for name in names {
+            let ontologies = self.0.entry(name.clone()).or_default();
+            ontologies.insert(ontology.map(str::to_string));
         }
     }
 }
 
-/// What is known of the edge types of a bundle.
-#[derive(Debug, Clone, PartialEq)]
-pub struct EdgeTypes {
+/// What all of `values` are, if they are alike.
+fn agreed<T: PartialEq>(mut values: impl Iterator<Item = T>) -> Option<T> {
+    let first = values.next()?;
+    values.all(|value| value == first).then_some(first)
+}
+
+/// What an index holds of its edge types, whichever document has them. An inverse or a
+/// weight is left out where the documents that use the type do not agree on it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct IndexedTypes {
     /// The inverse of each type that has one; a symmetric type is its own.
-    inverses: BTreeMap<String, String>,
-    /// The weight of each type for which the bundle declares one.
-    weights: BTreeMap<String, f64>,
+    pub inverses: BTreeMap<String, String>,
+    /// The weight of each type that has another than 1.
+    pub weights: BTreeMap<String, f64>,
 }
 
 impl Default for EdgeTypes {
     /// The core types alone.
     fn default() -> Self {
-        Self::new(Config::default(), &HashMap::new())
+        Self::new(&DeclaredTypes::default(), &HashMap::new())
     }
 }
 
@@ -83,115 +101,66 @@ impl EdgeTypes {
         root: &Path,
         ontologies: &HashMap<String, OntologyDefinition>,
     ) -> Result<Self, IngestError> {
-        let file = root.join(CONFIG);
-        let config = match std::fs::read_to_string(&file) {
-            Ok(text) => serde_norway::from_str::<Option<Config>>(&text)
-                .map_err(|e| IngestError::BundleConfig {
-                    reason: e.to_string(),
-                })?
-                .unwrap_or_default(),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Config::default(),
-            Err(source) => {
-                return Err(IngestError::Io {
-                    path: usual_form(&file).display().to_string(),
-                    source,
-                });
-            },
-        };
-        let weights = config.relationship_types.iter().filter_map(|d| d.weight);
-        if let Some(weight) = weights.into_iter().find(|w| !(0.0..=1.0).contains(w)) {
-            return Err(IngestError::BundleConfig {
-                reason: format!("a weight is {weight}, and must be from 0 to 1"),
-            });
-        }
-        Ok(Self::new(config, ontologies))
+        Ok(Self::new(&declared_types(root)?, ontologies))
     }
 
-    /// Puts the three sources together. What is said first about a type, in
-    /// the order configuration, ontologies, core, is what holds.
-    fn new(config: Config, ontologies: &HashMap<String, OntologyDefinition>) -> Self {
-        // The inverse of each type, or `None` for one said to have none.
-        let mut said: BTreeMap<String, Option<String>> = BTreeMap::new();
-        let mut weights = BTreeMap::new();
-        let mut declared_before = BTreeSet::new();
-        for declared in config.relationship_types {
-            let name = declared.token(&declared.name);
-            if !declared_before.insert(name.clone()) {
-                continue;
-            }
-            if let Some(weight) = declared.weight {
-                weights.insert(name.clone(), weight);
-            }
-            let inverse = match (declared.symmetric, &declared.inverse) {
-                (Some(true), _) => Some(name.clone()),
-                (_, Some(inverse)) => Some(declared.token(inverse)),
-                (Some(false), None) => None,
-                // It says nothing about the other way round.
-                (None, None) => continue,
-            };
-            said.entry(name).or_insert(inverse);
-        }
-        // Ontologies can only say that a type is symmetric or not.
-        let mut symmetric: BTreeMap<String, bool> = BTreeMap::new();
-        let stated = ontologies
-            .values()
-            .flat_map(|definition| &definition.relationships)
-            .filter_map(|(name, said)| Some((kebab(name), said.get("symmetric")?.as_bool()?)));
-        for (name, is) in stated {
-            // Where two disagree it is not, whatever order they come in.
-            let both = symmetric.entry(name).or_insert(is);
-            *both = *both && is;
-        }
-        for (name, is) in symmetric {
-            let core = CORE.iter().find(|(core, _)| *core == name);
-            let inverse = match (is, core) {
-                (true, _) => Some(name.clone()),
-                (false, Some((_, inverse))) => Some((*inverse).to_string()),
-                (false, None) => None,
-            };
-            said.entry(name).or_insert(inverse);
-        }
-        for name in CORE_SYMMETRIC {
-            let itself = || Some(name.to_string());
-            said.entry(name.to_string()).or_insert_with(itself);
-        }
-        for (name, inverse) in CORE {
-            let inverse = || Some(inverse.to_string());
-            said.entry(name.to_string()).or_insert_with(inverse);
-        }
-        // A type that is only named as an inverse has the other as its own.
-        let named: Vec<(String, String)> = said
-            .iter()
-            .filter_map(|(name, inverse)| Some((inverse.clone()?, name.clone())))
-            .collect();
-        for (inverse, name) in named {
-            said.entry(inverse).or_insert(Some(name));
-        }
-        let known = said.into_iter();
+    fn new(declared: &DeclaredTypes, ontologies: &HashMap<String, OntologyDefinition>) -> Self {
+        let types =
+            |ontology: Option<&ResolvedOntology>| TypeFields::of_all(Some(declared), ontology);
+        // One that extends itself has a notice of its own.
+        let of_each = ontologies.keys().filter_map(|id| {
+            let ontology = ResolvedOntology::resolve_known(id, ontologies).ok()?;
+            Some((id.clone(), types(Some(&ontology))))
+        });
         Self {
-            inverses: known
-                .filter_map(|(name, inverse)| Some((name, inverse?)))
-                .collect(),
-            weights,
+            plain: types(None),
+            by_ontology: of_each.collect(),
         }
     }
 
-    /// The weight of each type for which the bundle declares one.
-    #[must_use]
-    pub const fn weights(&self) -> &BTreeMap<String, f64> {
-        &self.weights
+    /// The types for a document that names `ontology`, if it names one.
+    fn of(&self, ontology: Option<&str>) -> &Types {
+        let named = ontology.and_then(|id| self.by_ontology.get(id));
+        named.unwrap_or(&self.plain)
     }
 
-    /// The inverse of each type that has one.
+    /// What an index holds whose documents use the types `used`. [`UsedTypes::add`]
+    /// has an example.
     #[must_use]
-    pub const fn inverses(&self) -> &BTreeMap<String, String> {
-        &self.inverses
+    pub fn indexed(&self, used: &UsedTypes) -> IndexedTypes {
+        let mut indexed = IndexedTypes::default();
+        for (name, ontologies) in &used.0 {
+            let fields = || ontologies.iter().map(|id| self.of(id.as_deref()).get(name));
+            let inverse = agreed(fields().map(|one| one?.inverse.as_ref())).flatten();
+            let inverse = inverse.map(|one| (name.clone(), one.clone()));
+            indexed.inverses.extend(inverse);
+            let weight = agreed(fields().map(|one| one.map_or(1.0, |one| one.weight)));
+            let weight = weight.filter(|weight| *weight < 1.0);
+            indexed
+                .weights
+                .extend(weight.map(|weight| (name.clone(), weight)));
+        }
+        indexed
+    }
+
+    /// The inverse of `edge_type` in a document that names `ontology`, if it has one.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let types = mif_retrieval_ingest::EdgeTypes::default();
+    /// assert_eq!(types.inverse("part-of", None), Some("contains"));
+    /// assert_eq!(types.inverse("moors-at", None), None);
+    /// ```
+    #[must_use]
+    pub fn inverse(&self, edge_type: &str, ontology: Option<&str>) -> Option<&str> {
+        self.of(ontology).get(edge_type)?.inverse.as_deref()
     }
 
     /// The type of `edge` read from its target, when it has one.
-    fn inverse_type(&self, edge: &Edge) -> Option<&str> {
+    fn inverse_type(&self, edge: &Edge, ontology: Option<&str>) -> Option<&str> {
         match edge.origin {
-            EdgeOrigin::Relationship => self.inverses.get(&edge.edge_type).map(String::as_str),
+            EdgeOrigin::Relationship => self.inverse(&edge.edge_type, ontology),
             EdgeOrigin::EntityReference => Some("referenced-by"),
             EdgeOrigin::Citation => Some("cited-by"),
             EdgeOrigin::Lineage => Some("source-of"),
@@ -199,19 +168,20 @@ impl EdgeTypes {
         }
     }
 
-    /// `edges`, as authored, and after them the inverse of each that has one.
+    /// `edges`, as a document that names `ontology` authored them, and after them the
+    /// inverse of each that has one.
     ///
     /// An edge that leads to no document, or from a document to itself, has
     /// none.
     #[must_use]
-    pub fn with_inverses(&self, mut edges: Vec<Edge>) -> Vec<Edge> {
+    pub fn with_inverses(&self, mut edges: Vec<Edge>, ontology: Option<&str>) -> Vec<Edge> {
         let inverse = |edge: &Edge| {
             let dst = edge.dst.as_ref().filter(|dst| **dst != edge.src)?;
             Some(Edge {
                 src: dst.clone(),
                 dst: Some(edge.src.clone()),
                 dst_raw: edge.src.to_string(),
-                edge_type: self.inverse_type(edge)?.to_string(),
+                edge_type: self.inverse_type(edge, ontology)?.to_string(),
                 derived: true,
                 ..edge.clone()
             })
@@ -224,87 +194,130 @@ impl EdgeTypes {
 
 #[cfg(test)]
 mod tests {
+    use mif_core::DeclaredType;
     use mif_ontology::parse_full_definition;
 
     use super::*;
 
-    fn types(config: &str, ontologies: &[&str]) -> EdgeTypes {
+    fn declared(name: &str, symmetric: Option<bool>, inverse: Option<&str>) -> DeclaredType {
+        DeclaredType {
+            name: name.to_string(),
+            symmetric,
+            inverse: inverse.map(str::to_string),
+            weight: None,
+        }
+    }
+
+    /// The types of a bundle that declares `declared`, with ontologies `o-0`, `o-1`,
+    /// and so on, that define these relationships.
+    fn types(declared: Vec<DeclaredType>, ontologies: &[&str]) -> EdgeTypes {
         let ontologies = ontologies.iter().enumerate().map(|(n, relationships)| {
             let text = format!("ontology:\n  id: o-{n}\n  version: 1.0.0\n{relationships}");
             let definition = parse_full_definition(&text, "o.yaml").unwrap();
             (definition.metadata.id.clone(), definition)
         });
-        EdgeTypes::new(
-            serde_norway::from_str(config).unwrap(),
-            &ontologies.collect(),
-        )
+        EdgeTypes::new(&declared.into_iter().collect(), &ontologies.collect())
     }
 
-    fn inverse<'a>(types: &'a EdgeTypes, name: &str) -> Option<&'a str> {
-        types.inverses.get(name).map(String::as_str)
-    }
-
-    #[test]
-    fn core_types_can_be_read_both_ways() {
-        let core = EdgeTypes::default();
-        assert_eq!(inverse(&core, "supersedes"), Some("superseded-by"));
-        assert_eq!(inverse(&core, "superseded-by"), Some("supersedes"));
-        assert_eq!(inverse(&core, "relates-to"), Some("relates-to"));
-        assert_eq!(inverse(&core, "grown-in"), None);
+    /// The types `names`, as used by a document of each of `ontologies`.
+    fn used(names: &[&str], ontologies: &[Option<&str>]) -> UsedTypes {
+        let names: Vec<String> = names.iter().map(|name| (*name).to_string()).collect();
+        let mut used = UsedTypes::default();
+        for ontology in ontologies {
+            used.add(&names, *ontology);
+        }
+        used
     }
 
     #[test]
-    fn the_bundle_is_heard_before_its_ontologies_and_both_before_the_core() {
-        let config = "relationship_types:\n  - {name: GrownIn, inverse: Grows}\n  \
-                      - {name: Uses, inverse: Serves}\n  - {name: PartOf, symmetric: false}\n  \
-                      - {name: CrossesWith, symmetric: false}\n  - {name: Implements}";
-        let ontology = "relationships:\n  crosses_with: {symmetric: true}\n  \
-                        pollinates-with: {symmetric: true}\n  created: {symmetric: false}\n  \
-                        mentioned-in: {symmetric: true}\n";
+    fn core_types_can_be_read_both_ways_and_stay_as_they_are() {
+        let config = vec![
+            declared("uses", None, Some("serves")),
+            declared("part-of", Some(true), None),
+        ];
+        let ontology = "relationships:\n  mentioned-in: {symmetric: true}\n";
+        for types in [EdgeTypes::default(), types(config, &[ontology])] {
+            for (name, expected) in [
+                ("supersedes", Some("superseded-by")),
+                ("superseded-by", Some("supersedes")),
+                ("relates-to", Some("relates-to")),
+                ("uses", Some("used-by")),
+                ("part-of", Some("contains")),
+                ("mentioned-in", Some("mentions")),
+                ("grown-in", None),
+            ] {
+                assert_eq!(types.inverse(name, Some("o-0")), expected, "{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_bundle_is_heard_before_the_ontology_of_the_document() {
+        let grown_in = DeclaredType {
+            weight: Some(0.6),
+            ..declared("seedlib:grown-in", None, Some("seedlib:grows"))
+        };
+        let config = vec![grown_in, declared("crosses-with", Some(false), None)];
+        let ontology = "relationships:\n  crosses-with: {symmetric: true}\n  \
+                        pollinates-with: {symmetric: true}\n  waters: {inverse: watered-by, \
+                        weight: 0.4}\n";
         let types = types(config, &[ontology]);
         for (name, expected) in [
-            ("grown-in", Some("grows")),
-            ("grows", Some("grown-in")),
-            ("uses", Some("serves")),
-            ("used-by", None),
-            ("part-of", None),
+            ("seedlib:grown-in", Some("seedlib:grows")),
+            ("seedlib:grows", Some("seedlib:grown-in")),
+            ("grown-in", None),
             ("crosses-with", None),
-            ("implements", Some("implemented-by")),
             ("pollinates-with", Some("pollinates-with")),
-            ("created", Some("created-by")),
-            ("mentioned-in", Some("mentioned-in")),
+            ("waters", Some("watered-by")),
+            ("watered-by", Some("waters")),
         ] {
-            assert_eq!(inverse(&types, name), expected, "{name}");
+            assert_eq!(types.inverse(name, Some("o-0")), expected, "{name}");
         }
+        assert_eq!(types.inverse("waters", None), None);
+        let weights: Vec<_> = types
+            .indexed(&used(&["seedlib:grown-in", "waters"], &[Some("o-0")]))
+            .weights
+            .into_iter()
+            .collect();
+        let expected = [("seedlib:grown-in", 0.6), ("waters", 0.4)];
+        assert_eq!(
+            weights,
+            expected.map(|(name, weight)| (name.to_string(), weight))
+        );
     }
 
     #[test]
-    fn a_declared_type_and_its_inverse_are_in_its_namespace() {
-        let config = "relationship_types:\n  \
-                      - {name: GrownIn, namespace: seedlib, inverse: Grows, weight: 0.6}\n";
-        let types = types(config, &[]);
-        assert_eq!(inverse(&types, "seedlib:grown-in"), Some("seedlib:grows"));
-        assert_eq!(inverse(&types, "seedlib:grows"), Some("seedlib:grown-in"));
-        assert_eq!(inverse(&types, "grown-in"), None);
-        let weights: Vec<_> = types.weights().iter().collect();
-        assert_eq!(weights, [(&"seedlib:grown-in".to_string(), &0.6)]);
-    }
-
-    #[test]
-    fn the_first_declaration_of_a_type_holds_as_a_whole() {
-        let config = "relationship_types:\n  - {name: uses}\n  \
-                      - {name: Uses, inverse: serves, weight: 0.2}\n";
-        let types = types(config, &[]);
-        assert_eq!(inverse(&types, "uses"), Some("used-by"));
-        assert!(types.weights().is_empty());
-    }
-
-    #[test]
-    fn ontologies_that_disagree_make_no_type_symmetric() {
-        let yes = "relationships:\n  crosses-with: {symmetric: true}\n";
+    fn each_document_has_the_inverse_of_its_own_ontology() {
+        let yes =
+            "relationships:\n  crosses-with: {symmetric: true}\n  waters: {inverse: wet-by}\n";
         let no = "relationships:\n  crosses-with: {symmetric: false}\n";
-        for order in [[yes, no], [no, yes]] {
-            assert_eq!(inverse(&types("{}", &order), "crosses-with"), None);
-        }
+        let types = types(Vec::new(), &[yes, no]);
+        assert_eq!(
+            types.inverse("crosses-with", Some("o-0")),
+            Some("crosses-with")
+        );
+        assert_eq!(types.inverse("crosses-with", Some("o-1")), None);
+    }
+
+    #[test]
+    fn the_index_holds_what_the_documents_that_use_a_type_agree_on() {
+        let one = "relationships:\n  waters: {inverse: wet-by, weight: 0.4}\n  \
+                   tends: {inverse: kept-by, weight: 0.4}\n";
+        let other = "relationships:\n  waters: {inverse: wet-by, weight: 0.5}\n  \
+                     tends: {inverse: run-by, weight: 0.4}\n";
+        let types = types(Vec::new(), &[one, other]);
+        let indexed = |ontologies: &[Option<&str>]| {
+            let indexed = types.indexed(&used(&["waters", "tends"], ontologies));
+            let inverses: Vec<String> = indexed.inverses.into_keys().collect();
+            let weights: Vec<String> = indexed.weights.into_keys().collect();
+            (inverses.join(" "), weights.join(" "))
+        };
+        let both = |text: &str| (text.to_string(), text.to_string());
+        assert_eq!(indexed(&[Some("o-0")]), both("tends waters"));
+        // Each field by itself.
+        let differing = ("waters".to_string(), "tends".to_string());
+        assert_eq!(indexed(&[Some("o-0"), Some("o-1")]), differing);
+        // A document that names no ontology has none of this.
+        assert_eq!(indexed(&[Some("o-0"), None]), both(""));
     }
 }

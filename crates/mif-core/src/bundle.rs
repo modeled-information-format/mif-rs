@@ -10,7 +10,6 @@
 //! files each of them holds. The crate `mif-resolve` finds what a target names
 //! in them. This crate reads no frontmatter.
 
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use mif_problem::{Applicability, ProblemDetails, ProblemMeta, SuggestedFix, ToProblem};
@@ -57,7 +56,8 @@ impl ToProblem for BundleError {
         .with_suggested_fix(SuggestedFix::new(
             "Correct the file as the reason says. `linked_bundles` is a list of entries, each \
              with a `name` (lower-case letters, digits and hyphens, used once) and a `location`; \
-             `relationship_types` is a list of entries that each have a `name`.",
+             `relationship_types` is a list of entries that each have a `name`; `symmetric` is \
+             `true` or `false`, and `weight` a number from 0 to 1.",
             Applicability::MaybeIncorrect,
         ))
     }
@@ -173,20 +173,142 @@ fn invalid_config(root: &Path, reason: String) -> BundleError {
 #[derive(Debug, Default, Deserialize)]
 struct RelationshipConfig {
     #[serde(default)]
-    relationship_types: Option<Vec<DeclaredType>>,
+    relationship_types: Option<Vec<Declaration>>,
 }
 
-/// A relationship type that a bundle declares. Other keys of the entry are not
+/// An entry of `relationship_types` as it is written. Other keys of it are not
 /// read here.
 #[derive(Debug, Deserialize)]
-struct DeclaredType {
+struct Declaration {
     name: String,
     namespace: Option<String>,
+    symmetric: Option<bool>,
     inverse: Option<String>,
+    weight: Option<f64>,
+}
+
+impl Declaration {
+    /// The type that a document writes for `name`, which is in the namespace of this
+    /// entry unless it has a prefix already.
+    fn token(&self, name: &str) -> String {
+        let token = relationship_token(name);
+        match &self.namespace {
+            Some(namespace) if !token.contains(':') => {
+                format!("{}:{token}", relationship_token(namespace))
+            },
+            _ => token,
+        }
+    }
+}
+
+/// A relationship type that a bundle declares, with what the declaration states. A
+/// field that it does not state is `None`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct DeclaredType {
+    /// The type, as a document writes it, such as `farm:breeds-with`.
+    pub name: String,
+    /// Whether it reads the same both ways.
+    pub symmetric: Option<bool>,
+    /// What it is called when it is read the other way, as `name` is written.
+    pub inverse: Option<String>,
+    /// How much following it is worth, against other types.
+    pub weight: Option<f64>,
+}
+
+/// The relationship types that a bundle declares, in the order of its
+/// configuration. See [`declared_relationship_types`].
+///
+/// # Examples
+///
+/// ```
+/// use mif_core::{DeclaredType, DeclaredTypes};
+///
+/// let declared: DeclaredTypes = [DeclaredType {
+///     name: "moors-at".to_owned(),
+///     inverse: Some("holds".to_owned()),
+///     ..DeclaredType::default()
+/// }]
+/// .into_iter()
+/// .collect();
+/// assert!(declared.contains("moors-at") && declared.contains("holds"));
+/// assert_eq!(declared.stated("moors-at").symmetric, None);
+/// ```
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct DeclaredTypes(Vec<DeclaredType>);
+
+impl DeclaredTypes {
+    /// Whether the bundle declares `kind`, by itself or as the inverse of another
+    /// type.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let declared = mif_core::DeclaredTypes::default();
+    /// assert!(!declared.contains("moors-at"));
+    /// ```
+    #[must_use]
+    pub fn contains(&self, kind: &str) -> bool {
+        let mut types = self.0.iter();
+        types.any(|one| one.name == kind || one.inverse.as_deref() == Some(kind))
+    }
+
+    /// What is stated for `kind`. If several entries declare it, each field is that
+    /// of the last one that states it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mif_core::{DeclaredType, DeclaredTypes};
+    ///
+    /// let entry = |weight, symmetric| DeclaredType {
+    ///     name: "moors-at".to_owned(),
+    ///     weight,
+    ///     symmetric,
+    ///     ..DeclaredType::default()
+    /// };
+    /// let declared: DeclaredTypes =
+    ///     [entry(Some(0.5), None), entry(None, Some(true))].into_iter().collect();
+    /// let stated = declared.stated("moors-at");
+    /// assert_eq!((stated.weight, stated.symmetric), (Some(0.5), Some(true)));
+    /// ```
+    #[must_use]
+    pub fn stated(&self, kind: &str) -> DeclaredType {
+        let nothing = DeclaredType {
+            name: kind.to_owned(),
+            ..DeclaredType::default()
+        };
+        let of_kind = self.0.iter().filter(|one| one.name == kind);
+        of_kind.fold(nothing, |before, one| DeclaredType {
+            name: before.name,
+            symmetric: one.symmetric.or(before.symmetric),
+            inverse: one.inverse.clone().or(before.inverse),
+            weight: one.weight.or(before.weight),
+        })
+    }
+
+    /// Each entry, in the order of the configuration.
+    pub fn iter(&self) -> std::slice::Iter<'_, DeclaredType> {
+        self.0.iter()
+    }
+}
+
+impl<'a> IntoIterator for &'a DeclaredTypes {
+    type Item = &'a DeclaredType;
+    type IntoIter = std::slice::Iter<'a, DeclaredType>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
+impl FromIterator<DeclaredType> for DeclaredTypes {
+    fn from_iter<I: IntoIterator<Item = DeclaredType>>(types: I) -> Self {
+        Self(types.into_iter().collect())
+    }
 }
 
 /// The relationship types that the bundle at `root` declares, and the inverse
-/// of each, as a document writes them.
+/// of each, as a document writes them, with what each declaration states.
 ///
 /// They are under `relationship_types` in its configuration (MIF
 /// specification, section 8.3): `BreedsWith` in the namespace `farm` is
@@ -196,23 +318,24 @@ struct DeclaredType {
 /// # Errors
 ///
 /// Returns [`BundleError::Config`] if the file is there and cannot be read, is
-/// not valid YAML, or has a malformed `relationship_types`.
-pub fn declared_relationship_types(root: &Path) -> Result<BTreeSet<String>, BundleError> {
+/// not valid YAML, or has a malformed `relationship_types`, such as one with a `weight`
+/// that is not from 0 to 1.
+pub fn declared_relationship_types(root: &Path) -> Result<DeclaredTypes, BundleError> {
     let config: Option<RelationshipConfig> = read_config(root)?;
     let declared = config.and_then(|config| config.relationship_types);
-    let mut types = BTreeSet::new();
-    for entry in declared.into_iter().flatten() {
-        for name in std::iter::once(&entry.name).chain(&entry.inverse) {
-            let token = relationship_token(name);
-            types.insert(match &entry.namespace {
-                Some(namespace) if !token.contains(':') => {
-                    format!("{}:{token}", relationship_token(namespace))
-                },
-                _ => token,
-            });
-        }
+    let declared = declared.unwrap_or_default();
+    let mut weights = declared.iter().filter_map(|entry| entry.weight);
+    if let Some(weight) = weights.find(|weight| !(0.0..=1.0).contains(weight)) {
+        let reason = format!("a weight is {weight}, and must be from 0 to 1");
+        return Err(invalid_config(root, reason));
     }
-    Ok(types)
+    let types = declared.into_iter().map(|entry| DeclaredType {
+        name: entry.token(&entry.name),
+        symmetric: entry.symmetric,
+        inverse: entry.inverse.as_deref().map(|name| entry.token(name)),
+        weight: entry.weight,
+    });
+    Ok(types.collect())
 }
 
 /// `name`, a relationship type in any spelling, as a document writes it (MIF
@@ -899,17 +1022,53 @@ mod tests {
     #[test]
     fn declared_relationship_types_are_read_as_documents_write_them() {
         let dir = tempfile::tempdir().unwrap();
-        assert!(declared_relationship_types(dir.path()).unwrap().is_empty());
+        let none = declared_relationship_types(dir.path()).unwrap();
+        assert_eq!(none, DeclaredTypes::default());
         config(
             dir.path(),
             "namespaces: {}\nrelationship_types:\n  - {name: MoorsAt, inverse: berth_of, \
-             weight: 2}\n  - {name: Breeds, namespace: farm, inverse: 'farm:BredBy'}\n",
+             icon: 2}\n  - {name: Breeds, namespace: farm, inverse: 'farm:BredBy'}\n",
         );
         let types = declared_relationship_types(dir.path()).unwrap();
-        assert_eq!(
-            types.into_iter().collect::<Vec<_>>(),
-            ["berth-of", "farm:bred-by", "farm:breeds", "moors-at"]
+        for name in ["berth-of", "farm:bred-by", "farm:breeds", "moors-at"] {
+            assert!(types.contains(name), "{name}");
+        }
+        assert!(!types.contains("breeds"));
+        assert_eq!(types.iter().count(), 2);
+    }
+
+    #[test]
+    fn a_type_is_written_as_the_specification_says() {
+        for (name, token) in [
+            ("ConflictsWith", "conflicts-with"),
+            ("Uses", "uses"),
+            ("HTTPProxy", "h-t-t-p-proxy"),
+            ("farm:breeds-with", "farm:breeds-with"),
+            ("relates_to", "relates-to"),
+            ("Relates To", "relates-to"),
+            ("a \t_ b", "a-b"),
+        ] {
+            assert_eq!(relationship_token(name), token, "{name}");
+        }
+    }
+
+    #[test]
+    fn the_last_declaration_that_states_a_field_of_a_type_holds() {
+        let dir = tempfile::tempdir().unwrap();
+        config(
+            dir.path(),
+            "relationship_types:\n  - {name: MoorsAt, symmetric: true, inverse: Holds}\n  \
+             - {name: MoorsAt, inverse: Keeps, weight: 0.5}\n",
         );
+        let types = declared_relationship_types(dir.path()).unwrap();
+        let expected = DeclaredType {
+            name: "moors-at".to_owned(),
+            symmetric: Some(true),
+            inverse: Some("keeps".to_owned()),
+            weight: Some(0.5),
+        };
+        assert_eq!(types.stated("moors-at"), expected);
+        assert_eq!(types.stated("uses").symmetric, None);
     }
 
     #[test]
@@ -918,6 +1077,9 @@ mod tests {
         for text in [
             "relationship_types: 5",
             "relationship_types: [{inverse: x}]",
+            "relationship_types: [{name: X, symmetric: maybe}]",
+            "relationship_types: [{name: X, weight: 1.5}]",
+            "relationship_types: [{name: X, weight: .nan}]",
             "a: [",
         ] {
             config(dir.path(), text);

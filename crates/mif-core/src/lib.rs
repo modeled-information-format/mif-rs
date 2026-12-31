@@ -27,13 +27,14 @@ mod files;
 mod folders;
 mod namespace;
 mod ontology;
+mod relationship;
 mod urn;
 
 pub use bundle::{
     BUNDLE_CONFIG, BUNDLE_ENTITIES, BundleError, BundleFiles, BundleFolders, BundlePlace,
-    LinkedBundle, LinkedBundleNote, LinkedBundleProblem, LinkedFolder, bundle_of, bundle_of_folder,
-    bundle_root, config_root, config_root_of_folder, declared_relationship_types, is_reserved_file,
-    is_uri, linked_bundles, relationship_token,
+    DeclaredType, DeclaredTypes, LinkedBundle, LinkedBundleNote, LinkedBundleProblem, LinkedFolder,
+    bundle_of, bundle_of_folder, bundle_root, config_root, config_root_of_folder,
+    declared_relationship_types, is_reserved_file, is_uri, linked_bundles, relationship_token,
 };
 pub use concept::ConceptType;
 pub use entity::{EntityData, EntityId, EntityReference, EntityType, KnownEntityType};
@@ -44,6 +45,7 @@ pub use folders::{
 };
 pub use namespace::{comparable_namespace, namespace_spellings};
 pub use ontology::OntologyReference;
+pub use relationship::{core_inverse, core_relationship_types};
 pub use urn::{
     CONCEPT_URN_PREFIX, comparable_id, concept_urn, concept_uuid, id_spellings, is_concept_urn,
     mif_namespace,

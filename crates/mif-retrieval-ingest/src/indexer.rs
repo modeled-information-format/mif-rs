@@ -13,7 +13,7 @@ use globset::GlobSet;
 use mif_ontology::{CalibrationConfig, OntologyDefinition};
 use mif_retrieval_core::{
     DocId, DocMeta, Edge, EdgeOrigin, IndexMeta, Instant, Merge, MergeStatus, Passage, Scope,
-    Target, TypeText, kebab, resolve_edges, resolve_target, without_repeats,
+    Target, TypeText, relationship_token, resolve_edges, resolve_target, without_repeats,
 };
 use mif_retrieval_models::Embedder;
 use mif_retrieval_store::{Described, DocRows, EntityFile, Identifiers, Index, Meanings, Writer};
@@ -24,8 +24,8 @@ use crate::names::{defines, names, types};
 use crate::ontologies::{definitions, link_phrases, unknown_names};
 use crate::passages::with_headers;
 use crate::{
-    BuildReport, Context, EdgeTypes, Extractor, IngestError, PersonalDataCheck, Reader, Reading,
-    content_hash, related, sections, source_commit, split, usual_form,
+    BuildReport, Context, EdgeTypes, Extractor, IndexedTypes, IngestError, PersonalDataCheck,
+    Reader, Reading, UsedTypes, content_hash, related, sections, source_commit, split, usual_form,
 };
 
 /// How many passages are embedded at once, over as many documents as it takes.
@@ -237,18 +237,20 @@ impl Known {
         edge.dst.is_none() && !entity
     }
 
-    /// The inverse of the type of each of `edges` that leads to an entity which a
+    /// The inverse of the type of each edge of `rows` that leads to an entity which a
     /// document defines. The index does not store these inverses, and a question
     /// can use their words all the same.
-    fn inverses_to_entities(&self, edges: &[Edge], types: &EdgeTypes) -> BTreeSet<String> {
+    fn inverses_to_entities(&self, rows: &DocRows, types: &EdgeTypes) -> BTreeSet<String> {
+        let ontology = rows.meta.ontology_id.as_deref();
         let to_entity = |edge: &&Edge| match resolve_target(&edge.dst_raw, "") {
             Target::Entity(urn) => self.identifiers.document(&urn).is_some(),
             _ => false,
         };
-        let stated = edges
+        let stated = rows
+            .edges
             .iter()
             .filter(|edge| edge.origin == EdgeOrigin::Relationship && !edge.derived);
-        let inverse = |edge: &Edge| types.inverses().get(&edge.edge_type).cloned();
+        let inverse = |edge: &Edge| types.inverse(&edge.edge_type, ontology).map(str::to_string);
         stated.filter(to_entity).filter_map(inverse).collect()
     }
 }
@@ -365,6 +367,7 @@ impl Indexer<'_> {
         // cannot ask the index for: it writes no document.
         let mut in_use: BTreeSet<String> = BTreeSet::new();
         let mut unstored: BTreeSet<String> = BTreeSet::new();
+        let mut used = UsedTypes::default();
         for draft in drafts {
             let rows = self.finish(draft, &known, &types);
             let to_document = |edge: &&Edge| edge.origin != EdgeOrigin::EntityReference;
@@ -379,12 +382,16 @@ impl Indexer<'_> {
                 .edges
                 .iter()
                 .filter(|e| e.origin == EdgeOrigin::Relationship);
-            in_use.extend(stated.map(|edge| edge.edge_type.clone()));
-            unstored.extend(known.inverses_to_entities(&rows.edges, &types));
+            let mut names: BTreeSet<String> = stated.map(|edge| edge.edge_type.clone()).collect();
+            in_use.extend(names.iter().cloned());
+            let to_entities = known.inverses_to_entities(&rows, &types);
+            names.extend(to_entities.iter().cloned());
+            used.add(&names, rows.meta.ontology_id.as_deref());
+            unstored.extend(to_entities);
             update.put(rows, build)?;
         }
         build.documents = known.ids.len();
-        let meta = self.index_meta(commit, before.clone(), &known, &types);
+        let meta = self.index_meta(commit, before.clone(), &known, types.indexed(&used));
         let unchanged = IndexMeta {
             built_at: before.built_at,
             ..meta.clone()
@@ -472,7 +479,7 @@ impl Indexer<'_> {
         source_commit: Option<String>,
         before: IndexMeta,
         known: &Known,
-        types: &EdgeTypes,
+        types: IndexedTypes,
     ) -> IndexMeta {
         let records = known.identifiers.files().iter().map(|file| &file.acl_scope);
         let scopes = known.ids.values().map(|(scope, _)| scope);
@@ -484,8 +491,8 @@ impl Indexer<'_> {
             embedder_revision: Some(id.revision.clone()),
             dims: Some(self.embedder.dims()),
             ontologies: self.extractor.ontologies.versions(),
-            type_weights: types.weights().clone(),
-            inverse_types: types.inverses().clone(),
+            type_weights: types.weights,
+            inverse_types: types.inverses,
             source_commit,
             release_version: self.extractor.release.clone(),
             scope: only.flatten(),
@@ -738,8 +745,8 @@ impl Indexer<'_> {
             },
         };
         DocRows {
+            edges: types.with_inverses(edges, meta.ontology_id.as_deref()),
             meta,
-            edges: types.with_inverses(edges),
             sections,
             passages,
             vectors: Vec::new(),
@@ -961,7 +968,7 @@ fn described(ontologies: &HashMap<String, OntologyDefinition>) -> BTreeMap<Strin
     let definitions: BTreeMap<_, _> = ontologies.iter().collect();
     for (name, said) in definitions.values().flat_map(|d| &d.relationships) {
         if let Some(text) = said.get("description").and_then(|text| text.as_str()) {
-            described.entry(kebab(name)).or_insert(text);
+            described.entry(relationship_token(name)).or_insert(text);
         }
     }
     described

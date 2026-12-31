@@ -303,26 +303,25 @@ listed under `[principal]` in the local configuration.
 
 ### Edge-type registry (satisfies Requirement 1.6)
 
-Built at ingest from three sources, in this order of precedence: the bundle's
-`.mif/config.yaml` relationship-type declarations (`inverse`, `symmetric`),
-the resolved ontology's `relationships.<name>.symmetric`, and the core table
-below from the specification's section 8.2. Type names are compared after
-normalizing to lowercase kebab-case, so the section 8.2 spelling
-`DerivedFrom` and the section 8.5 and schema spelling `derived-from` are one
-type.
+The rules are those of `mif-core` and `mif-ontology`, which `mif-cli ontology check` follows
+too (`TypeFields`; MIF specification, section 8.2; #367). Search has none of its own. The
+symmetry and the inverse of a core type are fixed. For any other type, each field comes from the
+bundle's `.mif/config.yaml`, or else from the ontology that the document names, with its
+`extends` chain. Type names are compared in lowercase kebab-case, so the section 8.2 spelling
+`DerivedFrom` and the section 8.5 and schema spelling `derived-from` are one type.
 
 | Type | Inverse token | Symmetric | Default type weight |
 | --- | --- | --- | --- |
-| `supersedes` | `superseded-by` | no | 1.0 |
-| `part-of` | `contains` | no | 0.9 |
-| `implements` | `implemented-by` | no | 0.9 |
-| `derived-from` | `derives` | no | 0.8 |
-| `conflicts-with` | itself | yes | 0.7 |
-| `uses` | `used-by` | no | 0.7 |
-| `created` | `created-by` | no | 0.5 |
-| `mentioned-in` | `mentions` | no | 0.4 |
-| `relates-to` | itself | yes | 0.3 |
-| Any ontology or bundle type | declared inverse, else none | as declared | 0.8 |
+| `supersedes` | `superseded-by` | no | 1 |
+| `part-of` | `contains` | no | 1 |
+| `implements` | `implemented-by` | no | 1 |
+| `derived-from` | `derives` | no | 1 |
+| `conflicts-with` | itself | yes | 1 |
+| `uses` | `used-by` | no | 1 |
+| `created` | `created-by` | no | 1 |
+| `mentioned-in` | `mentions` | no | 1 |
+| `relates-to` | itself | yes | 1 |
+| Any ontology or bundle type | declared inverse, else none | as declared | 1 |
 | Origin `entity-reference` | `referenced-by` | no | 0.6 |
 | Origin `citation` | `cited-by` | no | 0.5 |
 | Origin `lineage` | `source-of` | no | 0.5 |
@@ -334,10 +333,14 @@ to the authoring document replaces both. The lineage inverse is `source-of`,
 not `derives`, so a lineage edge is never confused with an authored
 `derived-from`. An edge that leads to no document in the index has no inverse,
 nor has one from a document to itself. Where a type is declared twice in the
-configuration, the first declaration holds; where two ontologies disagree on
-whether a type is symmetric, it is not. A configuration or ontology file that
+configuration, each field is that of the last declaration that states it. Each document has the
+inverses of the ontology that it names. What `index_meta` holds is for all documents, so
+`inverse_types` and `type_weights` have a type only where all the documents that use it agree on its
+inverse, or on its weight. A configuration or ontology file that
 cannot be read fails the run, since edges would be missing without a word.
-Phase 3 compares these weights against uniform weights (all
+Until #367, the core types had weights of their own here, from 0.3 for `relates-to` to 1.0 for
+`supersedes`, and any other type had 0.8. Section 8.2 says that a tool should not put its own in
+place of what is declared. Phase 3 compared those weights against uniform weights (all
 1.0); the typed weights are kept only if they beat uniform by at least 1 point
 of multi-hop all-evidence recall@10 on the tuning split, otherwise uniform
 weights become the default.
@@ -848,7 +851,7 @@ the entity, none is chosen. What a principal may not see is answered for like
 what is missing. A reader of a version 2 file finds no records, and says so by
 showing the target as written; the next build fills the table. A relationship
 that names an entity has no stored inverse, so `inverse_types` holds the inverse
-of each type that has one, for the questions that a relationship's words answer
+of each type in use that has one, for the questions that a relationship's words answer
 ("Linked documents first"). Refusing a file whose `user_version` is newer than the
 binary knows (Requirement 3.3) is new behavior here; `mif-store` does not do
 it. `index_meta` holds the keys `schema_version`, `embedder`,
@@ -1113,9 +1116,9 @@ impl RankGraph { pub fn ties(&self, documents) -> Vec<Tie>; }   // edges among t
 - An authored edge is walked from both its ends with the same weight, as the
   primitives read it from both, so the stored inverses are not loaded: they
   would count it twice, and a type with no inverse could not be walked back.
-- A bundle's `.mif/config.yaml` may give a relationship type a `weight` from 0
-  to 1 beside its `inverse`; `index_meta.type_weights` holds those that are
-  declared. The table gives the others.
+- A bundle's `.mif/config.yaml`, or an ontology, may give a relationship type a
+  `weight` from 0 to 1 beside its `inverse`; `index_meta.type_weights` holds those
+  below 1 of the types in use. Any other type counts 1.
 - An entity whose URN is a document's identifier is that document, and so is one
   that exactly one document defines, for whoever may see it. Any other is
   a node joined to the documents that define or mention it. A merge that was

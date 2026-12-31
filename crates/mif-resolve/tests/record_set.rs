@@ -991,4 +991,81 @@ entity_types:
         let found = first(&folder, &["records"], &[&ferry]);
         assert_eq!(found, ["forbidden-target relationships[1]"]);
     }
+
+    #[test]
+    fn a_configuration_with_a_statement_that_is_not_used_is_reported_once_for_its_bundle() {
+        let folder = folder();
+        let config = "relationship_types: [{name: Uses, symmetric: true}, {name: MoorsAt, \
+                      inverse: Holds}]";
+        let mut files = Vec::new();
+        for (bundle, number) in [("east", 1), ("west", 3)] {
+            write(folder.path(), &format!("{bundle}/.mif/config.yaml"), config);
+            for number in [number, number + 1] {
+                let file = format!("{bundle}/{number}.md");
+                files.push(record(folder.path(), &file, number, "berth", &[]));
+            }
+        }
+        let files: Vec<&PathBuf> = files.iter().collect();
+        let report = report(&folder, &files);
+        assert_eq!(
+            codes(&report.problems),
+            [
+                "fixed-core-type relationship_types[0].symmetric",
+                "fixed-core-type relationship_types[0].symmetric"
+            ]
+        );
+        assert_eq!((report.errors, report.warnings), (0, 2));
+        for (found, bundle) in report.problems.iter().zip(["east", "west"]) {
+            let file = found.file.as_deref().unwrap();
+            assert!(
+                file.contains(bundle) && file.ends_with("config.yaml"),
+                "{file}"
+            );
+            assert_eq!((&found.record, &found.ontology), (&None, &None));
+        }
+    }
+
+    #[test]
+    fn a_problem_of_a_configuration_is_named_with_its_file_beside_an_error() {
+        let folder = folder();
+        let config = "relationship_types: [{name: Uses, symmetric: true}]";
+        write(folder.path(), ".mif/config.yaml", config);
+        let quay = record(folder.path(), "quay.md", 1, "berth", &["quay.md"]);
+        let findings = add(&mut set(&folder), &quay);
+        let error = refuse_errors(&findings).unwrap_err().to_string();
+        let expected = "config.yaml: fixed-core-type at relationship_types[0].symmetric";
+        assert!(error.contains(expected), "{error}");
+    }
+
+    #[test]
+    fn a_problem_of_a_configuration_comes_with_one_record_and_the_path_that_was_given() {
+        let folder = folder();
+        let config = "relationship_types: [{name: Uses, symmetric: true}]";
+        write(folder.path(), "records/.mif/config.yaml", config);
+        let files = [("a.md", 1), ("sub/b.md", 2)].map(|(file, number)| {
+            record(&folder.path().join("records"), file, number, "berth", &[])
+        });
+        let mut set = set(&folder);
+        let first = add(&mut set, &files[0]);
+        let expected = folder.path().join("records").join(".mif/config.yaml");
+        assert_eq!(first[0].file.as_deref(), expected.to_str());
+        assert_eq!(add(&mut set, &files[1]), []);
+        assert_eq!(set.finish().problems, first);
+    }
+
+    #[test]
+    fn a_type_that_an_unread_configuration_can_make_symmetric_may_run_both_ways() {
+        let folder = folder();
+        let config = "relationship_types: [{name: MoorsAt, symmetric: true}]";
+        write(folder.path(), ".mif/config.yaml", config);
+        let berth = record(folder.path(), "project/a.md", 1, "berth", &["b.md", "c.md"]);
+        record(folder.path(), "project/b.md", 2, "ferry", &[]);
+        record(folder.path(), "project/c.md", 3, "berth", &[]);
+        let project = berth.parent().unwrap();
+        // From a berth to a berth fits neither way.
+        let expected = ["forbidden-source relationships[1]"];
+        for mut set in [set(&folder), set(&folder).within(project)] {
+            assert_eq!(codes(&add(&mut set, &berth)), expected);
+        }
+    }
 }

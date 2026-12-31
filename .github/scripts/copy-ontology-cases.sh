@@ -16,7 +16,7 @@ target=$(cd "$(dirname "$0")/../.." && pwd)/fixtures/ontology-check
 
 new=$(mktemp -d)
 trap 'rm -rf "$new"' EXIT
-git -C "$checkout" archive "$commit" "$from/README.md" "$from/codes.yaml" "$from/cases" |
+git -C "$checkout" archive "$commit" "$from/README.md" "$from/codes.yaml" "$from/cases" "$from/invalid" |
     tar -x -C "$new"
 
 rm -rf "$target"
@@ -32,4 +32,5 @@ cat > "$target/SOURCE.json" <<JSON
   "sha256": "$digest"
 }
 JSON
-echo "copied $(find "$target/cases" -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' ') cases of $commit"
+echo "copied $(find "$target/cases" -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' ') cases," \
+    "and $(find "$target/invalid" -type f | wc -l | tr -d ' ') ontologies to refuse, of $commit"

@@ -7,10 +7,11 @@ use mif_ontology::{
     OntologyCheck, OntologyDefinition, OntologyError, OntologyMetadata, ProblemCode,
     ResolvedOntology, Target, load_corpus_from_dir, load_definitions_from_dir,
 };
-use mif_retrieval_core::{ReadDocument, kebab};
+use mif_retrieval_core::{ReadDocument, relationship_token};
 use mif_retrieval_store::LinkPhrases;
 use serde_json::Value;
 
+use crate::edge_types::declared_types;
 use crate::{IngestError, Notice, NoticeKind, usual_form};
 
 /// Where a bundle keeps its ontology definitions.
@@ -54,7 +55,7 @@ pub fn link_phrases(ontologies: &HashMap<String, OntologyDefinition>) -> LinkPhr
             if phrases.is_empty() {
                 continue;
             }
-            let (forward, backward) = all.entry(kebab(name)).or_default();
+            let (forward, backward) = all.entry(relationship_token(name)).or_default();
             add_new(forward, phrases.forward);
             add_new(backward, phrases.backward);
         }
@@ -82,10 +83,7 @@ pub fn unknown_names<'d>(
     ontologies: &HashMap<String, OntologyDefinition>,
     documents: impl Iterator<Item = &'d ReadDocument>,
 ) -> Result<Vec<Notice>, IngestError> {
-    let declared =
-        mif_core::declared_relationship_types(root).map_err(|e| IngestError::BundleConfig {
-            reason: e.to_string(),
-        })?;
+    let declared = declared_types(root)?;
     let mut check = match OntologyCheck::new(ontologies.clone()) {
         Ok(check) => check,
         // An ontology that extends itself did not stop a build before.
@@ -333,7 +331,9 @@ mod tests {
         let good = "ontology:\n  id: seeds\n  version: 1.0.0\n";
         let types = "entity_types:\n  - name: seed\n    base: semantic\n";
         let twice = format!("{good}{types}  - name: seed\n    base: semantic\n");
+        let strategy = format!("{good}discovery:\n  strategies: [{{name: ships}}]\n");
         let cases = [
+            ("strategy", vec![("a.yaml", strategy.as_str())]),
             ("yaml", vec![("a.yaml", "a: [")]),
             ("invalid", vec![("a.yaml", "a: 1")]),
             ("type-twice", vec![("a.yaml", twice.as_str())]),

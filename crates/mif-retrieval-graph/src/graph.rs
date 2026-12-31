@@ -2,7 +2,9 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use mif_retrieval_core::{DocId, Edge, EdgeOrigin, Instant, Principal, Window, cmp_utf16, kebab};
+use mif_retrieval_core::{
+    DocId, Edge, EdgeOrigin, Instant, Principal, Window, cmp_utf16, relationship_token,
+};
 use mif_retrieval_store::{GraphDoc, GraphRows, Identifiers, Index};
 use petgraph::graph::{DiGraph, NodeIndex};
 use petgraph::visit::EdgeRef;
@@ -294,6 +296,6 @@ impl Follow {
             || self
                 .types
                 .iter()
-                .any(|t| kebab(t) == link.relation.edge_type)
+                .any(|t| relationship_token(t) == link.relation.edge_type)
     }
 }

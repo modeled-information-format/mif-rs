@@ -18,7 +18,8 @@ use serde_json::Value;
 
 use crate::relationships::MetadataBlock;
 use crate::{
-    EntityType, OntologyDefinition, OntologyError, ResolvedOntology, load_definitions_from_dir,
+    EntityType, OntologyDefinition, OntologyError, ResolvedOntology, Strategy,
+    load_definitions_from_dir,
 };
 
 /// Attributes that every entity may have, whatever its type (MIF
@@ -89,6 +90,20 @@ pub enum ProblemCode {
     /// A phrase of a relationship is not used: it has only small words, or
     /// reads backward and the relationship is symmetric.
     UnusablePhrase,
+    /// An ontology gives a relationship a name that no record can use.
+    UnusableName,
+    /// Another `symmetric` or `inverse` is stated for a core relationship type than
+    /// the specification has. It is not used.
+    FixedCoreType,
+    /// Another `inverse` is stated for a symmetric relationship type, which is its
+    /// own inverse. It is not used.
+    InverseOfSymmetric,
+    /// A discovery strategy starts from an entity type, or follows a relationship type,
+    /// that nothing defines.
+    UnknownInStrategy,
+    /// Two discovery strategies of an ontology have one name, or one of them has a
+    /// relationship type twice.
+    RepeatedInStrategy,
     /// More than one record or concept of a bundle claims to be one entity.
     RepeatedEntity,
     /// There is no record to check.
@@ -119,6 +134,11 @@ impl ProblemCode {
             Self::ForbiddenTarget => "forbidden-target",
             Self::MissingTarget => "missing-target",
             Self::UnusablePhrase => "unusable-phrase",
+            Self::UnusableName => "unusable-name",
+            Self::FixedCoreType => "fixed-core-type",
+            Self::InverseOfSymmetric => "inverse-of-symmetric",
+            Self::UnknownInStrategy => "unknown-in-strategy",
+            Self::RepeatedInStrategy => "repeated-in-strategy",
             Self::RepeatedEntity => "repeated-entity",
             Self::NoRecords => "no-records",
             Self::NoOntologies => "no-ontologies",
@@ -130,7 +150,14 @@ impl ProblemCode {
     pub const fn severity(self, strict: bool) -> Severity {
         match self {
             // The record stays valid (MIF specification, sections 5.3.1 and 7.4).
-            Self::MissingTarget | Self::RepeatedEntity | Self::UnusablePhrase => Severity::Warning,
+            Self::MissingTarget
+            | Self::RepeatedEntity
+            | Self::UnusablePhrase
+            | Self::UnusableName
+            | Self::FixedCoreType
+            | Self::InverseOfSymmetric
+            | Self::UnknownInStrategy
+            | Self::RepeatedInStrategy => Severity::Warning,
             Self::UndeclaredAttribute | Self::UndeclaredMetadata | Self::UndeclaredNamespace
                 if !strict =>
             {
@@ -235,6 +262,8 @@ pub struct OntologyCheck {
     ontologies: BTreeMap<String, ResolvedOntology>,
     /// What each ontology itself extends.
     parents: BTreeMap<String, Vec<String>>,
+    /// The discovery strategies that each ontology itself states.
+    strategies: BTreeMap<String, Vec<Strategy>>,
     /// The traits that each ontology itself names.
     named_traits: BTreeMap<String, BTreeSet<String>>,
     /// The parts of each ontology that this check does not look at.
@@ -312,6 +341,7 @@ impl OntologyCheck {
             return Err(cycle);
         }
         let mut parents = BTreeMap::new();
+        let mut strategies = BTreeMap::new();
         let mut named_traits = BTreeMap::new();
         let mut ignored = BTreeMap::new();
         for (id, definition) in definitions {
@@ -320,11 +350,13 @@ impl OntologyCheck {
             let of_types = definition.entity_types.into_iter().map(|one| one.traits);
             let of_traits = definition.traits.into_values().map(|one| one.extends);
             named_traits.insert(id.clone(), of_types.chain(of_traits).flatten().collect());
+            strategies.insert(id.clone(), definition.discovery.strategies);
             parents.insert(id, definition.metadata.extends);
         }
         Ok(Self {
             ontologies,
             parents,
+            strategies,
             named_traits,
             ignored,
             requirements: HashMap::new(),
@@ -387,8 +419,9 @@ impl OntologyCheck {
     }
 
     /// The problems of the ontology `id` itself: each ontology that it extends
-    /// and that is not there, and each conflict that arises in it. A conflict
-    /// that an ontology it extends has already is that ontology's.
+    /// and that is not there, each conflict that arises in it, and each statement
+    /// about a relationship, or in a discovery strategy, that does not hold. One that
+    /// an ontology it extends has already is that ontology's.
     #[must_use]
     pub fn ontology(&self, id: &str) -> Vec<CheckProblem> {
         let Some(ontology) = self.ontologies.get(id) else {
@@ -465,7 +498,18 @@ impl OntologyCheck {
                     CheckProblem::new(ProblemCode::UnusablePhrase, place, reason)
                 })
         });
-        absent.chain(conflicts).chain(phrases).collect()
+        let known: Vec<&ResolvedOntology> = parents
+            .iter()
+            .filter_map(|parent| self.ontologies.get(parent))
+            .collect();
+        let strategies = self.strategies.get(id).map_or(&[][..], Vec::as_slice);
+        let statements = ontology.statement_problems(&known);
+        absent
+            .chain(conflicts)
+            .chain(statements)
+            .chain(phrases)
+            .chain(ontology.strategy_problems(strategies))
+            .collect()
     }
 
     /// The problems of `record`, the JSON-LD form of a MIF document, with the

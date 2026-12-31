@@ -1,31 +1,20 @@
 //! What an ontology allows for the relationships of a record (MIF
 //! specification, sections 8 and 10.8.8).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fmt;
 
 use jsonschema::Validator;
+use mif_core::{DeclaredTypes, core_inverse};
 use serde_json::{Map, Value};
 
 use crate::ResolvedOntology;
 use crate::check::{CheckProblem, OntologyCheck, ProblemCode, attribute_validator, ontology_id};
 
-/// The core relationship types (MIF specification, section 8.2), which every
-/// record may use.
-const CORE: [&str; 9] = [
-    "relates-to",
-    "derived-from",
-    "supersedes",
-    "conflicts-with",
-    "part-of",
-    "implements",
-    "uses",
-    "created",
-    "mentioned-in",
-];
-
-/// The core types that hold in both directions, whatever an ontology says.
-pub(crate) const SYMMETRIC_CORE: [&str; 2] = ["relates-to", "conflicts-with"];
+/// The keys of `metadata` that say when a relationship holds. Every relationship
+/// takes them, and what an ontology states for them changes nothing (MIF
+/// specification, section 8.5).
+const WINDOW: [&str; 2] = ["validFrom", "validUntil"];
 
 /// What the check needs to know of the record at one end of a relationship.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -95,7 +84,8 @@ impl MetadataBlock {
             return Self::NoMapping;
         };
         let (mut keys, mut unusable) = (BTreeMap::new(), BTreeMap::new());
-        for (key, definition) in definitions {
+        let definitions = definitions.iter();
+        for (key, definition) in definitions.filter(|(key, _)| !WINDOW.contains(&key.as_str())) {
             // Without a `type`, a misspelled keyword would allow any value.
             let validator = if definition.get("type").is_some() {
                 attribute_validator(definition, "")
@@ -140,6 +130,9 @@ impl MetadataBlock {
         let Self::Keys { keys, unusable } = self else {
             return None;
         };
+        if WINDOW.contains(&key) {
+            return None;
+        }
         if let Some(validator) = keys.get(key) {
             let error = validator.iter_errors(value).next()?;
             return Some((ProblemCode::WrongValue, error.to_string()));
@@ -181,15 +174,17 @@ impl OntologyCheck {
     ///
     /// `declared` holds the relationship types that the bundle of the record
     /// declares ([`mif_core::declared_relationship_types`]), or is `None` if
-    /// they are not known, and then no type is reported as undeclared. `find`
+    /// they are not known, and then no type is reported as undeclared. What it states
+    /// of a type comes before what the ontology states. `find`
     /// says what a target leads to.
     ///
     /// The `metadata` of a relationship is checked only where the ontology
     /// declares what that relationship takes. An empty declaration takes none.
+    /// `validFrom` and `validUntil` are always allowed.
     pub fn record_and_relationships(
         &mut self,
         record: &Value,
-        declared: Option<&BTreeSet<String>>,
+        declared: Option<&DeclaredTypes>,
         find: &mut dyn FnMut(&str) -> Target,
     ) -> Vec<CheckProblem> {
         let mut problems = self.record(record);
@@ -354,14 +349,15 @@ impl ResolvedOntology {
     /// relationship of the type `kind` (MIF specification, section 10.8.8).
     ///
     /// This is the one place for this rule. `declared` holds the relationship types
-    /// that the bundle declares, or is `None` if they are not known, and then no type
-    /// is undeclared. `to` is the end
-    /// that the target is, if that is known. `named` gives an ontology by its id, for
-    /// an end that names another one.
+    /// that the bundle declares, or is `None` if they are not known. Then no type is
+    /// undeclared, and one that is no core type may be symmetric. What the bundle states
+    /// of a type comes before what the ontology states. `to` is the end that the target
+    /// is, if that is known. `named` gives an ontology by its id, for an end that names
+    /// another one.
     pub fn check_relationship<'a>(
         &'a self,
         kind: &str,
-        declared: Option<&BTreeSet<String>>,
+        declared: Option<&DeclaredTypes>,
         from: &End,
         to: Option<&End>,
         named: &dyn Fn(&str) -> Option<&'a Self>,
@@ -371,7 +367,9 @@ impl ResolvedOntology {
         };
         let fits =
             |end: Option<&End>, field| end.is_none_or(|end| self.fits(stated, end, field, named));
-        if self.is_symmetric(kind) && fits(Some(from), "to") && fits(to, "from") {
+        let unknown = declared.is_none() && core_inverse(kind).is_none();
+        let both_ways = unknown || self.type_fields(kind, declared).symmetric;
+        if both_ways && fits(Some(from), "to") && fits(to, "from") {
             return Vec::new();
         }
         let entity_type = |end: Option<&End>| {
@@ -426,8 +424,8 @@ impl ResolvedOntology {
     /// What is wrong with the relationship type `kind`, which this ontology does
     /// not define: nothing if it is a core type, or if the bundle of the record
     /// declares it.
-    fn undeclared(&self, kind: &str, declared: Option<&BTreeSet<String>>) -> Option<LinkProblem> {
-        if CORE.contains(&kind) || declared?.contains(kind) || !self.missing().is_empty() {
+    fn undeclared(&self, kind: &str, declared: Option<&DeclaredTypes>) -> Option<LinkProblem> {
+        if core_inverse(kind).is_some() || declared?.contains(kind) || !self.missing().is_empty() {
             return None;
         }
         let mut names = self.relationships().keys();

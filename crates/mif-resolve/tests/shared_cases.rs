@@ -10,9 +10,10 @@ mod shared_cases {
     use std::fmt::Write as _;
     use std::path::{Path, PathBuf};
 
-    use mif_ontology::OntologyCheck;
+    use mif_core::declared_relationship_types;
+    use mif_ontology::{Direction, OntologyCheck, ResolvedOntology, load_definitions_from_dir};
     use mif_resolve::RecordSetCheck;
-    use serde_json::{Map, Value};
+    use serde_json::{Map, Value, json};
     use sha2::{Digest as _, Sha256};
 
     /// The cases that the check does not pass yet, one name on each line.
@@ -153,6 +154,86 @@ mod shared_cases {
             .filter(|name| !names.iter().any(|n| n == *name));
         faults.extend(unknown.map(|name| format!("{name} is on the list and is no case")));
         assert!(faults.is_empty(), "{}", faults.join("\n"));
+    }
+
+    /// What the cases state under `key`, by case and ontology.
+    fn stated(key: &str) -> Vec<(PathBuf, String, Map<String, Value>)> {
+        let cases = names()
+            .into_iter()
+            .map(|name| suite().join("cases").join(name));
+        let of_case = |case: PathBuf| {
+            let expected = yaml(&case.join("expected.yaml"));
+            let ontologies = expected[key].as_object().cloned().unwrap_or_default();
+            let each = ontologies.into_iter();
+            each.map(move |(id, stated)| (case.clone(), id, stated.as_object().unwrap().clone()))
+        };
+        cases.flat_map(of_case).collect()
+    }
+
+    fn ontology(case: &Path, id: &str) -> ResolvedOntology {
+        let definitions = load_definitions_from_dir(&case.join("ontologies")).unwrap();
+        ResolvedOntology::resolve_known(id, &definitions).unwrap()
+    }
+
+    #[test]
+    fn the_fields_that_hold_for_a_type_are_those_of_the_cases() {
+        let cases = stated("types");
+        assert!(cases.len() >= 15, "{}", cases.len());
+        for (case, id, types) in cases {
+            let ontology = ontology(&case, &id);
+            let declared = declared_relationship_types(&case.join("records")).unwrap();
+            for (kind, expected) in types {
+                let holds = ontology.type_fields(&kind, Some(&declared));
+                let place = format!("{} {id} {kind}", case.display());
+                assert_eq!(expected["symmetric"], holds.symmetric, "{place}");
+                assert_eq!(
+                    expected["inverse"].as_str(),
+                    holds.inverse.as_deref(),
+                    "{place}"
+                );
+                assert_eq!(expected["weight"].as_f64(), Some(holds.weight), "{place}");
+            }
+        }
+    }
+
+    fn written(direction: Direction) -> Value {
+        Value::from(match direction {
+            Direction::Outgoing => "outgoing",
+            Direction::Incoming => "incoming",
+            Direction::Either => "either",
+        })
+    }
+
+    #[test]
+    fn the_strategies_that_a_tool_uses_are_those_of_the_cases() {
+        let cases = stated("strategies");
+        assert!(cases.len() >= 5, "{}", cases.len());
+        for (case, id, expected) in cases {
+            let ontology = ontology(&case, &id);
+            let routes = ontology.routes().iter().map(|(name, route)| {
+                let follow = route.follow.iter();
+                let follow = follow.map(|(kind, way)| (kind.clone(), written(*way)));
+                let follow: Map<String, Value> = follow.collect();
+                (
+                    name.clone(),
+                    json!({"start": route.start, "follow": follow}),
+                )
+            });
+            let routes: Map<String, Value> = routes.collect();
+            assert_eq!(routes, expected, "{} {id}", case.display());
+        }
+    }
+
+    #[test]
+    fn each_ontology_that_breaks_the_schema_is_refused() {
+        let invalid = files(&suite().join("invalid"));
+        assert_eq!(invalid.len(), 17);
+        for file in invalid {
+            let text = std::fs::read_to_string(&file).unwrap();
+            let read = mif_ontology::parse_full_definition(&text, "harbor.yaml");
+            let is_refused = matches!(read, Err(mif_ontology::OntologyError::Invalid { .. }));
+            assert!(is_refused, "{}", file.display());
+        }
     }
 
     #[test]

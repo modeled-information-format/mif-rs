@@ -1,4 +1,7 @@
 ---
+id: 14efeaee-46d7-4aa1-869e-4c4edb91380c
+type: semantic
+created: '2026-12-29T09:26:37-05:00'
 diataxis_type: reference
 title: Parity with the Obsidian plugin
 description: What mif-retrieval's graph answers share with the Obsidian plugin's, how that is checked, and every intended difference.
@@ -16,7 +19,7 @@ not listed here is a defect.
 | Check | Where | Runs in |
 |---|---|---|
 | The plugin's expectations of traversal, graph tools, validity, relationships, and dependents, over the same notes | `crates/mif-retrieval-graph/tests/parity/` | `just check` |
-| The plugin's golden tables for relationship types and decay curves | `crates/mif-retrieval-core/tests/data/` | `just check` |
+| The plugin's golden table for decay curves | `crates/mif-retrieval-core/tests/data/` | `just check` |
 | The answers of both servers to the same questions over the `design-patterns-for-ai` commit in `eval/gold.lock` | `eval/parity/compare.mjs` | `just eval-full` |
 
 `compare.mjs` asks about every document: its relationships to depth 1, 2, and 3,
@@ -64,6 +67,7 @@ again. It refuses while an answer is not the one that was worked out.
 | Ties between changes at one time | `localeCompare` | UTF-16 code units | As above (D18) |
 | Access reinforcement kept on the device | Slows decay | Not used | The index has no device (D18) |
 | Small letters in titles | JavaScript's `toLowerCase` | Rust's `to_lowercase` | They differ for a few characters, such as `İ`. `compare.mjs` lists titles that hold one; the pinned corpus has none |
+| Spaces and underscores in a relationship type, as in `Relates To` | A hyphen for the space and one for the capital: `relates--to` | One hyphen: `relates-to` | The rule of `mif-core`, which every tool here shares (#367) |
 | A relationship written as a link in the body | Not followed | Followed, where no relationship in the frontmatter has the same target | Requirement 7; the corpora write both |
 | Relationships with the same ends and type that differ in their `metadata` | One | Each, with its `metadata` | They hold under different conditions (D70) |
 | A document that declares `superseded-by` | Not superseded by it | Superseded | The inverse is derived |

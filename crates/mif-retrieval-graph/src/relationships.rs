@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use mif_retrieval_core::{DocId, cmp_utf16, kebab};
+use mif_retrieval_core::{DocId, cmp_utf16, relationship_token};
 use petgraph::graph::NodeIndex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -189,7 +189,8 @@ impl RelationshipQuery {
             return self.follow.lets(link);
         }
         self.path.get(hop - 1).is_some_and(|step| {
-            kebab(&step.edge_type) == link.relation.edge_type && step.direction == link.direction
+            relationship_token(&step.edge_type) == link.relation.edge_type
+                && step.direction == link.direction
         })
     }
 }
@@ -403,7 +404,7 @@ pub fn decimal(strength: f32) -> f64 {
 /// documents asked about, in the direction and of the types asked for.
 fn tallied(query: &RelationshipQuery, concepts: Vec<Summary>) -> Relationships {
     let follow = &query.follow;
-    let wanted: Vec<String> = follow.types.iter().map(|t| kebab(t)).collect();
+    let wanted: Vec<String> = follow.types.iter().map(|t| relationship_token(t)).collect();
     let mut types = BTreeSet::new();
     let mut total = 0;
     for counts in concepts.iter().map(|c| &c.relationship_counts) {

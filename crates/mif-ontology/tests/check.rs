@@ -591,4 +591,52 @@ entity_types: [{name: berth, base: semantic, traits: [moored, rated]}]
         assert_eq!(record_id(&json!({"@id": "plain"})), Some("plain"));
         assert_eq!(record_id(&json!({})), None);
     }
+
+    #[test]
+    fn a_route_that_follows_an_inverse_is_told_which_type_to_use() {
+        let yaml = "
+ontology: {id: harbor, version: 1.0.0}
+entity_types: [{name: berth, base: semantic}]
+relationships:
+  moors-at: {inverse: holds}
+discovery:
+  strategies:
+    - {name: ships, start: berth, follow: [holds, {type: contains}, tows]}
+";
+        let check = check(&[yaml]).unwrap();
+        let problems = check.ontology("harbor");
+        let messages: Vec<&str> = problems.iter().map(|one| one.message.as_str()).collect();
+        assert_eq!(messages.len(), 3, "{messages:?}");
+        assert!(
+            messages[0].contains("inverse of 'moors-at'"),
+            "{messages:?}"
+        );
+        assert!(messages[1].contains("inverse of 'part-of'"), "{messages:?}");
+        assert!(!messages[2].contains("inverse"), "{messages:?}");
+    }
+
+    #[test]
+    fn several_declarations_of_one_type_are_judged_together() {
+        let declared = |symmetric, inverse: Option<&str>| mif_core::DeclaredType {
+            name: "passes".to_owned(),
+            symmetric,
+            inverse: inverse.map(str::to_owned),
+            weight: None,
+        };
+        let check = check(&["ontology: {id: harbor, version: 1.0.0}"]).unwrap();
+        let places = |types: Vec<mif_core::DeclaredType>| -> Vec<String> {
+            let problems =
+                check.declared_types(&types.into_iter().collect(), &["harbor".to_owned()].into());
+            problems.into_iter().map(|one| one.place).collect()
+        };
+        let apart = vec![declared(Some(true), None), declared(None, Some("holds"))];
+        assert_eq!(places(apart), ["relationship_types[1].inverse"]);
+        let turned = vec![declared(None, Some("holds")), declared(Some(true), None)];
+        assert_eq!(places(turned), ["relationship_types[0].inverse"]);
+        let taken_back = vec![
+            declared(Some(true), Some("holds")),
+            declared(Some(false), None),
+        ];
+        assert!(places(taken_back).is_empty());
+    }
 }

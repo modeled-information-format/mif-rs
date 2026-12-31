@@ -7,6 +7,74 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **The ontology check** has five new warnings, also with `--strict`, by the rules of MIF 1.6.0
+  to 1.9.0 (#365). They do not make a check fail:
+  - `fixed-core-type`: an ontology or `.mif/config.yaml` states another `symmetric` or `inverse`
+    for a core relationship type.
+  - `inverse-of-symmetric`: a symmetric relationship type has another `inverse`.
+  - `unusable-name`: an ontology gives a relationship a name that no record can use.
+  - `unknown-in-strategy` and `repeated-in-strategy`: a discovery strategy names what nothing
+    defines, or has a name or a type twice.
+
+  A problem of `.mif/config.yaml` has the path of that file, and no record or ontology.
+- **`mif-ontology`**: `ResolvedOntology::type_fields` gives the `symmetric`, `inverse`, and
+  `weight` that hold for a relationship type, and `ResolvedOntology::routes` the discovery
+  strategies of the chain. `OntologyCheck::declared_types` checks what a bundle declares.
+- **`mif-core`**: `DeclaredTypes`, `DeclaredType`, `core_relationship_types`, and `core_inverse`.
+- **`mif-ontology`**: `TypeFields::of` and `TypeFields::of_all` give what holds for one relationship
+  type and for all, with or without an ontology.
+
+### Changed
+
+- **`mif-core`**: `declared_relationship_types` gives `DeclaredTypes`, with what each declaration
+  states, and no longer a set of names. `OntologyCheck::record_and_relationships` and
+  `ResolvedOntology::check_relationship` in `mif-ontology`, and
+  `Vocabulary::with_relationship_types` in `mif-resolve`, take it. **This breaks a program that
+  uses them.** `DeclaredTypes::contains` answers what the set did.
+- **`mif-ontology`**: `OntologyDefinition` has the new field `discovery`. **This breaks a program
+  that builds one field by field.** A discovery strategy without a `name`, a `start`, or a
+  `follow` is now an error when the ontology is read, also when `mif-retrieval index` reads it.
+- **A `symmetric` in `.mif/config.yaml` that is not `true` or `false`, or a `weight` that is not a
+  number from 0 to 1,** is now the error `bundle-config-invalid` in the ontology check. Before, it
+  was not read. `mif-retrieval index` refused it already.
+- **The schemas are those of MIF 1.9.0** (#366). Two kinds of file that were accepted are now refused:
+  - An ontology in which the `inverse` of a relationship is not one name, or its `weight` is not a
+    number from 0 to 1, or in which a discovery strategy does not fit the schema.
+  - A document in which `validFrom` or `validUntil` in the `metadata` of a relationship is no date, or
+    has a time without a time zone. A date alone and `null` are still accepted.
+- **`mif-retrieval`** takes its rules for relationship types from `mif-core` and `mif-ontology`, and
+  has none of its own any more (#367). Run `mif-retrieval index` again. What changes:
+  - A bundle or an ontology can no longer change the `symmetric` or `inverse` of a core type.
+  - A document has the inverses of the ontology that it names, with those that it extends. Before,
+    all ontologies counted together, and an `inverse` or a `weight` in one was not read. A weight, and
+    the way back from an entity, hold only where all documents that use the type agree on them.
+  - Where `.mif/config.yaml` declares a type twice, each field is that of the last declaration that
+    states it. Before, the first declaration held.
+  - Where the ontology of a document makes a type symmetric, an `inverse` in `.mif/config.yaml` does
+    not hold. State `symmetric: false` beside it to keep it.
+  - A relationship with an underscore or a capital in its name in an ontology is no type that a
+    document can use, so its `symmetric`, `inverse`, and `weight` do not hold.
+  - A document whose ontology extends itself has the types of the core and the bundle only.
+  - With `typed_weights` on, a type without a declared weight counts 1. Before, search had weights of
+    its own. It is off unless you turned it on.
+- **`mif-retrieval-core`**: `kebab` is gone. Use `relationship_token`, which is that of `mif-core`.
+  `TypeWeights::core_types` in `mif-retrieval-graph` is gone too, for `mif_core::core_relationship_types`.
+  In `mif-retrieval-ingest`, `EdgeTypes::with_inverses` takes the ontology of the document, and
+  `EdgeTypes::indexed`, with `UsedTypes`, replaces `weights` and `inverses`. **This breaks a program that uses them.**
+
+### Fixed
+
+- **The ontology check** follows `symmetric` in `.mif/config.yaml`: such a relationship may run
+  against its `from` and `to` (#365).
+- **The ontology check** always allows `validFrom` and `validUntil` in the `metadata` of a
+  relationship. An ontology does not have to list them (#365).
+- **The ontology check** no longer lets an ontology make a core relationship type symmetric, and
+  reports no `relationship-conflict` for a `symmetric` or an `inverse` that does not count (#365).
+- **The ontology check** no longer refuses a relationship that runs against its `from` and `to`
+  where it may not read `.mif/config.yaml`, since that file can make the type symmetric.
+
 ## [0.22.0] - 2026-12-31
 
 ### Removed

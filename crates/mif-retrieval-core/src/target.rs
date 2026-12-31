@@ -4,7 +4,7 @@
 
 use mif_resolve::Identifier;
 
-use crate::kebab::is_js_space;
+use crate::space::is_js_space;
 
 /// What a relationship, citation, or lineage target names.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

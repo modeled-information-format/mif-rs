@@ -390,7 +390,10 @@ fn notice_text(kind: &NoticeKind) -> String {
             format!("nothing declares the relationship type {relationship}")
         },
         NoticeKind::OntologiesNotChecked { reason } => {
-            format!("unknown types are not reported: {reason}")
+            format!(
+                "unknown types are not reported, and an ontology that extends itself gives no \
+                 inverses and no weights: {reason}"
+            )
         },
     }
 }

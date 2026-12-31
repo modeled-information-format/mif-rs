@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::Path;
 
+use mif_core::DeclaredTypes;
 use mif_ontology::{End, LinkProblem, ResolvedOntology, type_token};
 
 use crate::{Identifier, Located, Record, Resolution};
@@ -58,7 +59,7 @@ pub struct Vocabulary<'a> {
     ontology: Option<&'a ResolvedOntology>,
     bundle: BTreeSet<String>,
     /// The relationship types that the bundle declares, if they are known.
-    relationships: Option<BTreeSet<String>>,
+    relationships: Option<DeclaredTypes>,
     /// The ontologies that the record at the other end can name.
     others: Option<&'a BTreeMap<String, ResolvedOntology>>,
 }
@@ -80,7 +81,7 @@ impl<'a> Vocabulary<'a> {
     /// ([`mif_core::declared_relationship_types`]). Without them, no type of a
     /// relationship can be called undeclared.
     #[must_use]
-    pub fn with_relationship_types(mut self, declared: BTreeSet<String>) -> Self {
+    pub fn with_relationship_types(mut self, declared: DeclaredTypes) -> Self {
         self.relationships = Some(declared);
         self
     }
