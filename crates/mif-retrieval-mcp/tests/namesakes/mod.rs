@@ -449,3 +449,19 @@ fn a_symbol_inside_a_title_only_parts_its_words() {
         assert_eq!(better, [id(1)], "{query} {names:?}");
     }
 }
+
+#[test]
+fn another_document_with_the_very_title_is_meant_before_a_longer_one() {
+    let engine = bundle(
+        "twins",
+        &[
+            ("Ada", "pronunciation", None),
+            ("Ada", "person", Some(3)),
+            ("Ada Lovell", "person", Some(3)),
+            ("Yard", "place", None),
+        ],
+    );
+    let (names, better, _) = asked(&engine, "Who does Ada know?");
+    assert!(better.contains(&id(1)), "{names:?} {better:?}");
+    assert!(!better.contains(&id(2)), "{names:?} {better:?}");
+}

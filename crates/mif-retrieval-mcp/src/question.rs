@@ -210,7 +210,11 @@ pub fn with_namesakes(
             namesakes.retain(|(other, count)| {
                 *count > 0 && graph.standing(other) == Some(Standing::Current)
             });
+            // Another with the very title is meant before one with a longer title.
+            let mut others_named = named.iter().filter(|(_, how)| *how != Matched::Alike);
+            let has_twin = others_named.any(|(other, _)| *other != id && title(other) == short);
             let instead = match (longer.first(), namesakes.as_slice()) {
+                _ if has_twin => None,
                 // The question has the short title only as a part of the longer.
                 (Some(first), _) if !has_word(&rest, &short) => Some(first),
                 (None, [(only, _)]) => Some(only),
