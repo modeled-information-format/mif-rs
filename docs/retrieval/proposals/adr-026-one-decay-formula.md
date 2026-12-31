@@ -1,4 +1,7 @@
 ---
+id: 67f6f32e-9b9c-4547-a0e3-6f35fbc7419e
+type: semantic
+created: '2026-12-29T09:26:37-05:00'
 title: 'Proposal: One Formula for Exponential Decay'
 description: 'A proposal to the MIF specification: give exponential decay one formula, a true half-life.'
 ---

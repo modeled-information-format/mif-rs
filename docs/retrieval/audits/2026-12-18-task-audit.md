@@ -1,4 +1,7 @@
 ---
+id: ceeebce7-315e-47de-8766-dbae5571b8e6
+type: episodic
+created: '2026-12-29T09:26:37-05:00'
 diataxis_type: reference
 title: Audit of the concept task list, 2026-12-18
 description: An independent reading of every ticked task of the working concept against the merged code, with a verdict and the evidence for each.

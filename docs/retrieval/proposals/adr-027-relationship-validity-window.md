@@ -1,4 +1,7 @@
 ---
+id: 26db5653-b927-437e-b5b9-0fc4a3bfe5c0
+type: semantic
+created: '2026-12-29T09:26:37-05:00'
 title: 'Proposal: Validity of a Relationship, in its metadata'
 description: 'A proposal to the MIF specification: let a relationship say when it holds, in its metadata.'
 ---

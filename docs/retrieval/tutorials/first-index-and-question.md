@@ -1,4 +1,7 @@
 ---
+id: 4c4d1d81-7d3b-47f1-80a6-ee63b6222247
+type: procedural
+created: '2026-12-29T09:26:37-05:00'
 diataxis_type: tutorial
 title: Index a folder and ask it
 description: Build mif-retrieval, index the invented seed library that ships in the repository, and ask it questions as two readers with different rights and at two dates.
