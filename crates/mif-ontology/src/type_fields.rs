@@ -44,7 +44,7 @@ impl TypeFields {
     /// This is the one place for this rule. The first two are fixed for a core type. For
     /// all else, what the bundle states comes before what the ontology states. A
     /// symmetric type is its own inverse, whatever is stated. A field in conflict counts
-    /// as not stated, and so does a `weight` of the ontology that is not from 0 to 1.
+    /// as not stated.
     ///
     /// # Examples
     ///
@@ -63,7 +63,6 @@ impl TypeFields {
         let declared = declared.map(|all| all.stated(kind)).unwrap_or_default();
         let stated = ontology.and_then(|one| one.relationship(kind));
         let weight = || stated.and_then(|one| one.get("weight")?.as_f64());
-        let weight = || weight().filter(|weight| (0.0..=1.0).contains(weight));
         let symmetric = is_symmetric(kind, &declared, stated);
         let inverse = if symmetric {
             Some(kind)
@@ -405,26 +404,6 @@ impl OntologyCheck {
 mod tests {
     use super::{TypeFields, is_usable};
     use crate::{ResolvedOntology, parse_full_definition};
-
-    #[test]
-    fn a_weight_outside_its_range_counts_as_not_stated() {
-        let yaml = "
-ontology: {id: harbor, version: 1.0.0}
-relationships:
-  moors-at: {weight: 5}
-  tows: {weight: -0.5}
-  guides: {weight: 0}
-";
-        let harbor = parse_full_definition(yaml, "harbor.yaml").unwrap();
-        let all = [("harbor".to_owned(), harbor)].into();
-        let harbor = ResolvedOntology::resolve("harbor", &all).unwrap();
-        let below_one = |name: &&str| TypeFields::of(name, None, Some(&harbor)).weight < 1.0;
-        let lighter: Vec<&str> = ["moors-at", "tows", "guides"]
-            .into_iter()
-            .filter(below_one)
-            .collect();
-        assert_eq!(lighter, ["guides"]);
-    }
 
     #[test]
     fn a_name_that_is_only_an_inverse_leads_back_to_its_type() {

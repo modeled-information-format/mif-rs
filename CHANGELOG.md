@@ -39,6 +39,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A `symmetric` in `.mif/config.yaml` that is not `true` or `false`, or a `weight` that is not a
   number from 0 to 1,** is now the error `bundle-config-invalid` in the ontology check. Before, it
   was not read. `mif-retrieval index` refused it already.
+- **The schemas are those of MIF 1.9.0** (#366). Two kinds of file that were accepted are now refused:
+  - An ontology in which the `inverse` of a relationship is not one name, or its `weight` is not a
+    number from 0 to 1, or in which a discovery strategy does not fit the schema.
+  - A document in which `validFrom` or `validUntil` in the `metadata` of a relationship is no date, or
+    has a time without a time zone. A date alone and `null` are still accepted.
 - **`mif-retrieval`** takes its rules for relationship types from `mif-core` and `mif-ontology`, and
   has none of its own any more (#367). Run `mif-retrieval index` again. What changes:
   - A bundle or an ontology can no longer change the `symmetric` or `inverse` of a core type.

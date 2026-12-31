@@ -216,16 +216,6 @@ pub enum OntologyError {
         #[source]
         source: serde_json::Error,
     },
-    /// A strategy in the `discovery` of the ontology definition lacks a `name`, a
-    /// `start`, or a `follow`, or has one that cannot be used.
-    #[error("{path} has a discovery strategy that cannot be used: {source}")]
-    InvalidStrategy {
-        /// The path of the definition.
-        path: String,
-        /// What is wrong with it.
-        #[source]
-        source: serde_json::Error,
-    },
     /// The requested ontology ID was not found in the supplied corpus.
     #[error("ontology '{0}' not found in the supplied corpus")]
     NotFound(String),
@@ -339,7 +329,7 @@ impl OntologyError {
                 status: 422,
                 exit_code: 2,
             },
-            Self::Invalid { .. } | Self::InvalidStrategy { .. } => ProblemMeta {
+            Self::Invalid { .. } => ProblemMeta {
                 slug: "invalid-ontology-definition",
                 version: "v1",
                 title: "Ontology definition failed schema validation",
@@ -446,11 +436,6 @@ impl ToProblem for OntologyError {
                 "Fix the YAML syntax error in the ontology definition file, then retry.",
                 "Fix the malformed YAML",
             ),
-            Self::InvalidStrategy { .. } => maybe_incorrect(
-                "Give each strategy a `name`, a `start`, and a `follow` with at least one \
-                 relationship type. A `direction` is `outgoing`, `incoming`, or `either`.",
-                "Correct the discovery strategy",
-            ),
             Self::Invalid { .. } => maybe_incorrect(
                 "Correct the ontology definition so it conforms to ontology.schema.json, then retry.",
                 "Fix the reported schema violations",
@@ -534,16 +519,6 @@ fn maybe_incorrect(fix: &str, action: &str) -> (SuggestedFix, CodeAction) {
 /// deserializes it as `T`. The one implementation behind
 /// [`parse_definition`] and [`parse_full_definition`].
 fn parse_validated<T: DeserializeOwned>(yaml: &str, path: &str) -> Result<T, OntologyError> {
-    let value = validated(yaml, path)?;
-    serde_json::from_value(value).map_err(|source| OntologyError::Deserialize {
-        path: path.to_string(),
-        source,
-    })
-}
-
-/// The definition in `yaml`, which conforms to `ontology.schema.json`. The schema says
-/// nothing about discovery strategies, so they are read here to tell what is wrong.
-fn validated(yaml: &str, path: &str) -> Result<Value, OntologyError> {
     let refused = |source| OntologyError::Yaml {
         path: path.to_string(),
         source,
@@ -556,13 +531,10 @@ fn validated(yaml: &str, path: &str) -> Result<Value, OntologyError> {
         path: path.to_string(),
         source,
     })?;
-    if let Some(discovery) = value.get("discovery") {
-        Discovery::deserialize(discovery).map_err(|source| OntologyError::InvalidStrategy {
-            path: path.to_string(),
-            source,
-        })?;
-    }
-    Ok(value)
+    serde_json::from_value(value).map_err(|source| OntologyError::Deserialize {
+        path: path.to_string(),
+        source,
+    })
 }
 
 /// Parses and validates one ontology definition document (already-loaded
@@ -948,7 +920,7 @@ relationships:
                 "ontology: {{id: a, version: 1.0.0}}\ndiscovery:\n  strategies: [{strategy}]\n"
             );
             let error = parse_full_definition(&yaml, "strategy.yaml").unwrap_err();
-            assert!(matches!(error, OntologyError::InvalidStrategy { .. }));
+            assert!(matches!(error, OntologyError::Invalid { .. }));
             let problem = error.to_problem();
             assert_eq!((problem.status, problem.exit_code), (422, Some(2)));
         }

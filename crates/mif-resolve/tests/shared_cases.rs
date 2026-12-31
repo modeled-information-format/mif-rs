@@ -225,6 +225,18 @@ mod shared_cases {
     }
 
     #[test]
+    fn each_ontology_that_breaks_the_schema_is_refused() {
+        let invalid = files(&suite().join("invalid"));
+        assert_eq!(invalid.len(), 17);
+        for file in invalid {
+            let text = std::fs::read_to_string(&file).unwrap();
+            let read = mif_ontology::parse_full_definition(&text, "harbor.yaml");
+            let is_refused = matches!(read, Err(mif_ontology::OntologyError::Invalid { .. }));
+            assert!(is_refused, "{}", file.display());
+        }
+    }
+
+    #[test]
     fn the_cases_are_the_ones_of_the_recorded_commit() {
         let suite = suite();
         let source = yaml(&suite.join("SOURCE.json"));
