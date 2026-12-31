@@ -55,8 +55,8 @@ struct Verdict {
     /// verdict.
     supported: Option<bool>,
     /// The figures of which it cannot be told whether a document states them,
-    /// because it, or a number in the document, is in words other than those from
-    /// one to ninety-nine, or because the document does not say what it is of.
+    /// because it, or a number in the document, is in words, or because the
+    /// document does not say what it is of.
     unclear: Vec<String>,
     /// The figures and dates that no document states; empty when they
     /// state all of them.

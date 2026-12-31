@@ -101,10 +101,9 @@ states one, and the expectations of `tests/claims.test.ts` about them are
 transcribed beside the code (`claims.rs` and `stated.rs` in
 `crates/mif-retrieval-graph/src/`) and in `tests/parity/dependents.rs`.
 
-It differs on purpose in two things. It also reads numbers in words, from ten to
-ninety-nine, or below ten as a percentage, in the answer and in the documents;
-the plugin reads digits only. And it gives no verdict on a sentence without a
-figure or date, or where other words of numbers, such as "45 million", may matter.
+Like the plugin, it reads numbers in digits only. It differs on purpose in one
+thing: it gives no verdict on a sentence without a figure or date, or where a
+number in words, such as "thirty-four" or "45 million", may matter.
 
 Three more groups of that file are about an author's bundle and not about an
 answer: lines that rest on an outside source named by tag, citations that the
