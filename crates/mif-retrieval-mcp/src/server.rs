@@ -44,7 +44,8 @@ const INSTRUCTIONS: &str = "Search and follow an index of MIF documents. Everyth
     documents by their `id`. Find them with mif_retrieval_search, read one with \
     mif_retrieval_get_concept, and follow relationships with the other tools. Before giving an \
     answer with figures or dates, hold it to the documents with mif_retrieval_check_claims, and \
-    leave out the sentences that are not supported.";
+    leave out the sentences that are not supported. Where its `supported` is null, read the \
+    document yourself.";
 
 /// What an answer of the user to the server's question is called.
 const CHOICE: &str = "which";

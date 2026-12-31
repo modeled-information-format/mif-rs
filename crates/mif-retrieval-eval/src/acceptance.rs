@@ -356,7 +356,8 @@ fn quote(hit: &Value) -> Option<(String, String)> {
     // A line that gets no verdict when held to itself has none to compare.
     let is_checked = |line: &&str| {
         let own = Evidence::new([*line], None);
-        check_answer(line, &[own]).iter().any(|s| s.checked)
+        let checked = check_answer(line, &[own]);
+        checked.iter().any(|s| s.checked) && checked.iter().all(|s| s.unclear.is_empty())
     };
     let line = prose.find(is_checked)?;
     Some((hit["id"].as_str()?.to_string(), line.trim().to_string()))

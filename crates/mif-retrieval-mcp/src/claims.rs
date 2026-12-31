@@ -21,8 +21,8 @@ pub struct Checked {
     /// What is checked, which is not whether the answer is true.
     checks: &'static str,
     /// Whether the documents state the figures and dates of every sentence that
-    /// was checked; null when none was. It says nothing of the sentences that
-    /// were not.
+    /// has some: false when one is not stated, and null when none is known to be
+    /// missing but one is `unclear`, or when no sentence has any.
     supported: Option<bool>,
     /// How many sentences got no verdict: no figure or date was found in them, or
     /// a number in words can be read in more than one way.
@@ -54,6 +54,9 @@ struct Verdict {
     /// Whether the documents state all its figures and dates; null without a
     /// verdict.
     supported: Option<bool>,
+    /// The figures of which it cannot be told whether a document states them,
+    /// because a number in words can be read in more than one way.
+    unclear: Vec<String>,
     /// The figures and dates that no document states; empty when they
     /// state all of them.
     missing: Vec<String>,
@@ -99,9 +102,11 @@ impl Engine {
             })
             .collect();
         let verdicts = sentences.iter().filter_map(|s| s.sentence.supported);
+        let all = verdicts.reduce(|all, one| all && one);
+        let is_unclear = sentences.iter().any(|s| !s.sentence.unclear.is_empty());
         let checked = Checked {
             checks: "figures-and-dates",
-            supported: verdicts.reduce(|all, one| all && one),
+            supported: all.filter(|all| !*all || !is_unclear),
             without_verdict: sentences.iter().filter(|s| !s.sentence.checked).count(),
             sentences,
             unresolved,

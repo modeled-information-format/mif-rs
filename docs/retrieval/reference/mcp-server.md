@@ -25,6 +25,7 @@ it. Cite documents by their `id`. Find them with mif_retrieval_search, read one
 with mif_retrieval_get_concept, and follow relationships with the other tools.
 Before giving an answer with figures or dates, hold it to the documents with
 mif_retrieval_check_claims, and leave out the sentences that are not supported.
+Where its `supported` is null, read the document yourself.
 ```
 
 ## Tools
@@ -249,7 +250,7 @@ The structured answer has these fields at the top:
 
 ### `mif_retrieval_check_claims`
 
-Check an answer's figures and dates. Check a draft answer before giving it: whether the documents it cites state the figures and dates in each sentence. Withhold the sentences that are not supported. A number is read in digits, and in words from ten to ninety-nine, or below ten as a percentage. A sentence gets no verdict when it has no figure or date, or when a number in words, in it or in a document, can be read in more than one way: its `supported` is null, and `without_verdict` counts such sentences. Read the document for those with a number.
+Check an answer's figures and dates. Check a draft answer before giving it: whether the documents it cites state the figures and dates in each sentence. Withhold the sentences that are not supported. A number is read in digits, and in words from ten to ninety-nine, or below ten as a percentage. A sentence gets no verdict when it has no figure or date, or when a number in words, in it or in a document, can be read in more than one way: its `supported` is null, and `without_verdict` counts such sentences. `unclear` lists such numbers: read the document for them.
 
 | Argument | Type | Required | Meaning |
 | --- | --- | --- | --- |
@@ -261,7 +262,7 @@ The structured answer has these fields at the top:
 | Field | Holds |
 | --- | --- |
 | `checks` | What is checked, which is not whether the answer is true. |
-| `supported` | Whether the documents state the figures and dates of every sentence that was checked; null when none was. It says nothing of the sentences that were not. |
+| `supported` | Whether the documents state the figures and dates of every sentence that has some: false when one is not stated, and null when none is known to be missing but one is `unclear`, or when no sentence has any. |
 | `without_verdict` | How many sentences got no verdict: no figure or date was found in them, or a number in words can be read in more than one way. |
 | `sentences` |  |
 | `unresolved` | The cited documents that are not there, or not for the caller. |

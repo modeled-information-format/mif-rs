@@ -110,7 +110,7 @@ impl Tool {
                  below ten as a percentage. A sentence gets no verdict when it has no figure or \
                  date, or when a number in words, in it or in a document, can be read in more than \
                  one way: its `supported` is null, and `without_verdict` counts such sentences. \
-                 Read the document for those with a number."
+                 `unclear` lists such numbers: read the document for them."
             },
             Self::ListChanges => {
                 "What changed between two dates: documents that were created, documents that were \

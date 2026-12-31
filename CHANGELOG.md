@@ -130,8 +130,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as supported, and a true one in digits as not supported when the document has it in words. A
   sentence without a figure, or with a number in words that can be read in more than one way,
   such as "twenty one-page reports", now has `supported: null`, not `true`, and
-  `without_verdict` counts them. The `supported` of the whole answer is null when no sentence
-  got a verdict. **Breaking** in `mif-retrieval-graph`: `CheckedSentence::supported` is an
+  `without_verdict` counts them. Each sentence lists such numbers in `unclear`. The `supported`
+  of the whole answer is null when no sentence got a verdict, or when a figure is unclear and
+  none is missing. **Breaking** in `mif-retrieval-graph`: `CheckedSentence::supported` is an
   `Option<bool>` (#328).
 - **`mif-retrieval`**: a question that names what a document defines finds the document by its
   relationships, also when the document gives it an identifier in `entity.entity_id`. This
