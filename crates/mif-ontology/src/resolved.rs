@@ -37,7 +37,7 @@ pub enum ConflictKind {
 ///
 /// It displays as its place in the ontology, such as
 /// `entity_types.ferry.side`, `relationships.moors-at.to`, or
-/// `namespaces._semantic/harbors.type_hint`.
+/// `namespaces.semantic/harbors.type_hint`.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Conflict {
     /// What the definitions are of.
@@ -265,7 +265,7 @@ impl ResolvedOntology {
     }
 
     /// The path of every namespace the chain declares, such as
-    /// `_semantic/harbors`, in the spelling of [`comparable_namespace`].
+    /// `semantic/harbors`, in the spelling of [`comparable_namespace`].
     #[must_use]
     pub const fn namespaces(&self) -> &BTreeSet<String> {
         &self.namespaces
@@ -275,8 +275,7 @@ impl ResolvedOntology {
     /// declared one is not declared by it.
     #[must_use]
     pub fn declares_namespace(&self, path: &str) -> bool {
-        self.namespaces
-            .contains(comparable_namespace(path).as_ref())
+        self.namespaces.contains(comparable_namespace(path))
     }
 
     /// Every trait the chain defines, by name.

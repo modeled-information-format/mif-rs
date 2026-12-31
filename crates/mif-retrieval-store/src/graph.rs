@@ -1,6 +1,7 @@
 //! What the graph is built from: the documents a principal may see and the
 //! edges between them.
 
+use mif_core::comparable_namespace;
 use mif_retrieval_core::{DocId, Edge, Instant, Principal, Section, Window};
 use rusqlite::{Row, ToSql, named_params};
 
@@ -69,9 +70,10 @@ impl GraphDoc {
     }
 }
 
-/// Whether `namespace` is `space` or lies below it.
+/// Whether `namespace` is `space` or lies below it, in either spelling.
 pub fn is_below(namespace: Option<&str>, space: &str) -> bool {
-    let rest = namespace.and_then(|held| held.strip_prefix(space));
+    let rest = namespace
+        .and_then(|held| comparable_namespace(held).strip_prefix(comparable_namespace(space)));
     rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 

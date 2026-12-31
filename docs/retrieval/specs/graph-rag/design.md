@@ -282,7 +282,9 @@ hold is masked by the same `acl_scope` filter on its target.
 **Scope assignment** (D20). `scopes.toml` lists rules in order; each has a
 `namespace` prefix or a `path` glob and a `scope` written `tenant/acl`. A
 namespace prefix matches whole segments (`board` matches `board/notes`, not
-`boarding`), and `*` in a glob stays within a folder where `**` does not. A
+`boarding`), and a base type is the same with and without an underscore in front
+(`semantic/x` and `_semantic/x`), as in the filters of a search. `*` in a glob
+stays within a folder where `**` does not. A
 pattern that can match nothing, such as one with a leading slash, is refused,
 because its documents would otherwise get the default scope unnoticed. The
 first match wins; an optional `default` applies when none matches; with no

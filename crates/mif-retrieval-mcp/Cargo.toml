@@ -15,6 +15,7 @@ categories = ["command-line-utilities"]
 workspace = true
 
 [dependencies]
+mif-core.workspace = true
 mif-ontology.workspace = true
 mif-problem.workspace = true
 mif-retrieval-core.workspace = true

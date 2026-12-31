@@ -1106,7 +1106,7 @@ id: 7b3c1e90-5a2f-4c8d-9e10-2f6a4b8c1d3e
 type: semantic
 created: 2026-01-15T10:30:00Z
 modified: 2026-01-20T09:00:00Z
-namespace: _semantic/policies
+namespace: semantic/policies
 title: API Rate Limit Policy
 summary: Declarative limits for the public API gateway.
 tags:
@@ -1412,7 +1412,7 @@ type: semantic
 memoryType: semantic
 created: 2026-01-15T10:30:00Z
 modified: 2026-01-20T09:00:00Z
-namespace: _semantic/full-spec-demo
+namespace: semantic/full-spec-demo
 title: Full MIF Spec Surface Fixture
 summary: Exercises every root-level field mif.schema.json defines.
 properties:
@@ -1501,7 +1501,7 @@ Body content exercising every root-level MIF field.
         );
         assert_eq!(jsonld["conceptType"], "semantic");
         assert_eq!(jsonld["memoryType"], "semantic");
-        assert_eq!(jsonld["namespace"], "_semantic/full-spec-demo");
+        assert_eq!(jsonld["namespace"], "semantic/full-spec-demo");
         assert_eq!(jsonld["temporal"]["validFrom"], "2026-01-15T00:00:00Z");
         assert_eq!(jsonld["temporal"]["decay"]["model"], "exponential");
         assert_eq!(jsonld["provenance"]["sourceType"], "agent_inferred");

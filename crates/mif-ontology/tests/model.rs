@@ -76,11 +76,11 @@ namespaces: {episodic: {children: {tides: {}}}}
         assert_eq!(
             declared,
             [
-                "_episodic",
-                "_episodic/tides",
-                "_semantic",
-                "_semantic/harbors",
-                "_semantic/harbors/north",
+                "episodic",
+                "episodic/tides",
+                "semantic",
+                "semantic/harbors",
+                "semantic/harbors/north",
             ]
         );
         for path in ["_semantic/harbors", "semantic/harbors", "_episodic/tides"] {
@@ -276,7 +276,7 @@ namespaces: {{{root}: {{children: {{harbors: {{{fields}}}}}}}}}
     fn unrelated_parents_with_another_type_hint_are_a_conflict() {
         let (semantic, episodic) = ("type_hint: semantic", "type_hint: episodic");
         let harbor = hinted("", semantic, episodic, "description: Ours");
-        assert_eq!(places(&harbor), ["namespaces._semantic/harbors.type_hint"]);
+        assert_eq!(places(&harbor), ["namespaces.semantic/harbors.type_hint"]);
         assert_eq!(harbor.conflicts()[0].kind, ConflictKind::Namespace);
         let definitions = [("east", "\"semantic\""), ("west", "\"episodic\"")];
         let definitions = definitions.map(|(id, hint)| (id.to_owned(), hint.to_owned()));

@@ -145,6 +145,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`mif-retrieval search`** and each call of the server answer from one build of the index.
   Before, a document could have the text of another when the index was updated meanwhile.
+- **`mif-retrieval`, `mif-cli`, and `mif-mcp`**: a scope rule, a filter, or a
+  `--namespace-prefix` with `semantic/plans` also finds the documents in `_semantic/plans`, and
+  the other way round. Before, a rule in the other spelling did not apply, and a document could
+  get the default scope unnoticed. Run `mif-retrieval index` again for the scopes (#345).
 - **`check_document_set`**, on Windows: a link that only Windows understands, such as
   `C:\docs\a.md` or `sub\b.md`, leads nowhere, as on other systems. Write
   the path with `/`, from the root of the bundle or the folder of the document.
@@ -190,6 +194,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Namespaces** are written without an underscore before the base type: `semantic/harbors`, not
+  `_semantic/harbors`. Both spellings can still be read and mean the same. **Breaking** in
+  `mif-ontology`: `ResolvedOntology::namespaces` and the places of conflicts, such as
+  `namespaces.semantic/harbors.type_hint`, have the new spelling, and `comparable_namespace`
+  returns it as a `&str`. It is now in `mif-core`, with the new `namespace_spellings` (#345).
 - **MIF 1.8.0.** The vendored schemas move from MIF 1.6.0 to 1.8.0, and
   `mif_schema::MIF_SPEC_VERSION` is `1.8.0`. A document can give single statements a
   confidence of their own in `provenance.statements` (section 12.4). The conversion between

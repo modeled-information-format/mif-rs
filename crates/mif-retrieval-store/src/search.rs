@@ -5,6 +5,7 @@
 //! scopes never reaches a ranking (Requirements 4.1 and 11.1). Only the word
 //! statistics behind BM25 are those of the whole index.
 
+use mif_core::namespace_spellings;
 use mif_retrieval_core::{DocId, Instant, Passage, Principal};
 use rusqlite::{OptionalExtension, Row, ToSql, named_params};
 
@@ -16,7 +17,7 @@ use crate::{Index, StoreError};
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Filter {
     /// Namespaces, each with those below it: `board` holds `board/notes` and
-    /// not `boarding`.
+    /// not `boarding`. A base type is the same with and without an underscore.
     pub namespaces: Vec<String>,
     /// Entity types.
     pub entity_types: Vec<String>,
@@ -125,12 +126,16 @@ impl Index {
         score: impl Fn(&Row<'_>) -> Result<f64, StoreError>,
     ) -> Result<Vec<Hit>, StoreError> {
         let list = |values: &[String]| serde_json::json!(values).to_string();
+        let spaces = filter.namespaces.iter();
+        let spaces: Vec<String> = spaces
+            .flat_map(|space| namespace_spellings(space))
+            .collect();
         let mut query = self.conn.prepare_cached(sql)?;
         let mut rows = query.query(&[
             (name, value),
             (":scopes", &scopes(who)),
             (":at", &filter.at.map(stored)),
-            (":namespaces", &list(&filter.namespaces)),
+            (":namespaces", &list(&spaces)),
             (":entities", &list(&filter.entity_types)),
             (":concepts", &list(&filter.concept_types)),
         ])?;

@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use globset::{GlobBuilder, GlobMatcher};
+use mif_core::comparable_namespace;
 use mif_retrieval_core::Scope;
 use serde::Deserialize;
 
@@ -86,7 +87,8 @@ impl ScopeRules {
         let matches = |matcher: &Matcher| match matcher {
             Matcher::Path(glob) => glob.is_match(path),
             Matcher::Namespace(prefix) => namespace.is_some_and(|name| {
-                name.strip_prefix(prefix.as_str())
+                comparable_namespace(name)
+                    .strip_prefix(prefix.as_str())
                     .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
             }),
         };
@@ -110,7 +112,7 @@ fn matcher(namespace: Option<String>, path: Option<String>) -> Result<Matcher, S
                      without wildcards or a leading slash, as in 'board/notes'"
                 ));
             }
-            Ok(Matcher::Namespace(prefix.to_string()))
+            Ok(Matcher::Namespace(comparable_namespace(prefix).to_string()))
         },
         (None, Some(glob)) => {
             // Its documents would get the default scope without a word.
@@ -189,8 +191,22 @@ mod tests {
             let rules = format!("[[rules]]\npath = \"{glob}\"\nscope = \"a/b\"");
             assert_eq!(scope(&rules, path, None).as_deref(), Some("a/b"), "{glob}");
         }
-        let rules = "[[rules]]\nnamespace = \"_semantic/a-B_2\"\nscope = \"a/b\"";
-        assert!(scope(rules, "x", Some("_semantic/a-B_2/c")).is_some());
+        let rules = "[[rules]]\nnamespace = \"_shared/a-B_2\"\nscope = \"a/b\"";
+        assert!(scope(rules, "x", Some("_shared/a-B_2/c")).is_some());
+        assert!(scope(rules, "x", Some("shared/a-B_2/c")).is_none());
+    }
+
+    /// Else a document gets the default scope without a word.
+    #[test]
+    fn a_base_type_is_the_same_with_and_without_an_underscore() {
+        for rule in ["semantic/plans", "_semantic/plans"] {
+            let rules = format!("[[rules]]\nnamespace = \"{rule}\"\nscope = \"a/b\"");
+            for namespace in ["semantic/plans", "_semantic/plans/x"] {
+                let found = scope(&rules, "x", Some(namespace));
+                assert_eq!(found.as_deref(), Some("a/b"), "{rule} {namespace}");
+            }
+            assert_eq!(scope(&rules, "x", Some("semantic/_plans")), None);
+        }
     }
 
     #[test]
