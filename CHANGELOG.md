@@ -125,15 +125,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   A refusal and a prompt list them too. A search names them beside a document that has no
   relationships, with `matched: "part"`, and `better_asked` leads to one instead when it is the
   only one and no other document with the very same title has relationships (#330).
-- **`mif_retrieval_check_claims`** reads numbers in words, from ten to ninety-nine, or below ten
-  as a percentage, in the answer and in the documents. Before, a false figure in words came back
-  as supported, and a true one in digits as not supported when the document has it in words. A
-  sentence without a figure, or with a number in words other than a plain one from 1 to 99, such
-  as "twenty one-page reports", now has `supported: null`, not `true`, and `without_verdict`
-  counts them. Each sentence lists such numbers in `unclear`. The `supported` of the whole
-  answer is null when no sentence got a verdict, or when a figure is unclear and none is
-  missing. **Breaking** in `mif-retrieval-graph`: `CheckedSentence::supported` is an
-  `Option<bool>` (#328).
+- **`mif_retrieval_check_claims`** says when it cannot tell. It reads numbers in digits only.
+  Before, a false figure in words came back as supported, and a true one in digits as not
+  supported when the document has it in words. Where a number in words may matter, in the answer
+  or in a document, the sentence now has `supported: null` and lists the figure in the new field
+  `unclear`. A sentence without a figure has `supported: null` too, not `true`, and
+  `without_verdict` counts them all. The `supported` of the whole answer is null when no
+  sentence got a verdict, or when a figure is unclear and none is missing. **Breaking** in
+  `mif-retrieval-graph`: `CheckedSentence::supported` is an `Option<bool>` (#328).
 - **`mif-retrieval`**: a question that names what a document defines finds the document by its
   relationships, also when the document gives it an identifier in `entity.entity_id`. This
   holds when exactly one document defines the entity, for a short identifier, such as

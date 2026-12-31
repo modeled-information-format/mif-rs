@@ -33,7 +33,7 @@ fn an_answer_with_an_unclear_figure_is_not_called_supported() {
         ("The team likes it.", json!(true)),
         ("The team wrote 20 reports.", json!(null)),
         ("The room has 30 chairs.", json!(false)),
-        // The page has a number in words that nothing is said of.
+        // The page has a number in words that can be it.
         ("It is 73914 in all.", json!(null)),
         (
             "The team wrote 20 reports. The room has 77 chairs.",

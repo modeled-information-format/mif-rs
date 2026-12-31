@@ -1374,16 +1374,19 @@ The plugin lets a line that says "(computed" state any figure; a draft answer
 cannot excuse itself that way.
 
 A sentence gets no verdict when it has no figure or date, and when the check
-cannot tell. Of the numbers in words only a plain one from 1 to 99 is read. The
-check cannot tell when a passage about the same thing has any other words of
-numbers ("twenty one-page reports", "45 million", "half a million"), or when a
-passage has the figure but shares only another number in words with the sentence
-("Team Seven", and a row of a table for "Seven"); "one" does not count here. The
-sentence lists such figures in `unclear`. A clear passage settles an unclear one,
-and a passage without words, such as a row of a table, can be about anything. To
-work out what such words can mean was tried and given up: each review found
-another way to write a number that got a wrong verdict (owner, 2026-12-30:
-"cannot tell").
+cannot tell. Only numbers in digits are read. Words such as "thirty-four", "45
+million", or "half a percent" are noticed and get no value. So the check cannot
+tell when the sentence has such words, when a passage about the same thing has
+them and none has the figure in digits, or when a passage has the figure but
+shares only a number in words with the sentence ("Team Seven", and a row of a
+table for "Seven"). "One", and other numbers below ten without a unit, are no
+figure. The sentence lists what could not be told in `unclear`. A passage
+without other words, such as a row of a table, can be about anything.
+
+To read such words as values was tried and given up (owner, 2026-12-30): each
+review found another way to write a number that got a wrong verdict. On 2,017
+sentences of four sets of documents, both ways reported about 88% of the false
+figures in digits.
 
 **No verdict, but facts (D64)**: a search does not say whether the documents
 answer the question. `untrusted.question` has what a reader judges by, for the

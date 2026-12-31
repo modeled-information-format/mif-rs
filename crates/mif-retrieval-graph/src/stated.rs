@@ -10,7 +10,7 @@ use serde::Serialize;
 
 use crate::claims::{content_stems, figures, prose};
 use crate::pattern::Pattern;
-use crate::worded::Numbers;
+use crate::worded::{SCALE, figures_in_words, numbers, without_numbers};
 
 const MONTHS: [&str; 12] = [
     "january",
@@ -47,42 +47,41 @@ static DATES: LazyLock<Vec<Pattern>> = LazyLock::new(|| {
 static SENTENCE_END: LazyLock<Pattern> =
     LazyLock::new(|| Pattern::new(r#"[.!?]["')\]]*\s+(?!\p{Ll})"#));
 
-/// What a claim or a passage is about, and the numbers that it has in words.
+/// What a claim or a passage is about, and what it has of numbers in words.
 #[derive(Debug, Clone)]
 struct Read {
     /// Its words, but for its numbers.
     about: BTreeSet<String>,
-    numbers: Numbers,
+    /// Its words of numbers.
+    numbers: BTreeSet<String>,
+    /// Whether some of them can be a figure.
+    has_figure: bool,
 }
 
 impl Read {
     fn of(text: &str) -> Self {
-        let numbers = Numbers::of(text);
         Self {
-            about: content_stems(&numbers.without(text)),
-            numbers,
+            about: content_stems(&without_numbers(text)),
+            numbers: numbers(text),
+            has_figure: !figures_in_words(text).is_empty(),
         }
     }
 
     /// Whether this passage has a word of `claim`; a claim without words can be
     /// of anything.
     fn shares(&self, claim: &Self) -> bool {
-        claim.about.is_empty() || !self.about.is_disjoint(&claim.about)
+        (claim.about.is_empty() && claim.numbers.is_empty())
+            || !self.about.is_disjoint(&claim.about)
     }
 
     /// Whether this passage may be about the same thing as `claim`, though no
-    /// word says so: it has none but numbers, as a row of a table can, or the two
-    /// share a number other than `figure`, which can be a name, as in "Team Seven".
-    /// "One" is none: it mostly stands for what was named before.
-    fn may_share(&self, claim: &Self, figure: Option<u32>) -> bool {
-        let others = |read: &Self| -> BTreeSet<u32> {
-            let values = read.numbers.clear.iter().map(|number| number.value);
-            values
-                .filter(|value| *value > 1 && Some(*value) != figure)
-                .collect()
-        };
-        let has_words = !self.numbers.clear.is_empty() || !self.numbers.unclear.is_empty();
-        (has_words && self.about.is_empty()) || !others(self).is_disjoint(&others(claim))
+    /// word says so: one of the two has none but numbers, as a row of a table
+    /// can, or they share one, which can be a name, as in "Team Seven".
+    fn may_share(&self, claim: &Self) -> bool {
+        let has_numbers = self.has_figure || !self.numbers.is_empty();
+        claim.about.is_empty()
+            || (has_numbers && self.about.is_empty())
+            || !self.numbers.is_disjoint(&claim.numbers)
     }
 }
 
@@ -90,8 +89,7 @@ impl Read {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Stated {
     No,
-    /// There are words of numbers that are not read, or nothing says what the
-    /// figure is of.
+    /// A number in words can be the figure, or nothing says what the figure is of.
     CannotTell,
     Yes,
 }
@@ -130,14 +128,15 @@ impl Evidence {
     /// Whether a passage that shares a word with the claim's `words` states
     /// the number `figure`. A date states its year, and no other figure.
     pub(crate) fn states_figure(&self, figure: &str, words: &BTreeSet<String>) -> bool {
-        self.in_digits(figure)
+        self.in_digits(figure, "")
             .any(|(_, passage)| words.is_empty() || !content_stems(passage).is_disjoint(words))
     }
 
-    /// The passages that have the number `figure` in digits, with their places.
-    fn in_digits(&self, figure: &str) -> impl Iterator<Item = (usize, &String)> {
+    /// The passages that have the number `figure` in digits, with their places,
+    /// where the expression `other` does not follow.
+    fn in_digits(&self, figure: &str, other: &str) -> impl Iterator<Item = (usize, &String)> {
         let number = Pattern::new(&format!(
-            r"(?:^|[^\d.:]){}(?![\d:]|\.\d)",
+            r"(?:^|[^\d.:]){}(?![\d:]|\.\d{other})",
             figure.replace('.', r"\.")
         ));
         let year = YEAR.is_match(figure);
@@ -152,22 +151,23 @@ impl Evidence {
     }
 
     /// Whether a passage about the same thing as `claim` states the number
-    /// `figure`, in digits or in words. In words a number below ten needs a
-    /// unit: "one of them" states none.
+    /// `figure` in digits. A number in words can be any figure, and "45 million"
+    /// is not 45.
     fn states_number(&self, figure: &str, claim: &Read) -> Stated {
         let read = |passage: &String| Read::of(passage);
         let passages = self
             .read
             .get_or_init(|| self.passages.iter().map(read).collect());
-        let digits: BTreeSet<usize> = self.in_digits(figure).map(|(at, _)| at).collect();
-        let value = figure.parse::<u32>().ok();
+        let other =
+            format!(r"|[\s\-]+(?:(?i:{SCALE})\b|and\s+(?:an?|one|three)\s+(?:half|quarter))");
+        let digits: BTreeSet<usize> = self.in_digits(figure, &other).map(|(at, _)| at).collect();
         let stated = passages.iter().enumerate().map(|(at, passage)| {
-            let mut asserted = passage.numbers.clear.iter().filter(|n| n.is_asserted());
-            let states = digits.contains(&at) || asserted.any(|n| Some(n.value) == value);
-            let may_state = states || !passage.numbers.unclear.is_empty();
+            let states = digits.contains(&at);
             if states && passage.shares(claim) {
                 Stated::Yes
-            } else if may_state && (passage.shares(claim) || passage.may_share(claim, value)) {
+            } else if (states || passage.has_figure)
+                && (passage.shares(claim) || passage.may_share(claim))
+            {
                 Stated::CannotTell
             } else {
                 Stated::No
@@ -271,18 +271,12 @@ fn check(text: &str, cited: &[Evidence]) -> CheckedSentence {
     for figure in &found.figures {
         hold(figure, &|e| e.states_number(figure, &claim));
     }
-    for number in claim.numbers.clear.iter().filter(|n| n.is_asserted()) {
-        let figure = number.value.to_string();
-        let written = own.get(number.place.clone()).unwrap_or_default();
-        hold(written, &|e| e.states_number(&figure, &claim));
-    }
     for date in &found.dates {
         hold(date, &|e| e.states_date(date).into());
     }
-    for place in &claim.numbers.unclear {
-        let written = own.get(place.clone()).unwrap_or_default().to_string();
-        if !unclear.contains(&written) {
-            unclear.push(written);
+    for words in figures_in_words(&own) {
+        if !unclear.iter().any(|held| held == words) {
+            unclear.push(words.to_string());
         }
     }
     let supported = if !missing.is_empty() {
@@ -427,160 +421,134 @@ mod tests {
         assert_eq!(nowhere.supported, Some(false));
     }
 
-    #[test]
-    fn a_figure_in_words_is_held_like_one_in_digits() {
-        let page = evidence(
-            "Ada is thirty-four years old and works in the lighthouse. She keeps 12 lamps.",
-        );
-        let answer = "Ada is thirty-four years old. Ada is fifty-one years old. \
-            Ada is 34 years old. Ada is 51 years old. She keeps 12 lamps. She keeps twelve lamps. \
-            She likes the sea.";
-        let checked = check_answer(answer, &[page]);
-        let rows: Vec<_> = checked.iter().map(|s| s.supported).collect();
-        let (yes, no) = (Some(true), Some(false));
-        assert_eq!(rows, [yes, no, yes, no, yes, yes, None]);
-        assert_eq!(checked[1].missing, ["fifty-one"]);
-        // Stated, but of years: the words of the number are not what it is of.
-        let of_years = evidence("Ada is thirty-four years old.");
-        let chairs = check("The room has thirty-four chairs.", &[of_years]);
-        assert_eq!(chairs.supported, Some(false));
+    fn held(answer: &str, page: &str) -> CheckedSentence {
+        check(answer, &[evidence(page)])
     }
 
+    /// Each of these got a wrong verdict when words were read as numbers.
     #[test]
-    fn a_word_that_only_looks_like_the_number_states_nothing() {
-        let held = |answer: &str, page: &str| check(answer, &[evidence(page)]).supported;
-        let page = "One of the errors was fixed.";
-        assert_eq!(held("Errors rose 1%.", page), Some(false));
-        let page = "Errors rose one percent.";
-        assert_eq!(held("Errors rose 1%.", page), Some(true));
-        // What is copied is stated, also where small numbers are all it is about.
-        let same = "Nine of the twelve did.";
-        assert_eq!(held(same, same), Some(true));
-        let same = "It has 45 one-pagers.";
-        assert_eq!(held(same, same), Some(true));
-        // A number in words is not what a claim is about, also beside digits.
-        let page = "Thirteen servers handled 34 requests.";
-        assert_eq!(held("The room has thirty-four chairs.", page), Some(false));
-        let page = "There was a five-percent rise in errors.";
-        assert_eq!(held("Errors rose 5%.", page), Some(true));
-        assert_eq!(
-            held("It was a nine-percent rise in errors.", page),
-            Some(false)
-        );
-        let page = "Ada is thirty\u{2011}four years old.";
-        assert_eq!(held("Ada is 30 years old.", page), Some(false));
-        assert_eq!(held("Ada is 34 years old.", page), Some(true));
-        assert_eq!(held("See pages ten and twelve of the report.", page), None);
-    }
-
-    #[test]
-    fn what_can_be_read_in_two_ways_gets_no_verdict() {
-        let held = |answer: &str, page: &str| check(answer, &[evidence(page)]);
+    fn a_number_in_words_gives_no_verdict() {
         for (answer, page) in [
+            ("Ada is 34 years old.", "Ada is thirty-four years old."),
+            ("Ada is thirty-four years old.", "Ada is 34 years old."),
             (
-                "The team wrote 20 reports.",
+                "Ada is fifty-one years old.",
+                "Ada is thirty-four years old.",
+            ),
+            ("Errors rose 1%.", "Errors rose one percent."),
+            ("Errors rose 0.5%.", "Errors rose half a percent."),
+            (
+                "Errors rose 2% to 5%.",
+                "Errors rose by two to five percent.",
+            ),
+            ("Errors rose 5%.", "Errors rose zero point five percent."),
+            ("Load rose 2x.", "Load rose to twice as much."),
+            (
+                "The team wrote 21 reports.",
                 "The team wrote twenty one-page reports.",
             ),
             (
-                "The team held 15 talks.",
-                "The team held fifteen thirty-minute talks.",
+                "The team held 25 talks.",
+                "The team held twenty five minute talks.",
             ),
-            ("She sold 10 homes.", "She sold ten million-dollar homes."),
+            ("The team has 45 ships.", "The team has two hundred ships."),
             (
-                "The report has 120 pages.",
-                "It is a one hundred and twenty-page report.",
+                "The servers have 45,000,000 users.",
+                "The servers have 45 million users.",
             ),
             (
-                "It is a one hundred and twenty-page report.",
-                "The 120-page report is out.",
+                "The servers have 45 users.",
+                "The servers have 45 million users.",
             ),
-            // Only a number in words says that the two are about the same.
-            ("Team Seven scored 45.", "| Seven | 45 |"),
-            ("Team Twelve scored 45.", "| Twelve | 45 |"),
             (
-                "The three rooms have 45 chairs.",
-                "The three teams sent 45 requests.",
+                "The boat is 10 metres long.",
+                "The boat is 10 and a half metres long.",
+            ),
+            (
+                "The boat is 10 metres long.",
+                "The boat is ten and a third metres long.",
+            ),
+            (
+                "Latency is 15 seconds.",
+                "Latency is fifteen hundredths of a second.",
+            ),
+            (
+                "40 bugs were fixed.",
+                "In this version forty bugs were fixed.",
+            ),
+            (
+                "The sessions ran 30 minutes.",
+                "In phase two, thirty-minute sessions ran.",
+            ),
+            (
+                "The harbor plan is in fig. twelve.",
+                "The harbor plan is a drawing.",
             ),
         ] {
             let checked = held(answer, page);
-            assert_eq!(
-                (checked.supported, checked.checked),
-                (None, false),
-                "{answer}"
-            );
-            assert!(
-                checked.missing.is_empty() && !checked.unclear.is_empty(),
-                "{answer}"
-            );
+            let given = (checked.supported, checked.checked);
+            assert_eq!(given, (None, false), "{answer}");
+            assert!(checked.missing.is_empty(), "{answer}");
+            assert!(!checked.unclear.is_empty(), "{answer}");
         }
     }
 
     #[test]
-    fn other_words_of_numbers_give_no_verdict() {
-        let held = |answer: &str, page: &str| check(answer, &[evidence(page)]);
+    fn a_shared_number_in_words_says_not_what_a_figure_is_of() {
         for (answer, page) in [
+            ("Team Seven scored 45.", "| Seven | 45 |"),
+            ("Team Twelve scored 45.", "| Twelve | 45 |"),
             (
-                "The error rate is 5%.",
-                "The error rate is zero point five percent.",
+                "Three rooms have 45 chairs.",
+                "Three teams sent 45 requests.",
             ),
-            (
-                "The service has 45,000,000 users.",
-                "The service has 45 million users.",
-            ),
-            (
-                "The team had 21 wins.",
-                "The team had twenty one-point wins.",
-            ),
-            (
-                "12 of the servers failed.",
-                "In version 2, twelve of the servers failed.",
-            ),
-            ("The team has 45 ships.", "The team has two hundred ships."),
+            ("Seven had 45.", "Throughput reached 45 requests."),
         ] {
             assert_eq!(held(answer, page).supported, None, "{answer}");
         }
-        // The end of another number is no copy of a sentence.
-        let checked = held("5% of users left.", "1.5% of users left.");
-        assert_eq!(checked.supported, Some(false));
-        // Also when the sentence is copied.
-        let same = "The twenty-second floor has 45 desks.";
-        assert_eq!(held(same, same).supported, None);
-        let answer = "The team wrote 45 reports of a hundred pages, and a hundred notes.";
-        let checked = held(answer, "The team wrote 20 reports.");
-        assert_eq!(checked.supported, Some(false));
-        assert_eq!(checked.unclear, ["hundred"]);
-        for (answer, page) in [
+    }
+
+    #[test]
+    fn words_that_are_no_figure_leave_the_verdict() {
+        for (answer, page, supported) in [
+            ("Errors rose 1%.", "One of the errors was fixed.", false),
             (
                 "One room has 45 chairs.",
                 "One of the teams sent 45 requests.",
+                false,
             ),
             (
                 "The servers handled 900 requests.",
                 "At one point the servers failed.",
-            ),
-        ] {
-            assert_eq!(held(answer, page).supported, Some(false), "{answer}");
-        }
-        for (answer, page) in [
-            (
-                "At one point, throughput reached 45 requests.",
-                "At one point, throughput reached 45 requests.",
+                false,
             ),
             (
-                "Errors rose 5 percentage points.",
-                "Errors rose five percentage points.",
+                "The room has 34 chairs.",
+                "Ada is thirty-four years old.",
+                false,
+            ),
+            ("5% of users left.", "1.5% of users left.", false),
+            ("It has 45 one-pagers.", "It has 45 one-pagers.", true),
+            (
+                "At one point, load reached 45.",
+                "At one point, load reached 45.",
+                true,
             ),
         ] {
-            assert_eq!(held(answer, page).supported, Some(true), "{answer}");
+            assert_eq!(held(answer, page).supported, Some(supported), "{answer}");
         }
-        let page = "The gateway has a thirty-second timeout.";
-        let checked = held("The gateway timeout is 30 seconds.", page);
-        assert_eq!((checked.supported, checked.unclear.len()), (None, 1));
-        // A clear passage settles it.
+        // Digits settle it, wherever the document has them.
         let page = "The team wrote twenty one-page reports.\nThe reports are 20 in all.";
-        assert_eq!(
-            held("The team wrote 20 reports.", page).supported,
-            Some(true)
-        );
+        let checked = held("The team wrote 20 reports.", page);
+        assert_eq!(checked.supported, Some(true));
+    }
+
+    #[test]
+    fn a_missing_figure_counts_beside_an_unclear_one() {
+        let answer = "The team wrote 45 reports of a hundred pages, and a hundred notes.";
+        let checked = held(answer, "The team wrote 20 reports.");
+        assert_eq!(checked.supported, Some(false));
+        assert_eq!(checked.missing, ["45"]);
+        assert_eq!(checked.unclear, ["hundred"]);
     }
 }

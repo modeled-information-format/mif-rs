@@ -250,7 +250,7 @@ The structured answer has these fields at the top:
 
 ### `mif_retrieval_check_claims`
 
-Check an answer's figures and dates. Check a draft answer before giving it: whether the documents it cites state the figures and dates in each sentence. Withhold the sentences that are not supported. A number is read in digits, and in words from ten to ninety-nine, or below ten as a percentage. A sentence gets no verdict when it has no figure or date, or when other words of numbers, in it or in a document, may matter to it: its `supported` is null, and `without_verdict` counts such sentences. `unclear` lists the figures that could not be told: read the document for them.
+Check an answer's figures and dates. Check a draft answer before giving it: whether the documents it cites state the figures and dates in each sentence. Withhold the sentences that are not supported. Only numbers in digits are read. A sentence gets no verdict when it has no figure or date, or when a number in words, in it or in a document, may matter to it: its `supported` is null, and `without_verdict` counts such sentences. `unclear` lists the figures that could not be told: read the document for them.
 
 | Argument | Type | Required | Meaning |
 | --- | --- | --- | --- |
