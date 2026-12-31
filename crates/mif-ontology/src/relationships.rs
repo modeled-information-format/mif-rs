@@ -27,6 +27,11 @@ const CORE: [&str; 9] = [
 /// The core types that hold in both directions, whatever an ontology says.
 pub(crate) const SYMMETRIC_CORE: [&str; 2] = ["relates-to", "conflicts-with"];
 
+/// The keys of `metadata` that say when a relationship holds. Every relationship
+/// takes them, and what an ontology states for them changes nothing (MIF
+/// specification, section 8.5).
+const WINDOW: [&str; 2] = ["validFrom", "validUntil"];
+
 /// What the check needs to know of the record at one end of a relationship.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct End {
@@ -95,7 +100,8 @@ impl MetadataBlock {
             return Self::NoMapping;
         };
         let (mut keys, mut unusable) = (BTreeMap::new(), BTreeMap::new());
-        for (key, definition) in definitions {
+        let definitions = definitions.iter();
+        for (key, definition) in definitions.filter(|(key, _)| !WINDOW.contains(&key.as_str())) {
             // Without a `type`, a misspelled keyword would allow any value.
             let validator = if definition.get("type").is_some() {
                 attribute_validator(definition, "")
@@ -140,6 +146,9 @@ impl MetadataBlock {
         let Self::Keys { keys, unusable } = self else {
             return None;
         };
+        if WINDOW.contains(&key) {
+            return None;
+        }
         if let Some(validator) = keys.get(key) {
             let error = validator.iter_errors(value).next()?;
             return Some((ProblemCode::WrongValue, error.to_string()));
@@ -186,6 +195,7 @@ impl OntologyCheck {
     ///
     /// The `metadata` of a relationship is checked only where the ontology
     /// declares what that relationship takes. An empty declaration takes none.
+    /// `validFrom` and `validUntil` are always allowed.
     pub fn record_and_relationships(
         &mut self,
         record: &Value,
