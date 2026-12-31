@@ -3,10 +3,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use mif_core::{core_inverse, core_relationship_types};
 use serde::Deserialize;
 
 use crate::check::{CheckProblem, ProblemCode};
-use crate::type_fields::{core_inverse, core_types};
 use crate::{OntologyDefinition, ResolvedOntology};
 
 /// The part of the `discovery` section that is read: its strategies. The patterns
@@ -166,7 +166,7 @@ impl ResolvedOntology {
     /// Why a route cannot follow `kind`, and what to write if it is an inverse.
     fn unknown_step(&self, kind: &str) -> String {
         let names = self.relationships().keys().map(String::as_str);
-        let mut names = core_types().chain(names);
+        let mut names = core_relationship_types().chain(names);
         let of = names.find(|name| self.type_fields(name, None).inverse.as_deref() == Some(kind));
         let advice = of.map_or_else(String::new, |name| {
             format!(". It is the inverse of '{name}': follow that one with 'direction: incoming'")

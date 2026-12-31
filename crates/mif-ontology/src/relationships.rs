@@ -5,12 +5,11 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use jsonschema::Validator;
-use mif_core::DeclaredTypes;
+use mif_core::{DeclaredTypes, core_inverse};
 use serde_json::{Map, Value};
 
 use crate::ResolvedOntology;
 use crate::check::{CheckProblem, OntologyCheck, ProblemCode, attribute_validator, ontology_id};
-use crate::type_fields::core_inverse;
 
 /// The keys of `metadata` that say when a relationship holds. Every relationship
 /// takes them, and what an ontology states for them changes nothing (MIF

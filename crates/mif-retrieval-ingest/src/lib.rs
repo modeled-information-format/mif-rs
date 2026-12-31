@@ -22,7 +22,7 @@ mod report;
 mod sanitize;
 mod scopes;
 
-pub use edge_types::EdgeTypes;
+pub use edge_types::{EdgeTypes, IndexedTypes};
 pub use error::IngestError;
 pub use extract::{Extractor, content_hash, source_commit};
 pub use indexer::{Batch, Build, Change, Dangling, Document, Indexer};

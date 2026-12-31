@@ -9,7 +9,7 @@ use mif_ontology::CalibrationConfig;
 use mif_problem::ToProblem;
 use mif_retrieval_core::{
     DocId, Event, EventId, IndexAge, Instant, Outcome, Principal, ProblemType, Stage, StageResult,
-    StageTimes, kebab, milliseconds,
+    StageTimes, milliseconds, relationship_token,
 };
 use mif_retrieval_graph::Graph;
 use mif_retrieval_models::Embedder;
@@ -437,7 +437,7 @@ pub fn known_types<'t>(
     let known = graph.types();
     let unknown = types
         .into_iter()
-        .find(|edge_type| !known.contains(kebab(edge_type).as_str()));
+        .find(|edge_type| !known.contains(relationship_token(edge_type).as_str()));
     unknown.map_or(Ok(()), |edge_type| {
         Err(ToolError::UnknownType {
             edge_type: edge_type.clone(),

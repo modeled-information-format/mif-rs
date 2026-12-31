@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use mif_retrieval_core::{DocId, Target, cmp_utf16, kebab, resolve_target};
+use mif_retrieval_core::{DocId, Target, cmp_utf16, relationship_token, resolve_target};
 use petgraph::graph::NodeIndex;
 use serde::Serialize;
 
@@ -162,7 +162,7 @@ impl Graph {
         if wanted(GapKind::MissingUsual) {
             found.extend(self.missing(&read, &usual));
         }
-        let only: Vec<String> = query.types.iter().map(|t| kebab(t)).collect();
+        let only: Vec<String> = query.types.iter().map(|t| relationship_token(t)).collect();
         let entity = |node: NodeIndex| self.at_node(node).and_then(|doc| doc.entity_type.clone());
         found.retain(|f| {
             let typed = only.is_empty()

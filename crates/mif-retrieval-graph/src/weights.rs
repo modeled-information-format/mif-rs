@@ -4,20 +4,9 @@ use std::collections::BTreeMap;
 
 use mif_retrieval_core::{Edge, EdgeOrigin};
 
-/// The core types, with how much each counts.
-const CORE: [(&str, f64); 9] = [
-    ("supersedes", 1.0),
-    ("part-of", 0.9),
-    ("implements", 0.9),
-    ("derived-from", 0.8),
-    ("conflicts-with", 0.7),
-    ("uses", 0.7),
-    ("created", 0.5),
-    ("mentioned-in", 0.4),
-    ("relates-to", 0.3),
-];
-/// How much any other type counts.
-const OTHER: f64 = 0.8;
+/// How much a relationship of a type counts for which nothing is declared (MIF
+/// specification, section 8.2).
+const DEFAULT: f64 = 1.0;
 /// How much it counts that a document names an entity.
 const ENTITY_REFERENCE: f64 = 0.6;
 /// How much a citation of a document counts, and a document that another was
@@ -34,7 +23,8 @@ pub struct TypeWeights {
 }
 
 impl TypeWeights {
-    /// The default weights, with those that a bundle declares in their place.
+    /// The default weights, with those that a bundle and its ontologies declare in
+    /// their place.
     #[must_use]
     pub const fn new(declared: BTreeMap<String, f64>) -> Self {
         Self {
@@ -57,9 +47,7 @@ impl TypeWeights {
         match edge.origin {
             EdgeOrigin::Relationship => {
                 let name = edge.edge_type.as_str();
-                let core = CORE.iter().find(|(core, _)| *core == name);
-                let known = core.map_or(OTHER, |(_, weight)| *weight);
-                declared.get(name).copied().unwrap_or(known)
+                declared.get(name).copied().unwrap_or(DEFAULT)
             },
             EdgeOrigin::EntityReference => ENTITY_REFERENCE,
             EdgeOrigin::Citation | EdgeOrigin::Lineage => SOURCE,
@@ -74,10 +62,5 @@ impl TypeWeights {
         } else {
             1.0
         }
-    }
-
-    /// The core types.
-    pub fn core_types() -> impl Iterator<Item = &'static str> {
-        CORE.iter().map(|(name, _)| *name)
     }
 }

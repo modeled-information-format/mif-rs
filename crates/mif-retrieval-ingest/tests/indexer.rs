@@ -335,6 +335,7 @@ mod indexer {
 
     #[test]
     fn an_edge_can_be_followed_back() {
+        const BEAN: &str = "_shared/varieties/bluebell-drying-bean.md";
         let bench = Bench::new("inverse");
         bench.update();
         let edge = |kind: &str, derived, from: &str, to: &str| {
@@ -345,7 +346,17 @@ mod indexer {
         let found = edges(&bench, POLLINATION);
         assert!(found.contains(&there) && found.contains(&back), "{found:?}");
 
-        // The configuration alone decides what the way back is called.
+        // The configuration decides what the way back is called, but not for a core type.
+        let ways_back = || -> Vec<String> {
+            let of_bean = edges(&bench, BEAN).into_iter();
+            of_bean.filter(|one| one.1).map(|one| one.0).collect()
+        };
+        assert!(ways_back().contains(&"seedlib:grows".to_string()));
+        bench.edit(
+            ".mif/config.yaml",
+            "    inverse: Grows\n",
+            "    inverse: Hosts\n",
+        );
         let declared = "  - name: Uses\n    inverse: HelpsWith\n";
         bench.edit(
             ".mif/config.yaml",
@@ -356,8 +367,10 @@ mod indexer {
         assert!(build.updated > 0);
         assert_eq!(build.embedded, 0);
         let found = edges(&bench, POLLINATION);
-        let renamed = edge("helps-with", true, TAPE, POLLINATION);
-        assert!(found.contains(&renamed) && !found.contains(&back));
+        assert!(found.contains(&there) && found.contains(&back), "{found:?}");
+        let found = ways_back();
+        assert!(found.contains(&"seedlib:hosts".to_string()), "{found:?}");
+        assert!(!found.contains(&"seedlib:grows".to_string()), "{found:?}");
 
         // There is no way back from a document that is gone.
         std::fs::remove_file(bench.path(TAPE)).unwrap();

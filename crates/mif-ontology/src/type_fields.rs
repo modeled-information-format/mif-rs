@@ -1,38 +1,13 @@
 //! Which `symmetric`, `inverse`, and `weight` hold for a relationship type (MIF
 //! specification, section 8.2).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use mif_core::{DeclaredType, DeclaredTypes};
+use mif_core::{DeclaredType, DeclaredTypes, core_inverse, core_relationship_types};
 use serde_json::Value;
 
 use crate::ResolvedOntology;
 use crate::check::{CheckProblem, OntologyCheck, ProblemCode};
-
-/// The core relationship types, each with its inverse. A symmetric one is its own.
-/// No ontology and no bundle changes either.
-const CORE: [(&str, &str); 9] = [
-    ("relates-to", "relates-to"),
-    ("derived-from", "derives"),
-    ("supersedes", "superseded-by"),
-    ("conflicts-with", "conflicts-with"),
-    ("part-of", "contains"),
-    ("implements", "implemented-by"),
-    ("uses", "used-by"),
-    ("created", "created-by"),
-    ("mentioned-in", "mentions"),
-];
-
-/// The names of the core types.
-pub(crate) fn core_types<'a>() -> impl Iterator<Item = &'a str> {
-    CORE.iter().map(|(name, _)| *name)
-}
-
-/// The inverse of `kind`, if it is a core type.
-pub(crate) fn core_inverse(kind: &str) -> Option<&'static str> {
-    let of_kind = CORE.iter().find(|(name, _)| *name == kind);
-    of_kind.map(|(_, inverse)| *inverse)
-}
 
 /// Whether a record can use `name` as the type of a relationship: lowercase
 /// letters, digits, and hyphens, with or without a prefix (MIF specification,
@@ -47,7 +22,7 @@ pub(crate) fn is_usable(name: &str) -> bool {
     )
 }
 
-/// What holds for a relationship type. See [`ResolvedOntology::type_fields`].
+/// What holds for a relationship type. See [`TypeFields::of`].
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct TypeFields {
@@ -57,6 +32,91 @@ pub struct TypeFields {
     pub inverse: Option<String>,
     /// How much following it is worth, against other types.
     pub weight: f64,
+}
+
+impl TypeFields {
+    /// The `symmetric`, `inverse`, and `weight` that hold for the relationship type
+    /// `kind` (MIF specification, section 8.2), in a record that names `ontology`, if it
+    /// names one, in a bundle that declares `declared`.
+    ///
+    /// This is the one place for this rule. The first two are fixed for a core type. For
+    /// all else, what the bundle states comes before what the ontology states. A
+    /// symmetric type is its own inverse, whatever is stated. A field in conflict counts
+    /// as not stated.
+    #[must_use]
+    pub fn of(
+        kind: &str,
+        declared: Option<&DeclaredTypes>,
+        ontology: Option<&ResolvedOntology>,
+    ) -> Self {
+        let declared = declared.map(|all| all.stated(kind)).unwrap_or_default();
+        let stated = ontology.and_then(|one| one.relationship(kind));
+        let weight = || stated.and_then(|one| one.get("weight")?.as_f64());
+        let symmetric = is_symmetric(kind, &declared, stated);
+        let inverse = if symmetric {
+            Some(kind)
+        } else {
+            let inverse = declared.inverse.as_deref();
+            core_inverse(kind)
+                .or(inverse)
+                .or_else(|| text(stated, "inverse"))
+        };
+        Self {
+            symmetric,
+            inverse: inverse.map(str::to_owned),
+            weight: declared.weight.or_else(weight).unwrap_or(1.0),
+        }
+    }
+
+    /// Every relationship type that a record can use where it names `ontology`, if it
+    /// names one, in a bundle that declares `declared`: the core types, those of the
+    /// bundle, and those of the ontology, each with what holds for it.
+    ///
+    /// A name that is only the inverse of another type is there too, with that type as
+    /// its inverse and the default weight. Of several such types it is the core type, or
+    /// else the first by name.
+    #[must_use]
+    pub fn of_all(
+        declared: Option<&DeclaredTypes>,
+        ontology: Option<&ResolvedOntology>,
+    ) -> BTreeMap<String, Self> {
+        let of_bundle = declared.into_iter().flatten().map(|one| one.name.as_str());
+        let of_ontology = ontology
+            .into_iter()
+            .flat_map(|one| one.relationships().keys());
+        let of_ontology = of_ontology
+            .map(String::as_str)
+            .filter(|name| is_usable(name));
+        let names = core_relationship_types()
+            .chain(of_bundle)
+            .chain(of_ontology);
+        let mut all: BTreeMap<String, Self> = names
+            .map(|name| (name.to_owned(), Self::of(name, declared, ontology)))
+            .collect();
+        let mut others: Vec<(String, String)> = all
+            .iter()
+            .filter_map(|(name, fields)| Some((fields.inverse.clone()?, name.clone())))
+            .collect();
+        others.sort_by_key(|(_, name)| core_inverse(name).is_none());
+        for (inverse, name) in others {
+            all.entry(inverse).or_insert(Self {
+                symmetric: false,
+                inverse: Some(name),
+                weight: 1.0,
+            });
+        }
+        all
+    }
+}
+
+/// Whether `kind` reads the same both ways, by what a bundle declares for it and what an
+/// ontology states of it.
+fn is_symmetric(kind: &str, declared: &DeclaredType, stated: Option<&Value>) -> bool {
+    if let Some(inverse) = core_inverse(kind) {
+        return inverse == kind;
+    }
+    let by_ontology = || stated?.get("symmetric")?.as_bool();
+    declared.symmetric.or_else(by_ontology) == Some(true)
 }
 
 /// The problems of what is stated for `kind` at `place`, if it is a core type:
@@ -109,13 +169,8 @@ fn text<'a>(stated: Option<&'a Value>, field: &str) -> Option<&'a str> {
 }
 
 impl ResolvedOntology {
-    /// The `symmetric`, `inverse`, and `weight` that hold for the relationship type
-    /// `kind` (MIF specification, section 8.2).
-    ///
-    /// The first two are fixed for a core type. For all else, what the bundle states,
-    /// in `declared`, comes before what the ontology states. A symmetric type is its
-    /// own inverse, whatever is stated. A field in conflict counts as not stated,
-    /// and so does a `weight` of the ontology that is not from 0 to 1.
+    /// [`TypeFields::of`] the relationship type `kind`, for a record that names this
+    /// ontology in a bundle that declares `declared`.
     ///
     /// # Examples
     ///
@@ -137,24 +192,7 @@ impl ResolvedOntology {
     /// ```
     #[must_use]
     pub fn type_fields(&self, kind: &str, declared: Option<&DeclaredTypes>) -> TypeFields {
-        let declared = declared.map(|all| all.stated(kind)).unwrap_or_default();
-        let stated = self.relationship(kind);
-        let weight = || stated.and_then(|one| one.get("weight")?.as_f64());
-        let weight = || weight().filter(|weight| (0.0..=1.0).contains(weight));
-        let symmetric = self.is_symmetric_with(kind, &declared);
-        let inverse = if symmetric {
-            Some(kind)
-        } else {
-            let inverse = declared.inverse.as_deref();
-            core_inverse(kind)
-                .or(inverse)
-                .or_else(|| text(stated, "inverse"))
-        };
-        TypeFields {
-            symmetric,
-            inverse: inverse.map(str::to_owned),
-            weight: declared.weight.or_else(weight).unwrap_or(1.0),
-        }
+        TypeFields::of(kind, declared, Some(self))
     }
 
     /// Whether the relationship type `name` reads the same both ways, by the ontology
@@ -166,11 +204,7 @@ impl ResolvedOntology {
 
     /// [`Self::is_symmetric`], with what a bundle states for the type.
     fn is_symmetric_with(&self, name: &str, declared: &DeclaredType) -> bool {
-        if let Some(inverse) = core_inverse(name) {
-            return inverse == name;
-        }
-        let stated = || self.relationship(name)?.get("symmetric")?.as_bool();
-        declared.symmetric.or_else(stated) == Some(true)
+        is_symmetric(name, declared, self.relationship(name))
     }
 
     /// Whether what is stated in `field` of the relationship `name` does not count,
@@ -333,7 +367,30 @@ impl OntologyCheck {
 
 #[cfg(test)]
 mod tests {
-    use super::is_usable;
+    use super::{TypeFields, is_usable};
+    use crate::{ResolvedOntology, parse_full_definition};
+
+    #[test]
+    fn a_name_that_is_only_an_inverse_leads_back_to_its_type() {
+        let yaml = "
+ontology: {id: harbor, version: 1.0.0}
+relationships:
+  moors-at: {inverse: holds, weight: 0.5}
+  tows: {inverse: used-by}
+  part_of: {}
+";
+        let harbor = parse_full_definition(yaml, "harbor.yaml").unwrap();
+        let all = [("harbor".to_owned(), harbor)].into();
+        let harbor = ResolvedOntology::resolve("harbor", &all).unwrap();
+        let types = TypeFields::of_all(None, Some(&harbor));
+        let inverse = |name: &str| types.get(name).and_then(|one| one.inverse.as_deref());
+        assert_eq!(inverse("holds"), Some("moors-at"));
+        assert_eq!(inverse("superseded-by"), Some("supersedes"));
+        // Of two types with this inverse, the core type.
+        assert_eq!(inverse("used-by"), Some("uses"));
+        assert!(!types.contains_key("part_of"));
+        assert!(!TypeFields::of_all(None, None).contains_key("moors-at"));
+    }
 
     #[test]
     fn a_usable_name_is_in_lowercase_with_hyphens() {
