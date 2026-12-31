@@ -84,6 +84,8 @@ struct Looks {
     failed: Option<Clock>,
     /// When the index was built at the last look.
     built_at: Option<Instant>,
+    /// When the first look that showed the files as they were at the last one ended.
+    seen: Option<Instant>,
 }
 
 impl Looks {
@@ -91,9 +93,27 @@ impl Looks {
     /// begin anew: what failed may work now.
     fn sees(&mut self, built_at: Option<Instant>) {
         if self.failed.is_some() && self.built_at != built_at {
-            *self = Self::default();
+            (self.held, self.changing, self.failed) = (None, None, None);
         }
         self.built_at = built_at;
+    }
+
+    /// Since when the `files` are as a look that ended `now` shows them. A build that
+    /// began later has them, whoever made it.
+    fn since(&mut self, files: &Files, now: Instant) -> Instant {
+        if self.last.as_ref() != Some(files) {
+            self.seen = None;
+        }
+        *self.seen.get_or_insert(now)
+    }
+
+    /// After a look that failed: the files may be changing, so the next look alone is
+    /// no reason for an update.
+    fn unsettled() -> Self {
+        Self {
+            last: Some(Files::new()),
+            ..Self::default()
+        }
     }
 
     /// Takes in the `files` as they are `now`, makes an `attempt` when it is
@@ -180,12 +200,13 @@ impl Updater {
         loop {
             let started = Clock::now();
             let look = self.look();
-            let since = Instant::now();
+            let ended = Instant::now();
             let pause = EVERY.max(started.elapsed() * REST);
             let was_told = std::mem::replace(&mut told, look.is_err());
             let state = match look {
                 Ok((Some(files), built_at)) => {
                     looks.sees(built_at);
+                    let since = looks.since(&files, ended);
                     looks.next(files, Clock::now(), || self.attempt(since))
                 },
                 // Once the index says again how it is made, it is updated at once.
@@ -198,7 +219,7 @@ impl Updater {
                 Err(error) => {
                     self.failed(error);
                     // Once it can be looked at again, that is to be said.
-                    looks = Looks::default();
+                    looks = Looks::unsettled();
                     Some(UpdateState::Failed)
                 },
             };
@@ -290,7 +311,12 @@ impl Updater {
 /// Adds the files in `folder` of the bundle at `root` to `files`, without those
 /// that the indexer does not read.
 fn gather(root: &Path, folder: &str, ignore: &GlobSet, files: &mut Files) -> std::io::Result<()> {
-    for entry in std::fs::read_dir(root.join(folder))? {
+    let entries = match std::fs::read_dir(root.join(folder)) {
+        // One that is gone since the folder above was read is a change like any other.
+        Err(e) if e.kind() == ErrorKind::NotFound && !folder.is_empty() => return Ok(()),
+        entries => entries?,
+    };
+    for entry in entries {
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().into_owned();
         if folder.is_empty() && name == ".mif" {
@@ -422,6 +448,32 @@ mod tests {
         assert_eq!(state, Some(UpdateState::Watching));
     }
 
+    /// Else each server of a bundle would do the same work after a change.
+    #[test]
+    fn a_build_since_the_files_were_first_seen_has_them() {
+        let mut looks = Looks::default();
+        let [first, second, third] =
+            ["2026-01-01", "2026-01-02", "2026-01-03"].map(|day| Instant::parse(day).unwrap());
+        assert_eq!(looks.since(&files(1), first), first);
+        looks.next(files(1), Clock::now(), || Attempt::Busy);
+        assert_eq!(looks.since(&files(1), second), first);
+        looks.next(files(1), Clock::now(), || Attempt::Not(UpdateState::Failed));
+        // Nor does what mends a failure make the files any newer.
+        looks.sees(Some(second));
+        assert_eq!(looks.since(&files(1), third), first);
+        assert_eq!(looks.since(&files(2), third), third);
+    }
+
+    #[test]
+    fn after_a_look_that_failed_the_files_have_to_settle() {
+        let (mut looks, start) = (Looks::unsettled(), Clock::now());
+        let at = |seconds| start + Duration::from_secs(seconds);
+        assert_eq!(looks.next(files(1), at(0), NEVER), None);
+        assert_eq!(looks.next(files(2), at(2), NEVER), None);
+        let state = looks.next(files(2), at(4), || Attempt::Done);
+        assert_eq!(state, Some(UpdateState::Watching));
+    }
+
     #[test]
     fn only_files_that_an_index_is_made_from_are_looked_at() {
         let dir = tempfile::tempdir().unwrap();
@@ -445,6 +497,10 @@ mod tests {
             std::fs::create_dir_all(file.parent().unwrap()).unwrap();
             std::fs::write(file, "Invented.").unwrap();
         }
+        // A folder may go during a look, and the bundle may not.
+        gather(dir.path(), "gone", &GlobSet::empty(), &mut Files::new()).unwrap();
+        let root = dir.path().join("gone");
+        gather(&root, "", &GlobSet::empty(), &mut Files::new()).unwrap_err();
         let glob = globset::Glob::new("drafts/**").unwrap();
         let ignore = GlobSet::builder().add(glob).build().unwrap();
         let mut files = Files::new();

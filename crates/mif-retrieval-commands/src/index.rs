@@ -80,8 +80,10 @@ impl From<PiiCheck> for PersonalDataCheck {
 
 /// What an index is made from and how. The index holds it, so that `serve` can do the
 /// same again. It has what the settings say and not where they are: a file that is
-/// gone, or another environment, can then not let in what the user kept out.
+/// gone, or another environment, can then not let in what the user kept out. One with a
+/// setting that this version does not know is refused for the same reason.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Recipe {
     /// The folder of the bundle, whole.
     pub root: PathBuf,
@@ -99,6 +101,7 @@ pub struct Recipe {
 
 /// The text of a file with scope rules.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Rules {
     /// The file, for messages.
     pub name: String,
@@ -446,6 +449,8 @@ pub mod tests {
         assert_eq!(full.scopes.text, "default = 'a/b'");
         let text = serde_json::to_string(&full).unwrap();
         assert_eq!(serde_json::from_str::<Recipe>(&text).unwrap(), full);
+        let newer = text.replacen('{', r#"{"exclude_types": ["a"], "#, 1);
+        serde_json::from_str::<Recipe>(&newer).unwrap_err();
 
         let gone = dir.path().join("gone.toml");
         recipe(&["--scopes", gone.to_str().unwrap()]).unwrap_err();
