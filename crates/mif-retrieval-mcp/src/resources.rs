@@ -15,6 +15,7 @@ use serde_json::json;
 
 use crate::engine::{Engine, Watch, Work};
 use crate::envelope::{Name, Text};
+use crate::updates::UpdateState;
 use crate::{Refusal, ToolError, skill, view};
 
 /// What the index holds.
@@ -37,6 +38,8 @@ const META: &str = "dev.mif-spec.retrieval";
 #[derive(Serialize)]
 struct Contents {
     built_at: Option<Instant>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    update: Option<UpdateState>,
     embedder: Option<String>,
     documents: usize,
     /// Documents that hold now and were not replaced.
@@ -168,6 +171,7 @@ fn index_contents(graph: &Graph, work: &mut Work<'_>) -> Result<ResourceContents
     }
     let contents = Contents {
         built_at: meta.built_at,
+        update: work.update,
         embedder: meta.embedder,
         documents: graph.docs().count(),
         current,

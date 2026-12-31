@@ -657,6 +657,9 @@ fn body(refusal: Refusal) -> String {
     if let Some(untrusted) = refusal.untrusted {
         body["untrusted"] = untrusted;
     }
+    if let Some(update) = refusal.update {
+        body["index"] = json!({"update": update});
+    }
     body.to_string()
 }
 

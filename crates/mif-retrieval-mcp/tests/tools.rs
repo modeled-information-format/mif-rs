@@ -19,7 +19,7 @@ mod tools {
 
     use mif_ontology::CalibrationConfig;
     use mif_retrieval_core::{Event, Level, Outcome, Principal, Stage};
-    use mif_retrieval_mcp::{Engine, Refusal, Settings, Watch};
+    use mif_retrieval_mcp::{Engine, Refusal, Settings, UpdateState, Watch};
     use mif_retrieval_models::{Embedder, ModelError, ModelId};
     use mif_retrieval_pipeline::Routing;
     use mif_retrieval_store::Index;
@@ -543,6 +543,38 @@ mod tools {
             offset = next;
         }
         assert!(pages > 2, "{pages}");
+    }
+
+    /// Requirement 2.13, also for a call that has no answer.
+    #[test]
+    fn a_refusal_and_the_index_say_how_the_updates_stand() {
+        let updates = mif_retrieval_mcp::Updates::default();
+        let engine = Engine::new(Settings {
+            file: index("updates").unwrap(),
+            who: principal(&SCOPES).unwrap(),
+            embedder: Box::new(Words::new()),
+            reranking: Ok(None),
+            routing: Routing::built_in().unwrap(),
+            calibration: CalibrationConfig::default(),
+            now: None,
+            updates: updates.clone(),
+            log: Box::new(|_| {}),
+        })
+        .unwrap();
+        for (state, advice) in [
+            (None, "`mif-retrieval index` with the same arguments"),
+            (Some(UpdateState::Failed), "with the same arguments"),
+            (Some(UpdateState::Running), "an update is running"),
+        ] {
+            updates.set(state);
+            let refusal = call(&engine, "get_concept", json!({"concept": "copper"})).unwrap_err();
+            assert_eq!(refusal.update, state);
+            let problem = json!(*refusal.problem).to_string();
+            assert!(problem.contains(advice), "{problem}");
+        }
+        let held = engine.read("mif-retrieval://index", &()).unwrap();
+        let held = json!(held)["contents"][0]["text"].to_string();
+        assert!(held.contains("running"), "{held}");
     }
 
     /// Requirement 22.1: one event per call, and none of what it was about.

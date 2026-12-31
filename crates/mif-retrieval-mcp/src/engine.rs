@@ -23,7 +23,7 @@ use crate::envelope::Name;
 use crate::error::{not_reranked, rebuild};
 use crate::namesakes::Namesakes;
 use crate::tool::Tool;
-use crate::updates::Updates;
+use crate::updates::{UpdateState, Updates};
 use crate::{Refusal, ToolError};
 
 /// Writes an event to the log.
@@ -85,6 +85,8 @@ pub struct Work<'w> {
     pub index: Index,
     /// How old it is.
     pub age: Option<IndexAge>,
+    /// How it is kept up to date.
+    pub update: Option<UpdateState>,
     /// How long each stage took.
     pub stages: StageTimes,
     /// Whether the answer is without the reranker that it should have.
@@ -192,10 +194,8 @@ impl Engine {
             let error = ToolError::Argument(format!("there is no tool '{tool}'"));
             return self.logged("unknown", watch, |_| Err(error));
         };
-        // Before the index is opened: an update that ends after that is not in the answer.
-        let update = self.settings.updates.state();
         let answer = self.logged(tool.name(), watch, |work| {
-            let age = work.age;
+            let (age, update) = (work.age, work.update);
             let answer = self.run(tool, arguments, work)?;
             let answer = answer.with_namesakes(&work.namesakes)?.aged(age, update)?;
             Ok((answer.body, answer.results))
@@ -272,6 +272,8 @@ impl Engine {
         report: &mut Report,
         run: impl FnOnce(&mut Work<'_>) -> Result<(T, usize), ToolError>,
     ) -> Result<(T, usize), ToolError> {
+        // Before the index is opened: an update that ends after that is not in the answer.
+        report.update = self.settings.updates.state();
         let index = self.index()?;
         // An update that ends during the call must not be in half of the answer.
         index.hold_build()?;
@@ -282,6 +284,7 @@ impl Engine {
             watch,
             index,
             age,
+            update: report.update,
             stages: StageTimes::default(),
             not_reranked: false,
             abstained: false,
@@ -345,6 +348,7 @@ struct Report {
     failed: Option<Stage>,
     namesakes: Vec<Namesakes>,
     index_version: Option<Instant>,
+    update: Option<UpdateState>,
 }
 
 fn refusal(error: &ToolError, report: &Report) -> Refusal {
@@ -374,11 +378,12 @@ fn refusal(error: &ToolError, report: &Report) -> Refusal {
         ToolError::NoConcept(_) | ToolError::Graph(mif_retrieval_graph::GraphError::NoDocument(_))
     );
     if let Some(built_at) = report.index_version.filter(|_| no_document) {
-        problem = problem.with_suggested_fix(rebuild(built_at));
+        problem = problem.with_suggested_fix(rebuild(built_at, report.update));
     }
     Refusal {
         problem: Box::new(problem),
         untrusted,
+        update: report.update,
         stage,
         ambiguous: matches!(error, ToolError::Ambiguous { .. }),
     }
