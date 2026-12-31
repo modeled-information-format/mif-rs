@@ -250,3 +250,18 @@ network access occurs at schema-compilation or validation time.
 
 **Action Required:** None — this ADR documents current, already-adopted
 practice.
+
+### 2026-12-30
+
+**Status:** Compliant
+
+**Findings:**
+
+| Finding | Files | Lines | Assessment |
+| --- | --- | --- | --- |
+| `mif-core` is a dependency of the tests only, no longer one of the `[dependencies]` that the decision lists | crates/mif-schema/Cargo.toml | 17-25 | accepted |
+
+**Summary:** The decision holds: no dependency of `mif-schema` carries an HTTP
+client.
+
+**Action Required:** None.
