@@ -50,9 +50,9 @@ test-single NAME:
 doc:
     cargo doc --no-deps --all-features --open
 
-# Build documentation without opening
+# Build documentation without opening. A warning, such as a broken link, fails it, as in CI
 doc-build:
-    cargo doc --no-deps --all-features
+    RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features
 
 # Watch for changes and re-run tests
 watch:
