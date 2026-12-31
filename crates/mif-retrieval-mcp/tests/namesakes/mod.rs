@@ -422,3 +422,30 @@ fn a_symbol_in_a_title_tells_it_from_another() {
     let (names, _, _) = asked(&engine, "What is C?");
     assert!(names.iter().all(|(_, how)| how != "part"), "{names:?}");
 }
+
+#[test]
+fn a_symbol_inside_a_title_only_parts_its_words() {
+    for (name, short, long, query) in [
+        (
+            "plus",
+            "Scout+Worker",
+            "Scout+Worker pattern",
+            "What does the scout worker do?",
+        ),
+        (
+            "half",
+            "Scout",
+            "Scout+Worker pattern",
+            "What does the scout do?",
+        ),
+        ("same", "C++", "C++ guide\naliases: [C++]", "What is C++?"),
+    ] {
+        let documents = [
+            (short, "word", None),
+            (long, "pattern", Some(2)),
+            ("Yard", "place", None),
+        ];
+        let (names, better, _) = asked(&bundle(name, &documents), query);
+        assert_eq!(better, [id(1)], "{query} {names:?}");
+    }
+}
