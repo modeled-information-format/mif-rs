@@ -393,3 +393,18 @@ fn a_title_inside_a_longer_one_is_not_what_the_question_names() {
         "{better:?}"
     );
 }
+
+#[test]
+fn a_short_title_is_found_with_other_punctuation() {
+    let engine = bundle(
+        "punctuation",
+        &[
+            ("Scout-Worker", "word", None),
+            ("Scout-Worker pattern", "pattern", Some(2)),
+            ("Yard", "place", None),
+        ],
+    );
+    let (names, better, _) = asked(&engine, "What does the scout worker do?");
+    assert!(names.iter().any(|(_, how)| how == "part"), "{names:?}");
+    assert_eq!(better, [id(1)]);
+}

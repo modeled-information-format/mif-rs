@@ -142,6 +142,14 @@ pub struct Meant {
     instead: BTreeMap<DocId, DocId>,
 }
 
+/// The words of `text` in lower case with one space between them, as the search
+/// compares names: "Scout-Worker" is "scout worker".
+fn spaced(text: &str) -> String {
+    let words = text.split(|c: char| !c.is_alphanumeric());
+    let words: Vec<&str> = words.filter(|word| !word.is_empty()).collect();
+    words.join(" ").to_lowercase()
+}
+
 /// Adds to `found`, after each document that has no relationships and whose
 /// title the question `text` has, those that may be meant instead: the current
 /// documents with some that have the title in a longer one. When there is just
@@ -153,11 +161,11 @@ pub fn with_namesakes(
     links: &[Link],
     found: &mut Vec<(DocId, Matched)>,
 ) -> Meant {
-    let text = text.to_lowercase();
+    let text = spaced(text);
     // A document that was found by another name has no namesakes by its title.
     let title = |id: &DocId| {
         let doc = graph.doc(id);
-        doc.map_or_else(String::new, |doc| doc.name().trim().to_lowercase())
+        doc.map_or_else(String::new, |doc| spaced(doc.name()))
     };
     let named = found.clone();
     // Whether the question has the title of `id`, and not only as a part of a
@@ -168,7 +176,7 @@ pub fn with_namesakes(
         let mut titled = named.iter().filter(|(_, how)| *how == Matched::Title);
         titled.any(|(held, _)| held == id)
             || sure.any(|link| {
-                let mention = link.mention.as_ref().map(|name| name.trim().to_lowercase());
+                let mention = link.mention.as_deref().map(spaced);
                 link.document.as_ref() == Some(id) && mention.is_some_and(|name| name != short)
             })
     };
@@ -179,7 +187,8 @@ pub fn with_namesakes(
         let is_name = how != Matched::Alike;
         let mut namesakes = Vec::new();
         let short = title(&id);
-        if is_name && has_word(&text, &short) && relationships(graph, &id) == 0 {
+        if is_name && !short.is_empty() && has_word(&text, &short) && relationships(graph, &id) == 0
+        {
             namesakes = others(graph, &id);
             let longer = namesakes.iter().map(|(other, _)| other);
             let longer = longer.filter(|other| is_named_apart(other, &short));
