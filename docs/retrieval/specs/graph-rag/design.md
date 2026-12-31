@@ -283,7 +283,9 @@ hold is masked by the same `acl_scope` filter on its target.
 `namespace` prefix or a `path` glob and a `scope` written `tenant/acl`. A
 namespace prefix matches whole segments (`board` matches `board/notes`, not
 `boarding`), and a base type is the same with and without an underscore in front
-(`semantic/x` and `_semantic/x`), as in the filters of a search. `*` in a glob
+(`semantic/x` and `_semantic/x`), as in the filters of a search. A document is left out
+and listed when the first rule that matches does so in the other spelling only, and a
+later one, which is for the document as written, gives another scope. `*` in a glob
 stays within a folder where `**` does not. A
 pattern that can match nothing, such as one with a leading slash, is refused,
 because its documents would otherwise get the default scope unnoticed. The

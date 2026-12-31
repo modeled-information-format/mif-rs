@@ -149,8 +149,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `--namespace-prefix` with `semantic/plans` also finds the documents in `_semantic/plans`, and
   the other way round. Before, a rule in the other spelling did not apply, and a document could
   get the default scope unnoticed. Run `mif-retrieval index` again for the scopes, with the
-  same arguments as before. A `scopes.toml` is refused when it has rules in both spellings for
-  the same documents and with different scopes: write them in one spelling (#345).
+  same arguments as before. **Check your `scopes.toml` first:** a rule for `semantic` now also
+  takes documents in `_semantic` that only the default scope kept private. A document for which
+  a later rule gives another scope than such a rule is left out, and the command says so (#345).
 - **`check_document_set`**, on Windows: a link that only Windows understands, such as
   `C:\docs\a.md` or `sub\b.md`, leads nowhere, as on other systems. Write
   the path with `/`, from the root of the bundle or the folder of the document.

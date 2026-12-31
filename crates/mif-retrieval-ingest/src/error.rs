@@ -35,6 +35,18 @@ pub enum IngestError {
         /// Bundle-relative path of the document.
         path: String,
     },
+    /// The scope rules give the document another scope for each spelling of its namespace.
+    #[error(
+        "'{path}' is left out because the scope rules contradict each other for its namespace \
+         '{namespace}', which means the same with and without the underscore in front; put the \
+         rule that is to win first, with the namespace as the document has it"
+    )]
+    ScopesDiffer {
+        /// Bundle-relative path of the document.
+        path: String,
+        /// Its namespace.
+        namespace: String,
+    },
     /// The scope rules cannot be used.
     #[error("cannot use the scope rules in '{name}': {reason}")]
     Scopes {
@@ -149,7 +161,9 @@ impl ToProblem for IngestError {
                 "Path of another document",
             ),
             Self::NoScope { .. } => ("no-scope", "No scope rule matches"),
-            Self::Scopes { .. } => ("invalid-scopes", "Invalid scope rules"),
+            Self::Scopes { .. } | Self::ScopesDiffer { .. } => {
+                ("invalid-scopes", "Invalid scope rules")
+            },
             Self::Invalid { .. } => ("mif-retrieval-ingest-invalid-mif", "Invalid MIF document"),
             Self::PersonalData { .. } => ("personal-data", "Document holds personal data"),
         };
