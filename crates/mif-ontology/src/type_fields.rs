@@ -88,6 +88,21 @@ pub(crate) fn fixed_problems(
     symmetric.into_iter().chain(inverse).collect()
 }
 
+/// The number of the entry of `declared` that has the problem if what is declared for
+/// `kind` contradicts itself or an ontology: the one with the `inverse` that holds, or
+/// else with the `symmetric`.
+fn deciding_entry(declared: &DeclaredTypes, kind: &str) -> usize {
+    let last = |states: fn(&DeclaredType) -> bool| {
+        let entries: Vec<&DeclaredType> = declared.iter().collect();
+        entries
+            .iter()
+            .rposition(|one| one.name == kind && states(one))
+    };
+    last(|one| one.inverse.is_some())
+        .or_else(|| last(|one| one.symmetric.is_some()))
+        .unwrap_or_default()
+}
+
 /// The text of `field` in `stated`, a relationship of an ontology.
 fn text<'a>(stated: Option<&'a Value>, field: &str) -> Option<&'a str> {
     stated?.get(field)?.as_str()
@@ -225,12 +240,16 @@ impl OntologyCheck {
             let place = format!("relationship_types[{index}]");
             let inverse = one.inverse.as_deref();
             problems.extend(fixed_problems(&one.name, one.symmetric, inverse, &place));
-            problems.extend(self.contradiction(one, &place, named));
+            // Several entries can declare one type: what they state together counts.
+            if index == deciding_entry(declared, &one.name) {
+                let whole = declared.stated(&one.name);
+                problems.extend(self.contradiction(&whole, &place, named));
+            }
         }
         problems
     }
 
-    /// The problem of the declaration `one` at `place`, if it makes a type symmetric
+    /// The problem of what is declared for a type, `one`, at `place`, if it makes a type symmetric
     /// that has another inverse, or the other way round.
     fn contradiction(
         &self,

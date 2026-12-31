@@ -1024,4 +1024,16 @@ entity_types:
             assert_eq!((&found.record, &found.ontology), (&None, &None));
         }
     }
+
+    #[test]
+    fn a_problem_of_a_configuration_is_named_with_its_file_beside_an_error() {
+        let folder = folder();
+        let config = "relationship_types: [{name: Uses, symmetric: true}]";
+        write(folder.path(), ".mif/config.yaml", config);
+        let quay = record(folder.path(), "quay.md", 1, "berth", &["quay.md"]);
+        let findings = add(&mut set(&folder), &quay);
+        let error = refuse_errors(&findings).unwrap_err().to_string();
+        let expected = "config.yaml: fixed-core-type at relationship_types[0].symmetric";
+        assert!(error.contains(expected), "{error}");
+    }
 }
