@@ -1381,7 +1381,8 @@ them and none has the figure in digits, or when a passage has the figure but
 shares only a number in words with the sentence ("Team Seven", and a row of a
 table for "Seven"). "One", and other numbers below ten without a unit, are no
 figure. The sentence lists what could not be told in `unclear`. A passage
-without other words, such as a row of a table, can be about anything.
+with a number in words and no other word, such as a row of a table, can be about
+anything.
 
 To read such words as values was tried and given up (owner, 2026-12-30): each
 review found another way to write a number that got a wrong verdict. On 2,017
@@ -2044,7 +2045,7 @@ set gets a server of its own. Each served index is held to:
 | Questions with an answer whose every gold edge is counted in `question.names`, at the ends that it has | All |
 | Questions without an answer whose facts show a named document with none of a type asked for, or two with no document related to both | Reported, no threshold |
 | Questions whose every gold edge is shown by `mif_retrieval_find_path` and by `mif_retrieval_expand_neighborhood` | At least 0.8 |
-| Lines of prose with a figure, quoted from a whole section of a gold document, that `mif_retrieval_check_claims` supports, and the same with an invented figure that it does not | All |
+| Lines of prose with a figure, quoted from a whole section of a gold document, that `mif_retrieval_check_claims` supports, and the same with an invented figure that it does not. A document in which a number in words leaves the invented figure untold is not counted, but there has to be one that is | All |
 | 95th percentile of `mif_retrieval_search`, as the client measures it | At most 800 ms |
 
 A document may itself name one that its reader may not read, as the address of a

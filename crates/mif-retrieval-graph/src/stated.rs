@@ -10,7 +10,7 @@ use serde::Serialize;
 
 use crate::claims::{content_stems, figures, prose};
 use crate::pattern::Pattern;
-use crate::worded::{SCALE, figures_in_words, numbers, without_numbers};
+use crate::worded::{PART, SCALE, figures_in_words, numbers, without_numbers};
 
 const MONTHS: [&str; 12] = [
     "january",
@@ -41,6 +41,10 @@ static DATES: LazyLock<Vec<Pattern>> = LazyLock::new(|| {
         r"\b\d{1,2}:\d{2}(?::\d{2})?\b",
     ];
     patterns.map(Pattern::new).into()
+});
+/// What makes another number of digits before it: "45 million", "10 and a half".
+static GOES_ON: LazyLock<String> = LazyLock::new(|| {
+    format!(r"[\s\-]+(?i:(?:{SCALE})\b|and\s+(?:an?|one|two|three)\s+(?:half|{PART})\b)")
 });
 /// Where a sentence ends: at its closing punctuation before a space, unless
 /// what follows goes on in lower case.
@@ -158,14 +162,14 @@ impl Evidence {
         let passages = self
             .read
             .get_or_init(|| self.passages.iter().map(read).collect());
-        let other =
-            format!(r"|[\s\-]+(?:(?i:{SCALE})\b|and\s+(?:an?|one|three)\s+(?:half|quarter))");
-        let digits: BTreeSet<usize> = self.in_digits(figure, &other).map(|(at, _)| at).collect();
+        let other = format!("|{}", *GOES_ON);
+        let places = |other| self.in_digits(figure, other).map(|(at, _)| at);
+        let (all, plain): (BTreeSet<usize>, BTreeSet<usize>) =
+            (places("").collect(), places(&other).collect());
         let stated = passages.iter().enumerate().map(|(at, passage)| {
-            let states = digits.contains(&at);
-            if states && passage.shares(claim) {
+            if plain.contains(&at) && passage.shares(claim) {
                 Stated::Yes
-            } else if (states || passage.has_figure)
+            } else if (all.contains(&at) || passage.has_figure)
                 && (passage.shares(claim) || passage.may_share(claim))
             {
                 Stated::CannotTell
@@ -268,8 +272,15 @@ fn check(text: &str, cited: &[Evidence]) -> CheckedSentence {
         let places = stated.iter().enumerate();
         stated_by.extend(places.filter(|(_, s)| **s == Stated::Yes).map(|(at, _)| at));
     };
+    let digits = THOUSANDS.replace(&own, "$1");
     for figure in &found.figures {
-        hold(figure, &|e| e.states_number(figure, &claim));
+        let number = figure.replace('.', r"\.");
+        let larger = Pattern::new(&format!(r"(?:^|[^\d.]){number}{}", *GOES_ON));
+        if larger.is_match(&digits) {
+            hold(figure, &|_| Stated::CannotTell);
+        } else {
+            hold(figure, &|e| e.states_number(figure, &claim));
+        }
     }
     for date in &found.dates {
         hold(date, &|e| e.states_date(date).into());
@@ -480,6 +491,24 @@ mod tests {
                 "The sessions ran 30 minutes.",
                 "In phase two, thirty-minute sessions ran.",
             ),
+            (
+                "The boat is 10 and a quarter long.",
+                "The boat is 10 and a quarter long.",
+            ),
+            (
+                "The boat is 10 and a half metres.",
+                "The boat is 10.5 metres.",
+            ),
+            (
+                "The servers have 45 million users.",
+                "The servers have 45,000,000 users.",
+            ),
+            ("Latency is 0.5 seconds.", "Latency is point five seconds."),
+            ("Latency is 0.5 seconds.", "| zero point five |"),
+            ("33% of users left.", "| one third |"),
+            ("Load rose 10x.", "Load rose tenfold."),
+            ("Costs fell 50%.", "Costs halved."),
+            ("Errors rose 1%.", "Errors rose by a percent."),
             (
                 "The harbor plan is in fig. twelve.",
                 "The harbor plan is a drawing.",

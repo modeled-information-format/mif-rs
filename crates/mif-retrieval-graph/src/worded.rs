@@ -14,8 +14,10 @@ const HIGH: &str = "ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventee
 /// What makes another number of the one before it, also of one in digits.
 pub const SCALE: &str = "dozens?|hundreds?|thousands?|millions?|billions?|trillions?";
 /// Parts, which are ordinals as well: "one third", but "the third".
-const PART: &str = "(?:quarter|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|\
-    hundredth|thousandth)s?";
+pub const PART: &str = "(?:quarter|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|\
+    twentieth|hundredth|thousandth)s?";
+/// Words that are a number by themselves, as in "the load doubled".
+const TIMES: &str = "twice|thrice|(?:doubl|tripl|quadrupl)(?:e[sd]?|ing)|halv(?:ed?|ing)";
 /// What stands between the words of one number.
 const GAP: &str = r"[\s\-\x{2010}\x{2011}]+";
 const UNIT: &str = r"%|per\s?cent(?:age)?\b|times\b|fold\b|x\b";
@@ -23,13 +25,17 @@ const UNIT: &str = r"%|per\s?cent(?:age)?\b|times\b|fold\b|x\b";
 static NUMBER: LazyLock<Pattern> =
     LazyLock::new(|| Pattern::new(&format!(r"(?i)\b(?:{LOW}|{HIGH}|{SCALE})\b")));
 
-/// What can be a figure. A low number is one with a part, a decimal, or a unit.
+/// What can be a figure. A low number is one with a part, a decimal, a whole
+/// that it is out of, or a unit.
 static FIGURE: LazyLock<Pattern> = LazyLock::new(|| {
-    let low = format!(
-        r"(?:{LOW})(?:{GAP}(?:and\s+an?\s+)?{PART}\b|{GAP}point{GAP}(?:{LOW}|oh)\b|[\s\-\x{{2010}}\x{{2011}}]*(?:{UNIT}))"
-    );
-    let high = format!(r"(?:(?:{LOW}){GAP}(?:and\s+an?\s+)?)?(?:{HIGH}|{SCALE})\b");
-    let first = format!(r"(?:{low}|{high}|an?\s+{PART}\s+of\b|(?:twice|doubled|tripled)\b)");
+    let decimal = format!(r"point{GAP}(?:{LOW}|{HIGH}|oh)\b");
+    let of_whole = format!(r"\s+(?:in|out\s+of)\s+(?:{LOW})\b");
+    let unit = format!(r"[\s\-\x{{2010}}\x{{2011}}]*(?:{UNIT})");
+    let part = format!(r"{GAP}(?:and\s+an?\s+)?{PART}\b");
+    let low = format!(r"(?:{LOW})(?:{part}|{GAP}{decimal}|{of_whole}|{unit})");
+    let high = format!(r"(?:(?:{LOW}){GAP}(?:and\s+an?\s+)?)?(?:{HIGH}|{SCALE})(?:fold)?\b");
+    let single = format!(r"an?\s+(?:{PART}\s+of|per\s?cent)\b|(?:{TIMES})\b");
+    let first = format!(r"(?:{low}|{high}|{decimal}|{single})");
     let next =
         format!(r"{GAP}(?:and\s+(?:an?\s+)?)?(?:(?:{LOW}|{HIGH}|{SCALE}|{PART}|point)\b|{UNIT})");
     Pattern::new(&format!(r"(?i)\b{first}(?:{next})*"))
@@ -50,7 +56,7 @@ pub fn numbers(text: &str) -> BTreeSet<String> {
 
 /// `text` without its words of numbers, which do not say what it is about.
 pub fn without_numbers(text: &str) -> String {
-    NUMBER.replace(text, " ").into_owned()
+    NUMBER.replace(&FIGURE.replace(text, " "), " ").into_owned()
 }
 
 #[cfg(test)]
@@ -85,6 +91,15 @@ mod tests {
             "twice",
             "two dozens",
             "ten millions",
+            "point five",
+            "tenfold",
+            "hundredfold",
+            "double",
+            "halved",
+            "quadrupled",
+            "a percent",
+            "one twentieth",
+            "one in four",
         ] {
             let around = format!("It is {text}, they say.");
             assert_eq!(figures_in_words(&around), [text]);
@@ -110,7 +125,7 @@ mod tests {
         let text = "Seven of Twelve took one half-day.";
         let expected = ["half", "seven", "twelve"].map(str::to_string);
         assert_eq!(numbers(text), BTreeSet::from(expected));
-        assert_eq!(without_numbers(text), "  of   took    -day.");
+        assert_eq!(without_numbers(text), "  of   took  -day.");
     }
 
     #[test]
