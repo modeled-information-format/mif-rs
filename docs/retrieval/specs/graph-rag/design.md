@@ -334,8 +334,9 @@ not `derives`, so a lineage edge is never confused with an authored
 `derived-from`. An edge that leads to no document in the index has no inverse,
 nor has one from a document to itself. Where a type is declared twice in the
 configuration, each field is that of the last declaration that states it. Each document has the
-inverses of the ontology that it names. What `index_meta` holds is for all documents, so a type on
-which their ontologies differ is not in `inverse_types` or `type_weights`. A configuration or ontology file that
+inverses of the ontology that it names. What `index_meta` holds is for all documents, so
+`inverse_types` and `type_weights` have a type only where all the documents that use it agree on its
+inverse, or on its weight. A configuration or ontology file that
 cannot be read fails the run, since edges would be missing without a word.
 Until #367, the core types had weights of their own here, from 0.3 for `relates-to` to 1.0 for
 `supersedes`, and any other type had 0.8. Section 8.2 says that a tool should not put its own in
