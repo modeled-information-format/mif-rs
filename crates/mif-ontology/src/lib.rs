@@ -99,8 +99,9 @@ pub use confidence::{
     CalibrationConfig, ConfidenceTier, ExpansionConfig, SimilarityBand, assign_tier,
     assign_tier_with_negatives, band_by_score, cluster_by_mutual_similarity, negative_demotes,
 };
-pub use definition::{NamespaceDefinition, TraitDefinition, comparable_namespace};
+pub use definition::{NamespaceDefinition, TraitDefinition};
 pub use entity_type::{EntityType, EntityViolation};
+pub use mif_core::comparable_namespace;
 pub use phrases::Phrases;
 pub use relationships::{End, LinkProblem, Target, type_token};
 pub use resolved::{Conflict, ConflictKind, ResolvedOntology, TraitFields};

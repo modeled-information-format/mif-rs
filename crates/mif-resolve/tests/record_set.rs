@@ -12,7 +12,7 @@ mod record_set {
 
     const HARBOR: &str = "
 ontology: {id: harbor, version: 1.0.0}
-namespaces: {_semantic: {children: {harbors: {}}}}
+namespaces: {semantic: {children: {harbors: {}}}}
 entity_types:
   - {name: berth, base: semantic}
   - {name: ferry, base: semantic}
@@ -204,7 +204,7 @@ relationships:
         let ontology = json!({"id": "harbor"});
         let record = json!({
             "id": uuid(number), "type": "semantic", "created": "2026-01-01T00:00:00Z",
-            "namespace": "_semantic/harbors", "ontology": ontology, "entity": entity,
+            "namespace": "semantic/harbors", "ontology": ontology, "entity": entity,
         });
         write(folder.path(), file, &document(&record))
     }

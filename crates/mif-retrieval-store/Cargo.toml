@@ -16,6 +16,7 @@ workspace = true
 
 [dependencies]
 chrono.workspace = true
+mif-core.workspace = true
 mif-problem.workspace = true
 mif-resolve.workspace = true
 mif-retrieval-core.workspace = true

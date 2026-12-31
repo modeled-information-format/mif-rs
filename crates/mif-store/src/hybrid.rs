@@ -13,6 +13,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+use mif_core::namespace_spellings;
 use rusqlite::{OptionalExtension, params};
 
 use crate::{
@@ -303,12 +304,18 @@ impl VectorStore {
         let prefix = |prefix: &'_ Option<String>| -> Option<String> {
             prefix.clone().filter(|prefix| !prefix.is_empty())
         };
+        let namespace = prefix(&filter.namespace_prefix);
+        let spellings = namespace.iter().flat_map(|path| namespace_spellings(path));
+        let other = spellings
+            .into_iter()
+            .find(|path| Some(path) != namespace.as_ref());
         let mut stmt = self.conn.prepare(sql).map_err(query_error)?;
         let mut rows = stmt
             .query(params![
                 prefix(&filter.id_prefix),
                 prefix(&filter.source_prefix),
-                prefix(&filter.namespace_prefix)
+                namespace,
+                other
             ])
             .map_err(query_error)?;
 

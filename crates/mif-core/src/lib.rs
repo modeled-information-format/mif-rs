@@ -25,6 +25,7 @@ mod concept;
 mod entity;
 mod files;
 mod folders;
+mod namespace;
 mod ontology;
 mod urn;
 
@@ -41,6 +42,7 @@ pub use folders::{
     FolderSettings, Folders, FoldersError, create_folder, distinct_files, set_folder_arguments,
     unused_earlier_store,
 };
+pub use namespace::{comparable_namespace, namespace_spellings};
 pub use ontology::OntologyReference;
 pub use urn::{
     CONCEPT_URN_PREFIX, comparable_id, concept_urn, concept_uuid, id_spellings, is_concept_urn,

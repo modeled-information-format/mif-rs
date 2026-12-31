@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use mif_core::comparable_namespace;
 use mif_retrieval_core::{DocId, DocMeta, Instant, Stage, cmp_utf16};
 use mif_retrieval_graph::{Graph, Standing};
 use percent_encoding::percent_decode_str;
@@ -164,9 +165,12 @@ fn index_contents(graph: &Graph, work: &mut Work<'_>) -> Result<ResourceContents
     };
     let mut current = 0;
     for doc in graph.docs() {
-        count(&mut kinds.namespaces, doc.namespace.as_ref());
-        count(&mut kinds.concept_types, doc.concept_type.as_ref());
-        count(&mut kinds.entity_types, doc.entity_type.as_ref());
+        count(
+            &mut kinds.namespaces,
+            doc.namespace.as_deref().map(comparable_namespace),
+        );
+        count(&mut kinds.concept_types, doc.concept_type.as_deref());
+        count(&mut kinds.entity_types, doc.entity_type.as_deref());
         current += usize::from(graph.standing(&doc.id) == Some(Standing::Current));
     }
     let contents = Contents {
@@ -181,9 +185,9 @@ fn index_contents(graph: &Graph, work: &mut Work<'_>) -> Result<ResourceContents
     Ok(ResourceContents::text(text, INDEX).with_mime_type("application/json"))
 }
 
-fn count(counts: &mut BTreeMap<Name, usize>, kind: Option<&String>) {
+fn count(counts: &mut BTreeMap<Name, usize>, kind: Option<&str>) {
     if let Some(kind) = kind {
-        *counts.entry(Name(kind.clone())).or_default() += 1;
+        *counts.entry(Name::from(kind)).or_default() += 1;
     }
 }
 

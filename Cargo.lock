@@ -2075,6 +2075,7 @@ version = "0.22.0"
 dependencies = [
  "globset",
  "jsonschema",
+ "mif-core",
  "mif-ontology",
  "mif-problem",
  "mif-retrieval-core",
@@ -2135,6 +2136,7 @@ name = "mif-retrieval-store"
 version = "0.22.0"
 dependencies = [
  "chrono",
+ "mif-core",
  "mif-problem",
  "mif-resolve",
  "mif-retrieval-core",

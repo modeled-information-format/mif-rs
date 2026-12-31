@@ -86,10 +86,14 @@ entity_types:
         let name = format!("{}, strict: {strict}", case.display());
         let expected = std::fs::read_to_string(case.join("expected.yaml")).unwrap();
         let expected: Value = serde_norway::from_str(&expected).unwrap();
-        let stated = problems(&expected, |one| {
+        let mut stated = problems(&expected, |one| {
             let is_other = strict && one.get("strict").is_some();
             field(one, if is_other { "strict" } else { "severity" })
         });
+        // The cases write a namespace with an underscore until MIF#444 is done.
+        for [_, _, place, _] in &mut stated {
+            *place = place.replace("namespaces._semantic/", "namespaces.semantic/");
+        }
         let output = run(
             true,
             strict,

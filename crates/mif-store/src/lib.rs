@@ -418,7 +418,8 @@ END;";
 /// row. A release that predates passages rewrites the document row and
 /// leaves the passages behind; those no longer match and are ignored. A
 /// `NULL` filter parameter matches every row; a row whose `source` or
-/// `namespace` is `NULL` matches no prefix. Rows come in passage order, so
+/// `namespace` is `NULL` matches no prefix. The fourth parameter is another
+/// spelling of the namespace prefix, if there is one. Rows come in passage order, so
 /// the earliest of several equally scored passages is the one reported.
 const SEARCH_SQL: &str =
     "SELECT e.id, p.heading, COALESCE(p.dim, e.dim), COALESCE(p.vector, e.vector),
@@ -429,7 +430,8 @@ FROM embeddings e
 LEFT JOIN passages p ON p.doc_id = e.id AND p.content_hash = e.content_hash
 WHERE (?1 IS NULL OR substr(e.id, 1, length(?1)) = ?1)
   AND (?2 IS NULL OR substr(e.source, 1, length(?2)) = ?2)
-  AND (?3 IS NULL OR substr(e.namespace, 1, length(?3)) = ?3)
+  AND (?3 IS NULL OR substr(e.namespace, 1, length(?3)) = ?3
+    OR substr(e.namespace, 1, length(?4)) = ?4)
 ORDER BY e.id, p.ord";
 
 /// [`SEARCH_SQL`] for a database still on schema version 1 (see
@@ -442,7 +444,8 @@ FROM embeddings e
 LEFT JOIN passages p ON p.doc_id = e.id AND p.content_hash = e.content_hash
 WHERE (?1 IS NULL OR substr(e.id, 1, length(?1)) = ?1)
   AND (?2 IS NULL OR substr(e.source, 1, length(?2)) = ?2)
-  AND (?3 IS NULL OR substr(e.namespace, 1, length(?3)) = ?3)
+  AND (?3 IS NULL OR substr(e.namespace, 1, length(?3)) = ?3
+    OR substr(e.namespace, 1, length(?4)) = ?4)
 ORDER BY e.id, p.ord";
 
 /// [`SEARCH_SQL`] for a database still on schema version 0 (see
@@ -453,6 +456,7 @@ FROM embeddings
 WHERE (?1 IS NULL OR substr(id, 1, length(?1)) = ?1)
   AND ?2 IS NULL
   AND ?3 IS NULL
+  AND ?4 IS NULL
 ORDER BY id";
 
 /// Where a passage or a section sits in its document's body.
@@ -543,7 +547,8 @@ pub struct SearchFilter {
     pub id_prefix: Option<String>,
     /// Only documents whose source starts with this.
     pub source_prefix: Option<String>,
-    /// Only documents whose namespace starts with this.
+    /// Only documents whose namespace starts with this. A base type such as
+    /// `semantic` is the same with and without an underscore in front.
     pub namespace_prefix: Option<String>,
     /// Only documents whose entity type is one of these. Empty means any.
     /// A document stored without an entity type matches none.
@@ -3226,6 +3231,34 @@ mod tests {
             Some(DocumentOrigin::default())
         );
         assert_eq!(store.origin("urn:mif:absent").unwrap(), None);
+    }
+
+    #[test]
+    fn a_namespace_prefix_finds_both_spellings_of_a_base_type() {
+        let (_dir, store) = open_temp_store();
+        let vector = [1.0_f32, 0.0];
+        let passages = [passage(None, &vector)];
+        for (id, namespace) in [
+            ("urn:mif:new", "semantic/plans"),
+            ("urn:mif:old", "_semantic/plans"),
+            ("urn:mif:other", "semantic/notes"),
+        ] {
+            let namespace = Some(namespace);
+            let document = DocumentVectors {
+                namespace,
+                ..document(id, &vector, &passages)
+            };
+            store.upsert_document(&document).unwrap();
+        }
+        for prefix in ["semantic/pl", "_semantic/pl"] {
+            let filter = SearchFilter {
+                namespace_prefix: Some(prefix.to_string()),
+                ..SearchFilter::default()
+            };
+            let found = store.search(&vector, 10, &filter).unwrap();
+            let ids: Vec<&str> = found.iter().map(|hit| hit.id.as_str()).collect();
+            assert_eq!(ids, ["urn:mif:new", "urn:mif:old"], "{prefix}");
+        }
     }
 
     #[test]

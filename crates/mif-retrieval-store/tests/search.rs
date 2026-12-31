@@ -5,7 +5,7 @@ mod search {
     use std::path::Path;
 
     use mif_retrieval_core::{Instant, Principal};
-    use mif_retrieval_store::{Filter, Hit, Index};
+    use mif_retrieval_store::{Filter, Hit, Index, is_below};
     use rusqlite::Connection;
 
     type Passages = &'static [(&'static str, [f32; 2])];
@@ -165,6 +165,34 @@ mod search {
             ..Filter::default()
         };
         assert_eq!(found(&index, &episodic), []);
+    }
+
+    #[test]
+    fn a_base_type_is_found_with_and_without_an_underscore() {
+        let index = index("spellings");
+        let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("search-spellings.db");
+        let db = Connection::open(path).unwrap();
+        for (number, namespace) in [
+            (0, "semantic/plans"),
+            (1, "_semantic/plans/roof"),
+            (2, "_semantic/_plans"),
+        ] {
+            let id = format!("urn:mif:00000000-0000-4000-8000-00000000000{number}");
+            let sql = "UPDATE doc_meta SET namespace = ?1 WHERE id = ?2";
+            assert_eq!(db.execute(sql, [namespace, id.as_str()]).unwrap(), 1);
+        }
+        for space in ["semantic/plans", "_semantic/plans"] {
+            let filter = Filter {
+                namespaces: vec![space.to_string()],
+                ..Filter::default()
+            };
+            assert_eq!(found(&index, &filter), ['0', '1'], "{space}");
+            // The graph and the change feed compare with this one.
+            for held in ["semantic/plans", "_semantic/plans/roof"] {
+                assert!(is_below(Some(held), space), "{held} {space}");
+            }
+            assert!(!is_below(Some("semantic/_plans"), space), "{space}");
+        }
     }
 
     /// Requirement 11.2: what another scope says is in no ranking over the graph
