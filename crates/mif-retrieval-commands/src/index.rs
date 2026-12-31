@@ -145,11 +145,13 @@ impl Recipe {
     /// Brings the index `file` up to date. The caller holds [`turn`] on it, so
     /// that what is read here is not older than what another run wrote.
     pub fn build(&self, file: &Path) -> Result<Build, CommandError> {
+        // Before anything is read: whoever compares takes the build to have what is older.
+        let indexed_at = Instant::now();
         let extractor = Extractor {
             scopes: ScopeRules::parse(&self.scopes.text, &self.scopes.name)?,
             ontologies: Ontologies::of_bundle(&self.root)?,
             release: None,
-            indexed_at: Instant::now(),
+            indexed_at,
         };
         let ignore = self.ignored()?;
         let embedder = models_of(self.models.as_deref())?.load_embedder()?;

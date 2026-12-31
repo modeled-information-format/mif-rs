@@ -9,6 +9,7 @@ use percent_encoding::percent_decode_str;
 
 use crate::engine::Engine;
 use crate::resources::INDEX;
+use crate::updates::UpdateState;
 
 /// How often the server looks for a new build while somebody listens.
 pub const EVERY: Duration = Duration::from_secs(2);
@@ -17,10 +18,11 @@ pub const EVERY: Duration = Duration::from_secs(2);
 #[derive(Clone, Default)]
 pub struct Seen {
     build: Option<Instant>,
+    update: Option<UpdateState>,
     documents: BTreeMap<DocId, Content>,
 }
 
-/// What a new build changed.
+/// What a new build, or another state of the updates, changed.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct News {
     /// The addresses, of those asked about, whose content is another.
@@ -32,19 +34,27 @@ pub struct News {
 impl Engine {
     /// The documents of the index as it is.
     pub fn seen(&self) -> Option<Seen> {
+        let update = self.settings.updates.state();
         let index = self.index().ok()?;
         Some(Seen {
+            update,
             build: index.index_meta().ok()?.built_at,
             documents: index.contents(&self.settings.who).ok()?,
         })
     }
 
-    /// The documents of the index, when its build is not that of `before`, which
-    /// has none when the index could not be read then. An
+    /// The documents of the index, when its build or the state of its updates is not
+    /// that of `before`, which has no build when the index could not be read then. An
     /// index that cannot be read now is looked at again the next time.
     pub fn seen_since(&self, before: &Seen) -> Option<Seen> {
-        let build = self.version()?;
-        (Some(build) != before.build).then(|| self.seen())?
+        let update = self.settings.updates.state();
+        if Some(self.version()?) != before.build {
+            return self.seen();
+        }
+        (update != before.update).then(|| Seen {
+            update,
+            ..before.clone()
+        })
     }
 }
 
@@ -95,6 +105,7 @@ mod tests {
         let documents = documents.iter();
         Seen {
             build: None,
+            update: None,
             documents: documents
                 .map(|(n, path, hash)| (id(n), content(path, hash)))
                 .collect(),

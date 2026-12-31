@@ -37,7 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `index` (`built_at`, `age_seconds`): those of the eleven tools, and those of `search`,
   `impact`, `connect`, `changes`, and `gaps`, as text and as JSON. `list_changes` gives
   `complete_until` when it is asked beyond the build of the index, and the error "No such
-  document" names that instant and suggests `mif-retrieval index`.
+  document" names that instant and says whether to wait for the server or to run
+  `mif-retrieval index`.
 - **`mif-retrieval`**: the tools `list_relationships`, `expand_neighborhood`, `find_path`, and
   `read_concepts` with `about` give the `metadata` of each relationship, such as the
   condition under which it holds, and so does the command `connect`. Relationships that
@@ -142,6 +143,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`mif-retrieval search`** and each call of the server answer from one build of the index.
+  Before, a document could have the text of another when the index was updated meanwhile.
 - **`check_document_set`**, on Windows: a link that only Windows understands, such as
   `C:\docs\a.md` or `sub\b.md`, leads nowhere, as on other systems. Write
   the path with `/`, from the root of the bundle or the folder of the document.

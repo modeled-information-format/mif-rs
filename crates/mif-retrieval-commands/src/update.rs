@@ -71,6 +71,23 @@ enum Attempt {
 /// when it was written.
 type Files = BTreeMap<PathBuf, (u64, Option<SystemTime>)>;
 
+/// When the files were first seen as they are, and the build of the index then.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Sight {
+    at: Instant,
+    built_at: Option<Instant>,
+}
+
+impl Sight {
+    /// Whether another build, of `built_at`, has the files. One from the future was built
+    /// by another clock, which says nothing. The build of then has them neither, whatever
+    /// its time says: the clock may have been set back.
+    fn is_in(self, built_at: Option<Instant>) -> bool {
+        let recent = self.at..=Instant::now();
+        built_at != self.built_at && built_at.is_some_and(|at| recent.contains(&at))
+    }
+}
+
 /// What the looks at the files have shown so far.
 #[derive(Debug, Default)]
 struct Looks {
@@ -84,8 +101,8 @@ struct Looks {
     failed: Option<Clock>,
     /// When the index was built at the last look.
     built_at: Option<Instant>,
-    /// When the first look that showed the files as they were at the last one ended.
-    seen: Option<Instant>,
+    /// The first look that showed the files as they were at the last one.
+    seen: Option<Sight>,
 }
 
 impl Looks {
@@ -98,13 +115,14 @@ impl Looks {
         self.built_at = built_at;
     }
 
-    /// Since when the `files` are as a look that ended `now` shows them. A build that
+    /// The first look that showed the `files` as one that ended `now` does. A build that
     /// began later has them, whoever made it.
-    fn since(&mut self, files: &Files, now: Instant) -> Instant {
+    fn first(&mut self, files: &Files, now: Instant) -> Sight {
         if self.last.as_ref() != Some(files) {
             self.seen = None;
         }
-        *self.seen.get_or_insert(now)
+        let built_at = self.built_at;
+        *self.seen.get_or_insert(Sight { at: now, built_at })
     }
 
     /// After a look that failed: the files may be changing, so the next look alone is
@@ -172,10 +190,13 @@ impl Updater {
     /// Updates the index once. When that does not work, the answers say so until there
     /// is another build than the last one known, such as one by the command `index`.
     fn once(&self, mut last: Option<Instant>) {
-        let since = Instant::now();
+        let started = Sight {
+            at: Instant::now(),
+            built_at: last,
+        };
         let state = loop {
             last = self.built_at().or(last);
-            match self.attempt(since) {
+            match self.attempt(started) {
                 Attempt::Done => break None,
                 Attempt::Not(state) => break Some(state),
                 Attempt::Busy => std::thread::sleep(EVERY),
@@ -206,8 +227,8 @@ impl Updater {
             let state = match look {
                 Ok((Some(files), built_at)) => {
                     looks.sees(built_at);
-                    let since = looks.since(&files, ended);
-                    looks.next(files, Clock::now(), || self.attempt(since))
+                    let first = looks.first(&files, ended);
+                    looks.next(files, Clock::now(), || self.attempt(first))
                 },
                 // Once the index says again how it is made, it is updated at once.
                 Ok((None, _)) => {
@@ -236,12 +257,12 @@ impl Updater {
         Attempt::Not(UpdateState::Failed)
     }
 
-    /// Updates the index, unless a build that began after `since` is there.
-    fn attempt(&self, since: Instant) -> Attempt {
-        guarded(|| self.try_attempt(since))
+    /// Updates the index, unless it has a later build than the look `first`.
+    fn attempt(&self, first: Sight) -> Attempt {
+        guarded(|| self.try_attempt(first))
     }
 
-    fn try_attempt(&self, since: Instant) -> Attempt {
+    fn try_attempt(&self, first: Sight) -> Attempt {
         let refused = Attempt::Not(UpdateState::NotPossible);
         let Ok(turn) = turn(&self.file) else {
             return refused;
@@ -262,9 +283,7 @@ impl Updater {
             Ok((None, _)) => return refused,
             Err(error) => return self.failed(error.into()),
         };
-        // One from the future was built by another clock, which says nothing.
-        let recent = since..=Instant::now();
-        if built_at.is_some_and(|built_at| recent.contains(&built_at)) {
+        if first.is_in(built_at) {
             return Attempt::Done;
         }
         // The built-in model of this program may be another than that of the index.
@@ -454,14 +473,26 @@ mod tests {
         let mut looks = Looks::default();
         let [first, second, third] =
             ["2026-01-01", "2026-01-02", "2026-01-03"].map(|day| Instant::parse(day).unwrap());
-        assert_eq!(looks.since(&files(1), first), first);
+        let since = |looks: &mut Looks, size, at| looks.first(&files(size), at).at;
+        assert_eq!(since(&mut looks, 1, first), first);
         looks.next(files(1), Clock::now(), || Attempt::Busy);
-        assert_eq!(looks.since(&files(1), second), first);
+        assert_eq!(since(&mut looks, 1, second), first);
         looks.next(files(1), Clock::now(), || Attempt::Not(UpdateState::Failed));
         // Nor does what mends a failure make the files any newer.
         looks.sees(Some(second));
-        assert_eq!(looks.since(&files(1), third), first);
-        assert_eq!(looks.since(&files(2), third), third);
+        assert_eq!(since(&mut looks, 1, third), first);
+        assert_eq!(since(&mut looks, 2, third), third);
+
+        // The build that was there before has no change, also when the clock was set back.
+        let sight = looks.first(&files(2), third);
+        assert_eq!(sight.built_at, Some(second));
+        let seen = |built_at| Sight {
+            at: first,
+            built_at,
+        };
+        assert!(!seen(Some(second)).is_in(Some(second)));
+        assert!(seen(Some(first)).is_in(Some(second)));
+        assert!(!seen(None).is_in(None));
     }
 
     #[test]
@@ -612,7 +643,8 @@ mod tests {
         indexed(&root, &file, false).unwrap();
         let memory = Memory::default();
         let updater = updater(&root, &file, &memory);
-        let before = Instant::parse("2026-01-01").unwrap();
+        let sight = |at| Sight { at, built_at: None };
+        let before = sight(Instant::parse("2026-01-01").unwrap());
         let refused = Attempt::Not(UpdateState::NotPossible);
         assert_eq!(updater.attempt(before), refused);
 
@@ -637,7 +669,7 @@ mod tests {
         assert_eq!(updater.attempt(before), Attempt::Done);
         assert!(updater.look().unwrap().0.is_some());
         // It is of another model, which is seen without loading the one of the settings.
-        assert_eq!(updater.attempt(Instant::now()), refused);
+        assert_eq!(updater.attempt(sight(Instant::now())), refused);
         assert_eq!(memory.text(), "");
         // A build of a clock that is ahead says nothing about what has changed.
         let mut index = Index::open(&file).unwrap();
