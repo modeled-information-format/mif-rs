@@ -40,7 +40,7 @@ words cannot.
    that say otherwise: read them too, and tell the user of the conflict.
 4. Before you give figures, dates, or names, call `mif_retrieval_check_claims` with your
    draft and the ids you cite. Correct or leave out what is not supported.
-   A sentence whose `supported` is null was not checked: hold it to the documents yourself.
+   A sentence whose `supported` is null got no verdict: hold it to the documents yourself.
 5. If the documents do not answer, say so. The server gives no verdict on that.
    `question` in a search has the facts to judge by: the documents that the question
    names (`matched` says how: by `title`, by a `name`, by a `part` of a longer title, or only
