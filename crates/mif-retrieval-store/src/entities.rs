@@ -6,9 +6,10 @@ use mif_retrieval_core::{
     Alias, AliasKind, Citation, DocId, Entity, Instant, Mention, Merge, MergeStatus, Names,
     TypeText,
 };
-use rusqlite::{Row, named_params, params};
+use rusqlite::{Connection, Row, named_params, params};
 
 use crate::meta::{instant, parsed, stored};
+use crate::rows::all;
 use crate::{StoreError, Writer};
 
 /// An entity as one document has it, for comparing entities.
@@ -78,49 +79,53 @@ fn merge(row: &Row<'_>) -> Result<Merge, StoreError> {
     })
 }
 
-impl Writer<'_> {
-    /// What the document `id` names, and the vector of each entity.
-    pub(crate) fn names(&self, id: &DocId) -> Result<(Names, Vec<Vec<f32>>), StoreError> {
-        let entities = self.all(
-            "SELECT * FROM entities WHERE source_doc = ?1 ORDER BY urn",
+/// What the document `id` names, and the vector of each entity.
+pub fn names_of(conn: &Connection, id: &DocId) -> Result<(Names, Vec<Vec<f32>>), StoreError> {
+    let entities = all(
+        conn,
+        "SELECT * FROM entities WHERE source_doc = ?1 ORDER BY urn",
+        id,
+        |row| Ok((entity(row)?, vector(row)?)),
+    )?;
+    let (entities, vectors) = entities.into_iter().unzip();
+    let names = Names {
+        entities,
+        aliases: all(
+            conn,
+            "SELECT * FROM aliases WHERE source_doc = ?1 ORDER BY alias, target",
             id,
-            |row| Ok((entity(row)?, vector(row)?)),
-        )?;
-        let (entities, vectors) = entities.into_iter().unzip();
-        let names = Names {
-            entities,
-            aliases: self.all(
-                "SELECT * FROM aliases WHERE source_doc = ?1 ORDER BY alias, target",
-                id,
-                alias,
-            )?,
-            mentions: self.all(
-                "SELECT * FROM entity_mentions WHERE doc_id = ?1 ORDER BY entity_urn",
-                id,
-                |row| {
-                    Ok(Mention {
-                        entity: row.get("entity_urn")?,
-                        role: row.get("role")?,
-                    })
-                },
-            )?,
-            citations: self.all(
-                "SELECT * FROM citations WHERE doc_id = ?1 ORDER BY ord",
-                id,
-                |row| {
-                    Ok(Citation {
-                        url: row.get("url")?,
-                        title: row.get("title")?,
-                        role: row.get("role")?,
-                        citation_type: row.get("citation_type")?,
-                        relevance: row.get("relevance")?,
-                    })
-                },
-            )?,
-        };
-        Ok((names, vectors))
-    }
+            alias,
+        )?,
+        mentions: all(
+            conn,
+            "SELECT * FROM entity_mentions WHERE doc_id = ?1 ORDER BY entity_urn",
+            id,
+            |row| {
+                Ok(Mention {
+                    entity: row.get("entity_urn")?,
+                    role: row.get("role")?,
+                })
+            },
+        )?,
+        citations: all(
+            conn,
+            "SELECT * FROM citations WHERE doc_id = ?1 ORDER BY ord",
+            id,
+            |row| {
+                Ok(Citation {
+                    url: row.get("url")?,
+                    title: row.get("title")?,
+                    role: row.get("role")?,
+                    citation_type: row.get("citation_type")?,
+                    relevance: row.get("relevance")?,
+                })
+            },
+        )?,
+    };
+    Ok((names, vectors))
+}
 
+impl Writer<'_> {
     /// Writes what the document `id` names, in place of what it did.
     pub(crate) fn put_names(
         &self,

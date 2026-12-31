@@ -18,14 +18,62 @@ mod tools {
     use std::sync::{Arc, Mutex};
 
     use mif_ontology::CalibrationConfig;
-    use mif_retrieval_core::{Event, Level, Outcome, Principal};
-    use mif_retrieval_mcp::{Engine, Refusal, Settings};
+    use mif_retrieval_core::{Event, Level, Outcome, Principal, Stage};
+    use mif_retrieval_mcp::{Engine, Refusal, Settings, Watch};
     use mif_retrieval_models::{Embedder, ModelError, ModelId};
     use mif_retrieval_pipeline::Routing;
     use mif_retrieval_store::Index;
     use serde_json::{Value, json};
 
-    use crate::support::{SCOPES, Words, calls, engine, index, principal};
+    use crate::support::{SCOPES, Words, build_with, calls, engine, index, principal};
+
+    /// Runs what it holds once, when the second stage of a call begins.
+    struct Between<F>(std::cell::Cell<u8>, F);
+
+    impl<F: Fn()> Watch for Between<F> {
+        fn begins(&self, _: Stage) {
+            self.0.set(self.0.get().saturating_add(1));
+            if self.0.get() == 2 {
+                (self.1)();
+            }
+        }
+        fn cancelled(&self) -> bool {
+            false
+        }
+    }
+
+    #[test]
+    fn an_update_during_a_call_is_in_no_part_of_its_answer() {
+        let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("mcp-during-a-call");
+        let _ = std::fs::remove_dir_all(&folder);
+        let (root, file) = (folder.join("kb"), folder.join("index.db"));
+        std::fs::create_dir_all(&root).unwrap();
+        let write = |word: &str| {
+            let text = format!(
+                "---\nid: 00000000-0000-4000-8000-000000000001\ntype: semantic\n\
+                 created: 2026-01-01T00:00:00Z\ntitle: {word}\n---\n\n# {word}\n\n{word}.\n"
+            );
+            std::fs::write(root.join("a.md"), text).unwrap();
+            build_with(&file, &root, "default = \"local/_local\"").unwrap();
+        };
+        write("Before");
+        let engine = quiet(&file);
+        let ask = |watch: &dyn Watch| {
+            let Value::Object(arguments) = json!({"concept": "a.md"}) else {
+                unreachable!();
+            };
+            let answer = engine.call("mif_retrieval_get_concept", arguments, watch);
+            answer.unwrap().to_string()
+        };
+        let watch = Between(0.into(), || write("After"));
+        let answer = ask(&watch);
+        assert!(watch.0.get() >= 2, "{answer}");
+        assert!(
+            answer.contains("Before") && !answer.contains("After"),
+            "{answer}"
+        );
+        assert!(ask(&()).contains("After"));
+    }
 
     const TOOLS: [&str; 11] = [
         "search",
