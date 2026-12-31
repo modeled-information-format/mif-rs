@@ -27,8 +27,10 @@ and people are invented:
 
 ## Before you start
 
-You need Rust 1.95 or later and Git. Release 0.21.0 does not have these
-commands, so you build the program from the source.
+You need Git, for the example bundle, and `mif-cli` 0.22.0 or later. Here you
+build it from the source, which needs Rust 1.95 or later. If you have
+[installed it](../distribution/PACKAGE-MANAGERS.md#install-the-binaries), leave
+out the lines with `cargo` and `export`.
 
 ```sh
 git clone https://github.com/modeled-information-format/mif-rs.git
