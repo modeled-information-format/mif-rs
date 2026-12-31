@@ -682,11 +682,10 @@ impl Indexer<'_> {
     fn keep(&self, rows: DocRows, report: &mut BuildReport) -> Option<Draft> {
         let mut meta = rows.meta.clone();
         let scopes = &self.extractor.scopes;
-        let Some(scope) = scopes.scope(&meta.source, meta.namespace.as_deref()) else {
-            let path = meta.source.clone();
-            report.skip(&meta.source, &IngestError::NoScope { path });
-            return None;
-        };
+        let scope = scopes.assign(&meta.source, meta.namespace.as_deref());
+        let scope = scope
+            .map_err(|error| report.skip(&meta.source, &error))
+            .ok()?;
         meta.acl_scope = scope.clone();
         Some(Draft {
             meta,

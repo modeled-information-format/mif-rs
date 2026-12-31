@@ -310,6 +310,24 @@ provenance:
     }
 
     #[test]
+    fn a_document_that_the_rules_contradict_each_other_for_is_skipped_and_reported() {
+        let mut extractor = extractor();
+        let rules = "[[rules]]\nnamespace = 'semantic'\nscope = 'a/wide'\n\
+                     [[rules]]\npath = 'plans/**'\nscope = 'a/own'";
+        extractor.scopes = ScopeRules::parse(rules, "test").unwrap();
+        let text = document("namespace: _semantic/plans\n");
+        let (meta, report) = extract(&extractor, "plans/n.md", &text);
+        assert!(meta.is_none());
+        let problem = &report.skipped[0].problem;
+        assert!(problem.problem_type.contains("invalid-scopes"));
+        assert!(
+            problem.detail.contains("'_semantic/plans'"),
+            "{}",
+            problem.detail
+        );
+    }
+
+    #[test]
     fn the_digest_is_sha_256() {
         assert_eq!(
             content_hash("abc"),

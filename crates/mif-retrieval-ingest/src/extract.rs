@@ -7,9 +7,7 @@ use mif_retrieval_core::{DocMeta, Instant, lapse, parse_duration};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::{
-    BuildReport, IngestError, Notice, NoticeKind, Ontologies, Reading, ScopeRules, usual_form,
-};
+use crate::{BuildReport, Notice, NoticeKind, Ontologies, Reading, ScopeRules, usual_form};
 
 /// What the documents of one build have in common.
 #[derive(Debug, Clone)]
@@ -41,10 +39,8 @@ impl Extractor {
         let fields = Fields(&reading.document.projection);
         let id = reading.document.id.clone()?;
         let namespace = fields.text("/namespace");
-        let Some(scope) = self.scopes.scope(path, namespace.as_deref()) else {
-            report.skip(path, &IngestError::NoScope { path: path.clone() });
-            return None;
-        };
+        let scope = self.scopes.assign(path, namespace.as_deref());
+        let scope = scope.map_err(|error| report.skip(path, &error)).ok()?;
 
         let mut notices = Vec::new();
         let mut instant = |pointer: &str| {
