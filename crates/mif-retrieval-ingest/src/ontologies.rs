@@ -149,6 +149,7 @@ fn to_show(mut error: OntologyError, shown: fn(&Path) -> &Path) -> OntologyError
         OntologyError::Io { path, .. }
         | OntologyError::Yaml { path, .. }
         | OntologyError::Invalid { path, .. }
+        | OntologyError::InvalidStrategy { path, .. }
         | OntologyError::Deserialize { path, .. }
         | OntologyError::DuplicateEntityType { path, .. } => vec![path],
         OntologyError::DuplicateOntologyId {
@@ -333,7 +334,9 @@ mod tests {
         let good = "ontology:\n  id: seeds\n  version: 1.0.0\n";
         let types = "entity_types:\n  - name: seed\n    base: semantic\n";
         let twice = format!("{good}{types}  - name: seed\n    base: semantic\n");
+        let strategy = format!("{good}discovery:\n  strategies: [{{name: ships}}]\n");
         let cases = [
+            ("strategy", vec![("a.yaml", strategy.as_str())]),
             ("yaml", vec![("a.yaml", "a: [")]),
             ("invalid", vec![("a.yaml", "a: 1")]),
             ("type-twice", vec![("a.yaml", twice.as_str())]),
