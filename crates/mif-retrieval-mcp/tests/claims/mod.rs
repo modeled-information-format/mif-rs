@@ -32,9 +32,13 @@ fn an_answer_with_an_unclear_figure_is_not_called_supported() {
     for (more, supported) in [
         ("The team likes it.", json!(true)),
         ("The team wrote 20 reports.", json!(null)),
-        ("The team wrote 30 reports.", json!(false)),
-        ("It is 73914 in all.", json!(false)),
-        ("The team wrote 20 reports. It has 77 users.", json!(false)),
+        ("The room has 30 chairs.", json!(false)),
+        // The page has a number in words that nothing is said of.
+        ("It is 73914 in all.", json!(null)),
+        (
+            "The team wrote 20 reports. The room has 77 chairs.",
+            json!(false),
+        ),
     ] {
         let answer = check(&format!("{stated} {more}"));
         assert_eq!(answer["supported"], supported, "{more}: {answer}");

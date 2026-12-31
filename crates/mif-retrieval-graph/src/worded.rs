@@ -1,7 +1,10 @@
 //! Numbers in words, such as "thirty-four". The plugin reads none, so its own
 //! checks do not use these.
+//!
+//! Only a plain number from 1 to 99 is read. There are too many ways to write
+//! others to work them all out, and a wrong reading gives a wrong verdict: so all
+//! other words of numbers are unclear, and nothing is said of them.
 
-use std::collections::BTreeSet;
 use std::ops::Range;
 use std::sync::LazyLock;
 
@@ -34,7 +37,7 @@ const TENS: [&str; 8] = [
 ];
 const SCALES: &str = "hundred|thousand|million|billion|trillion";
 /// What makes another number of the words beside it.
-const OTHERS: &str = "dozen|point|hundredth|thousandth";
+const OTHERS: &str = "zero|nought|half|quarter|dozen|point|hundredth|thousandth";
 const ORDINALS: &str =
     "first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth";
 
@@ -74,8 +77,9 @@ static LOCATED: LazyLock<Pattern> = LazyLock::new(|| {
         r"(?i)\b(?:lines?|rows?|slides?|pages?|sections?|chapters?|steps?|figures?|tables?|appendix|phases?|versions?|levels?)\s+(?:\d[\d.]*\s*(?:to|and|or|,|[\-–/])\s*)+$",
     )
 });
-/// The most words that are read as one number.
-const LONGEST: usize = 10;
+/// What makes more of the number before it, as in "ten and a half".
+static MORE: LazyLock<Pattern> =
+    LazyLock::new(|| Pattern::new(r"(?i)^\s+and\s+(?:a|one|three)[\s\-]+(?:half|quarters?)\b"));
 
 /// A number from 1 to 99 that is written in words.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -93,38 +97,6 @@ impl Worded {
     /// one with a unit.
     pub const fn is_asserted(&self) -> bool {
         self.value >= 10 || self.unit
-    }
-}
-
-/// Words of numbers that can be read in more than one way, or that are a number
-/// above ninety-nine.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Unclear {
-    /// Where they are.
-    pub place: Range<usize>,
-    /// What they can be, in digits.
-    readings: BTreeSet<String>,
-}
-
-impl Unclear {
-    fn new(place: Range<usize>, words: &[Word<'_>]) -> Self {
-        let words: Vec<&str> = words.iter().map(|word| word.text.as_str()).collect();
-        let starts = 0..words.len();
-        let stretches = starts.flat_map(|start| {
-            let rest = words.get(start..).unwrap_or_default();
-            (1..=rest.len().min(LONGEST)).filter_map(move |length| rest.get(..length))
-        });
-        let readings = stretches.flat_map(|words| [number(words), year(words)]);
-        Self {
-            place,
-            readings: readings.flatten().collect(),
-        }
-    }
-
-    /// Whether they can be the number `figure`: all of the words, some of them,
-    /// as in "ten million-dollar homes", or a year.
-    pub fn may_be(&self, figure: &str) -> bool {
-        self.readings.contains(figure)
     }
 }
 
@@ -159,8 +131,9 @@ fn words_of(run: &str, start: usize) -> Vec<Word<'_>> {
 pub struct Numbers {
     /// Those from 1 to 99 that can be read in one way.
     pub clear: Vec<Worded>,
-    /// The others.
-    pub unclear: Vec<Unclear>,
+    /// Where the words of all others are: what can be read in more than one way,
+    /// and what is not a whole number from 1 to 99.
+    pub unclear: Vec<Range<usize>>,
 }
 
 impl Numbers {
@@ -178,65 +151,50 @@ impl Numbers {
             let after = text.get(run.end()..).unwrap_or_default();
             let between = located.and_then(|end| text.get(end..run.start()));
             let goes_on = between.is_some_and(|between| JOINED.is_match(between));
-            let goes_on = goes_on || LOCATED.is_match(before);
             if LOCATOR.is_match(before) || (goes_on && !OF.is_match(after)) {
                 located = Some(run.end());
                 continue;
             }
             let in_file = files.iter().any(|file| file.contains(&run.start()));
             if !in_file && !CLOCK.is_match(after) {
-                numbers.read(run.as_str(), run.start(), after);
+                let is_open = MORE.is_match(after) || LOCATED.is_match(before);
+                numbers.read(run.as_str(), run.start(), after, is_open);
             }
         }
         numbers
     }
 
     /// Reads the words `run`, which begin at `start` and have `after` behind them.
-    fn read(&mut self, run: &str, start: usize, after: &str) {
+    /// They are unclear in any case when `is_open`.
+    fn read(&mut self, run: &str, start: usize, after: &str, is_open: bool) {
         let words = words_of(run, start);
         let is_apart = |word: &Word<'_>| word.gap.contains(char::is_whitespace);
-        let mut words = words.as_slice();
-        // An ordinal before a number, as in "the first fifty", and "point" that is
-        // between no two numbers, as in "at one point".
-        while let [first, rest @ ..] = words
-            && (first.text == "point"
-                || (is_ordinal(&first.text) && rest.first().is_some_and(is_apart)))
-        {
-            words = rest;
-        }
-        let whole = words.len();
-        while let [rest @ .., last] = words
-            && last.text == "point"
-        {
-            words = rest;
-        }
-        // "Ten-second" is no ordinal, as "thirty-second" can be.
-        if let [first, last] = words
-            && last.text == "second"
-            && single(&first.text).is_some_and(|value| value < 20)
-        {
-            words = std::slice::from_ref(first);
-        }
+        // An ordinal before a number, as in "the first fifty".
+        let words = match words.as_slice() {
+            [first, rest @ ..] if is_ordinal(&first.text) && rest.first().is_some_and(is_apart) => {
+                rest
+            },
+            words => words,
+        };
         let (Some(first), Some(last)) = (words.first(), words.last()) else {
             return;
         };
         let place = first.place.start..last.place.end;
-        let after = if words.len() == whole { after } else { "" };
         let unit = UNIT.is_match(after);
         let is_apart = words.iter().skip(1).any(is_apart);
         // "Twenty one-page reports" are twenty, or a report of 21 pages is.
         let is_split = is_apart && !unit && COMPOUND.is_match(after);
-        if let Some(value) = value(words).filter(|_| !is_split) {
-            self.clear.push(Worded { value, place, unit });
-        } else if !is_none(words, unit, is_apart) {
-            self.unclear.push(Unclear::new(place, words));
+        match value(words).filter(|_| !is_split && !is_open) {
+            Some(value) => self.clear.push(Worded { value, place, unit }),
+            None if is_none(words, unit, is_apart) && !is_open => {},
+            None => self.unclear.push(place),
         }
     }
 
     /// `text`, whose numbers these are, without their words.
     pub fn without(&self, text: &str) -> String {
         let clear = self.clear.iter().map(|number| &number.place);
-        let mut places: Vec<_> = clear.chain(self.unclear.iter().map(|u| &u.place)).collect();
+        let mut places: Vec<_> = clear.chain(&self.unclear).collect();
         places.sort_by_key(|place| place.start);
         let mut rest = String::with_capacity(text.len());
         let mut from = 0;
@@ -254,14 +212,18 @@ fn is_ordinal(word: &str) -> bool {
     ORDINALS.split('|').any(|ordinal| ordinal == word) || matches!(word, "hundredth" | "thousandth")
 }
 
-/// Whether `words` state no number: ordinals, as in "thirty-fourth", and numbers
-/// below ten beside an ordinal, as in "one third". "Thirty-second" can be a time.
+/// Whether `words` state no number: ordinals, as in "thirty-fourth", numbers
+/// below ten beside one, as in "one third", "half" alone, and "point" as in "at
+/// one point". "Thirty-second" can be a time.
 fn is_none(words: &[Word<'_>], unit: bool, is_apart: bool) -> bool {
     let is_low = |word: &Word<'_>| {
         is_ordinal(&word.text) || single(&word.text).is_some_and(|value| value < 10)
     };
     match words {
-        [word] => is_ordinal(&word.text),
+        [word] => {
+            is_ordinal(&word.text) || matches!(word.text.as_str(), "point" | "half" | "quarter")
+        },
+        [first, last] if last.text == "point" => is_low(first),
         [_, last] if !is_apart && is_ordinal(&last.text) => last.text != "second",
         _ => !unit && words.iter().all(is_low),
     }
@@ -277,63 +239,6 @@ fn value(words: &[Word<'_>]) -> Option<u32> {
         },
         _ => None,
     }
-}
-
-/// The number that all of `words` are together, in digits: "one hundred and
-/// twenty" is 120, and "four point five" is 4.5.
-fn number(words: &[&str]) -> Option<String> {
-    let mut parts = words.splitn(2, |word| *word == "point");
-    let whole = whole(parts.next()?)?;
-    let Some(decimals) = parts.next() else {
-        return Some(whole.to_string());
-    };
-    let digit = |word: &&str| single(word).filter(|digit| *digit < 10);
-    let digits: Option<Vec<String>> = decimals
-        .iter()
-        .map(|word| digit(word).map(|digit| digit.to_string()))
-        .collect();
-    let digits = digits.filter(|digits| !digits.is_empty())?;
-    Some(format!("{whole}.{}", digits.concat()))
-}
-
-/// The whole number that `words` are.
-fn whole(words: &[&str]) -> Option<u64> {
-    let (mut total, mut part, mut scale) = (0_u64, 0_u64, u64::MAX);
-    let mut words = words.iter().filter(|word| **word != "and").peekable();
-    words.peek()?;
-    for word in words {
-        if let Some(value) = single(word) {
-            let below = if value < 10 { 10 } else { 100 };
-            // "Ten five" and "twenty thirty" are no number.
-            let fits = part % below == 0 && !(value < 10 && part % 100 == 10);
-            part = fits.then(|| part + u64::from(value))?;
-            continue;
-        }
-        let (times, is_part) = match *word {
-            "dozen" => (12, true),
-            "hundred" => (100, true),
-            "thousand" => (1_000, false),
-            "million" => (1_000_000, false),
-            "billion" => (1_000_000_000, false),
-            "trillion" => (1_000_000_000_000, false),
-            _ => return None,
-        };
-        if is_part {
-            part = (part < 100).then(|| part.max(1) * times)?;
-        } else {
-            total = (times < scale).then(|| total + part.max(1) * times)?;
-            (part, scale) = (0, times);
-        }
-    }
-    Some(total + part)
-}
-
-/// The year that `words` are, as in "nineteen ninety-five".
-fn year(words: &[&str]) -> Option<String> {
-    let (first, rest) = words.split_first()?;
-    let century = single(first).filter(|century| *century >= 10)?;
-    let years = whole(rest).filter(|years| (10..100).contains(years))?;
-    Some(format!("{century}{years}"))
 }
 
 fn single(word: &str) -> Option<u32> {
@@ -360,7 +265,7 @@ mod tests {
     #[test]
     fn every_pattern_can_be_read() {
         let all = [
-            &RUN, &UNIT, &CLOCK, &LOCATOR, &LOCATED, &FILE, &COMPOUND, &JOINED, &OF,
+            &RUN, &UNIT, &CLOCK, &LOCATOR, &LOCATED, &FILE, &COMPOUND, &JOINED, &OF, &MORE,
         ];
         assert!(all.iter().all(|pattern| pattern.is_readable()));
     }
@@ -381,10 +286,8 @@ mod tests {
             ("After step three and twelve boats", &[12]),
             ("a thirty-four-year lease", &[34]),
             ("a twenty five-percent rise", &[25]),
-            ("a ten-second pause", &[10]),
-            ("ten point-and-click games", &[10]),
-            ("at one point, and at the second one", &[1, 1]),
-            ("After step 3 and twelve boats", &[12]),
+            ("at one point, and at the second one", &[1]),
+            ("half of the thirty lamps", &[30]),
         ] {
             assert_eq!(read(text), (expected.to_vec(), 0), "{text}");
         }
@@ -398,7 +301,6 @@ mod tests {
             "at ten o'clock",
             "see page ten and step eleven",
             "see pages ten and twelve, or lines twenty to thirty",
-            "see pages 10, 11 and twelve of it",
             "read twelve-factor.md",
             "tenants, someone, and the twenties",
         ] {
@@ -409,37 +311,31 @@ mod tests {
     }
 
     #[test]
-    fn a_number_that_can_be_read_in_two_ways_is_unclear() {
-        for (text, may_be, is_not) in [
-            ("twenty one-page reports", &["20", "21", "1"][..], "30"),
-            ("fifteen thirty-minute talks", &["15", "30"], "45"),
-            ("ten first-place medals", &["10"], "11"),
-            ("a thirty second pause", &["30"], "32"),
-            ("a thirty-second timeout", &["30"], "32"),
-            ("in nineteen ninety-five", &["1995", "95"], "1996"),
-            ("thirty-four thousand", &["34000", "34"], "45"),
-            ("one hundred and twenty-page", &["120", "20"], "45"),
-            ("two million three hundred thousand", &["2300000"], "2300"),
-            ("a hundred", &["100"], "45"),
-            ("ten million-dollar homes", &["10", "10000000"], "45"),
-            ("ten point five", &["10.5", "10"], "10.6"),
-            ("two dozen", &["24"], "45"),
+    fn all_other_words_of_numbers_are_unclear() {
+        for text in [
+            "twenty one-page reports",
+            "twenty one-point wins",
+            "fifteen thirty-minute talks",
+            "ten first-place medals",
+            "a thirty second pause",
+            "a thirty-second timeout",
+            "in nineteen ninety-five",
+            "thirty-four thousand",
+            "one hundred and twenty-page",
+            "a hundred",
+            "45 million",
+            "half a million",
+            "ten million-dollar homes",
+            "ten point five",
+            "zero point five percent",
+            "ten point-and-click games",
+            "ten and a half",
+            "two dozen",
+            "pages 10 and twelve",
+            "in version 2, twelve of the servers",
         ] {
             assert_eq!(read(text), (vec![], 1), "{text}");
-            let found = &Numbers::of(text).unclear[0];
-            assert!(
-                may_be.iter().all(|figure| found.may_be(figure)),
-                "{text}: {found:?}"
-            );
-            assert!(!found.may_be(is_not), "{text}: {found:?}");
         }
-    }
-
-    /// A long row of such words is read in parts.
-    #[test]
-    fn many_words_of_numbers_are_read_in_time() {
-        let text = "one hundred ".repeat(1_600);
-        assert_eq!(read(&text), (vec![], 1));
     }
 
     #[test]

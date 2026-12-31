@@ -25,7 +25,7 @@ pub struct Checked {
     /// missing but one is `unclear`, or when no sentence has any.
     supported: Option<bool>,
     /// How many sentences got no verdict: no figure or date was found in them, or
-    /// a number in words can be read in more than one way.
+    /// none is known to be missing but one is `unclear`.
     without_verdict: usize,
     sentences: Vec<Sentence>,
     /// The cited documents that are not there, or not for the caller.
@@ -49,13 +49,14 @@ struct Verdict {
     /// The sentence.
     text: String,
     /// Whether it got a verdict. It gets none without a figure or a date, or when
-    /// a number in words, in it or in a document, can be read in more than one way.
+    /// none is known to be missing but one is `unclear`.
     checked: bool,
     /// Whether the documents state all its figures and dates; null without a
     /// verdict.
     supported: Option<bool>,
     /// The figures of which it cannot be told whether a document states them,
-    /// because a number in words can be read in more than one way.
+    /// because it, or a number in the document, is in words other than those from
+    /// one to ninety-nine, or because the document does not say what it is of.
     unclear: Vec<String>,
     /// The figures and dates that no document states; empty when they
     /// state all of them.

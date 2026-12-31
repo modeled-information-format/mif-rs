@@ -1374,13 +1374,15 @@ The plugin lets a line that says "(computed" state any figure; a draft answer
 cannot excuse itself that way.
 
 A sentence gets no verdict when it has no figure or date, and when the check
-cannot tell. The check cannot tell when a number in words can be read in more
-than one way ("twenty one-page reports"), when it is above ninety-nine, or when a
+cannot tell. Of the numbers in words only a plain one from 1 to 99 is read. The
+check cannot tell when a passage about the same thing has any other words of
+numbers ("twenty one-page reports", "45 million", "half a million"), or when a
 passage has the figure but shares only another number in words with the sentence
 ("Team Seven", and a row of a table for "Seven"); "one" does not count here. The
-sentence lists such figures in `unclear`. A figure that no reading gives
-is missing all the same, and a clear passage settles an unclear one (owner,
-2026-12-30, after two reviews found that a verdict on such words was often wrong).
+sentence lists such figures in `unclear`. A clear passage settles an unclear one,
+and a whole sentence that is copied from a document is stated. To work out what
+such words can mean was tried and given up: each review found another way to
+write a number that got a wrong verdict (owner, 2026-12-30: "cannot tell").
 
 **No verdict, but facts (D64)**: a search does not say whether the documents
 answer the question. `untrusted.question` has what a reader judges by, for the

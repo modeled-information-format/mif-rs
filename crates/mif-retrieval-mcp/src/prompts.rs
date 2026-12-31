@@ -52,7 +52,8 @@ const KINDS: [Kind; 5] = [
             3. Read the documents you rest on with mif_retrieval_get_concept. Prefer current ones, \
             and say so when one is stale.\n\
             4. Write the answer, with the id of a document behind each claim. Hold it to them with \
-            mif_retrieval_check_claims, and correct or leave out what is not supported.\n\
+            mif_retrieval_check_claims, and correct or leave out what is not supported. Where \
+            `supported` is null, read the document yourself.\n\
             5. If the documents do not answer the question, say so.",
     },
     Kind {

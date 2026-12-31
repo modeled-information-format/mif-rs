@@ -104,7 +104,8 @@ transcribed beside the code (`claims.rs` and `stated.rs` in
 It differs on purpose in two things. It also reads numbers in words, from ten to
 ninety-nine, or below ten as a percentage, in the answer and in the documents;
 the plugin reads digits only. And it gives no verdict on a sentence without a
-figure or date, or with a number in words that can be read in more than one way.
+figure or date, or where other words of numbers, such as "45 million", may matter,
+unless a document has the whole sentence as it is.
 
 Three more groups of that file are about an author's bundle and not about an
 answer: lines that rest on an outside source named by tag, citations that the
