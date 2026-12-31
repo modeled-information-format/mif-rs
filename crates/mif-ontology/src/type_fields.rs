@@ -23,6 +23,11 @@ const CORE: [(&str, &str); 9] = [
     ("mentioned-in", "mentions"),
 ];
 
+/// The names of the core types.
+pub(crate) fn core_types<'a>() -> impl Iterator<Item = &'a str> {
+    CORE.iter().map(|(name, _)| *name)
+}
+
 /// The inverse of `kind`, if it is a core type.
 pub(crate) fn core_inverse(kind: &str) -> Option<&'static str> {
     let of_kind = CORE.iter().find(|(name, _)| *name == kind);

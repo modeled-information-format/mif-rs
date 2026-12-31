@@ -12,6 +12,7 @@ use std::hash::BuildHasher;
 use serde_json::{Map, Value};
 
 use crate::definition::collect_paths;
+use crate::discovery::{Route, routes_of};
 use crate::{
     EntityType, EntityViolation, OntologyDefinition, OntologyError, TraitDefinition,
     comparable_namespace, resolve_chain_of, resolve_known_chain_of,
@@ -98,6 +99,7 @@ pub struct ResolvedOntology {
     /// The relationships whose `inverse` is stated differently, also where that is
     /// no conflict.
     inverses_differ: BTreeSet<String>,
+    routes: BTreeMap<String, Route>,
     conflicts: Vec<Conflict>,
 }
 
@@ -211,6 +213,7 @@ impl ResolvedOntology {
             relationships,
             own_relationships: own.cloned().unwrap_or_default(),
             inverses_differ,
+            routes: routes_of(chain),
             conflicts: Vec::new(),
         };
         in_conflict.retain(|one| {
@@ -436,6 +439,14 @@ impl ResolvedOntology {
     #[must_use]
     pub const fn relationships(&self) -> &BTreeMap<String, Value> {
         &self.relationships
+    }
+
+    /// The routes through the relationships that the chain names in its discovery
+    /// strategies, by name (MIF specification, section 10.8.4). They are hints. Of two
+    /// with one name, the one nearer this ontology holds as a whole.
+    #[must_use]
+    pub const fn routes(&self) -> &BTreeMap<String, Route> {
+        &self.routes
     }
 
     /// What the ontology itself states of relationships, by name.

@@ -591,4 +591,27 @@ entity_types: [{name: berth, base: semantic, traits: [moored, rated]}]
         assert_eq!(record_id(&json!({"@id": "plain"})), Some("plain"));
         assert_eq!(record_id(&json!({})), None);
     }
+
+    #[test]
+    fn a_route_that_follows_an_inverse_is_told_which_type_to_use() {
+        let yaml = "
+ontology: {id: harbor, version: 1.0.0}
+entity_types: [{name: berth, base: semantic}]
+relationships:
+  moors-at: {inverse: holds}
+discovery:
+  strategies:
+    - {name: ships, start: berth, follow: [holds, {type: contains}, tows]}
+";
+        let check = check(&[yaml]).unwrap();
+        let problems = check.ontology("harbor");
+        let messages: Vec<&str> = problems.iter().map(|one| one.message.as_str()).collect();
+        assert_eq!(messages.len(), 3, "{messages:?}");
+        assert!(
+            messages[0].contains("inverse of 'moors-at'"),
+            "{messages:?}"
+        );
+        assert!(messages[1].contains("inverse of 'part-of'"), "{messages:?}");
+        assert!(!messages[2].contains("inverse"), "{messages:?}");
+    }
 }

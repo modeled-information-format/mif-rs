@@ -77,6 +77,7 @@
 mod check;
 pub mod confidence;
 mod definition;
+mod discovery;
 pub mod entity_type;
 mod phrases;
 mod relationships;
@@ -101,6 +102,7 @@ pub use confidence::{
     assign_tier_with_negatives, band_by_score, cluster_by_mutual_similarity, negative_demotes,
 };
 pub use definition::{NamespaceDefinition, TraitDefinition};
+pub use discovery::{Direction, Discovery, Route, Step, Strategy};
 pub use entity_type::{EntityType, EntityViolation};
 pub use mif_core::comparable_namespace;
 pub use phrases::Phrases;
@@ -141,8 +143,8 @@ struct OntologyDefinitionFile {
 /// One ontology definition document: its metadata, and the namespaces, entity
 /// types, traits, and relationships it declares.
 ///
-/// Covers every section of `ontology.schema.json` but `discovery`, which is
-/// not modeled. This is what one definition declares by itself;
+/// Covers every section of `ontology.schema.json`, but of `discovery` only the
+/// `strategies`. This is what one definition declares by itself;
 /// [`ResolvedOntology`] is the view across its `extends` chain.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct OntologyDefinition {
@@ -167,6 +169,10 @@ pub struct OntologyDefinition {
     /// the document has no `relationships` section.
     #[serde(default)]
     pub relationships: BTreeMap<String, Value>,
+    /// The routes through the relationships that the definition names. Empty when
+    /// the document has no `discovery` section.
+    #[serde(default)]
+    pub discovery: Discovery,
 }
 
 /// Errors from loading or resolving ontology definitions.
