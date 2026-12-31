@@ -148,7 +148,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`mif-retrieval`, `mif-cli`, and `mif-mcp`**: a scope rule, a filter, or a
   `--namespace-prefix` with `semantic/plans` also finds the documents in `_semantic/plans`, and
   the other way round. Before, a rule in the other spelling did not apply, and a document could
-  get the default scope unnoticed. Run `mif-retrieval index` again for the scopes (#345).
+  get the default scope unnoticed. Run `mif-retrieval index` again for the scopes, with the
+  same arguments as before. A `scopes.toml` is refused when it has rules in both spellings for
+  the same documents and with different scopes: write them in one spelling (#345).
 - **`check_document_set`**, on Windows: a link that only Windows understands, such as
   `C:\docs\a.md` or `sub\b.md`, leads nowhere, as on other systems. Write
   the path with `/`, from the root of the bundle or the folder of the document.

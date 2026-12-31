@@ -67,6 +67,9 @@ impl ScopeRules {
     /// Reads the rules from the text of a `scopes.toml`. `name` is for messages.
     pub fn parse(text: &str, name: &str) -> Result<Self, IngestError> {
         let file: File = toml::from_str(text).map_err(|e| invalid(name, &e.to_string()))?;
+        if let Some(reason) = contradiction(&file.rules) {
+            return Err(invalid(name, &reason));
+        }
         let rules = file
             .rules
             .into_iter()
@@ -86,15 +89,45 @@ impl ScopeRules {
     pub fn scope(&self, path: &str, namespace: Option<&str>) -> Option<&Scope> {
         let matches = |matcher: &Matcher| match matcher {
             Matcher::Path(glob) => glob.is_match(path),
-            Matcher::Namespace(prefix) => namespace.is_some_and(|name| {
-                comparable_namespace(name)
-                    .strip_prefix(prefix.as_str())
-                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
-            }),
+            Matcher::Namespace(prefix) => {
+                namespace.is_some_and(|name| is_within(comparable_namespace(name), prefix))
+            },
         };
         let rule = self.rules.iter().find(|(matcher, _)| matches(matcher));
         rule.map(|(_, scope)| scope).or(self.default.as_ref())
     }
+}
+
+/// Whether the namespace `name` is `prefix` or below it.
+fn is_within(name: &str, prefix: &str) -> bool {
+    name.strip_prefix(prefix)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
+/// Why two of `rules` cannot be told apart. Both spellings of a base type mean the
+/// same, so a rule can take the documents that one in the other spelling was for, and
+/// give them a wider scope. In one spelling, their order says what is meant.
+fn contradiction(rules: &[Rule]) -> Option<String> {
+    let named = |rule: &Rule| Some((rule.namespace.clone()?, rule.scope.clone()));
+    let named: Vec<(String, Scope)> = rules.iter().filter_map(named).collect();
+    let pairs = (1..).zip(&named).flat_map(|(next, first)| {
+        let later = named.get(next..).unwrap_or_default();
+        later.iter().map(move |second| (first, second))
+    });
+    let mut pairs = pairs.filter(|((first, one), (second, other))| {
+        let [a, b] = [first, second].map(|name| name.strip_suffix('/').unwrap_or(name));
+        let (plain_a, plain_b) = (comparable_namespace(a), comparable_namespace(b));
+        let is_spelled_alike = (a == plain_a) == (b == plain_b);
+        let overlap = is_within(plain_a, plain_b) || is_within(plain_b, plain_a);
+        one != other && !is_spelled_alike && overlap
+    });
+    pairs.next().map(|((first, _), (second, _))| {
+        format!(
+            "the rules for '{first}' and '{second}' are for the same documents, since a base \
+             type means the same with and without an underscore: write both without it, with \
+             the rule that is to win first"
+        )
+    })
 }
 
 fn matcher(namespace: Option<String>, path: Option<String>) -> Result<Matcher, String> {
@@ -206,6 +239,35 @@ mod tests {
                 assert_eq!(found.as_deref(), Some("a/b"), "{rule} {namespace}");
             }
             assert_eq!(scope(&rules, "x", Some("semantic/_plans")), None);
+        }
+    }
+
+    /// Else a private document could get the scope of the wider rule unnoticed.
+    #[test]
+    fn rules_in_both_spellings_must_not_contradict_each_other() {
+        let parsed = |first: &str, second: &str, scope: &str| {
+            let rules = format!(
+                "[[rules]]\nnamespace = \"{first}\"\nscope = \"a/b\"\n\
+                 [[rules]]\nnamespace = \"{second}\"\nscope = \"{scope}\""
+            );
+            ScopeRules::parse(&rules, "test")
+        };
+        for (first, second) in [
+            ("semantic", "_semantic/plans"),
+            ("_semantic/plans", "semantic/"),
+            ("semantic/plans", "_semantic/plans"),
+        ] {
+            let refusal = parsed(first, second, "a/c").unwrap_err().to_string();
+            assert!(refusal.contains(first), "{refusal}");
+            parsed(first, second, "a/b").unwrap();
+        }
+        for (first, second) in [
+            ("semantic/plans", "semantic"),
+            ("_semantic/plans", "_semantic"),
+            ("semantic/plans", "_semantic/plan"),
+            ("semantic", "_episodic"),
+        ] {
+            parsed(first, second, "a/c").unwrap();
         }
     }
 
