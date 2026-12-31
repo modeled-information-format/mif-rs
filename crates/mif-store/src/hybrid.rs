@@ -305,17 +305,18 @@ impl VectorStore {
             prefix.clone().filter(|prefix| !prefix.is_empty())
         };
         let namespace = prefix(&filter.namespace_prefix);
-        let spellings = namespace.iter().flat_map(|path| namespace_spellings(path));
-        let other = spellings
-            .into_iter()
-            .find(|path| Some(path) != namespace.as_ref());
+        // A document passes when either spelling of its namespace starts so.
+        let is_in = |held: Option<String>| {
+            namespace.as_ref().is_none_or(|prefix| {
+                let spellings = held.iter().flat_map(|held| namespace_spellings(held));
+                spellings.into_iter().any(|one| one.starts_with(prefix))
+            })
+        };
         let mut stmt = self.conn.prepare(sql).map_err(query_error)?;
         let mut rows = stmt
             .query(params![
                 prefix(&filter.id_prefix),
-                prefix(&filter.source_prefix),
-                namespace,
-                other
+                prefix(&filter.source_prefix)
             ])
             .map_err(query_error)?;
 
@@ -327,15 +328,18 @@ impl VectorStore {
             let id: String = row.get(0).map_err(query_error)?;
             let entity_type: Option<String> = row.get(6).map_err(query_error)?;
             let concept_type: Option<String> = row.get(7).map_err(query_error)?;
-            if !type_passes(
-                entity_type.as_deref(),
-                &filter.entity_types,
-                &filter.exclude_entity_types,
-            ) || !type_passes(
-                concept_type.as_deref(),
-                &filter.concept_types,
-                &filter.exclude_concept_types,
-            ) {
+            if !is_in(row.get(8).map_err(query_error)?)
+                || !type_passes(
+                    entity_type.as_deref(),
+                    &filter.entity_types,
+                    &filter.exclude_entity_types,
+                )
+                || !type_passes(
+                    concept_type.as_deref(),
+                    &filter.concept_types,
+                    &filter.exclude_concept_types,
+                )
+            {
                 continue;
             }
             let dim_raw: i64 = row.get(2).map_err(query_error)?;
