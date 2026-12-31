@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Write;
+use std::fs::File;
 use std::path::PathBuf;
 
 use clap::{Args, Subcommand};
@@ -10,6 +11,7 @@ use mif_retrieval_ingest::{Decision, called, decide};
 use mif_retrieval_store::Index;
 use serde::Serialize;
 
+use crate::index::wait_for_turn;
 use crate::options::Options;
 use crate::settings::{CommandError, as_json, must_be_indexed};
 
@@ -54,11 +56,13 @@ pub struct DecideArgs {
 }
 
 impl Place {
-    fn open(self, options: &Options) -> Result<Index, CommandError> {
+    /// The index, and the turn to change it, which a server may have to finish first.
+    fn open(self, options: &Options) -> Result<(Index, Option<File>), CommandError> {
         let (folders, config) = options.configuration(self.config.as_deref())?;
         let file = config.named_or_of(self.index, &folders, self.root.as_deref())?;
         must_be_indexed(&file)?;
-        Ok(Index::open(&file)?)
+        let turn = wait_for_turn(&file);
+        Ok((Index::open(&file)?, turn))
     }
 }
 
@@ -67,7 +71,7 @@ impl EntitiesCommand {
         match self {
             Self::Merges(place) => {
                 let json = options.json(place.json);
-                let mut index = place.open(options)?;
+                let (mut index, _turn) = place.open(options)?;
                 let writer = index.writer()?;
                 let (merges, names) = (writer.merges()?, called(&writer.entities()?));
                 if json {
@@ -90,7 +94,7 @@ impl EntitiesCommand {
 impl DecideArgs {
     fn decide(self, options: &Options, decision: Decision) -> Result<String, CommandError> {
         let json = options.json(self.place.json);
-        let mut index = self.place.open(options)?;
+        let (mut index, _turn) = self.place.open(options)?;
         let merge = decide(&mut index, &self.merge_id, decision, Instant::now())?;
         let names = called(&index.writer()?.entities()?);
         if json {
@@ -181,6 +185,25 @@ mod tests {
     struct Program {
         #[command(subcommand)]
         command: EntitiesCommand,
+    }
+
+    /// A server that updates the index holds it for longer than `SQLite` waits.
+    #[test]
+    fn a_command_waits_for_an_update_that_is_running() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("kb.db");
+        drop(Index::open(&file).unwrap());
+        let held = wait_for_turn(&file).unwrap();
+        let named = file.to_str().unwrap().to_string();
+        let command = std::thread::spawn(move || {
+            let arguments = ["entities", "merges", "--index", &named];
+            let command = Program::parse_from(arguments).command;
+            command.run(&Options::default()).unwrap()
+        });
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(!command.is_finished());
+        drop(held);
+        assert_eq!(command.join().unwrap(), "No two entities look like one.\n");
     }
 
     #[test]

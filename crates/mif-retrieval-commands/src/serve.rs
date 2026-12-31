@@ -2,7 +2,7 @@
 
 use clap::Args;
 use mif_retrieval_core::Instant;
-use mif_retrieval_mcp::{Engine, Settings, Updates, serve_stdio};
+use mif_retrieval_mcp::{Engine, Settings, UpdateState, Updates, serve_stdio};
 
 use crate::log::{Log, LogArgs};
 use crate::open::OpenArgs;
@@ -35,21 +35,30 @@ impl ServeArgs {
         let (folders, mut config) = self.open.configuration(options)?;
         let log = Log::open(self.log, std::mem::take(&mut config.log))?;
         log.take_panics();
-        let bundle = self.open.bundle()?;
-        let mode = match (self.update, &bundle) {
-            (Some(mode), None) if mode != UpdateMode::Off => {
+        let (has_root, has_index) = self.open.names();
+        let mode = match self.update {
+            Some(mode) if !has_root && mode != UpdateMode::Off => {
                 return Err(CommandError::Settings(
                     "--update needs the folder of the bundle; name it before the options"
                         .to_string(),
                 ));
             },
-            (Some(mode), _) => mode,
+            Some(mode) => mode,
             // An answer that is to come out the same needs the same index.
-            (None, _) if self.now.is_some() => UpdateMode::Off,
-            (None, _) => config.update.unwrap_or_default(),
+            None if self.now.is_some() => UpdateMode::Off,
+            None => config.update.unwrap_or_default(),
+        };
+        let updates = Updates::default();
+        let bundle = match mode {
+            UpdateMode::Off => None,
+            // The index answers without the folder, which may be on a drive that is away.
+            _ if has_index => self.open.bundle().unwrap_or_else(|_| {
+                updates.set(Some(UpdateState::NotPossible));
+                None
+            }),
+            _ => self.open.bundle()?,
         };
         let opened = self.open.open(&folders, &config)?;
-        let updates = Updates::default();
         let keeper = bundle.map(|root| Updater {
             root,
             file: opened.file.clone(),

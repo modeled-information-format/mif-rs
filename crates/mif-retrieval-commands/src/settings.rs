@@ -309,6 +309,13 @@ impl Config {
         Ok(Routing::parse(&text)?)
     }
 
+    /// Where the calibration of entity linking is, if there is one: beside the file
+    /// of search models, or else in the folder for settings.
+    pub fn calibration_file(&self, models: Option<&PathBuf>, folders: &Folders) -> PathBuf {
+        let models = models.or(self.models.as_ref()).and_then(|f| f.parent());
+        models.unwrap_or(&folders.config).join(CALIBRATION)
+    }
+
     /// How sure entity linking must be: what `calibration.json` beside the file
     /// of search models says, or else the built-in one, when it is for the
     /// embedding model `embedder`.
@@ -319,8 +326,7 @@ impl Config {
         embedder: &str,
     ) -> Result<CalibrationConfig, CommandError> {
         let refuse = |reason: String| CommandError::Settings(reason);
-        let models = models.or(self.models.as_ref()).and_then(|f| f.parent());
-        let file = models.unwrap_or(&folders.config).join(CALIBRATION);
+        let file = self.calibration_file(models, folders);
         let calibration: CalibrationConfig = if file.exists() {
             CalibrationConfig::load_or_default(&file).map_err(|e| refuse(e.to_string()))?
         } else {

@@ -53,7 +53,15 @@ impl Options {
         &self,
         named: Option<&Path>,
     ) -> Result<(Folders, Config), CommandError> {
-        let folders = Folders::of_environment(self.data_dir.clone())?;
+        self.configuration_in(Folders::of_environment(self.data_dir.clone())?, named)
+    }
+
+    /// The same, with the default in `folders`.
+    pub(crate) fn configuration_in(
+        &self,
+        folders: Folders,
+        named: Option<&Path>,
+    ) -> Result<(Folders, Config), CommandError> {
         let mut config = Config::load(named, &folders)?;
         if self.data_dir.is_some() {
             config.index_dir = None;

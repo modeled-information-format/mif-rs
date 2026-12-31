@@ -68,6 +68,11 @@ impl OpenArgs {
         options.configuration(self.config.as_deref())
     }
 
+    /// Whether the folder of the bundle is named, and whether the index is.
+    pub const fn names(&self) -> (bool, bool) {
+        (self.root.is_some(), self.index.is_some())
+    }
+
     /// The folder of the bundle, whole, when one is named.
     pub fn bundle(&self) -> Result<Option<PathBuf>, CommandError> {
         self.root.as_deref().map(bundle).transpose()

@@ -244,16 +244,41 @@ fn a_server_that_watches_takes_in_what_changes_and_nothing_else() {
     };
     write(1, "pump.md", "Pump");
     write(2, "drafts/valve.md", "Valve");
+    write(4, "private/lever.md", "Lever");
+    let settings = bench.at("config").join("mif-retrieval");
+    std::fs::create_dir_all(&settings).unwrap();
+    std::fs::write(settings.join("config.toml"), "ignore = ['private/**']").unwrap();
     let cache = mif_core::Folders::load().unwrap().cache.unwrap();
     let program = |arguments: &[&str]| {
         let mut program = bench.with_network(arguments);
         program.args(["--cache-dir", text(&cache)]);
         program
     };
-    let index = ["index", text(&kb), "--ignore", "drafts/**"];
+    let file = bench.at("index.db");
+    let named = ["--index", text(&file)];
+    let index = [
+        "index",
+        text(&kb),
+        "--ignore",
+        "drafts/**",
+        named[0],
+        named[1],
+    ];
     assert!(program(&index).output().unwrap().status.success());
 
-    let mut server = program(&["serve", text(&kb), "--stdio", "--update", "watch"])
+    // The folder of the documents may be on a drive that is away.
+    let gone = bench.at("gone");
+    let away = program(&["serve", text(&gone), "--stdio", named[0], named[1]])
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&away.stderr);
+    assert!(!said.contains("the bundle"), "{said}");
+
+    // A client may start the server without the variables of the user's shell.
+    let watch = ["--update", "watch"];
+    let mut server = program(&[&["serve", text(&kb), "--stdio"], &named[..], &watch].concat())
+        .env("XDG_CONFIG_HOME", bench.at("elsewhere"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -292,6 +317,7 @@ fn a_server_that_watches_takes_in_what_changes_and_nothing_else() {
     let update = &concept("Pump")["result"]["structuredContent"]["index"]["update"];
     assert!(*update == "watching" || *update == "running", "{update}");
     assert!(!is_there(&concept("Valve")));
+    assert!(!is_there(&concept("Lever")));
     server.kill().unwrap();
     server.wait().unwrap();
 }
