@@ -1,15 +1,13 @@
 //! All that the index holds of one document, for the indexer: it compares this
 //! with what the index should hold, and writes it when they differ.
 
-use std::collections::BTreeMap;
-
 use mif_retrieval_core::{
     DocId, DocMeta, Edge, EdgeOrigin, IndexMeta, Instant, Names, Passage, Principal, Section,
 };
-use rusqlite::{OptionalExtension, Row, named_params};
+use rusqlite::{Connection, OptionalExtension, Row, named_params};
 use serde_json::Value;
 
-use crate::entities::vector;
+use crate::entities::{names_of, vector};
 use crate::meta::{doc_meta, instant, maybe, parsed, read_index_meta, stored};
 use crate::{Index, StoreError, Writer};
 
@@ -37,15 +35,12 @@ impl Index {
     /// but for its edges: those may lead to documents that `who` may not, and
     /// [`Index::graph`] has them as `who` sees them.
     pub fn rows(&self, id: &DocId, who: &Principal) -> Result<Option<DocRows>, StoreError> {
-        // Nothing is written, and all that is read is of the same build.
-        let reader = Writer {
-            tx: self.conn.unchecked_transaction()?,
-            before: BTreeMap::new(),
-        };
+        // One transaction, so that all that is read is of the same build.
+        let _reading = self.reading()?;
         if self.doc(id, who)?.is_none() {
             return Ok(None);
         }
-        let rows = reader.rows(id)?;
+        let rows = rows_of(&self.conn, id)?;
         Ok(rows.map(|rows| DocRows {
             edges: Vec::new(),
             ..rows
@@ -127,56 +122,7 @@ impl Writer<'_> {
 
     /// All that the index holds of the document `id`.
     pub fn rows(&self, id: &DocId) -> Result<Option<DocRows>, StoreError> {
-        let meta = self
-            .tx
-            .prepare_cached("SELECT * FROM doc_meta WHERE id = ?1")?
-            .query_row([id.as_str()], |row| Ok(doc_meta(row)))
-            .optional()?
-            .transpose()?;
-        let Some(meta) = meta else {
-            return Ok(None);
-        };
-        let edges = self.all(
-            "SELECT * FROM edges WHERE origin_doc = ?1 ORDER BY origin, ord, derived",
-            id,
-            edge,
-        )?;
-        let sections = self.all(
-            "SELECT * FROM sections WHERE doc_id = ?1 ORDER BY ord",
-            id,
-            |row| {
-                Ok(Section {
-                    heading: row.get("heading")?,
-                    text: row.get("text")?,
-                    start_line: row.get("start_line")?,
-                    end_line: row.get("end_line")?,
-                })
-            },
-        )?;
-        let passages = self.all(
-            "SELECT * FROM passages WHERE doc_id = ?1 ORDER BY ord",
-            id,
-            |row| {
-                let passage = Passage {
-                    section: row.get("section")?,
-                    heading: row.get("heading")?,
-                    header: row.get("header")?,
-                    body: row.get("body")?,
-                };
-                Ok((passage, vector(row)?))
-            },
-        )?;
-        let (passages, vectors) = passages.into_iter().unzip();
-        let (names, entity_vectors) = self.names(id)?;
-        Ok(Some(DocRows {
-            meta,
-            edges,
-            sections,
-            passages,
-            vectors,
-            names,
-            entity_vectors,
-        }))
+        rows_of(&self.tx, id)
     }
 
     /// Writes `rows` in place of all that the index held of the document.
@@ -219,22 +165,6 @@ impl Writer<'_> {
         }
         Ok(())
     }
-
-    /// What `read` makes of each row that `sql` finds for `id`.
-    pub(crate) fn all<T>(
-        &self,
-        sql: &str,
-        id: &DocId,
-        read: impl Fn(&Row<'_>) -> Result<T, StoreError>,
-    ) -> Result<Vec<T>, StoreError> {
-        let mut query = self.tx.prepare_cached(sql)?;
-        let mut rows = query.query([id.as_str()])?;
-        let mut found = Vec::new();
-        while let Some(row) = rows.next()? {
-            found.push(read(row)?);
-        }
-        Ok(found)
-    }
 }
 
 pub fn edge(row: &Row<'_>) -> Result<Edge, StoreError> {
@@ -259,4 +189,76 @@ pub fn edge(row: &Row<'_>) -> Result<Edge, StoreError> {
         metadata: maybe(row, "metadata", |json| serde_json::from_str(json).ok())?
             .unwrap_or(Value::Null),
     })
+}
+
+/// All that the index behind `conn` holds of the document `id`.
+fn rows_of(conn: &Connection, id: &DocId) -> Result<Option<DocRows>, StoreError> {
+    let meta = conn
+        .prepare_cached("SELECT * FROM doc_meta WHERE id = ?1")?
+        .query_row([id.as_str()], |row| Ok(doc_meta(row)))
+        .optional()?
+        .transpose()?;
+    let Some(meta) = meta else {
+        return Ok(None);
+    };
+    let edges = all(
+        conn,
+        "SELECT * FROM edges WHERE origin_doc = ?1 ORDER BY origin, ord, derived",
+        id,
+        edge,
+    )?;
+    let sections = all(
+        conn,
+        "SELECT * FROM sections WHERE doc_id = ?1 ORDER BY ord",
+        id,
+        |row| {
+            Ok(Section {
+                heading: row.get("heading")?,
+                text: row.get("text")?,
+                start_line: row.get("start_line")?,
+                end_line: row.get("end_line")?,
+            })
+        },
+    )?;
+    let passages = all(
+        conn,
+        "SELECT * FROM passages WHERE doc_id = ?1 ORDER BY ord",
+        id,
+        |row| {
+            let passage = Passage {
+                section: row.get("section")?,
+                heading: row.get("heading")?,
+                header: row.get("header")?,
+                body: row.get("body")?,
+            };
+            Ok((passage, vector(row)?))
+        },
+    )?;
+    let (passages, vectors) = passages.into_iter().unzip();
+    let (names, entity_vectors) = names_of(conn, id)?;
+    Ok(Some(DocRows {
+        meta,
+        edges,
+        sections,
+        passages,
+        vectors,
+        names,
+        entity_vectors,
+    }))
+}
+
+/// What `read` makes of each row that `sql` finds for `id`.
+pub fn all<T>(
+    conn: &Connection,
+    sql: &str,
+    id: &DocId,
+    read: impl Fn(&Row<'_>) -> Result<T, StoreError>,
+) -> Result<Vec<T>, StoreError> {
+    let mut query = conn.prepare_cached(sql)?;
+    let mut rows = query.query([id.as_str()])?;
+    let mut found = Vec::new();
+    while let Some(row) = rows.next()? {
+        found.push(read(row)?);
+    }
+    Ok(found)
 }

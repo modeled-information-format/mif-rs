@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use rusqlite::{Connection, ErrorCode, OpenFlags};
+use rusqlite::{Connection, ErrorCode, OpenFlags, Transaction};
 
 use crate::StoreError;
 use crate::schema::{SCHEMA_VERSION, is_ours, migrate, version};
@@ -65,6 +65,21 @@ impl Index {
             });
         }
         Ok(Self { conn, version })
+    }
+
+    /// Has all that is read from now on come from one build: the one that is there at
+    /// the first reading. The index is then for reading only, until it is closed.
+    pub fn hold_build(&self) -> Result<(), StoreError> {
+        Ok(self.conn.execute_batch("BEGIN DEFERRED")?)
+    }
+
+    /// Has all that is read while the answer is held come from one build, unless
+    /// [`Index::hold_build`] already sees to that.
+    pub(crate) fn reading(&self) -> Result<Option<Transaction<'_>>, StoreError> {
+        let is_free = self.conn.is_autocommit();
+        Ok(is_free
+            .then(|| self.conn.unchecked_transaction())
+            .transpose()?)
     }
 
     /// The file's schema version, which is below [`SCHEMA_VERSION`] only for an

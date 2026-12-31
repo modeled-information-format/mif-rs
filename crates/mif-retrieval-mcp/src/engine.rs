@@ -272,6 +272,8 @@ impl Engine {
         run: impl FnOnce(&mut Work<'_>) -> Result<(T, usize), ToolError>,
     ) -> Result<(T, usize), ToolError> {
         let index = self.index()?;
+        // An update that ends during the call must not be in half of the answer.
+        index.hold_build()?;
         report.index_version = index.index_meta()?.built_at;
         let now = self.now();
         let age = report.index_version.map(|built| IndexAge::at(built, now));

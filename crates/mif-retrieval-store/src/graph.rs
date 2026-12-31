@@ -109,12 +109,12 @@ impl Index {
     /// the document that defines it, when `who` may see one alone.
     pub fn graph(&self, who: &Principal) -> Result<GraphRows, StoreError> {
         // One transaction, so that both are of the same build.
-        let tx = self.conn.unchecked_transaction()?;
+        let _reading = self.reading()?;
         let docs = self.graph_docs(who)?;
         let scopes = scopes(who);
         let values: &[(&str, &dyn ToSql)] = named_params! { ":scopes": scopes };
         let mut edges = Vec::new();
-        let mut query = tx.prepare_cached(
+        let mut query = self.conn.prepare_cached(
             "WITH seen AS (SELECT id FROM doc_meta \
                WHERE acl_scope IN (SELECT value FROM json_each(:scopes))) \
              SELECT e.origin_doc, e.origin, e.ord, e.derived, e.src_id, d.id AS dst_id, \
