@@ -139,6 +139,15 @@ hold the numbers.
   search states what the documents declare. `mif_retrieval_check_claims` then
   says, for a draft answer, whether the cited documents state the figures and
   dates of each sentence, which is not whether the answer is true.
+- **It does not warn you when the documents hold no answer.** A search always
+  shows the nearest documents. Only the log says that a relationship in the
+  question is not there, with the outcome `abstained`, and it misses most
+  questions that people word freely. On 200 such questions about a collection of
+  invented records, it recognized 15 of the 100 without an answer. On 300
+  questions in fixed wording, it recognized 56 of the 60 without one. It marked
+  no question that had an answer. An AI model wrote the 200 questions, and no
+  person did. So neither the results nor a log without `abstained` show that the
+  documents hold an answer: read them.
 - **It does not write.** All eleven tools of the server only read.
 
 ## Where it runs
