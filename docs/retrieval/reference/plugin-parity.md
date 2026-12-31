@@ -1,4 +1,7 @@
 ---
+id: 14efeaee-46d7-4aa1-869e-4c4edb91380c
+type: semantic
+created: '2026-12-29T09:26:37-05:00'
 diataxis_type: reference
 title: Parity with the Obsidian plugin
 description: What mif-retrieval's graph answers share with the Obsidian plugin's, how that is checked, and every intended difference.
