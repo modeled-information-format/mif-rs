@@ -114,12 +114,33 @@ impl ResolvedOntology {
     ///
     /// The first two are fixed for a core type. For all else, what the bundle states,
     /// in `declared`, comes before what the ontology states. A symmetric type is its
-    /// own inverse, whatever is stated. A field in conflict counts as not stated.
+    /// own inverse, whatever is stated. A field in conflict counts as not stated,
+    /// and so does a `weight` of the ontology that is not from 0 to 1.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let harbor = mif_ontology::parse_full_definition(
+    ///     "
+    /// ontology: {id: harbor, version: 1.0.0}
+    /// relationships:
+    ///   moors-at: {inverse: holds, weight: 0.5}
+    /// ",
+    ///     "harbor.yaml",
+    /// )?;
+    /// let all = [("harbor".to_owned(), harbor)].into();
+    /// let harbor = mif_ontology::ResolvedOntology::resolve("harbor", &all)?;
+    /// let moors_at = harbor.type_fields("moors-at", None);
+    /// assert_eq!(moors_at.inverse.as_deref(), Some("holds"));
+    /// assert_eq!((moors_at.symmetric, moors_at.weight), (false, 0.5));
+    /// # Ok::<(), mif_ontology::OntologyError>(())
+    /// ```
     #[must_use]
     pub fn type_fields(&self, kind: &str, declared: Option<&DeclaredTypes>) -> TypeFields {
         let declared = declared.map(|all| all.stated(kind)).unwrap_or_default();
         let stated = self.relationship(kind);
         let weight = || stated.and_then(|one| one.get("weight")?.as_f64());
+        let weight = || weight().filter(|weight| (0.0..=1.0).contains(weight));
         let symmetric = self.is_symmetric_with(kind, &declared);
         let inverse = if symmetric {
             Some(kind)
@@ -229,6 +250,24 @@ impl OntologyCheck {
     ///
     /// The place of each starts with the number of the declaration, such as
     /// `relationship_types[0].inverse`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mif_core::{DeclaredType, DeclaredTypes};
+    ///
+    /// let check = mif_ontology::OntologyCheck::new(std::collections::HashMap::new())?;
+    /// let declared: DeclaredTypes = [DeclaredType {
+    ///     name: "uses".to_owned(),
+    ///     symmetric: Some(true),
+    ///     ..DeclaredType::default()
+    /// }]
+    /// .into_iter()
+    /// .collect();
+    /// let problems = check.declared_types(&declared, &std::collections::BTreeSet::new());
+    /// assert_eq!(problems[0].place, "relationship_types[0].symmetric");
+    /// # Ok::<(), mif_ontology::OntologyError>(())
+    /// ```
     #[must_use]
     pub fn declared_types(
         &self,

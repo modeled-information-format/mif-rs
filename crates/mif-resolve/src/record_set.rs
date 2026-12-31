@@ -79,7 +79,8 @@ pub struct CheckReport {
     /// How many are warnings.
     pub warnings: usize,
     /// The problems of the records, by file, then those of the configurations of
-    /// their bundles, then those of the ontologies that they use, by id, and then each entity that is claimed more than once.
+    /// their bundles, then those of the ontologies that they use, by id, and then each
+    /// entity that is claimed more than once.
     pub problems: Vec<CheckFinding>,
     /// What limits the check, such as a linked bundle that was not read.
     pub notes: Vec<String>,
@@ -118,8 +119,22 @@ pub struct RecordSetCheck<'r> {
 /// name.
 #[derive(Debug, Default)]
 struct Declares {
+    /// The configuration file, as whoever gave the records would write its path.
+    file: PathBuf,
     types: DeclaredTypes,
     named: BTreeSet<String>,
+    /// The problems that were given with a record already.
+    told: Vec<CheckFinding>,
+}
+
+/// The path of the configuration of the bundle at `root`, written as `spelling` is, the
+/// path that the record at `place` was given by. If that does not show where the root is,
+/// it is the resolved path.
+fn config_file(root: &Path, place: &Path, spelling: &Path) -> PathBuf {
+    let below = place.strip_prefix(root).ok();
+    let below = below.filter(|below| spelling.ends_with(below));
+    let spelled = below.and_then(|below| spelling.ancestors().nth(below.components().count()));
+    spelled.unwrap_or(root).join(mif_core::BUNDLE_CONFIG)
 }
 
 impl fmt::Debug for RecordSetCheck<'_> {
@@ -181,7 +196,8 @@ impl<'r> RecordSetCheck<'r> {
 
     /// Checks `record`, the JSON-LD form of the document in `file`, and gives
     /// its problems and those of the ontologies that it uses. What the configuration of
-    /// its bundle states against such an ontology, or against a core type, is among them.
+    /// its bundle states against such an ontology, or against a core type, is among them,
+    /// unless it was given with an earlier record.
     ///
     /// # Errors
     ///
@@ -203,7 +219,6 @@ impl<'r> RecordSetCheck<'r> {
                 (here, around) = self.at_place(&place, &spelling, record)?;
                 // What does not depend on the place is one problem.
                 here.retain(|one| !findings.iter().any(|other| one.is_same_as(other)));
-                of_bundles.retain(|one| !around.contains(one));
             }
             findings.extend(here.iter().cloned());
             of_bundles.append(&mut around);
@@ -224,8 +239,14 @@ impl<'r> RecordSetCheck<'r> {
     }
 
     /// The problems of the configuration of the bundle at `position`, together with the
-    /// ontology that `record` names. The bundle is noted for the report.
-    fn of_bundle_at(&mut self, position: &Position, record: &Value) -> Vec<CheckFinding> {
+    /// ontology that `record` names, which were not given before. The bundle is noted for
+    /// the report.
+    fn of_bundle_at(
+        &mut self,
+        position: &Position,
+        file: PathBuf,
+        record: &Value,
+    ) -> Vec<CheckFinding> {
         let (Some(root), Some(types)) = (position.root(), &position.declared) else {
             return Vec::new();
         };
@@ -235,23 +256,31 @@ impl<'r> RecordSetCheck<'r> {
         }
         let known = self.bundles.entry(root.to_path_buf());
         let known = known.or_insert_with(|| Declares {
+            file,
             types: types.clone(),
             named: BTreeSet::new(),
+            told: Vec::new(),
         });
         known.named.extend(id.clone());
-        self.of_bundle(root, types, &id.into_iter().collect())
+        let file = known.file.clone();
+        let mut found = self.of_bundle(&file, types, &id.into_iter().collect());
+        if let Some(known) = self.bundles.get_mut(root) {
+            found.retain(|one| !known.told.contains(one));
+            known.told.extend(found.iter().cloned());
+        }
+        found
     }
 
-    /// The problems of the configuration of the bundle at `root`, which declares `types`,
-    /// together with the ontologies `named`.
+    /// The problems of the configuration in `file`, which declares `types`, together with
+    /// the ontologies `named`.
     fn of_bundle(
         &self,
-        root: &Path,
+        file: &Path,
         types: &DeclaredTypes,
         named: &BTreeSet<String>,
     ) -> Vec<CheckFinding> {
         let problems = self.check.declared_types(types, named).into_iter();
-        let file = root.join(mif_core::BUNDLE_CONFIG).display().to_string();
+        let file = file.display().to_string();
         let of_file = problems.map(|problem| CheckFinding {
             file: Some(file.clone()),
             ..self.finding(problem)
@@ -268,7 +297,10 @@ impl<'r> RecordSetCheck<'r> {
         record: &Value,
     ) -> Result<(Vec<CheckFinding>, Vec<CheckFinding>), OntologyError> {
         let position = self.places.position(place)?;
-        let of_bundle = self.of_bundle_at(&position, record);
+        let config = position
+            .root()
+            .map(|root| config_file(root, place, spelling));
+        let of_bundle = self.of_bundle_at(&position, config.unwrap_or_default(), record);
         let places = &mut self.places;
         let mut find = |target: &str| places.find(target, &position);
         let declared = position.declared.as_ref();
@@ -295,9 +327,8 @@ impl<'r> RecordSetCheck<'r> {
             problems.push(empty_folder(ProblemCode::NoRecords, "records", message));
         }
         problems.extend(std::mem::take(&mut self.by_place).into_values().flatten());
-        let bundles = self.bundles.iter();
-        problems
-            .extend(bundles.flat_map(|(root, one)| self.of_bundle(root, &one.types, &one.named)));
+        let bundles = self.bundles.values();
+        problems.extend(bundles.flat_map(|one| self.of_bundle(&one.file, &one.types, &one.named)));
         problems.extend(self.used.iter().flat_map(|id| self.of_ontology(id)));
         if records > 0 && !self.check.is_empty() {
             problems.extend(self.repeated_entities());
