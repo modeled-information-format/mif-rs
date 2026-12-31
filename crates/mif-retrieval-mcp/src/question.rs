@@ -13,7 +13,7 @@ use serde::Serialize;
 use crate::answer::DocRef;
 use crate::envelope::Name;
 use crate::namesakes::{others, relationships};
-use crate::pointer::{has_word, named};
+use crate::pointer::{SYMBOLS, has_word, named};
 
 /// The most documents of a question that facts are given of.
 const NAMED: usize = 4;
@@ -143,11 +143,19 @@ pub struct Meant {
 }
 
 /// The words of `text` in lower case with one space between them, as the search
-/// compares names: "Scout-Worker" is "scout worker". "C++" and "C#" are not "C".
+/// compares names: "Scout-Worker" is "scout worker". Only the symbols that end a
+/// word stay, so that "C++" and "C#" are not "C".
 fn spaced(text: &str) -> String {
-    let words = text.split(|c: char| !c.is_alphanumeric() && !matches!(c, '+' | '#'));
-    let words: Vec<&str> = words.filter(|word| !word.is_empty()).collect();
-    words.join(" ").to_lowercase()
+    let words = text.split(|c: char| !c.is_alphanumeric() && !SYMBOLS.contains(&c));
+    let words = words.filter_map(|word| {
+        let name = word.trim_end_matches(SYMBOLS);
+        let parts: Vec<&str> = name
+            .split(SYMBOLS)
+            .filter(|part| !part.is_empty())
+            .collect();
+        (!parts.is_empty()).then(|| parts.join(" ") + &word[name.len()..])
+    });
+    words.collect::<Vec<String>>().join(" ").to_lowercase()
 }
 
 /// Adds to `found`, after each document that has no relationships and whose
@@ -173,11 +181,15 @@ pub fn with_namesakes(
     // alias can be the same word.
     let is_named_apart = |id: &DocId, short: &str| {
         let mut sure = links.iter().filter(|link| link.tier == 1);
+        // The search gives a mention without its symbols.
+        let bare = |name: &str| name.replace(SYMBOLS, "");
+        let short = bare(short);
         let mut titled = named.iter().filter(|(_, how)| *how == Matched::Title);
         titled.any(|(held, _)| held == id)
             || sure.any(|link| {
                 let mention = link.mention.as_deref().map(spaced);
-                link.document.as_ref() == Some(id) && mention.is_some_and(|name| name != short)
+                link.document.as_ref() == Some(id)
+                    && mention.is_some_and(|name| bare(&name) != short)
             })
     };
     let mut meant = Meant::default();

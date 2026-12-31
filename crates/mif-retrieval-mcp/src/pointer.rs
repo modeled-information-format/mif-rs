@@ -44,11 +44,18 @@ fn whole(text: &str, at: usize, name: &str) -> bool {
     edge(text[..at].chars().next_back()) && edge(text[at + name.len()..].chars().next())
 }
 
+/// What can end a name and tell it from another, as in "C++" and "C#".
+pub const SYMBOLS: [char; 2] = ['+', '#'];
+
 /// Whether `text` has `name` anywhere as whole words, in the same case. "C++"
-/// and "C#" do not have "C".
+/// and "C#" do not have "C", but "Scout+Worker" has "Scout".
 pub fn has_word(text: &str, name: &str) -> bool {
-    text.match_indices(name)
-        .any(|(at, name)| whole(text, at, name) && !text[at + name.len()..].starts_with(['+', '#']))
+    text.match_indices(name).any(|(at, name)| {
+        let after = &text[at + name.len()..];
+        let rest = after.trim_start_matches(SYMBOLS);
+        let is_longer = rest.len() < after.len() && !rest.starts_with(char::is_alphanumeric);
+        whole(text, at, name) && !is_longer
+    })
 }
 
 /// The documents whose whole title the question has, in the order of their
