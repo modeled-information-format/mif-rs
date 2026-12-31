@@ -14,7 +14,7 @@ tags:
   - validation
 status: accepted
 created: 2026-07-03
-updated: 2026-07-03
+updated: 2026-12-30
 author: zircote
 project: mif-rs
 audience:
