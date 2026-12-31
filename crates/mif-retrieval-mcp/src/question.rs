@@ -143,9 +143,9 @@ pub struct Meant {
 }
 
 /// The words of `text` in lower case with one space between them, as the search
-/// compares names: "Scout-Worker" is "scout worker".
+/// compares names: "Scout-Worker" is "scout worker". "C++" and "C#" are not "C".
 fn spaced(text: &str) -> String {
-    let words = text.split(|c: char| !c.is_alphanumeric());
+    let words = text.split(|c: char| !c.is_alphanumeric() && !matches!(c, '+' | '#'));
     let words: Vec<&str> = words.filter(|word| !word.is_empty()).collect();
     words.join(" ").to_lowercase()
 }

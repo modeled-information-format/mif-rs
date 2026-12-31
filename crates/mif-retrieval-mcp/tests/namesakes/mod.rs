@@ -408,3 +408,17 @@ fn a_short_title_is_found_with_other_punctuation() {
     assert!(names.iter().any(|(_, how)| how == "part"), "{names:?}");
     assert_eq!(better, [id(1)]);
 }
+
+#[test]
+fn a_symbol_in_a_title_tells_it_from_another() {
+    let engine = bundle(
+        "symbols",
+        &[
+            ("C", "language", None),
+            ("C++", "language", None),
+            ("C++ guide", "guide", Some(1)),
+        ],
+    );
+    let (names, _, _) = asked(&engine, "What is C?");
+    assert!(names.iter().all(|(_, how)| how != "part"), "{names:?}");
+}

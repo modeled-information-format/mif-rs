@@ -44,10 +44,11 @@ fn whole(text: &str, at: usize, name: &str) -> bool {
     edge(text[..at].chars().next_back()) && edge(text[at + name.len()..].chars().next())
 }
 
-/// Whether `text` has `name` anywhere as whole words, in the same case.
+/// Whether `text` has `name` anywhere as whole words, in the same case. "C++"
+/// and "C#" do not have "C".
 pub fn has_word(text: &str, name: &str) -> bool {
     text.match_indices(name)
-        .any(|(at, name)| whole(text, at, name))
+        .any(|(at, name)| whole(text, at, name) && !text[at + name.len()..].starts_with(['+', '#']))
 }
 
 /// The documents whose whole title the question has, in the order of their
