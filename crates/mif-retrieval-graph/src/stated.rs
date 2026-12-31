@@ -8,9 +8,9 @@ use std::sync::{LazyLock, OnceLock};
 use mif_retrieval_core::Instant;
 use serde::Serialize;
 
-use crate::claims::{Figures, content_stems, figures, prose};
+use crate::claims::{content_stems, figures, prose};
 use crate::pattern::Pattern;
-use crate::worded::{Numbers, Worded};
+use crate::worded::Numbers;
 
 const MONTHS: [&str; 12] = [
     "january",
@@ -134,23 +134,6 @@ impl Evidence {
             .any(|(_, passage)| words.is_empty() || !content_stems(passage).is_disjoint(words))
     }
 
-    /// Whether `text` is a whole sentence of a passage, as it is written. A part
-    /// of one can say something else: "the team has ten" is no copy of "the team
-    /// has ten thousand boats".
-    fn has(&self, text: &str) -> bool {
-        let text = THOUSANDS.replace(text.trim(), "$1").into_owned();
-        let is_ended = text.ends_with(['.', '!', '?']);
-        let is_whole = |passage: &str, at: usize| {
-            let before = passage.get(..at).unwrap_or_default().trim_end();
-            let after = passage.get(at + text.len()..).unwrap_or_default();
-            let goes_on = after.starts_with(char::is_alphanumeric);
-            (after.trim().is_empty() || (is_ended && !goes_on))
-                && !before.ends_with(|c: char| c.is_alphanumeric() || c == ',')
-        };
-        let mut passages = self.passages.iter();
-        passages.any(|p| p.match_indices(&text).any(|(at, _)| is_whole(p, at)))
-    }
-
     /// The passages that have the number `figure` in digits, with their places.
     fn in_digits(&self, figure: &str) -> impl Iterator<Item = (usize, &String)> {
         let number = Pattern::new(&format!(
@@ -265,22 +248,6 @@ fn check(text: &str, cited: &[Evidence]) -> CheckedSentence {
     let found = figures(text);
     let own = prose(text);
     let claim = Read::of(&own);
-    let has_any = found != Figures::default()
-        || !claim.numbers.unclear.is_empty()
-        || claim.numbers.clear.iter().any(Worded::is_asserted);
-    // What is copied is stated, however its numbers are written.
-    let copied = cited.iter().enumerate().filter(|(_, e)| e.has(text));
-    let copied: Vec<usize> = copied.map(|(at, _)| at).collect();
-    if has_any && !copied.is_empty() {
-        return CheckedSentence {
-            text: text.to_string(),
-            checked: true,
-            supported: Some(true),
-            stated_by: copied,
-            unclear: Vec::new(),
-            missing: Vec::new(),
-        };
-    }
     let mut stated_by = BTreeSet::new();
     let mut missing = Vec::new();
     let mut unclear: Vec<String> = Vec::new();
@@ -549,7 +516,7 @@ mod tests {
     }
 
     #[test]
-    fn other_words_of_numbers_give_no_verdict_unless_copied() {
+    fn other_words_of_numbers_give_no_verdict() {
         let held = |answer: &str, page: &str| check(answer, &[evidence(page)]);
         for (answer, page) in [
             (
@@ -572,16 +539,12 @@ mod tests {
         ] {
             assert_eq!(held(answer, page).supported, None, "{answer}");
         }
-        // What is copied is stated, but only as a whole sentence.
+        // The end of another number is no copy of a sentence.
+        let checked = held("5% of users left.", "1.5% of users left.");
+        assert_eq!(checked.supported, Some(false));
+        // Also when the sentence is copied.
         let same = "The twenty-second floor has 45 desks.";
-        assert_eq!(held(same, same).supported, Some(true));
-        for (answer, page) in [
-            ("The rate is 4", "The rate is 4.5 percent"),
-            ("The rate is 14.", "The rate is 14.5 percent."),
-            ("The team has ten", "The team has ten thousand boats"),
-        ] {
-            assert_ne!(held(answer, page).supported, Some(true), "{answer}");
-        }
+        assert_eq!(held(same, same).supported, None);
         let answer = "The team wrote 45 reports of a hundred pages, and a hundred notes.";
         let checked = held(answer, "The team wrote 20 reports.");
         assert_eq!(checked.supported, Some(false));
