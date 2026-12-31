@@ -564,6 +564,7 @@ mod tools {
         for (state, advice) in [
             (None, "`mif-retrieval index` with the same arguments"),
             (Some(UpdateState::Failed), "with the same arguments"),
+            (Some(UpdateState::Watching), "the server takes it in"),
             (Some(UpdateState::Running), "an update is running"),
         ] {
             updates.set(state);

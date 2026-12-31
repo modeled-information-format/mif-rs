@@ -206,8 +206,8 @@ fn contents_of_the_index() -> Resource {
     Resource::new(INDEX, "index")
         .with_title("What the index holds")
         .with_description(
-            "When the index was built, and the namespaces, types, and relationship types of its \
-             documents.",
+            "When the index was built, how it is kept up to date, and the namespaces, types, and \
+             relationship types of its documents.",
         )
         .with_mime_type("application/json")
         .with_annotations(

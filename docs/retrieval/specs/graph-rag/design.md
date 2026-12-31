@@ -1575,13 +1575,16 @@ up to date, when it does (Requirement 2.13):
 change to a document after that instant is not in the answer, and for a release one made
 before it can be missing too (D69). `until` stays as it was asked,
 because a document in the index can stop holding after the build. The problem "No such
-document" names the instant of the build in its `suggested_fix`.
+document" names the instant of the build in its `suggested_fix`, with what to do: to wait for
+the server, or to run the command `index` with the arguments of the last time.
 
 A refused or failed call is a tool result with `isError` whose text block is the
 problem document as JSON. It has no structured content, which would have to fit
 the tool's output schema. Where a problem must quote documents, such as the
-relationship types in use, it has an `untrusted` key too. A call of a tool that
-does not exist is a protocol error.
+relationship types in use, it has an `untrusted` key too. When the server keeps the
+index up to date, `index.update` says how that stands, as in an answer, but without
+`built_at`. A call of a tool that does not exist is a protocol error, and so is a refused
+prompt, resource, or completion: the `data` of the error then has `index.update`.
 
 ```rust
 pub struct Settings {
@@ -1651,7 +1654,7 @@ be opened as it stands.
 | --- | --- | --- |
 | `urn:mif:{uuid}` | The document's text as `text/markdown`, between the tags of the envelope | Each document, by path |
 | `mif-retrieval://doc/{+path}` | The same, by path in the bundle | As a template |
-| `mif-retrieval://index` | When and with which models the index was built, and what is in it for this principal: documents, namespaces, entity types, concept types, and relationship types with their numbers | Yes |
+| `mif-retrieval://index` | When and with which models the index was built, how it is kept up to date (`update`), and what is in it for this principal: documents, namespaces, entity types, concept types, and relationship types with their numbers | Yes |
 | `skill://mif-retrieval/...` | The skill | Yes |
 | `ui://mif-retrieval/neighborhood.html` | The view | Yes |
 

@@ -231,7 +231,8 @@ impl Server {
         }
     }
 
-    /// What a new build changed, if there is one, which is then `seen`.
+    /// What a new build or state of the updates changed, if there is one, which is then
+    /// `seen`.
     async fn news(&self, seen: &mut Seen, addresses: BTreeSet<String>) -> Option<News> {
         let (engine, before) = (Arc::clone(&self.engine), seen.clone());
         let look = move || {
@@ -362,12 +363,18 @@ fn is_of_2026(context: &RequestContext<RoleServer>) -> bool {
 
 /// A refusal as an error of the protocol.
 fn refused(refusal: Refusal) -> ErrorData {
+    let data = standing(&refusal).map(|index| json!({"index": index}));
     let detail = refusal.problem.detail;
     match refusal.problem.status {
-        429 => ErrorData::new(TOO_MANY, detail, None),
-        400..=499 => ErrorData::invalid_params(detail, None),
-        _ => ErrorData::internal_error(detail, None),
+        429 => ErrorData::new(TOO_MANY, detail, data),
+        400..=499 => ErrorData::invalid_params(detail, data),
+        _ => ErrorData::internal_error(detail, data),
     }
+}
+
+/// How the index is kept up to date, for whoever gets no answer from it.
+fn standing(refusal: &Refusal) -> Option<Value> {
+    refusal.update.map(|update| json!({"update": update}))
 }
 
 impl ServerHandler for Server {
@@ -484,7 +491,8 @@ impl ServerHandler for Server {
         match read.await? {
             Ok(found) => Ok(found.into()),
             Err(refusal) if refusal.problem.status == 404 => {
-                Err(ErrorData::resource_not_found(refusal.problem.detail, None))
+                let error = refused(refusal);
+                Err(ErrorData::resource_not_found(error.message, error.data))
             },
             Err(refusal) => Err(refused(refusal)),
         }
@@ -654,11 +662,11 @@ impl ServerHandler for Server {
 /// The problem as a client reads it.
 fn body(refusal: Refusal) -> String {
     let mut body = json!(*refusal.problem);
+    if let Some(index) = standing(&refusal) {
+        body["index"] = index;
+    }
     if let Some(untrusted) = refusal.untrusted {
         body["untrusted"] = untrusted;
-    }
-    if let Some(update) = refusal.update {
-        body["index"] = json!({"update": update});
     }
     body.to_string()
 }
@@ -698,4 +706,29 @@ pub fn serve_stdio(engine: Engine) -> Result<(), ServeError> {
     // A read of standard input cannot be called off.
     runtime.shutdown_background();
     served
+}
+
+#[cfg(test)]
+mod tests {
+    use mif_problem::ToProblem;
+
+    use super::*;
+    use crate::{ToolError, UpdateState};
+
+    /// Requirement 2.13, for what is an error of the protocol.
+    #[test]
+    fn an_error_says_how_the_updates_stand() {
+        let refusal = |update| Refusal {
+            problem: Box::new(ToolError::NoResource("a".to_string()).to_problem()),
+            untrusted: None,
+            update,
+            stage: None,
+            ambiguous: false,
+        };
+        assert_eq!(refused(refusal(None)).data, None);
+        let error = refused(refusal(Some(UpdateState::Failed)));
+        assert_eq!(error.data, Some(json!({"index": {"update": "failed"}})));
+        let text = body(refusal(Some(UpdateState::Failed)));
+        assert!(text.contains(r#""index":{"update":"failed"}"#), "{text}");
+    }
 }

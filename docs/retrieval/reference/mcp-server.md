@@ -373,7 +373,7 @@ Besides those, the server lists:
 
 | Address | Title | Type |
 | --- | --- | --- |
-| `mif-retrieval://index` | What the index holds. When the index was built, and the namespaces, types, and relationship types of its documents. | `application/json` |
+| `mif-retrieval://index` | What the index holds. When the index was built, how it is kept up to date, and the namespaces, types, and relationship types of its documents. | `application/json` |
 | `skill://mif-retrieval/SKILL.md` | How to answer from these documents | `text/markdown` |
 | `skill://mif-retrieval/references/tools.md` | One call of each tool | `text/markdown` |
 | `ui://mif-retrieval/neighborhood.html` | The graph around a document. Shows the documents around one, and paths between two. | `text/html;profile=mcp-app` |

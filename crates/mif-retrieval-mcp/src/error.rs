@@ -132,12 +132,15 @@ impl ToProblem for ToolError {
     }
 }
 
-/// What to do about a document that is not in an index built at `built_at`.
+/// What to do about a document that is not in an index that was built at `built_at`
 /// and is kept up to date as `update` says.
 pub fn rebuild(built_at: Instant, update: Option<UpdateState>) -> SuggestedFix {
     let then = match update {
         Some(UpdateState::Running) => "an update is running: ask again when it has ended",
-        Some(UpdateState::Watching) => "the server takes it in soon: ask again in a minute",
+        Some(UpdateState::Watching) => {
+            "the server takes it in by itself: ask again when `built_at` of the index is later \
+             than the change"
+        },
         // Without the arguments, it could let in what the user kept out.
         Some(UpdateState::Failed | UpdateState::NotPossible) | None => {
             "run `mif-retrieval index` with the same arguments as the last time, and ask again"

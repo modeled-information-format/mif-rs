@@ -283,6 +283,20 @@ impl Writer<'_> {
     /// # Errors
     ///
     /// Fails when the index cannot be written.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use std::path::Path;
+    /// # use mif_retrieval_store::{Index, StoreError};
+    /// # fn main() -> Result<(), StoreError> {
+    /// let mut index = Index::open(Path::new("index.db"))?;
+    /// let writer = index.writer()?;
+    /// writer.put_made_by("{}")?;
+    /// writer.commit()?;
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn put_made_by(&self, made_by: &str) -> Result<(), StoreError> {
         self.tx.execute(
             "INSERT OR REPLACE INTO index_meta (key, value) VALUES ('made_by', ?1)",
@@ -359,6 +373,18 @@ impl Index {
     /// # Errors
     ///
     /// Fails when the index cannot be read.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use std::path::Path;
+    /// # use mif_retrieval_store::{Index, StoreError};
+    /// # fn main() -> Result<(), StoreError> {
+    /// let index = Index::open_read_only(Path::new("index.db"))?;
+    /// let is_known = index.made_by()?.is_some();
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn made_by(&self) -> Result<Option<String>, StoreError> {
         let mut query = self
             .conn

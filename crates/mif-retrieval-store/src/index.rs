@@ -73,6 +73,20 @@ impl Index {
     /// # Errors
     ///
     /// Fails when the index cannot be read.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use std::path::Path;
+    /// # use mif_retrieval_store::{Index, StoreError};
+    /// # fn main() -> Result<(), StoreError> {
+    /// let index = Index::open_read_only(Path::new("index.db"))?;
+    /// index.hold_build()?;
+    /// // Both are of one build, also when another process writes one in between.
+    /// let (meta, made_by) = (index.index_meta()?, index.made_by()?);
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn hold_build(&self) -> Result<(), StoreError> {
         Ok(self.conn.execute_batch("BEGIN DEFERRED")?)
     }
