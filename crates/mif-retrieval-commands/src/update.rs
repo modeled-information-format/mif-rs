@@ -132,7 +132,8 @@ impl Updater {
             return Ok(());
         }
         // Said before the first question can come.
-        self.show(Some(UpdateState::Running));
+        let build = self.recipe().ok().and_then(|(_, built_at)| built_at);
+        self.updates.set(Some(UpdateState::Running), build);
         let run = move || match mode {
             UpdateMode::Watch => self.watch(),
             UpdateMode::Start | UpdateMode::Off => self.once(),
@@ -151,13 +152,7 @@ impl Updater {
                 Attempt::Busy => std::thread::sleep(EVERY),
             }
         };
-        self.show(state);
-    }
-
-    /// Has the answers say `state` of the index as it is now.
-    fn show(&self, state: Option<UpdateState>) {
-        let build = self.recipe().ok().and_then(|(_, built_at)| built_at);
-        self.updates.set(state, build);
+        self.updates.set(state, None);
     }
 
     /// Updates the index now, and then whenever its files have changed and been
@@ -173,10 +168,11 @@ impl Updater {
             let pause = EVERY.max(started.elapsed() * REST);
             let was_told = std::mem::replace(&mut told, files.is_err());
             let state = match files {
-                Ok(Some(files)) => looks.next(files, Clock::now(), || self.attempt(since)),
+                Ok((Some(files), _)) => looks.next(files, Clock::now(), || self.attempt(since)),
                 // Once the index says again how it is made, it is updated at once.
-                Ok(None) => {
+                Ok((None, built_at)) => {
                     looks = Looks::default();
+                    self.updates.set(Some(UpdateState::NotPossible), built_at);
                     Some(UpdateState::NotPossible)
                 },
                 // A drive that is away for a moment is no change.
@@ -187,7 +183,7 @@ impl Updater {
                 },
             };
             if state.is_some() {
-                self.show(state);
+                self.updates.set(state, None);
             }
             std::thread::sleep(pause);
         }
@@ -212,7 +208,7 @@ impl Updater {
         match File::try_lock(&turn) {
             Ok(()) => {},
             Err(TryLockError::WouldBlock) => {
-                self.show(Some(UpdateState::Running));
+                self.updates.set(Some(UpdateState::Running), None);
                 return Attempt::Busy;
             },
             // A drive that knows no locks: `SQLite` still keeps two runs apart.
@@ -222,7 +218,10 @@ impl Updater {
         // Only now, since another process may just have written it.
         let (recipe, built_at) = match self.recipe() {
             Ok((Some(recipe), built_at)) => (recipe, built_at),
-            Ok((None, _)) => return refused,
+            Ok((None, built_at)) => {
+                self.updates.set(Some(UpdateState::NotPossible), built_at);
+                return refused;
+            },
             Err(error) => return self.failed(error.into()),
         };
         // One from the future was built by another clock, which says nothing.
@@ -233,9 +232,10 @@ impl Updater {
         // Before the model is loaded and the log has a line, since it is tried often.
         if let Err(CommandError::Store(StoreError::ModelMismatch { .. })) = self.same_model(&recipe)
         {
+            self.updates.set(Some(UpdateState::NotPossible), built_at);
             return refused;
         }
-        self.show(Some(UpdateState::Running));
+        self.updates.set(Some(UpdateState::Running), built_at);
         match logged(&self.log, || self.build(&recipe)) {
             Ok(_) => Attempt::Done,
             Err(CommandError::Store(StoreError::ModelMismatch { .. })) => refused,
@@ -256,8 +256,9 @@ impl Updater {
 
     /// The settings that `recipe` was made with, as they are now.
     fn configuration(&self, recipe: &Recipe) -> Result<(Folders, Config), CommandError> {
-        for file in &recipe.had {
-            must_exist(file.clone())?;
+        let usual = recipe.settings.join("config.toml");
+        if recipe.config.is_none() && recipe.had.contains(&usual) {
+            must_exist(usual)?;
         }
         let mut folders = Folders::of_environment(self.options.data_dir.clone())?;
         folders.config.clone_from(&recipe.settings);
@@ -283,10 +284,11 @@ impl Updater {
     }
 
     /// The files that the index is made from: the documents, what the folder
-    /// `.mif` holds, and the settings. None when the index may not be updated.
-    fn look(&self) -> Result<Option<Files>, CommandError> {
-        let (Some(recipe), _) = self.recipe()? else {
-            return Ok(None);
+    /// `.mif` holds, and the settings. None when the index may not be updated. With them, when it was built.
+    fn look(&self) -> Result<(Option<Files>, Option<Instant>), CommandError> {
+        let (recipe, built_at) = self.recipe()?;
+        let Some(recipe) = recipe else {
+            return Ok((None, built_at));
         };
         // Settings that cannot be used are for the attempt to report.
         let (ignore, settings) = self.settings(&recipe).unwrap_or_default();
@@ -297,18 +299,13 @@ impl Updater {
         let mut files: Files = about.collect();
         gather(&self.root, "", &ignore, &mut files)
             .map_err(|e| CommandError::Settings(format!("the bundle cannot be read: {e}")))?;
-        Ok(Some(files))
+        Ok((Some(files), built_at))
     }
 
     /// The paths that `recipe` leaves out, and the files with its settings.
     fn settings(&self, recipe: &Recipe) -> Result<(GlobSet, Vec<PathBuf>), CommandError> {
         let (folders, config) = self.configuration(recipe)?;
-        let named = recipe.config.clone();
-        let mut files = vec![
-            named.unwrap_or_else(|| folders.config.join("config.toml")),
-            recipe.scope_rules(&config, &folders)?,
-            config.calibration_file(recipe.models.as_ref(), &folders),
-        ];
+        let mut files = recipe.files(&config, &folders)?.to_vec();
         files.extend(recipe.models.clone().or_else(|| config.models.clone()));
         Ok((recipe.ignored(&config)?, files))
     }
@@ -553,9 +550,30 @@ mod tests {
         assert_eq!(files, expected.map(|name| folder.join(name)));
 
         // What was there and is gone does not count as saying nothing.
-        recipe.had = vec![folder.join("scopes.toml")];
+        let config_file = folder.join("config.toml");
+        let there = |recipe: &Recipe| {
+            let (folders, config) = updater.configuration(recipe)?;
+            recipe.there(&config, &folders)
+        };
+        assert_eq!(there(&recipe).unwrap(), std::slice::from_ref(&config_file));
+        let rules = ["a.toml", "scopes.toml"].map(|name| folder.join(name));
+        for file in &rules {
+            std::fs::write(file, "default = 'local/_local'").unwrap();
+        }
+        recipe.had = there(&recipe).unwrap();
+        assert_eq!(recipe.had, [config_file.clone(), rules[1].clone()]);
+        std::fs::remove_file(&rules[1]).unwrap();
+        there(&recipe).unwrap_err();
+        // The settings name another file in place of the one that is gone.
+        std::fs::write(&config_file, "scopes = 'a.toml'").unwrap();
+        assert_eq!(
+            there(&recipe).unwrap(),
+            [config_file.clone(), rules[0].clone()]
+        );
+        std::fs::remove_file(&config_file).unwrap();
         updater.configuration(&recipe).unwrap_err();
         recipe.had.clear();
+        updater.configuration(&recipe).unwrap();
         recipe.config = Some(folder.join("gone.toml"));
         updater.configuration(&recipe).unwrap_err();
     }
@@ -581,7 +599,7 @@ mod tests {
         let refused = Attempt::Not(UpdateState::NotPossible);
         assert_eq!(updater.attempt(before), refused);
 
-        assert!(updater.look().unwrap().is_none());
+        assert!(updater.look().unwrap().0.is_none());
 
         let mut recipe = recipe(&root.join("other"), &dir.path().join("settings"));
         let says = |recipe: &Recipe| {
@@ -600,7 +618,7 @@ mod tests {
         says(&recipe);
         // The index is newer than the look at the files: another has updated it.
         assert_eq!(updater.attempt(before), Attempt::Done);
-        assert!(updater.look().unwrap().is_some());
+        assert!(updater.look().unwrap().0.is_some());
         // It is of another model, which is seen without loading the one of the settings.
         assert_eq!(updater.attempt(Instant::now()), refused);
         assert_eq!(memory.text(), "");
@@ -612,6 +630,9 @@ mod tests {
             ..writer.index_meta().unwrap()
         };
         writer.put_index_meta(&ahead).unwrap();
+        // That took the recipe away.
+        let text = serde_json::to_string(&recipe).unwrap();
+        writer.put_made_by(&text).unwrap();
         writer.commit().unwrap();
         assert_eq!(updater.attempt(before), refused);
         // Another has the turn.

@@ -87,13 +87,11 @@ pub struct Recipe {
     /// The folder for settings of that run. A server that another program starts
     /// may have another, and must not go by what is there.
     pub settings: PathBuf,
-    /// The files with settings that were read there: an update without one of them
-    /// would do something else.
+    /// The files with settings that the last run read: one without them would do
+    /// something else.
     pub had: Vec<PathBuf>,
-    /// The configuration file that was read, if there was one: it is then missed
-    /// when it is gone, and not taken as one that says nothing.
+    /// The arguments of the command, with whole paths.
     pub config: Option<PathBuf>,
-    /// The other arguments of the command, with whole paths.
     pub scopes: Option<PathBuf>,
     pub models: Option<PathBuf>,
     pub ignore: Vec<String>,
@@ -122,6 +120,33 @@ impl Recipe {
         named.map_or_else(|| Ok(folders.config.join("scopes.toml")), must_exist)
     }
 
+    /// The files with settings that this goes by, whether or not they are there: the
+    /// configuration file, the scope rules, and the calibration.
+    pub fn files(&self, config: &Config, folders: &Folders) -> Result<[PathBuf; 3], CommandError> {
+        let named = self.config.clone();
+        let files = [
+            named.unwrap_or_else(|| folders.config.join("config.toml")),
+            self.scope_rules(config, folders)?,
+            config.calibration_file(self.models.as_ref(), folders),
+        ];
+        Ok(files.map(whole))
+    }
+
+    /// Those that are there. Fails when the last run read one that is gone, unless the
+    /// settings now name another in its place: without the scope rules or the check for
+    /// personal data, more could be read than the user wants.
+    pub fn there(&self, config: &Config, folders: &Folders) -> Result<Vec<PathBuf>, CommandError> {
+        let mut there = Vec::new();
+        for file in self.files(config, folders)? {
+            if self.had.contains(&file) {
+                there.push(must_exist(file)?);
+            } else if file.is_file() {
+                there.push(file);
+            }
+        }
+        Ok(there)
+    }
+
     /// Brings the index `file` up to date. The caller holds [`turn`] on it, so
     /// that what is read here is not older than what another run wrote.
     pub fn build(
@@ -131,6 +156,10 @@ impl Recipe {
         file: &Path,
         model: Model,
     ) -> Result<Build, CommandError> {
+        let recipe = Self {
+            had: self.there(config, folders)?,
+            ..self.clone()
+        };
         let models = config.search_models(self.models.as_ref())?;
         let check = self.pii_check.map_or(config.pii.check, Into::into);
         let extractor = Extractor {
@@ -143,6 +172,8 @@ impl Recipe {
         let embedder = models.load_embedder()?;
         let calibration =
             config.calibration(self.models.as_ref(), folders, &embedder.id().repository)?;
+        // None has gone while they were read.
+        recipe.there(config, folders)?;
         let indexer = Indexer {
             reader: Reader {
                 personal_data: check,
@@ -153,7 +184,7 @@ impl Recipe {
             calibration,
             // A path that is not Unicode cannot be written; the index then says
             // nothing, and is updated by the command alone.
-            made_by: serde_json::to_string(self).ok(),
+            made_by: serde_json::to_string(&recipe).ok(),
         };
         let mut index = Index::create(file)?;
         if model == Model::AsBuilt {
@@ -214,26 +245,18 @@ impl IndexArgs {
     fn index(self, config: &Config, folders: &Folders) -> Result<(Build, PathBuf), CommandError> {
         let root = bundle(&self.root)?;
         let file = config.index_file(self.index, folders, &root);
-        let usual = folders.config.join("config.toml");
         let mut recipe = Recipe {
             root,
             settings: folders.config.clone(),
             had: Vec::new(),
-            config: self
-                .config
-                .map(whole)
-                .or_else(|| Some(usual).filter(|file| file.is_file())),
+            config: self.config.map(whole),
             scopes: self.scopes.map(whole),
             models: self.models.map(whole),
             ignore: self.ignore,
             pii_check: self.pii_check,
         };
-        let read = [
-            recipe.scope_rules(config, folders)?,
-            config.calibration_file(recipe.models.as_ref(), folders),
-        ];
-        let read = read.into_iter().filter(|file| file.is_file());
-        recipe.had = read.map(whole).collect();
+        // Before the wait, in which one of them could go.
+        recipe.had = recipe.there(config, folders)?;
         let _turn = wait_for_turn(&file);
         let build = recipe.build(config, folders, &file, Model::AsSet)?;
         Ok((build, file))
